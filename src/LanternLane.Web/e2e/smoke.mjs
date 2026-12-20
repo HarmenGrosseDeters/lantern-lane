@@ -28,7 +28,10 @@ const types = {
     '.dat': 'application/octet-stream',
     '.pdb': 'application/octet-stream',
     '.webcil': 'application/octet-stream',
-    '.svg': 'image/svg+xml'
+    '.svg': 'image/svg+xml',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png'
 };
 
 const server = createServer(async (req, res) => {

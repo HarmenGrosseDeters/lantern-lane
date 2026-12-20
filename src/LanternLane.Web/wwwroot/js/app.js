@@ -156,6 +156,7 @@ window.LanternLaneApp = (() => {
         });
 
         window.LanternAudio.tickEmf(maxEmf);
+        window.LanternAudio.updateAmbience?.(frame);
     }
 
     async function loop(now) {

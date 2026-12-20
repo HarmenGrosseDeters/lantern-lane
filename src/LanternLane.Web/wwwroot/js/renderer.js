@@ -64,8 +64,66 @@ window.LanternRenderer = (() => {
         ctx.closePath();
     }
 
+    const artImages = {};
+    const artLoaded = {};
+    const artSources = {
+        wood: "img/floor_wood.jpg",
+        stone: "img/floor_stone.jpg",
+        kitchen: "img/floor_kitchen.jpg",
+        library: "img/floor_library.jpg",
+        conservatory: "img/floor_conservatory.jpg",
+        rug: "img/rug_hallway.jpg"
+    };
+    let artStarted = false;
+
+    function startArtLoad() {
+        if (artStarted) return;
+        artStarted = true;
+        for (const [key, src] of Object.entries(artSources)) {
+            const img = new Image();
+            img.decoding = "async";
+            img.onload = () => {
+                artLoaded[key] = true;
+                // Invalidate procedural fallback patterns so painted textures take over on next frame.
+                for (const k of Object.keys(floorPatterns)) delete floorPatterns[k];
+            };
+            img.src = src;
+            artImages[key] = img;
+        }
+    }
+
+    function makeTintedPattern(ctx, img, tileW, tileH, tintColor) {
+        const c = document.createElement("canvas");
+        c.width = tileW; c.height = tileH;
+        const g = c.getContext("2d");
+        g.drawImage(img, 0, 0, tileW, tileH);
+        if (tintColor) {
+            g.fillStyle = tintColor;
+            g.fillRect(0, 0, tileW, tileH);
+        }
+        return ctx.createPattern(c, "repeat");
+    }
+
     function ensureFloorPattern(ctx, theme) {
+        startArtLoad();
         if (floorPatterns[theme]) return floorPatterns[theme];
+
+        const artMap = {
+            hallway: ["stone", 128, 128, "rgba(48, 36, 62, 0.28)"],
+            parlor: ["wood", 128, 128, "rgba(74, 28, 34, 0.24)"],
+            kitchen: ["kitchen", 112, 112, "rgba(18, 28, 32, 0.16)"],
+            conservatory: ["conservatory", 128, 128, "rgba(16, 42, 32, 0.22)"],
+            library: ["library", 128, 128, "rgba(22, 8, 14, 0.26)"],
+            basement: ["stone", 128, 128, "rgba(14, 22, 38, 0.42)"],
+            attic: ["wood", 128, 128, "rgba(38, 28, 18, 0.30)"],
+            study: ["wood", 128, 128, "rgba(26, 20, 14, 0.18)"]
+        };
+        const spec = artMap[theme];
+        if (spec && artLoaded[spec[0]]) {
+            floorPatterns[theme] = makeTintedPattern(ctx, artImages[spec[0]], spec[1], spec[2], spec[3]);
+            return floorPatterns[theme];
+        }
+
         const c = document.createElement("canvas");
         const g = c.getContext("2d");
 
@@ -354,11 +412,16 @@ window.LanternRenderer = (() => {
 
         ctx.fillStyle = "#0b0d17"; ctx.fillRect(0, 0, vw, vh);
 
-        // 1. All 8 room floor patterns
+        // 1. All 8 room floor patterns + soft interior wall ambient occlusion
         for (const r of staticData.rooms) {
             const [x, y, w, h] = rectPx(r.bounds);
             ctx.fillStyle = ensureFloorPattern(ctx, r.theme) || "#3a3548";
             ctx.fillRect(x, y, w, h);
+            ctx.save();
+            ctx.strokeStyle = "rgba(8, 10, 18, 0.36)";
+            ctx.lineWidth = Math.max(8, 0.36 * scale);
+            ctx.strokeRect(x + ctx.lineWidth * 0.5, y + ctx.lineWidth * 0.5, Math.max(0, w - ctx.lineWidth), Math.max(0, h - ctx.lineWidth));
+            ctx.restore();
         }
 
         // 2. Cold Zone frosty blue tint from DenseGrid2f!
@@ -371,13 +434,25 @@ window.LanternRenderer = (() => {
             }
         }
 
-        // 3. Ornate Safe Hallway rug + Charging Station
+        // 3. Ornate Safe Hallway rug (painted Nano Banana art with procedural fallback) + Charging Station
         const [rx, ry, rw, rh] = rectPx(staticData.safeZone);
-        ctx.fillStyle = "#e7d5b2";
-        for (let ty = ry + 6; ty < ry + rh - 6; ty += 9) { ctx.fillRect(rx - 5, ty, 5, 3); ctx.fillRect(rx + rw, ty, 5, 3); }
-        ctx.fillStyle = "#662f42"; roundRectPath(ctx, rx, ry, rw, rh, 4); ctx.fill();
-        ctx.strokeStyle = "#d4af6e"; ctx.lineWidth = 2; roundRectPath(ctx, rx + 5, ry + 5, rw - 10, rh - 10, 3); ctx.stroke();
-        ctx.font = "bold 10px Georgia, serif"; ctx.fillStyle = "rgba(252,232,186,0.85)"; ctx.fillText("SAFE HALLWAY", rx + 14, ry + 20);
+        if (artLoaded.rug) {
+            ctx.save();
+            ctx.shadowColor = "rgba(0,0,0,0.45)";
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 2;
+            ctx.drawImage(artImages.rug, rx - 4, ry - 2, rw + 8, rh + 4);
+            ctx.restore();
+            ctx.fillStyle = "rgba(18, 10, 16, 0.16)";
+            ctx.fillRect(rx, ry, rw, rh);
+        } else {
+            ctx.fillStyle = "#e7d5b2";
+            for (let ty = ry + 6; ty < ry + rh - 6; ty += 9) { ctx.fillRect(rx - 5, ty, 5, 3); ctx.fillRect(rx + rw, ty, 5, 3); }
+            ctx.fillStyle = "#662f42"; roundRectPath(ctx, rx, ry, rw, rh, 4); ctx.fill();
+            ctx.strokeStyle = "#d4af6e"; ctx.lineWidth = 2; roundRectPath(ctx, rx + 5, ry + 5, rw - 10, rh - 10, 3); ctx.stroke();
+        }
+        ctx.font = "bold 10px Georgia, serif"; ctx.fillStyle = "rgba(255,244,214,0.92)";
+        ctx.fillText("SAFE HALLWAY", rx + 14, ry + 20);
 
         if (staticData.chargingStation) {
             const [cx, cy] = toPx(staticData.chargingStation[0], staticData.chargingStation[1]);
