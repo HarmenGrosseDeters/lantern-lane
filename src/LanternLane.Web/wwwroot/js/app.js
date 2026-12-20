@@ -16,6 +16,7 @@ window.LanternLaneApp = (() => {
     ];
     let mouseWorld = null;
     let lastPadLabel = "";
+    let currentLang = "de";
 
     function onKeyDown(e) {
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Space"].includes(e.code))
@@ -51,9 +52,14 @@ window.LanternLaneApp = (() => {
 
     function readInputs() {
         const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+        const touchOn = window.LanternTouch?.isTouchPreferred();
         const padLabel = pads.length === 0
-            ? "No gamepads · Keyboard + Mouse ready"
-            : `${pads.length} gamepad${pads.length > 1 ? "s" : ""} connected`;
+            ? (currentLang === "de"
+                ? (touchOn ? "Touch + Tastatur bereit" : "Keine Gamepads · Tastatur + Maus bereit")
+                : (touchOn ? "Touch + Keyboard ready" : "No gamepads · Keyboard + Mouse ready"))
+            : (currentLang === "de"
+                ? `${pads.length} Gamepad${pads.length > 1 ? "s" : ""} verbunden`
+                : `${pads.length} gamepad${pads.length > 1 ? "s" : ""} connected`);
         if (padLabel !== lastPadLabel) {
             lastPadLabel = padLabel;
             const el = document.getElementById("hud-pads");
@@ -85,26 +91,38 @@ window.LanternLaneApp = (() => {
 
         const g0 = pollPad(0);
         const g1 = pollPad(1);
+        const t = window.LanternTouch ? window.LanternTouch.consume() : {
+            p0mx: 0, p0my: 0, p0ax: 0, p0ay: 0, p0Sneak: false, p0Run: false,
+            p1mx: 0, p1my: 0, p1ax: 0, p1ay: 0, p1Run: false,
+            p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false
+        };
         if ((g0.back || g1.back) && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
         if ((g0.start || g1.start) && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
 
-        const p0mx = g0.mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-        const p0my = g0.my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        const p0mx = g0.mx + t.p0mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+        const p0my = g0.my + t.p0my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
         let p0ax = g0.ax, p0ay = g0.ay;
+        if (Math.hypot(p0ax, p0ay) < 0.1 && Math.hypot(t.p0mx, t.p0my) > 0.2) {
+            p0ax = t.p0ax; p0ay = t.p0ay;
+        }
         if (Math.hypot(p0ax, p0ay) < 0.1 && mouseWorld && lastFrame?.players?.[0]) {
             const dx = mouseWorld[0] - lastFrame.players[0].x;
             const dy = mouseWorld[1] - lastFrame.players[0].y;
             const d = Math.hypot(dx, dy);
             if (d > 0.25) { p0ax = dx / d; p0ay = dy / d; }
         }
-        const p1mx = g1.mx + (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-        const p1my = g1.my + (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
+        const p1mx = g1.mx + t.p1mx + (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+        const p1my = g1.my + t.p1my + (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
+        const p1ax = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ax : t.p1ax;
+        const p1ay = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ay : t.p1ay;
 
         const out = [
             p0mx, p0my, p0ax, p0ay,
-            q.p0i || g0.a, q.p0l || g0.b, q.p0uv || g0.x, keys.has("KeyC"), keys.has("ShiftLeft"),
-            p1mx, p1my, g1.ax, g1.ay,
-            q.p1i || g1.a, q.p1l || g1.b, q.p1salt || g1.y, q.p1trap || g1.x, q.p1music || g1.rb, keys.has("Space")
+            q.p0i || g0.a || t.p0i, q.p0l || g0.b || t.p0l, q.p0uv || g0.x || t.p0uv,
+            keys.has("KeyC") || t.p0Sneak, keys.has("ShiftLeft") || t.p0Run,
+            p1mx, p1my, p1ax, p1ay,
+            q.p1i || g1.a || t.p1i, q.p1l || g1.b || t.p1l, q.p1salt || g1.y || t.p1salt,
+            q.p1trap || g1.x || t.p1trap, q.p1music || g1.rb || t.p1music, keys.has("Space") || t.p1Run
         ];
         q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
         return out;
@@ -187,15 +205,21 @@ window.LanternLaneApp = (() => {
     }
 
     return {
-        start: (ref, canvasId) => {
+        start: (ref, canvasId, langCode) => {
             dotNetRef = ref;
             canvas = document.getElementById(canvasId);
+            currentLang = langCode === "en" ? "en" : "de";
+            lastPadLabel = "";
             running = true;
             lastTime = performance.now();
             window.addEventListener("keydown", onKeyDown, { passive: false });
             window.addEventListener("keyup", onKeyUp);
             canvas.addEventListener("mousemove", onMouseMove);
             canvas.addEventListener("mousedown", onMouseDown);
+            window.LanternTouch?.attachCanvas(canvas, (cx, cy) => {
+                if (!canvas || !staticData) return;
+                mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, cx, cy);
+            });
             rafId = requestAnimationFrame(loop);
         },
         stop: () => {
@@ -203,10 +227,18 @@ window.LanternLaneApp = (() => {
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);
+            window.LanternTouch?.detachCanvas();
+            window.LanternTouch?.detachAllSticks();
             if (canvas) {
                 canvas.removeEventListener("mousemove", onMouseMove);
                 canvas.removeEventListener("mousedown", onMouseDown);
             }
+        },
+        setLang: (code) => {
+            currentLang = code === "en" ? "en" : "de";
+            lastPadLabel = "";
+            window.LanternTouch?.setLangPref(currentLang);
+            if (dotNetRef) return dotNetRef.invokeMethodAsync("SetLanguage", currentLang);
         },
         reset: () => dotNetRef && dotNetRef.invokeMethodAsync("ResetGame"),
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),

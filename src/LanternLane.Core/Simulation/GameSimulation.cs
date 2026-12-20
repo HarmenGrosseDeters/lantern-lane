@@ -115,6 +115,9 @@ public sealed class GameSimulation
     public IReadOnlySet<ClueType> CheckedClues => checkedClues;
     public TrapKind SelectedTrap => selectedTrap;
 
+    private GameLanguage language = GameLanguage.En;
+    public GameLanguage Language => language;
+
     public GameSimulation(FloorPlan? floorPlan = null, int seed = 1401, bool shuffleGhost = false, string? forcedGhostId = null)
     {
         floor = floorPlan ?? VillaLayout.CreateLanternLane14();
@@ -127,6 +130,24 @@ public sealed class GameSimulation
 
         Reset(seed, shuffleGhost, forcedGhostId);
     }
+
+    public void SetLanguage(GameLanguage lang)
+    {
+        language = lang;
+        foreach (var p in players)
+            p.NearbyPrompt = ComputePrompt(p);
+        if (recentEvents.Count > 0 && recentEvents[^1].Kind == "info")
+        {
+            recentEvents[^1] = recentEvents[^1] with
+            {
+                Message = T(
+                    "Explore 8 rooms — find clues & pick the right trap!",
+                    "Erkunde 8 Räume — finde 3 Beweise & wähle die richtige Falle!")
+            };
+        }
+    }
+
+    private string T(string en, string de) => language == GameLanguage.De ? de : en;
 
     public void Reset(int? newSeed = null, bool? shuffle = null, string? ghostId = null)
     {
@@ -204,7 +225,7 @@ public sealed class GameSimulation
         {
             Id = 0,
             Role = PlayerRole.Lighter,
-            Name = "Lighter",
+            Name = GameText.PlayerName(PlayerRole.Lighter, language),
             Position = floor.LighterSpawn,
             Aim = new Vector2d(-0.6, 0.8).Normalized,
             FlashlightOn = true,
@@ -216,7 +237,7 @@ public sealed class GameSimulation
         {
             Id = 1,
             Role = PlayerRole.Tinkerer,
-            Name = "Tinkerer",
+            Name = GameText.PlayerName(PlayerRole.Tinkerer, language),
             Position = floor.TinkererSpawn,
             Aim = new Vector2d(0.3, 0.95).Normalized,
             FlashlightOn = true,
@@ -239,7 +260,9 @@ public sealed class GameSimulation
         trailField.Update(ghostPos, 0.0, ghostStrength: 1.0, GetSecretBeacons());
         RecomputeVisibilityAndLight();
         ComputeGhostPathToCurrentPatrol();
-        PushEvent("info", "Explore 8 rooms — find clues & pick the right trap!", floor.SafeZone.Center);
+        PushEvent("info", T(
+            "Explore 8 rooms — find clues & pick the right trap!",
+            "Erkunde 8 Räume — finde 3 Beweise & wähle die richtige Falle!"), floor.SafeZone.Center);
     }
 
     public void SetDoorBarred(string doorId, bool barred)
@@ -248,7 +271,10 @@ public sealed class GameSimulation
         if (!changed) return;
 
         RebuildGeometry(initialBuild: false);
-        PushEvent("door", barred ? $"Barred {DoorLabel(doorId)} — navmesh rebuilt." : $"Unbarred {DoorLabel(doorId)}.", GetDoorCenter(doorId));
+        string label = DoorLabel(doorId);
+        PushEvent("door", barred
+            ? T($"Barred {label} — navmesh rebuilt.", $"{label} verriegelt — NavMesh neu berechnet.")
+            : T($"Unbarred {label}.", $"{label} entriegelt."), GetDoorCenter(doorId));
         if (ghostState != GhostState.Trapped)
             ComputeGhostPathToCurrentPatrol();
     }
@@ -300,7 +326,7 @@ public sealed class GameSimulation
 
         crates[idx] = cur with { Center = nextCenter };
         RebuildGeometry(initialBuild: false);
-        PushEvent("crate", "Crate pushed — navmesh rebuilt!", nextCenter);
+        PushEvent("crate", T("Crate pushed — navmesh rebuilt!", "Kiste verschoben — NavMesh neu berechnet!"), nextCenter);
         if (ghostState != GhostState.Trapped)
             ComputeGhostPathToCurrentPatrol();
         return true;
@@ -313,7 +339,8 @@ public sealed class GameSimulation
         MirrorState m = mirrors[idx];
         mirrors[idx] = m with { AngleRad = m.AngleRad + deltaRad };
         RecomputeVisibilityAndLight();
-        PushEvent("mirror", $"Rotated {m.Label}.", m.Center);
+        string label = GameText.MirrorLabel(m.Id, m.Label, language);
+        PushEvent("mirror", T($"Rotated {label}.", $"{label} gedreht."), m.Center);
     }
 
     public void DropSaltLine(Vector2d pos, Vector2d forward)
@@ -321,13 +348,14 @@ public sealed class GameSimulation
         if (saltCharges <= 0) return;
         saltCharges--;
         saltLines.Add(new SaltLineState(pos, GeometryHelpers.NormalizeOrFallback(forward, Vector2d.AxisY), Disturbed: false));
-        PushEvent("salt", $"Salt line placed ({saltCharges} left).", pos);
+        PushEvent("salt", T($"Salt line placed ({saltCharges} left).", $"Salzlinie gestreut (noch {saltCharges})."), pos);
     }
 
     public void SelectTrap(TrapKind kind)
     {
         selectedTrap = kind;
-        PushEvent("trap", $"Selected {GhostCatalog.TrapDisplayName(kind)}.", trapPos);
+        string name = GhostCatalog.TrapDisplayName(kind, language);
+        PushEvent("trap", T($"Selected {name}.", $"{name} gewählt."), trapPos);
     }
 
     public void CycleTrap()
@@ -350,7 +378,9 @@ public sealed class GameSimulation
         musicBoxNoise = active
             ? NoiseField.BuildNoisePolygon(pos, NoiseField.MusicBoxRadius, wallOnlyOccluders)
             : new Polygon2d();
-        PushEvent("music", active ? "Music box wound — luring the ghost!" : "Music box picked up.", pos);
+        PushEvent("music", active
+            ? T("Music box wound — luring the ghost!", "Spieluhr aufgezogen — lockt den Geist an!")
+            : T("Music box picked up.", "Spieluhr aufgehoben."), pos);
     }
 
     public bool TryPressBook(string colorName)
@@ -368,17 +398,23 @@ public sealed class GameSimulation
                 if (!string.IsNullOrEmpty(floor.SecretDoorId))
                     barredDoorIds.Remove(floor.SecretDoorId);
                 RebuildGeometry(initialBuild: false);
-                PushEvent("puzzle", "Secret Bookcase Wall slid open!", GetDoorCenter(floor.SecretDoorId ?? ""));
+                PushEvent("puzzle", T("Secret Bookcase Wall slid open!", "Geheime Bücherwand hat sich geöffnet!"), GetDoorCenter(floor.SecretDoorId ?? ""));
             }
             else
             {
-                PushEvent("puzzle", $"Correct book ({colorName})! {targetBookOrder.Count - enteredBookOrder.Count} left.", players[0].Position);
+                string localizedColor = GameText.BookColor(colorName, language);
+                int left = targetBookOrder.Count - enteredBookOrder.Count;
+                PushEvent("puzzle", T(
+                    $"Correct book ({localizedColor})! {left} left.",
+                    $"Richtiges Buch ({localizedColor})! Noch {left}."), players[0].Position);
             }
             return true;
         }
 
         enteredBookOrder.Clear();
-        PushEvent("puzzle", "Wrong book order — sequence reset! Check Conservatory UV runes.", players[0].Position);
+        PushEvent("puzzle", T(
+            "Wrong book order — sequence reset! Check Conservatory UV runes.",
+            "Falsche Reihenfolge — zurückgesetzt! Prüfe die UV-Runen im Wintergarten."), players[0].Position);
         return false;
     }
 
@@ -386,7 +422,9 @@ public sealed class GameSimulation
     {
         if (fuseRepaired) return;
         fuseRepaired = true;
-        PushEvent("puzzle", "Fuse repaired! Hallway & Library lights restored.", floor.FuseBoxPosition ?? floor.SafeZone.Center);
+        PushEvent("puzzle", T(
+            "Fuse repaired! Hallway & Library lights restored.",
+            "Sicherung repariert! Flur- & Bibliothekslicht wieder an."), floor.FuseBoxPosition ?? floor.SafeZone.Center);
     }
 
     public void StraightenPainting()
@@ -394,21 +432,25 @@ public sealed class GameSimulation
         if (paintingStraightened) return;
         paintingStraightened = true;
         paintingTiltDeg = 0.0;
-        DiscoverClue(ghostArchetype.Clues[0], "Behind the straight painting: a clue!");
+        DiscoverClue(ghostArchetype.Clues[0], T(
+            "Behind the straight painting: a clue!",
+            "Hinter dem geraden Gemälde: ein Beweis!"));
     }
 
     public void PlaceTrap(Vector2d pos)
     {
         trapState = TrapState.Armed;
         trapPos = pos;
-        PushEvent("trap", $"{GhostCatalog.TrapDisplayName(selectedTrap)} armed!", pos);
+        string name = GhostCatalog.TrapDisplayName(selectedTrap, language);
+        PushEvent("trap", T($"{name} armed!", $"{name} scharfgestellt!"), pos);
     }
 
     public void PickupTrap()
     {
         trapState = TrapState.Carried;
         trapPos = players[1].Position;
-        PushEvent("trap", $"{GhostCatalog.TrapDisplayName(selectedTrap)} picked up.", trapPos);
+        string name = GhostCatalog.TrapDisplayName(selectedTrap, language);
+        PushEvent("trap", T($"{name} picked up.", $"{name} aufgehoben."), trapPos);
     }
 
     public void SetPlayerPoseForScenario(int playerId, Vector2d pos, Vector2d aim, bool flashlightOn, bool hidden = false, string? spotId = null, LampMode mode = LampMode.Flashlight)
@@ -478,9 +520,9 @@ public sealed class GameSimulation
             p.BreathVisible = p.TemperatureC <= 2.5;
 
             if (p.EmfLevel >= 5 && ghostArchetype.HasClue(ClueType.EmfSpike))
-                DiscoverClue(ClueType.EmfSpike, "EMF spiked to Level 5!");
+                DiscoverClue(ClueType.EmfSpike, GameText.ClueDiscovered(ClueType.EmfSpike, "EMF spiked to Level 5!", language));
             if (p.TemperatureC <= 0.5 && ghostArchetype.HasClue(ClueType.FreezingBreath))
-                DiscoverClue(ClueType.FreezingBreath, "Freezing breath spotted!");
+                DiscoverClue(ClueType.FreezingBreath, GameText.ClueDiscovered(ClueType.FreezingBreath, "Freezing breath spotted!", language));
         }
 
         // Check flour footprints and reveal under flashlight or UV (primary or mirror-reflected!).
@@ -495,9 +537,9 @@ public sealed class GameSimulation
         if (afterPrints > beforePrints)
         {
             if (beforePrints == 0)
-                PushEvent("clue", "Flour footprints lit! Follow the trail.", ghostPos);
+                PushEvent("clue", T("Flour footprints lit! Follow the trail.", "Mehlspuren angeleuchtet! Folgt der Spur."), ghostPos);
             if (ghostArchetype.HasClue(ClueType.FlourTrail))
-                DiscoverClue(ClueType.FlourTrail, "Flour footprints recorded in Notebook!");
+                DiscoverClue(ClueType.FlourTrail, GameText.ClueDiscovered(ClueType.FlourTrail, "Flour footprints recorded in Notebook!", language));
         }
 
         // Check UV runes & UV-locked door reveal (primary or reflected UV beam!).
@@ -511,15 +553,11 @@ public sealed class GameSimulation
                 {
                     if (rune.Id == "rune_study")
                         uvLockRevealed = true;
-                    string sym = rune.Id == "rune_cons" && targetBookOrder.Count > 0
-                        ? string.Join("·", targetBookOrder.Select(c => c[0]))
-                        : rune.Symbol;
-                    string hint = rune.Id == "rune_cons" && targetBookOrder.Count > 0
-                        ? $"Book Order: {string.Join(" → ", targetBookOrder)}"
-                        : rune.HintText;
-                    PushEvent("uv", $"UV revealed: {hint} ({sym})", rune.Position);
+                    string sym = GameText.RuneSymbol(rune.Id, rune.Symbol, targetBookOrder, language);
+                    string hint = GameText.RuneHint(rune.Id, rune.HintText, targetBookOrder, language);
+                    PushEvent("uv", T($"UV revealed: {hint} ({sym})", $"UV entdeckt: {hint} ({sym})"), rune.Position);
                     if (ghostArchetype.HasClue(ClueType.UvRunes))
-                        DiscoverClue(ClueType.UvRunes, "UV Runes discovered!");
+                        DiscoverClue(ClueType.UvRunes, GameText.ClueDiscovered(ClueType.UvRunes, "UV Runes discovered!", language));
                 }
             }
         }
@@ -532,9 +570,9 @@ public sealed class GameSimulation
             {
                 saltLines[s] = sl with { Disturbed = true };
                 saltSlowTimer = 2.2;
-                PushEvent("salt", "The ghost stepped through salt and slowed down!", sl.Position);
+                PushEvent("salt", T("The ghost stepped through salt and slowed down!", "Der Geist ist durch Salz gelaufen und wurde langsamer!"), sl.Position);
                 if (ghostArchetype.HasClue(ClueType.FlourTrail))
-                    DiscoverClue(ClueType.FlourTrail, "Salt trail disturbed!");
+                    DiscoverClue(ClueType.FlourTrail, GameText.ClueDiscovered(ClueType.FlourTrail, "Salt trail disturbed!", language));
             }
         }
 
@@ -587,13 +625,18 @@ public sealed class GameSimulation
                 ghostPath.Clear();
                 foreach (var p in players)
                     p.SeenByGhost = false;
-                PushEvent("caught", $"{ghostArchetype.Name} is caught in the {GhostCatalog.TrapDisplayName(selectedTrap)}!", trapPos);
+                string gName = GhostCatalog.GhostDisplayName(ghostArchetype, language);
+                string tName = GhostCatalog.TrapDisplayName(selectedTrap, language);
+                PushEvent("caught", T($"{gName} is caught in the {tName}!", $"{gName} sitzt im {tName}!"), trapPos);
             }
             else if (wrongTrapCooldown <= 0.0)
             {
                 wrongTrapCooldown = 2.5;
                 saltSlowTimer = 0.8;
-                PushEvent("trap", $"Wrong trap for {ghostArchetype.Name}! Check Notebook & switch trap [G].", trapPos);
+                string gName = GhostCatalog.GhostDisplayName(ghostArchetype, language);
+                PushEvent("trap", T(
+                    $"Wrong trap for {gName}! Check Notebook & switch trap [G].",
+                    $"Falsche Falle für {gName}! Notizbuch prüfen & Falle wechseln [G]."), trapPos);
             }
         }
     }
@@ -623,7 +666,9 @@ public sealed class GameSimulation
         players[1].HiddenInSpotId = null;
         players[1].SeenByGhost = false;
 
-        PushEvent("scare", "Too spooky! Back to the Front Hallway — clues & Notebook kept.", floor.SafeZone.Center);
+        PushEvent("scare", T(
+            "Too spooky! Back to the Front Hallway — clues & Notebook kept.",
+            "Zu gruselig! Zurück in die Eingangshalle — Beweise bleiben erhalten."), floor.SafeZone.Center);
         ComputeGhostPathToCurrentPatrol();
     }
 
@@ -635,7 +680,9 @@ public sealed class GameSimulation
         if (input.ToggleUvPressed && p.Role == PlayerRole.Lighter)
         {
             p.LampMode = p.LampMode == LampMode.Flashlight ? LampMode.UvLamp : LampMode.Flashlight;
-            PushEvent("uv", p.LampMode == LampMode.UvLamp ? "UV Lamp active — sweep for hidden runes!" : "Warm Flashlight active.", p.Position);
+            PushEvent("uv", p.LampMode == LampMode.UvLamp
+                ? T("UV Lamp active — sweep for hidden runes!", "UV-Lampe an — suche geheime Runen!")
+                : T("Warm Flashlight active.", "Taschenlampe an."), p.Position);
         }
 
         if (input.CycleTrapPressed && p.Role == PlayerRole.Tinkerer)
@@ -661,7 +708,8 @@ public sealed class GameSimulation
             {
                 collectedBatteries.Add(bat.Id);
                 p.Battery = 1.0;
-                PushEvent("battery", $"{p.Name} grabbed a spare battery (100%).", bat.Position);
+                string pName = GameText.PlayerName(p.Role, language);
+                PushEvent("battery", T($"{pName} grabbed a spare battery (100%).", $"{pName} hat eine Ersatzbatterie gefunden (100%)."), bat.Position);
             }
         }
 
@@ -704,34 +752,46 @@ public sealed class GameSimulation
     private string? ComputePrompt(PlayerState p)
     {
         if (p.IsHidden)
-            return "[E/A] Leave hiding spot";
+            return T("[E/A] Leave hiding spot", "[E/A] Versteck verlassen");
 
         foreach (var spot in floor.HidingSpots)
             if (spot.Bounds.Center.Distance(p.Position) <= InteractRange + 0.35)
-                return $"[E/A] Hide in {spot.Label}";
+            {
+                string label = GameText.HidingSpotLabel(spot.Id, spot.Label, language);
+                return T($"[E/A] Hide in {label}", $"[E/A] Verstecken: {label}");
+            }
 
         foreach (var m in mirrors)
             if (m.Center.Distance(p.Position) <= InteractRange)
-                return $"[E/A] Rotate {m.Label}";
+            {
+                string label = GameText.MirrorLabel(m.Id, m.Label, language);
+                return T($"[E/A] Rotate {label}", $"[E/A] Drehen: {label}");
+            }
 
         if (floor.CrookedPainting != null && !paintingStraightened &&
             floor.CrookedPainting.Position.Distance(p.Position) <= InteractRange)
-            return $"[E/A] Straighten {floor.CrookedPainting.Label}";
+        {
+            string label = GameText.PaintingLabel(floor.CrookedPainting.Label, language);
+            return T($"[E/A] Straighten {label}", $"[E/A] Geraderücken: {label}");
+        }
 
         if (floor.FuseBoxPosition.HasValue && !fuseRepaired &&
             floor.FuseBoxPosition.Value.Distance(p.Position) <= InteractRange)
-            return "[E/A] Repair Fuse Cable";
+            return T("[E/A] Repair Fuse Cable", "[E/A] Sicherungskabel reparieren");
 
         if (!secretPassageOpen)
         {
             foreach (var b in floor.Books)
                 if (b.Position.Distance(p.Position) <= InteractRange)
-                    return $"[E/A] Press {b.ColorName} Book";
+                {
+                    string color = GameText.BookColor(b.ColorName, language);
+                    return T($"[E/A] Press {color} Book", $"[E/A] Buch drücken: {color}");
+                }
         }
 
         foreach (var c in crates)
             if (c.Center.Distance(p.Position) <= InteractRange + 0.25)
-                return "[E/A] Push Crate";
+                return T("[E/A] Push Crate", "[E/A] Kiste schieben");
 
         foreach (var door in floor.Doors)
         {
@@ -739,17 +799,21 @@ public sealed class GameSimulation
             if (door.InteractPoint.Distance(p.Position) <= InteractRange)
             {
                 if (door.RequiresUvUnlock && !uvLockRevealed && barredDoorIds.Contains(door.Id))
-                    return "Needs Lighter's UV beam!";
-                return barredDoorIds.Contains(door.Id) ? $"[E/A] Unbar {door.Label}" : $"[E/A] Bar {door.Label}";
+                    return T("Needs Lighter's UV beam!", "Braucht UV-Licht vom Leuchter!");
+                string label = GameText.DoorLabel(door.Id, door.Label, language);
+                return barredDoorIds.Contains(door.Id)
+                    ? T($"[E/A] Unbar {label}", $"[E/A] Entriegeln: {label}")
+                    : T($"[E/A] Bar {label}", $"[E/A] Verriegeln: {label}");
             }
         }
 
         if (p.Role == PlayerRole.Tinkerer)
         {
+            string trapName = GhostCatalog.TrapDisplayName(selectedTrap, language);
             if (trapState == TrapState.Armed && trapPos.Distance(p.Position) <= InteractRange)
-                return $"[Enter/A] Pick up {GhostCatalog.TrapDisplayName(selectedTrap)}";
+                return T($"[Enter/A] Pick up {trapName}", $"[Enter/A] Aufheben: {trapName}");
             if (trapState == TrapState.Carried && !floor.SafeZone.Contains(p.Position))
-                return $"[Enter/A] Set {GhostCatalog.TrapDisplayName(selectedTrap)}";
+                return T($"[Enter/A] Set {trapName}", $"[Enter/A] Aufstellen: {trapName}");
         }
 
         return null;
@@ -778,7 +842,9 @@ public sealed class GameSimulation
             p.HiddenInSpotId = nearestSpot.Id;
             p.Position = nearestSpot.Bounds.Center;
             p.SeenByGhost = false;
-            PushEvent("hide", $"{p.Name} hid in {nearestSpot.Label}.", nearestSpot.Bounds.Center);
+            string pName = GameText.PlayerName(p.Role, language);
+            string label = GameText.HidingSpotLabel(nearestSpot.Id, nearestSpot.Label, language);
+            PushEvent("hide", T($"{pName} hid in {label}.", $"{pName} versteckt sich ({label})."), nearestSpot.Bounds.Center);
             return;
         }
 
@@ -844,7 +910,9 @@ public sealed class GameSimulation
         {
             if (nearestDoor.RequiresUvUnlock && !uvLockRevealed && barredDoorIds.Contains(nearestDoor.Id))
             {
-                PushEvent("uv", "Shine the UV Lamp on the Hall-Study lock first!", nearestDoor.InteractPoint);
+                PushEvent("uv", T(
+                    "Shine the UV Lamp on the Hall-Study lock first!",
+                    "Leuchte zuerst mit der UV-Lampe auf das Schloss!"), nearestDoor.InteractPoint);
                 return;
             }
             ToggleDoorBarred(nearestDoor.Id);
@@ -873,7 +941,12 @@ public sealed class GameSimulation
             noiseTarget = musicBoxPos;
             noiseInvestigateTimer = 2.5;
             if (ghostArchetype.HasClue(ClueType.AcousticEcho))
-                DiscoverClue(ClueType.AcousticEcho, $"{ghostArchetype.Name} echoed at the Music Box!");
+            {
+                string gName = GhostCatalog.GhostDisplayName(ghostArchetype, language);
+                DiscoverClue(ClueType.AcousticEcho, T(
+                    $"{gName} echoed at the Music Box!",
+                    $"{gName} reagiert auf die Spieluhr (Echo)!"));
+            }
         }
         else
         {
@@ -884,7 +957,12 @@ public sealed class GameSimulation
                     noiseTarget = players[i].Position;
                     noiseInvestigateTimer = ghostArchetype.LovesNoise ? 3.5 : 2.0;
                     if (ghostArchetype.HasClue(ClueType.AcousticEcho))
-                        DiscoverClue(ClueType.AcousticEcho, $"{ghostArchetype.Name} heard a noise!");
+                    {
+                        string gName = GhostCatalog.GhostDisplayName(ghostArchetype, language);
+                        DiscoverClue(ClueType.AcousticEcho, T(
+                            $"{gName} heard a noise!",
+                            $"{gName} hat ein Geräusch gehört (Echo)!"));
+                    }
                 }
             }
         }
@@ -1081,8 +1159,11 @@ public sealed class GameSimulation
     private static bool BoxesOverlap(RectBox a, RectBox b) =>
         a.MinX < b.MaxX && a.MaxX > b.MinX && a.MinY < b.MaxY && a.MaxY > b.MinY;
 
-    private string DoorLabel(string doorId) =>
-        floor.Doors.FirstOrDefault(d => d.Id == doorId)?.Label ?? doorId;
+    private string DoorLabel(string doorId)
+    {
+        string fallback = floor.Doors.FirstOrDefault(d => d.Id == doorId)?.Label ?? doorId;
+        return GameText.DoorLabel(doorId, fallback, language);
+    }
 
     private Vector2d GetDoorCenter(string doorId) =>
         floor.Doors.FirstOrDefault(d => d.Id == doorId)?.InteractPoint ?? floor.SafeZone.Center;
@@ -1112,26 +1193,38 @@ public sealed class GameSimulation
         }
 
         var playerSnaps = players.Select(p => new PlayerSnapshot(
-            p.Id, p.Role, p.Name, p.Position, p.Aim, p.FlashlightOn, p.LampMode,
+            p.Id, p.Role, GameText.PlayerName(p.Role, language), p.Position, p.Aim, p.FlashlightOn, p.LampMode,
             p.Battery, p.IsFlickering, p.IsHidden, p.HiddenInSpotId, p.SeenByGhost,
             p.IsSneaking, p.IsRunning, p.TemperatureC, p.BreathVisible, p.EmfLevel,
             p.LightCone.ToList(), p.ReflectedCones.ToList(), p.NoisePolygon, p.NearbyPrompt)).ToList();
 
         var ghostSnap = new GhostSnapshot(
-            ghostArchetype.Id, ghostArchetype.Name, ghostArchetype.Personality,
+            ghostArchetype.Id,
+            GhostCatalog.GhostDisplayName(ghostArchetype, language),
+            GhostCatalog.GhostPersonality(ghostArchetype, language),
             ghostPos, ghostForward, ghostState, ghostLit,
             ghostVisibility.ToList(), ghostPath.ToList());
 
         var mirrorSnaps = mirrors.Select(m => new MirrorSnapshot(
-            m.Id, m.Label, m.A, m.B, m.Center, m.Normal, m.AngleRad)).ToList();
+            m.Id, GameText.MirrorLabel(m.Id, m.Label, language), m.A, m.B, m.Center, m.Normal, m.AngleRad)).ToList();
 
-        var runeSnaps = floor.UvRunes.Select(r =>
-        {
-            bool isBookHint = r.Id == "rune_cons" && targetBookOrder.Count > 0;
-            string sym = isBookHint ? string.Join("·", targetBookOrder.Select(c => c[0])) : r.Symbol;
-            string hint = isBookHint ? $"Book Order: {string.Join(" → ", targetBookOrder)}" : r.HintText;
-            return new UvRuneSnapshot(r.Id, r.Position, sym, hint, revealedRunes.Contains(r.Id));
-        }).ToList();
+        var roomSnaps = language == GameLanguage.En
+            ? floor.Rooms
+            : floor.Rooms.Select(r => r with { DisplayName = GameText.RoomName(r.Id, r.DisplayName, language) }).ToList();
+
+        var doorSnaps = language == GameLanguage.En
+            ? floor.Doors
+            : floor.Doors.Select(d => d with { Label = GameText.DoorLabel(d.Id, d.Label, language) }).ToList();
+
+        var hidingSnaps = language == GameLanguage.En
+            ? floor.HidingSpots
+            : floor.HidingSpots.Select(h => h with { Label = GameText.HidingSpotLabel(h.Id, h.Label, language) }).ToList();
+
+        var runeSnaps = floor.UvRunes.Select(r => new UvRuneSnapshot(
+            r.Id, r.Position,
+            GameText.RuneSymbol(r.Id, r.Symbol, targetBookOrder, language),
+            GameText.RuneHint(r.Id, r.HintText, targetBookOrder, language),
+            revealedRunes.Contains(r.Id))).ToList();
 
         var bookSnaps = floor.Books.Select(b => new BookSwitchSnapshot(
             b.Id, b.ColorName, b.Position,
@@ -1147,15 +1240,15 @@ public sealed class GameSimulation
             : new List<ColdCell>();
 
         return new WorldSnapshot(
-            floor.Name, floor.Width, floor.Height, elapsedTime, seed,
+            GameText.FloorName(floor.Name, language), floor.Width, floor.Height, elapsedTime, seed,
             runStatus, scareMeter, scareResets,
             discoveredClues.Count + flour.Footprints.Count(f => f.Discovered),
             saltCharges,
             navMesh.BuildVersion, navMesh.TriangleCount,
             floor.SafeZone, floor.RecommendedTrapSpot,
-            floor.Rooms, floor.Walls, floor.Doors,
+            roomSnaps, floor.Walls, doorSnaps,
             new HashSet<string>(barredDoorIds, StringComparer.Ordinal),
-            floor.Furniture, floor.HidingSpots,
+            floor.Furniture, hidingSnaps,
             flour.Patches, flour.Footprints.ToList(),
             saltLines.ToList(), mirrorSnaps, crates.ToList(),
             runeSnaps, bookSnaps, batSnaps,
@@ -1166,7 +1259,7 @@ public sealed class GameSimulation
             new PuzzleSnapshot(fuseRepaired, paintingStraightened, secretPassageOpen, uvLockRevealed, targetBookOrder.ToList(), enteredBookOrder.ToList()),
             new NotebookSnapshot(new HashSet<ClueType>(discoveredClues), new HashSet<ClueType>(checkedClues), candidates, selectedTrap),
             playerSnaps, ghostSnap,
-            new TrapSnapshot(selectedTrap, GhostCatalog.TrapDisplayName(selectedTrap), trapState, trapPos, TrapTriggerRadius),
+            new TrapSnapshot(selectedTrap, GhostCatalog.TrapDisplayName(selectedTrap, language), trapState, trapPos, TrapTriggerRadius),
             tris, recentEvents.ToList());
     }
 }

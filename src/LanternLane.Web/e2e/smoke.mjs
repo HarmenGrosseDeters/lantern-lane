@@ -92,8 +92,8 @@ try {
     }));
     console.log(`frame timing: median=${timing.median.toFixed(1)}ms p95=${timing.p95.toFixed(1)}ms (${timing.samples} samples)`);
 
-    // 3. Click through every showcase scene pill and capture screenshots.
-    const scenes = ['UV & Mirrors', 'EMF & Cold', 'Push & Secret', 'Music Box', 'Caught!'];
+    // 3. Click through every showcase scene pill in default German UI and capture screenshots.
+    const scenes = ['UV & Spiegel', 'EMF & Kälte', 'Kisten & Geheim', 'Spieluhr', 'Gefangen!'];
     for (const label of scenes) {
         await page.getByRole('button', { name: label }).click();
         await page.waitForTimeout(550);
@@ -104,33 +104,61 @@ try {
         await page.screenshot({ path: join(shotDir, `scene_${slug}.png`) });
     }
 
-    // 4. Open Field Notebook on EMF & Cold and verify unique ghost match highlight.
-    await page.getByRole('button', { name: 'EMF & Cold' }).click();
+    // 4. Open Field Notebook on EMF & Kälte and verify unique ghost match highlight in German.
+    await page.getByRole('button', { name: 'EMF & Kälte' }).click();
     await page.waitForTimeout(450);
-    await page.getByRole('button', { name: /Notebook/i }).click();
+    await page.getByRole('button', { name: /Notizbuch/i }).click();
     await page.waitForTimeout(300);
     const uniqueCount = await page.locator('.ll-ghost-card.unique-match').count();
-    console.log(`notebook unique-match count on EMF & Cold: ${uniqueCount}`);
+    console.log(`notebook unique-match count on EMF & Kälte: ${uniqueCount}`);
     if (uniqueCount !== 1)
-        problems.push(`expected 1 unique-match ghost in Notebook on EMF & Cold, got ${uniqueCount}`);
-    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold.png') });
+        problems.push(`expected 1 unique-match ghost in Notebook on EMF & Kälte, got ${uniqueCount}`);
+    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png') });
     await page.keyboard.press('KeyN');
 
-    // 5. Check responsive HUD overflow across desktop viewports.
-    for (const vp of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+    // 5. Verify Touch / iPad 2-player split overlay & DE -> EN toggle.
+    await page.getByRole('button', { name: 'Touch', exact: true }).click();
+    await page.waitForTimeout(250);
+    await page.getByRole('button', { name: /2S · iPad/i }).click();
+    await page.waitForTimeout(250);
+    const stickCount = await page.locator('.ll-stick-zone').count();
+    if (stickCount !== 2)
+        problems.push(`expected 2 virtual joysticks in 2S split mode, got ${stickCount}`);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: join(shotDir, 'ipad_landscape_coop_de.png') });
+    await page.getByRole('button', { name: 'Touch', exact: true }).click();
+    await page.waitForTimeout(200);
+
+    await page.locator('#btn-lang').click();
+    await page.waitForTimeout(300);
+    const enBtnVisible = await page.getByRole('button', { name: 'UV & Mirrors' }).isVisible();
+    if (!enBtnVisible)
+        problems.push('switching to EN did not show English scene button "UV & Mirrors"');
+    await page.locator('#btn-lang').click();
+    await page.waitForTimeout(250);
+
+    // 6. Check responsive HUD overflow across desktop & iPad viewports.
+    const viewports = [
+        { width: 1280, height: 720 },
+        { width: 1440, height: 900 },
+        { width: 1920, height: 1080 },
+        { width: 1024, height: 768 },
+        { width: 768, height: 1024 }
+    ];
+    for (const vp of viewports) {
         await page.setViewportSize(vp);
         await page.waitForTimeout(200);
         const overflow = await page.evaluate(() => {
             const hud = document.querySelector('.ll-hud');
-            const bar = document.querySelector('.ll-bar');
             return {
                 hudOverflow: hud ? hud.scrollWidth > hud.clientWidth + 2 : false,
-                barOverflow: bar ? bar.scrollWidth > bar.clientWidth + 2 : false
+                docOverflow: document.documentElement.scrollWidth > window.innerWidth + 2
             };
         });
-        console.log(`viewport ${vp.width}x${vp.height}: hudOverflow=${overflow.hudOverflow} barOverflow=${overflow.barOverflow}`);
-        if (overflow.hudOverflow || overflow.barOverflow)
-            problems.push(`HUD/bar horizontal overflow at ${vp.width}x${vp.height}: ${JSON.stringify(overflow)}`);
+        console.log(`viewport ${vp.width}x${vp.height}: hudOverflow=${overflow.hudOverflow} docOverflow=${overflow.docOverflow}`);
+        if (overflow.hudOverflow || overflow.docOverflow)
+            problems.push(`HUD/page horizontal overflow at ${vp.width}x${vp.height}: ${JSON.stringify(overflow)}`);
     }
 
     if (problems.length > 0) {
