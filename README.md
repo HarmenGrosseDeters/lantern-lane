@@ -2,6 +2,8 @@
 
 An original 2D top-down co-op ghost-hunting game for ages 10–12, built on top of a standalone pure-C# geometry and simulation core powered by [`geometry3Sharp`](https://github.com/HarmenGrosseDeters/geometry3Sharp).
 
+**[Play the Blazor WebAssembly demo in your browser](https://harmengrossedeters.github.io/lantern-lane/)** *(deployed from `main` via GitHub Pages)*
+
 ## Hosts
 
 Both clients share the exact same `LanternLane.Core` simulation (zero duplicated game logic):
