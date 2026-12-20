@@ -1,3 +1,4 @@
+@using LanternLane.Core.Simulation
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 
@@ -6,48 +7,124 @@
         <div class="ll-brand">
             <div class="ll-lantern-pip" aria-hidden="true"></div>
             <div>
-                <div class="ll-title">Lantern Lane <span class="ll-num">Manor</span></div>
+                <div class="ll-title">Lantern Lane <span class="ll-num">@(isDe ? "Villa" : "Manor")</span></div>
                 <div class="ll-sub">
                     <span class="ll-chip">EMF <strong id="hud-emf">0</strong></span>
-                    <span class="ll-chip">Temp <strong id="hud-temp">18°C</strong></span>
-                    <span class="ll-chip">Bat <strong id="hud-bat">100%</strong></span>
-                    <span class="ll-chip">Salt <strong id="hud-salt">3</strong></span>
-                    <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="Toggle CDT NavMesh overlay (Tab)">
+                    <span class="ll-chip">@(isDe ? "Temp" : "Temp") <strong id="hud-temp">18°C</strong></span>
+                    <span class="ll-chip">@(isDe ? "Akku" : "Bat") <strong id="hud-bat">100%</strong></span>
+                    <span class="ll-chip">@(isDe ? "Salz" : "Salt") <strong id="hud-salt">3</strong></span>
+                    <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="@T("Toggle CDT NavMesh overlay (Tab)", "CDT-NavMesh ein/aus (Tab)")">
                         Nav <strong id="hud-nav">v1</strong>
                     </button>
                 </div>
             </div>
         </div>
 
-        <div class="ll-toast" id="hud-toast">Explore all 8 rooms. Gather 3 clues to choose the matching trap!</div>
+        <div class="ll-toast" id="hud-toast">@T("Explore all 8 rooms. Gather 3 clues to choose the matching trap!", "Erkunde 8 Räume — finde 3 Beweise & wähle die richtige Falle!")</div>
 
         <div class="ll-hud-right">
             <div class="ll-scare-wrap">
-                <div class="ll-scare-label">SCARE <span id="hud-scare-pct">0%</span></div>
+                <div class="ll-scare-label">@T("SCARE", "SCHRECK") <span id="hud-scare-pct">0%</span></div>
                 <div class="ll-scare-track">
                     <div class="ll-scare-fill" id="hud-scare-fill" style="width:0%"></div>
                 </div>
             </div>
-            <button class="ll-icon-btn ll-note-btn" @onclick="OnToggleNotebook" title="Clue Notebook (N)">Notebook <span class="ll-badge" id="hud-clues">0/3</span></button>
-            <button class="ll-icon-btn" @onclick="OnToggleMute">@(muted ? "Muted" : "Sound")</button>
-            <button class="ll-icon-btn" @onclick="OnToggleHelp">Keys</button>
-            <button class="ll-icon-btn ll-accent" @onclick="OnRestart">New Run</button>
+            <button class="ll-icon-btn ll-note-btn" @onclick="OnToggleNotebook" title="@T("Clue Notebook (N)", "Notizbuch (N)")">
+                @T("Notebook", "Notizbuch") <span class="ll-badge" id="hud-clues">0/3</span>
+            </button>
+            <button class="ll-icon-btn @(showTouch ? "ll-btn-on" : "")" id="btn-touch" @onclick="OnToggleTouch" title="@T("Toggle iPad / Touch Controls", "Touch-Steuerung ein/aus")">Touch</button>
+            <button class="ll-icon-btn" id="btn-lang" @onclick="OnToggleLang" title="@T("Switch language (DE / EN)", "Sprache wechseln (DE / EN)")">@(isDe ? "DE" : "EN")</button>
+            <button class="ll-icon-btn" @onclick="OnToggleMute">@(muted ? T("Muted", "Stumm") : T("Sound", "Ton"))</button>
+            <button class="ll-icon-btn" @onclick="OnToggleHelp">@T("Keys", "Hilfe")</button>
+            <button class="ll-icon-btn ll-accent" @onclick="OnRestart">@T("New Run", "Neu")</button>
         </div>
     </header>
 
     <main class="ll-stage">
         <canvas id="game-canvas" width="1280" height="800" tabindex="0"></canvas>
 
+        @if (showTouch)
+        {
+            <div class="ll-touch-layer" id="touch-layer">
+                <div class="ll-touch-mode" aria-label="@T("Touch control mode", "Touch-Steuerungsmodus")">
+                    <button class="ll-mode-pill @(touchMode == "p0" ? "active" : "")" @onclick='() => SetTouchMode("p0")'>
+                        @(isDe ? "L · Leuchter" : "L · Lighter")
+                    </button>
+                    <button class="ll-mode-pill @(touchMode == "p1" ? "active" : "")" @onclick='() => SetTouchMode("p1")'>
+                        @(isDe ? "T · Tüftler" : "T · Tinkerer")
+                    </button>
+                    <button class="ll-mode-pill @(touchMode == "coop" ? "active" : "")" @onclick='() => SetTouchMode("coop")'>
+                        @(isDe ? "2S · iPad" : "2P · Split")
+                    </button>
+                </div>
+
+                @if (touchMode == "p0")
+                {
+                    <div class="ll-stick-wrap ll-pos-bl">
+                        <div class="ll-stick-tag ll-lighter">L</div>
+                        <div class="ll-stick-zone" id="stick-p0"><div class="ll-stick-knob ll-knob-l"></div></div>
+                    </div>
+                    <div class="ll-pad-group ll-pos-br">
+                        <button type="button" class="ll-tbtn ll-tbtn-l ll-tbtn-lg" data-ll-act="p0i">@T("Use", "Aktion")</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-uv" data-ll-act="p0uv">UV</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-l" data-ll-act="p0l">@T("Lamp", "Licht")</button>
+                        <button type="button" class="ll-tbtn" data-ll-act="sneak">@T("Sneak", "Schl.")</button>
+                        <button type="button" class="ll-tbtn" data-ll-hold="p0Run">@T("Run", "Renn")</button>
+                    </div>
+                }
+                else if (touchMode == "p1")
+                {
+                    <div class="ll-stick-wrap ll-pos-bl">
+                        <div class="ll-stick-tag ll-tinkerer">T</div>
+                        <div class="ll-stick-zone" id="stick-p1"><div class="ll-stick-knob ll-knob-t"></div></div>
+                    </div>
+                    <div class="ll-pad-group ll-pos-br">
+                        <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-lg" data-ll-act="p1i">@T("Trap", "Falle")</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-t" data-ll-act="p1salt">@T("Salt", "Salz")</button>
+                        <button type="button" class="ll-tbtn" data-ll-act="p1trap">@T("Cycle", "Wechs.")</button>
+                        <button type="button" class="ll-tbtn" data-ll-act="p1music">@T("Box", "Musik")</button>
+                        <button type="button" class="ll-tbtn" data-ll-hold="p1Run">@T("Run", "Renn")</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="ll-coop-side ll-pos-bl">
+                        <div class="ll-stick-wrap">
+                            <div class="ll-stick-tag ll-lighter">L</div>
+                            <div class="ll-stick-zone ll-stick-sm" id="stick-p0"><div class="ll-stick-knob ll-knob-l"></div></div>
+                        </div>
+                        <div class="ll-coop-btns">
+                            <button type="button" class="ll-tbtn ll-tbtn-l ll-tbtn-sm" data-ll-act="p0i">@T("Use", "Akt.")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-uv ll-tbtn-sm" data-ll-act="p0uv">UV</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-l ll-tbtn-sm" data-ll-act="p0l">@T("Lamp", "Licht")</button>
+                        </div>
+                    </div>
+                    <div class="ll-coop-side ll-coop-right ll-pos-br">
+                        <div class="ll-coop-btns">
+                            <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1i">@T("Trap", "Falle")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1salt">@T("Salt", "Salz")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-sm" data-ll-act="p1music">@T("Box", "Musik")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-sm" data-ll-act="p1trap">@T("Swap", "Wech.")</button>
+                        </div>
+                        <div class="ll-stick-wrap">
+                            <div class="ll-stick-tag ll-tinkerer">T</div>
+                            <div class="ll-stick-zone ll-stick-sm" id="stick-p1"><div class="ll-stick-knob ll-knob-t"></div></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
         @if (showNotebook)
         {
             <div class="ll-notebook-card">
                 <div class="ll-help-head">
-                    <span>Field Notebook — 6 Ghosts</span>
+                    <span>@T("Field Notebook — 6 Ghosts", "Notizbuch — 6 Geister")</span>
                     <button class="ll-close" @onclick="OnToggleNotebook">×</button>
                 </div>
 
                 <div class="ll-nb-section">
-                    <div class="ll-nb-label">Clues (tick to narrow down)</div>
+                    <div class="ll-nb-label">@T("Clues (tick to narrow down)", "Beweise (abhaken zum Eingrenzen)")</div>
                     <div class="ll-clue-row" id="nb-clues">
                         @foreach (var clue in clueDefs)
                         {
@@ -57,21 +134,21 @@
                 </div>
 
                 <div class="ll-nb-section">
-                    <div class="ll-nb-label">Matching Ghost Candidates</div>
+                    <div class="ll-nb-label">@T("Matching Ghost Candidates", "Passende Geister-Kandidaten")</div>
                     <div class="ll-ghost-grid" id="nb-ghosts">
                         @foreach (var g in ghostDefs)
                         {
                             <div class="ll-ghost-card" data-ghost="@g.Id">
                                 <div class="ll-ghost-name">@g.Name</div>
                                 <div class="ll-ghost-desc">@g.Personality</div>
-                                <div class="ll-ghost-trap">Trap: @g.TrapName</div>
+                                <div class="ll-ghost-trap">@T("Trap:", "Falle:") @g.TrapName</div>
                             </div>
                         }
                     </div>
                 </div>
 
                 <div class="ll-nb-section">
-                    <div class="ll-nb-label">Active Trap (Tinkerer · [G] to cycle)</div>
+                    <div class="ll-nb-label">@T("Active Trap (Tinkerer · [G] to cycle)", "Aktive Falle (Tüftler · [G] wechseln)")</div>
                     <div class="ll-clue-row" id="nb-traps">
                         @foreach (var t in trapDefs)
                         {
@@ -86,41 +163,44 @@
         {
             <div class="ll-help-card">
                 <div class="ll-help-head">
-                    <span>Co-op Controls (1–2 Players)</span>
+                    <span>@T("Co-op Controls (1–2 Players)", "Koop-Steuerung (1–2 Spieler)")</span>
                     <button class="ll-close" @onclick="OnToggleHelp">×</button>
                 </div>
                 <div class="ll-help-grid">
                     <div>
-                        <strong class="ll-lighter">Lighter (P1)</strong>
-                        <p>Move: <code>WASD</code> / Pad 0 Left</p>
-                        <p>Sneak / Run: <code>C</code> / <code>Left Shift</code></p>
-                        <p>Aim: Mouse / Pad 0 Right</p>
-                        <p>Interact: <code>E</code> / Pad 0 <code>A</code></p>
-                        <p>Lamp / UV: <code>F</code> / <code>Q</code> (Pad <code>B</code>/<code>X</code>)</p>
+                        <strong class="ll-lighter">@T("Lighter (P1)", "Leuchter (S1)")</strong>
+                        <p>@T("Move:", "Bewegen:") <code>WASD</code> / @T("Pad 0 Left", "Pad 0 Links")</p>
+                        <p>@T("Sneak / Run:", "Schleichen / Rennen:") <code>C</code> / <code>Left Shift</code></p>
+                        <p>@T("Aim:", "Zielen:") @T("Mouse / Touch / Pad 0 Right", "Maus / Touch / Pad 0 Rechts")</p>
+                        <p>@T("Interact:", "Aktion:") <code>E</code> / Pad 0 <code>A</code></p>
+                        <p>@T("Lamp / UV:", "Licht / UV:") <code>F</code> / <code>Q</code> (Pad <code>B</code>/<code>X</code>)</p>
                     </div>
                     <div>
-                        <strong class="ll-tinkerer">Tinkerer (P2)</strong>
-                        <p>Move: <code>Arrows</code> / Pad 1 Left</p>
-                        <p>Run: <code>Space</code></p>
-                        <p>Trap / Interact: <code>Enter</code> / Pad 1 <code>A</code></p>
-                        <p>Salt / Cycle Trap: <code>V</code> / <code>G</code></p>
-                        <p>Music Box: <code>M</code> / Pad 1 <code>RB</code></p>
+                        <strong class="ll-tinkerer">@T("Tinkerer (P2)", "Tüftler (S2)")</strong>
+                        <p>@T("Move:", "Bewegen:") <code>@(isDe ? "Pfeile" : "Arrows")</code> / @T("Pad 1 Left", "Pad 1 Links")</p>
+                        <p>@T("Run:", "Rennen:") <code>Space</code></p>
+                        <p>@T("Trap / Interact:", "Falle / Aktion:") <code>Enter</code> / Pad 1 <code>A</code></p>
+                        <p>@T("Salt / Cycle Trap:", "Salz / Falle wechseln:") <code>V</code> / <code>G</code></p>
+                        <p>@T("Music Box:", "Spieluhr:") <code>M</code> / Pad 1 <code>RB</code></p>
                     </div>
                 </div>
-                <p class="ll-help-foot"><code>N</code> Notebook · <code>Tab</code> NavMesh · <code>R</code> New shuffled run</p>
+                <p class="ll-help-foot">
+                    <code>N</code> @T("Notebook", "Notizbuch") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
+                    @T("iPad: tap Touch for sticks & 2P Split!", "iPad: Tippe auf Touch für Sticks & 2S-Split!")
+                </p>
             </div>
         }
     </main>
 
     <footer class="ll-bar">
-        <span class="ll-bar-label">Scenes:</span>
-        <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>Free Play</button>
-        <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>UV &amp; Mirrors</button>
-        <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>EMF &amp; Cold</button>
-        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>Push &amp; Secret</button>
-        <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>Music Box</button>
-        <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>Caught!</button>
-        <span class="ll-pads" id="hud-pads">No gamepads · Keyboard + Mouse ready</span>
+        <span class="ll-bar-label">@T("Scenes:", "Szenen:")</span>
+        <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
+        <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
+        <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
+        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
+        <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
+        <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
+        <span class="ll-pads" id="hud-pads">@T("No gamepads · Keyboard + Mouse ready", "Keine Gamepads · Tastatur + Maus bereit")</span>
     </footer>
 </div>
 
@@ -128,44 +208,100 @@
     private sealed record DefItem(string Id, string Name);
     private sealed record GhostDefItem(string Id, string Name, string Personality, string TrapName);
 
-    private GameBridge bridge = new();
+    private readonly GameBridge bridge = new();
     private DotNetObjectReference<GameBridge>? bridgeRef;
     private bool showHelp;
     private bool showNotebook;
+    private bool showTouch;
+    private string touchMode = "p0";
+    private bool touchNeedsRebind;
     private bool muted;
+    private bool isDe = true;
     private string activeScene = "free";
 
-    private readonly List<DefItem> clueDefs = new()
-    {
-        new("UvRunes", "UV Runes"),
-        new("FreezingBreath", "Freezing Breath"),
-        new("EmfSpike", "EMF Level 5"),
-        new("FlourTrail", "Flour / Salt"),
-        new("AcousticEcho", "Acoustic Echo")
-    };
+    private List<DefItem> clueDefs = new();
+    private List<DefItem> trapDefs = new();
+    private List<GhostDefItem> ghostDefs = new();
 
-    private readonly List<DefItem> trapDefs = new()
-    {
-        new("BellNet", "Bell-Net Trap"),
-        new("PrismLight", "Prism Light Trap"),
-        new("ChimeJar", "Chime Jar")
-    };
+    private string T(string en, string de) => isDe ? de : en;
 
-    private readonly List<GhostDefItem> ghostDefs = new()
+    protected override void OnInitialized()
     {
-        new("dustwick", "Dustwick", "Paper-lantern drifter", "Bell-Net Trap"),
-        new("hushmire", "Hushmire", "Light-shy shadow spirit", "Prism Light Trap"),
-        new("clatterkin", "Clatterkin", "Noisy mischief spirit", "Bell-Net Trap"),
-        new("frostbell", "Frostbell", "Chilly attic chime ghost", "Chime Jar"),
-        new("inkwell", "Inkwell", "Bookish library shade", "Prism Light Trap"),
-        new("emberwisp", "Emberwisp", "Restless lantern spark", "Chime Jar")
-    };
+        RefreshCatalogDefs();
+    }
+
+    private void RefreshCatalogDefs()
+    {
+        GameLanguage lang = isDe ? GameLanguage.De : GameLanguage.En;
+        clueDefs = GhostCatalog.AllClues
+            .Select(c => new DefItem(c.ToString(), GhostCatalog.ClueDisplayName(c, lang)))
+            .ToList();
+        trapDefs = GhostCatalog.AllTraps
+            .Select(t => new DefItem(t.ToString(), GhostCatalog.TrapDisplayName(t, lang)))
+            .ToList();
+        ghostDefs = GhostCatalog.All
+            .Select(g => new GhostDefItem(
+                g.Id,
+                GhostCatalog.GhostDisplayName(g, lang),
+                GhostCatalog.GhostPersonality(g, lang),
+                GhostCatalog.TrapDisplayName(g.MatchingTrap, lang)))
+            .ToList();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
-        bridgeRef = DotNetObjectReference.Create(bridge);
-        await JS.InvokeVoidAsync("LanternLaneApp.start", bridgeRef, "game-canvas");
+        if (firstRender)
+        {
+            string initLang = await JS.InvokeAsync<string>("LanternTouch.getInitialLang");
+            isDe = initLang != "en";
+            bridge.SetLanguage(isDe ? "de" : "en");
+            RefreshCatalogDefs();
+
+            showTouch = await JS.InvokeAsync<bool>("LanternTouch.isTouchPreferred");
+            touchNeedsRebind = showTouch;
+
+            bridgeRef = DotNetObjectReference.Create(bridge);
+            await JS.InvokeVoidAsync("LanternLaneApp.start", bridgeRef, "game-canvas", isDe ? "de" : "en");
+            StateHasChanged();
+            return;
+        }
+
+        if (touchNeedsRebind)
+        {
+            touchNeedsRebind = false;
+            if (showTouch)
+            {
+                await JS.InvokeVoidAsync("LanternTouch.bindLayer", "touch-layer");
+                if (touchMode == "p0" || touchMode == "coop")
+                    await JS.InvokeVoidAsync("LanternTouch.attachStick", "stick-p0", 0);
+                if (touchMode == "p1" || touchMode == "coop")
+                    await JS.InvokeVoidAsync("LanternTouch.attachStick", "stick-p1", 1);
+            }
+            else
+            {
+                await JS.InvokeVoidAsync("LanternTouch.unbindLayer");
+                await JS.InvokeVoidAsync("LanternTouch.detachAllSticks");
+            }
+        }
+    }
+
+    private async Task OnToggleLang()
+    {
+        isDe = !isDe;
+        RefreshCatalogDefs();
+        await JS.InvokeVoidAsync("LanternLaneApp.setLang", isDe ? "de" : "en");
+    }
+
+    private void OnToggleTouch()
+    {
+        showTouch = !showTouch;
+        touchNeedsRebind = true;
+    }
+
+    private void SetTouchMode(string mode)
+    {
+        touchMode = mode;
+        touchNeedsRebind = true;
     }
 
     private async Task OnRestart() { activeScene = "free"; await JS.InvokeVoidAsync("LanternLaneApp.reset"); }
@@ -179,7 +315,12 @@
 
     public async ValueTask DisposeAsync()
     {
-        try { await JS.InvokeVoidAsync("LanternLaneApp.stop"); } catch { }
+        try
+        {
+            await JS.InvokeVoidAsync("LanternTouch.unbindLayer");
+            await JS.InvokeVoidAsync("LanternLaneApp.stop");
+        }
+        catch { }
         bridgeRef?.Dispose();
     }
 }

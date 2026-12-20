@@ -377,7 +377,8 @@ window.LanternRenderer = (() => {
         for (let ty = ry + 6; ty < ry + rh - 6; ty += 9) { ctx.fillRect(rx - 5, ty, 5, 3); ctx.fillRect(rx + rw, ty, 5, 3); }
         ctx.fillStyle = "#662f42"; roundRectPath(ctx, rx, ry, rw, rh, 4); ctx.fill();
         ctx.strokeStyle = "#d4af6e"; ctx.lineWidth = 2; roundRectPath(ctx, rx + 5, ry + 5, rw - 10, rh - 10, 3); ctx.stroke();
-        ctx.font = "bold 10px Georgia, serif"; ctx.fillStyle = "rgba(252,232,186,0.85)"; ctx.fillText("SAFE HALLWAY", rx + 14, ry + 20);
+        ctx.font = "bold 10px Georgia, serif"; ctx.fillStyle = "rgba(252,232,186,0.85)";
+        ctx.fillText(frame.lang === "de" ? "SICHERER FLUR" : "SAFE HALLWAY", rx + 14, ry + 20);
 
         if (staticData.chargingStation) {
             const [cx, cy] = toPx(staticData.chargingStation[0], staticData.chargingStation[1]);
@@ -386,7 +387,7 @@ window.LanternRenderer = (() => {
             ctx.beginPath(); ctx.arc(cx, cy, 0.58 * scale, 0, Math.PI * 2); ctx.stroke();
             ctx.fillStyle = "rgba(16,185,129,0.22)"; ctx.beginPath(); ctx.arc(cx, cy, 0.45 * scale, 0, Math.PI * 2); ctx.fill();
             ctx.font = "bold 9px system-ui, sans-serif"; ctx.fillStyle = "#a7f3d0"; ctx.textAlign = "center";
-            ctx.fillText("CHARGER", cx, cy + 3); ctx.textAlign = "left";
+            ctx.fillText(frame.lang === "de" ? "LADEN" : "CHARGER", cx, cy + 3); ctx.textAlign = "left";
         }
 
         // 4. Flour patches + footprints
@@ -419,12 +420,16 @@ window.LanternRenderer = (() => {
         }
 
         // 6. Hiding spots
+        const wallLeftPx = toPx(0.52, 0)[0];
+        const wallRightPx = toPx(staticData.width - 0.52, 0)[0];
         for (const h of staticData.hidingSpots) {
             const [x, y, w, hh] = rectPx(h.bounds);
             ctx.fillStyle = "#1f474d"; roundRectPath(ctx, x, y, w, hh, 4); ctx.fill();
             ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#6ee7d7"; ctx.lineWidth = 2; roundRectPath(ctx, x, y, w, hh, 4); ctx.stroke(); ctx.restore();
             ctx.font = "bold 9.5px system-ui, sans-serif"; ctx.fillStyle = "#d4faf4"; ctx.textAlign = "center";
-            ctx.fillText(h.label, x + w * 0.5, y + hh - 5); ctx.textAlign = "left";
+            const halfLabel = ctx.measureText(h.label).width * 0.5;
+            const lx = Math.max(wallLeftPx + halfLabel, Math.min(wallRightPx - halfLabel, x + w * 0.5));
+            ctx.fillText(h.label, lx, y + hh - 5); ctx.textAlign = "left";
         }
 
         // 7. Noise polygons (running/sneaking/Music Box!)
@@ -476,7 +481,9 @@ window.LanternRenderer = (() => {
             ctx.fillStyle = frame.puzzles.fuseRepaired ? "#10b981" : "#f59e0b";
             ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
             ctx.font = "bold 9px system-ui, sans-serif"; ctx.fillStyle = "#fef9ec"; ctx.textAlign = "center";
-            ctx.fillText(frame.puzzles.fuseRepaired ? "ON" : "FUSE", fx, fy + 3); ctx.textAlign = "left";
+            ctx.fillText(frame.puzzles.fuseRepaired
+                ? (frame.lang === "de" ? "AN" : "ON")
+                : (frame.lang === "de" ? "SICH." : "FUSE"), fx, fy + 3); ctx.textAlign = "left";
         }
         if (staticData.paintingPosition) {
             const [px, py] = toPx(staticData.paintingPosition[0], staticData.paintingPosition[1]);
@@ -632,10 +639,15 @@ window.LanternRenderer = (() => {
             const cx = vw * 0.5, cy = vh * 0.5;
             ctx.fillStyle = "rgba(16,26,36,0.94)"; ctx.strokeStyle = "#6ee7b7"; ctx.lineWidth = 3;
             roundRectPath(ctx, cx - 235, cy - 58, 470, 116, 14); ctx.fill(); ctx.stroke();
+            const isDe = frame.lang === "de";
             ctx.font = "bold 28px Georgia, serif"; ctx.fillStyle = "#a7f3d0"; ctx.textAlign = "center";
-            ctx.fillText(`${frame.ghost.name} Caught!`, cx, cy - 8);
+            ctx.fillText(isDe ? `${frame.ghost.name} gefangen!` : `${frame.ghost.name} Caught!`, cx, cy - 8);
             ctx.font = "13.5px system-ui, sans-serif"; ctx.fillStyle = "#dbeafe";
-            ctx.fillText(`Caught with ${frame.trap.name}. Press New Run / R to play again.`, cx, cy + 26);
+            ctx.fillText(
+                isDe
+                    ? `Gefangen mit: ${frame.trap.name}. Tippe auf Neu / R.`
+                    : `Caught with ${frame.trap.name}. Press New Run / R to play again.`,
+                cx, cy + 26);
             ctx.textAlign = "left";
         }
 
