@@ -19,12 +19,27 @@ public sealed class GameBridge
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
-    private readonly GameSimulation sim = new(VillaLayout.CreateFullVilla(), seed: 2026, shuffleGhost: true);
+    private readonly GameSimulation sim;
     private double accumulator;
     private int lastSentNavVersion = -1;
     private int lastSentEventCount;
     private int runCounter = 1;
     private bool showNavDebug;
+
+    public GameBridge()
+    {
+        sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 2026, shuffleGhost: true);
+        sim.SetLanguage(GameLanguage.De);
+    }
+
+    [JSInvokable]
+    public string SetLanguage(string code)
+    {
+        GameLanguage lang = GameText.Parse(code);
+        sim.SetLanguage(lang);
+        lastSentNavVersion = -1; // resend staticData with translated room/door/hiding labels
+        return GameText.Code(lang);
+    }
 
     [JSInvokable]
     public void ResetGame()
@@ -61,18 +76,20 @@ public sealed class GameBridge
     [JSInvokable]
     public string GetCatalogJson()
     {
+        GameLanguage lang = sim.Language;
         var data = new
         {
-            clues = GhostCatalog.AllClues.Select(c => new { id = c.ToString(), name = GhostCatalog.ClueDisplayName(c) }),
-            traps = GhostCatalog.AllTraps.Select(t => new { id = t.ToString(), name = GhostCatalog.TrapDisplayName(t) }),
+            lang = GameText.Code(lang),
+            clues = GhostCatalog.AllClues.Select(c => new { id = c.ToString(), name = GhostCatalog.ClueDisplayName(c, lang) }),
+            traps = GhostCatalog.AllTraps.Select(t => new { id = t.ToString(), name = GhostCatalog.TrapDisplayName(t, lang) }),
             ghosts = GhostCatalog.All.Select(g => new
             {
                 id = g.Id,
-                name = g.Name,
-                personality = g.Personality,
+                name = GhostCatalog.GhostDisplayName(g, lang),
+                personality = GhostCatalog.GhostPersonality(g, lang),
                 clues = g.Clues.Select(c => c.ToString()),
                 trap = g.MatchingTrap.ToString(),
-                trapName = GhostCatalog.TrapDisplayName(g.MatchingTrap)
+                trapName = GhostCatalog.TrapDisplayName(g.MatchingTrap, lang)
             })
         };
         return JsonSerializer.Serialize(data, JsonOpts);
@@ -204,6 +221,7 @@ public sealed class GameBridge
 
         var frame = new
         {
+            lang = GameText.Code(sim.Language),
             staticData,
             showNavDebug,
             time = s.ElapsedTime,
@@ -261,7 +279,7 @@ public sealed class GameBridge
                 @checked = s.Notebook.CheckedClues.Select(c => c.ToString()),
                 candidates = s.Notebook.CandidateGhostIds,
                 selectedTrap = s.Notebook.SelectedTrap.ToString(),
-                selectedTrapName = GhostCatalog.TrapDisplayName(s.Notebook.SelectedTrap)
+                selectedTrapName = GhostCatalog.TrapDisplayName(s.Notebook.SelectedTrap, sim.Language)
             },
             players = s.Players.Select(p => new
             {

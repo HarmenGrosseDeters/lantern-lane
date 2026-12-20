@@ -107,23 +107,14 @@ public static class GhostCatalog
     public static GhostArchetype ById(string id) =>
         All.FirstOrDefault(g => string.Equals(g.Id, id, StringComparison.OrdinalIgnoreCase)) ?? All[0];
 
-    public static string TrapDisplayName(TrapKind kind) => kind switch
-    {
-        TrapKind.BellNet => "Bell-Net Trap",
-        TrapKind.PrismLight => "Prism Light Trap",
-        TrapKind.ChimeJar => "Chime Jar",
-        _ => kind.ToString()
-    };
+    public static string TrapDisplayName(TrapKind kind) => GameText.TrapName(kind, GameLanguage.En);
+    public static string TrapDisplayName(TrapKind kind, GameLanguage lang) => GameText.TrapName(kind, lang);
 
-    public static string ClueDisplayName(ClueType clue) => clue switch
-    {
-        ClueType.UvRunes => "UV Runes",
-        ClueType.FreezingBreath => "Freezing Breath",
-        ClueType.EmfSpike => "EMF Level 5",
-        ClueType.FlourTrail => "Flour / Salt Trail",
-        ClueType.AcousticEcho => "Acoustic Echo",
-        _ => clue.ToString()
-    };
+    public static string ClueDisplayName(ClueType clue) => GameText.ClueName(clue, GameLanguage.En);
+    public static string ClueDisplayName(ClueType clue, GameLanguage lang) => GameText.ClueName(clue, lang);
+
+    public static string GhostDisplayName(GhostArchetype ghost, GameLanguage lang) => GameText.GhostName(ghost, lang);
+    public static string GhostPersonality(GhostArchetype ghost, GameLanguage lang) => GameText.GhostPersonality(ghost, lang);
 
     /// <summary>
     /// Filters the 6 ghost types to those containing EVERY checked clue.
