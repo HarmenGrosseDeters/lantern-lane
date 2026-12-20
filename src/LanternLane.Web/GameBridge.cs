@@ -85,6 +85,12 @@ public sealed class GameBridge
     }
 
     [JSInvokable]
+    public void SetBuddyFollow(bool enabled, int leaderId)
+    {
+        sim.SetBuddyFollow(enabled, leaderId);
+    }
+
+    [JSInvokable]
     public void LoadScenario(string name)
     {
         accumulator = 0;
@@ -238,6 +244,8 @@ public sealed class GameBridge
             navMeshVersion = s.NavMeshVersion,
             navMeshTriangleCount = s.NavMeshTriangleCount,
             barredDoorIds = s.BarredDoorIds,
+            frozenDoorIds = s.FrozenDoorIds ?? (IReadOnlySet<string>)new HashSet<string>(),
+            buddyFollow = sim.BuddyFollowEnabled,
             paintingTiltDeg = s.PaintingTiltDeg,
             eventMessage = s.RecentEvents.Count > 0 ? s.RecentEvents[^1].Message : "",
             eventKind = newEventKind,

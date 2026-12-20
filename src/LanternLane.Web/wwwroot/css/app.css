@@ -181,6 +181,7 @@ html, body {
 }
 .ll-coop-side { display: flex; align-items: flex-end; gap: 10px; }
 .ll-coop-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ll-coop-right .ll-coop-btns { grid-template-columns: repeat(3, auto); }
 
 .ll-tbtn {
     min-width: 58px; min-height: 50px; padding: 6px 10px; border-radius: 14px;
@@ -320,4 +321,43 @@ html, body {
     .ll-icon-btn { min-height: 36px; }
     .ll-pill { min-height: 34px; }
     .ll-clue-chip { min-height: 36px; }
+}
+
+/* Tier 2: Co-op HUD pips, Welcome onboarding card, Buddy pill, landscape touch clearance */
+.ll-hud-dots { display: inline-flex; gap: 3px; margin-left: 4px; vertical-align: middle; }
+.ll-dot-l, .ll-dot-t { display: inline-block; width: 6px; height: 6px; border-radius: 50%; }
+.ll-dot-l { background: #fde047; box-shadow: 0 0 5px #fbbf24; }
+.ll-dot-t { background: #5eead4; box-shadow: 0 0 5px #2dd4bf; }
+
+.ll-buddy-pill.active { background: rgba(94,234,212,0.22); border-color: #5eead4; color: #ccfbf1; }
+.ll-bar-toggle { border-color: rgba(252,216,125,0.45); color: var(--cream); font-weight: 600; }
+
+@media (min-width: 821px) {
+    .ll-stage.touch-active { padding-bottom: 108px; }
+    .ll-stage.touch-active .ll-touch-mode-wrap { bottom: 8px; }
+}
+
+.ll-welcome-overlay {
+    position: absolute; inset: 0; z-index: 18;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: rgba(8, 11, 22, 0.56); backdrop-filter: blur(4px);
+}
+.ll-welcome-card {
+    width: min(520px, 100%); padding: 22px 24px; border-radius: 18px; text-align: center;
+    background: linear-gradient(180deg, rgba(20,25,44,0.97) 0%, rgba(13,17,30,0.98) 100%);
+    border: 1.5px solid rgba(252,216,125,0.68);
+    box-shadow: 0 24px 64px rgba(0,0,0,0.72), 0 0 28px rgba(252,216,125,0.14);
+}
+.ll-welcome-kicker { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; color: var(--gold-dim); }
+.ll-welcome-title { font-family: Georgia, serif; font-size: 24px; color: var(--gold); margin: 6px 0 14px; }
+.ll-welcome-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.ll-wstep { padding: 10px 8px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.22); }
+.ll-wstep strong { display: block; font-size: 12.5px; color: var(--cream); margin-bottom: 3px; }
+.ll-wstep span { display: block; font-size: 10.5px; color: var(--slate); line-height: 1.3; }
+.ll-welcome-roles { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; font-size: 11.5px; margin-bottom: 16px; }
+.ll-welcome-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; align-items: center; }
+.ll-welcome-go { padding: 9px 22px; font-size: 13.5px; }
+
+@media (max-width: 600px) {
+    .ll-welcome-steps { grid-template-columns: 1fr; }
 }

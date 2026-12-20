@@ -143,10 +143,34 @@ window.LanternLaneApp = (() => {
         set("hud-emf", String(maxEmf));
         const emfChip = document.getElementById("hud-emf")?.parentElement;
         if (emfChip) emfChip.classList.toggle("emf-hot", maxEmf >= 5);
+        const emfDots = document.getElementById("hud-emf-dots");
+        if (emfDots) {
+            emfDots.innerHTML =
+                (p0.emf >= 4 ? '<i class="ll-dot-l" title="L"></i>' : '') +
+                (p1.emf >= 4 ? '<i class="ll-dot-t" title="T"></i>' : '');
+        }
 
         set("hud-temp", `${minTemp.toFixed(1)}°C`);
         const tempChip = document.getElementById("hud-temp")?.parentElement;
         if (tempChip) tempChip.classList.toggle("cold-zone", minTemp <= 2.5);
+        const tempDots = document.getElementById("hud-temp-dots");
+        if (tempDots) {
+            tempDots.innerHTML =
+                (p0.tempC <= 3.0 ? '<i class="ll-dot-l" title="L"></i>' : '') +
+                (p1.tempC <= 3.0 ? '<i class="ll-dot-t" title="T"></i>' : '');
+        }
+
+        const p1ActBtn = document.getElementById("btn-p1-act");
+        if (p1ActBtn) {
+            const isDe = frame.lang === "de";
+            const pr = p1.prompt || "";
+            const isPickup = /aufheben|pick up/i.test(pr);
+            p1ActBtn.textContent = isPickup
+                ? (isDe ? "Aufheb." : "Pick")
+                : pr
+                    ? (isDe ? "Aktion" : "Use")
+                    : (isDe ? "Falle" : "Trap");
+        }
 
         set("hud-bat", `${minBat}%`);
         set("hud-salt", String(frame.saltCharges));
@@ -296,6 +320,13 @@ window.LanternLaneApp = (() => {
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),
         toggleClue: (c) => dotNetRef && dotNetRef.invokeMethodAsync("ToggleClue", c),
         selectTrap: (t) => dotNetRef && dotNetRef.invokeMethodAsync("SelectTrap", t),
+        setBuddyFollow: (en, leader) => dotNetRef && dotNetRef.invokeMethodAsync("SetBuddyFollow", !!en, leader ? 1 : 0),
+        isWelcomeSeen: () => {
+            try { return localStorage.getItem("ll_welcomed") === "1"; } catch { return true; }
+        },
+        markWelcomeSeen: () => {
+            try { localStorage.setItem("ll_welcomed", "1"); } catch { }
+        },
         loadScenario: (name) => {
             mouseWorld = null;
             if (dotNetRef) dotNetRef.invokeMethodAsync("LoadScenario", name);
