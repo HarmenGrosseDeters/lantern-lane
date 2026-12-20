@@ -69,6 +69,13 @@ try {
     await page.waitForSelector('#game-canvas', { timeout: 60000 });
     await page.waitForTimeout(800);
 
+    // 0. Dismiss first-run Welcome onboarding modal.
+    const welcomeBtn = page.getByRole('button', { name: /Los geht's!/i });
+    if (await welcomeBtn.isVisible()) {
+        await welcomeBtn.click();
+        await page.waitForTimeout(250);
+    }
+
     // 1. Exercise real keyboard inputs on Free Play.
     await page.click('#game-canvas');
     await page.keyboard.down('KeyW');
@@ -214,6 +221,9 @@ try {
     const stickCount = await page.locator('.ll-stick-zone').count();
     if (stickCount !== 2)
         problems.push(`expected 2 virtual joysticks in 2S split mode, got ${stickCount}`);
+    const p1LightVisible = await page.locator('[data-ll-act="p1l"]').isVisible();
+    if (!p1LightVisible)
+        problems.push('Tinkerer flashlight button [data-ll-act="p1l"] missing in 2S · iPad mode');
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForTimeout(250);
     await page.screenshot({ path: join(shotDir, 'ipad_landscape_coop_de.png') });

@@ -119,8 +119,26 @@ public sealed class GameSimulation
     public long EventSequence => eventSequence;
     public TrapState CurrentTrapState => trapState;
 
+    private readonly Dictionary<string, double> frozenDoorTimers = new(StringComparer.Ordinal);
+    private double freezeCooldown = 5.0;
+    public IReadOnlySet<string> FrozenDoorIds => new HashSet<string>(frozenDoorTimers.Keys, StringComparer.Ordinal);
+
+    private bool buddyFollowEnabled;
+    private int buddyFollowLeaderId;
+    public bool BuddyFollowEnabled => buddyFollowEnabled;
+    public int BuddyFollowLeaderId => buddyFollowLeaderId;
+
+    private const double GhostSightHalfAngleRad = 82.5 * Math.PI / 180.0; // 165° forward cone
+    private const double GhostProximitySightRadius = 1.8;
+
     private GameLanguage language = GameLanguage.En;
     public GameLanguage Language => language;
+
+    public void SetBuddyFollow(bool enabled, int leaderId = 0)
+    {
+        buddyFollowEnabled = enabled;
+        buddyFollowLeaderId = leaderId == 1 ? 1 : 0;
+    }
 
     public GameSimulation(FloorPlan? floorPlan = null, int seed = 1401, bool shuffleGhost = false, string? forcedGhostId = null)
     {
@@ -162,6 +180,8 @@ public sealed class GameSimulation
         var rng = new Random(seed);
 
         barredDoorIds.Clear();
+        frozenDoorTimers.Clear();
+        freezeCooldown = 5.0;
         extraObstacles.Clear();
         recentEvents.Clear();
         saltLines.Clear();
@@ -448,9 +468,16 @@ public sealed class GameSimulation
         if (paintingStraightened) return;
         paintingStraightened = true;
         paintingTiltDeg = 0.0;
-        DiscoverClue(ghostArchetype.Clues[0], T(
-            "Behind the straight painting: a clue!",
-            "Hinter dem geraden Gemälde: ein Beweis!"));
+        saltCharges++;
+        for (int i = 0; i < players.Length; i++)
+            players[i].Battery = Math.Min(1.0, players[i].Battery + 0.35);
+
+        ClueType ruledOut = GhostCatalog.AllClues.First(c => !ghostArchetype.HasClue(c));
+        string clueName = GhostCatalog.ClueDisplayName(ruledOut, language);
+        PushEvent("puzzle", T(
+            $"Diary note + supplies! (+1 Salt, +35% Bat). NOT: {clueName}.",
+            $"Tagebuch + Vorrat! (+1 Salz, +35% Akku). KEIN: {clueName}."),
+            floor.CrookedPainting?.Position ?? players[0].Position);
     }
 
     public void PlaceTrap(Vector2d pos)
@@ -507,6 +534,14 @@ public sealed class GameSimulation
             return;
         }
 
+        if (buddyFollowEnabled)
+        {
+            if (buddyFollowLeaderId == 0)
+                p1Input = ApplyBuddyFollow(players[1], players[0], p1Input);
+            else
+                p0Input = ApplyBuddyFollow(players[0], players[1], p0Input);
+        }
+
         UpdatePlayer(players[0], p0Input, dt);
         UpdatePlayer(players[1], p1Input, dt);
 
@@ -518,6 +553,7 @@ public sealed class GameSimulation
             musicBoxNoise = NoiseField.BuildNoisePolygon(musicBoxPos, NoiseField.MusicBoxRadius, wallOnlyOccluders);
 
         UpdateGhost(dt);
+        UpdateFrozenDoors(dt);
         RecomputeVisibilityAndLight();
 
         // Update DenseGrid2f wall-damped trail field (EMF + cold zones!).
@@ -611,6 +647,7 @@ public sealed class GameSimulation
 
         // Check ghost visibility against both players (excluding safe zone & hiding spots).
         bool anySeen = false;
+        double flickerRange = ghostArchetype.Id == "emberwisp" ? 5.2 : 3.6;
         for (int i = 0; i < players.Length; i++)
         {
             PlayerState p = players[i];
@@ -619,9 +656,9 @@ public sealed class GameSimulation
             p.SeenByGhost = seen;
             anySeen |= seen;
 
-            // Flashlights flicker when the ghost is close or chasing!
+            // Flashlights flicker when the ghost is close or chasing (Emberwisp flickers from farther away!).
             double dist = p.Position.Distance(ghostPos);
-            p.IsFlickering = p.FlashlightOn && !p.IsHidden && (seen || dist < 3.6);
+            p.IsFlickering = p.FlashlightOn && !p.IsHidden && (seen || dist < flickerRange);
         }
 
         // Determine ghost AI state (spotted vs flee light vs investigate noise vs salt slow).
@@ -956,6 +993,13 @@ public sealed class GameSimulation
             .FirstOrDefault();
         if (nearestDoor != null)
         {
+            if (frozenDoorTimers.ContainsKey(nearestDoor.Id))
+            {
+                PushEvent("frost", T(
+                    "This door is frozen shut! Shine a warm flashlight to melt it.",
+                    "Diese Tür ist zugefroren! Leuchte sie mit warmem Licht auf."), nearestDoor.InteractPoint);
+                return;
+            }
             if (nearestDoor.RequiresUvUnlock && !uvLockRevealed && barredDoorIds.Contains(nearestDoor.Id))
             {
                 PushEvent("uv", T(
@@ -1148,6 +1192,100 @@ public sealed class GameSimulation
             RecomputeVisibilityAndLight();
     }
 
+    private PlayerInput ApplyBuddyFollow(PlayerState follower, PlayerState leader, PlayerInput input)
+    {
+        if (input.Move.LengthSquared > 1e-4 || follower.IsHidden || leader.IsHidden)
+            return input;
+        if (follower.Position.Distance(leader.Position) <= 2.1)
+            return input;
+
+        List<Vector2d>? path = navMesh.FindPath(follower.Position, leader.Position, requireExactLocate: false);
+        if (path == null || path.Count == 0)
+            return input;
+
+        Vector2d target = path.Count > 1 && path[0].Distance(follower.Position) < 0.35 ? path[1] : path[0];
+        Vector2d dir = GeometryHelpers.NormalizeOrFallback(target - follower.Position, Vector2d.Zero);
+        if (dir.LengthSquared < 1e-6)
+            return input;
+
+        Vector2d aim = input.Aim.LengthSquared > 1e-4 ? input.Aim : dir;
+        return input with { Move = dir * 0.92, Aim = aim };
+    }
+
+    private void UpdateFrozenDoors(double dt)
+    {
+        bool changed = false;
+        if (frozenDoorTimers.Count > 0)
+        {
+            foreach (string id in frozenDoorTimers.Keys.ToList())
+            {
+                Vector2d center = GetDoorCenter(id);
+                bool warmed = false;
+                for (int i = 0; i < players.Length; i++)
+                {
+                    PlayerState p = players[i];
+                    if (p.FlashlightOn && !p.IsHidden && p.LampMode == LampMode.Flashlight &&
+                        (LightConeBuilder.IsPointLit(p.LightCone, center) ||
+                         LightConeBuilder.IsPointLit(p.ReflectedCones, center) ||
+                         p.Position.Distance(center) <= 2.2))
+                    {
+                        warmed = true;
+                        break;
+                    }
+                }
+                double next = frozenDoorTimers[id] - dt * (warmed ? 4.0 : 1.0);
+                if (next <= 0.0)
+                {
+                    frozenDoorTimers.Remove(id);
+                    barredDoorIds.Remove(id);
+                    changed = true;
+                    string label = DoorLabel(id);
+                    PushEvent("frost", T($"{label} thawed open!", $"{label} ist aufgetaut!"), center);
+                }
+                else
+                {
+                    frozenDoorTimers[id] = next;
+                }
+            }
+        }
+
+        if (ghostArchetype.FreezesDoors && ghostState != GhostState.Trapped)
+        {
+            freezeCooldown -= dt;
+            if (freezeCooldown <= 0.0)
+            {
+                DoorDef? candidate = floor.Doors
+                    .Where(d => !d.IsSecret && d.Barrable && !d.RequiresUvUnlock &&
+                                !barredDoorIds.Contains(d.Id) && !frozenDoorTimers.ContainsKey(d.Id) &&
+                                d.InteractPoint.Distance(ghostPos) <= 2.8)
+                    .OrderBy(d => d.InteractPoint.DistanceSquared(ghostPos))
+                    .FirstOrDefault();
+                if (candidate != null)
+                {
+                    barredDoorIds.Add(candidate.Id);
+                    frozenDoorTimers[candidate.Id] = 8.0;
+                    freezeCooldown = 9.0;
+                    changed = true;
+                    string label = DoorLabel(candidate.Id);
+                    PushEvent("frost", T(
+                        $"Frost froze {label}! Shine warm light to melt it.",
+                        $"Frost hat {label} zugefroren! Warmes Licht taut das Eis auf."), candidate.InteractPoint);
+                }
+                else
+                {
+                    freezeCooldown = 1.5;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            RebuildGeometry(initialBuild: false);
+            if (ghostState != GhostState.Trapped)
+                ComputeGhostPathToCurrentPatrol();
+        }
+    }
+
     private void RecomputeVisibilityAndLight()
     {
         var mirrorSegs = mirrors.Select(m => new MirrorSegment(m.Id, m.A, m.B, m.Normal)).ToList();
@@ -1173,11 +1311,14 @@ public sealed class GameSimulation
             p.ReflectedCones = res.Reflected;
         }
 
-        ghostVisibility = VisibilityPolygon2d.ComputeWithHidingCutouts(
+        ghostVisibility = VisibilityPolygon2d.ComputeDirectionalWithHidingCutouts(
             ghostPos,
+            ghostForward,
             sightOccluders,
             hidingPolys,
-            GhostSightRange);
+            GhostSightRange,
+            GhostSightHalfAngleRad,
+            GhostProximitySightRadius);
 
         ghostLit =
             LightConeBuilder.IsPointLit(players[0].LightCone, ghostPos) ||
@@ -1315,6 +1456,7 @@ public sealed class GameSimulation
             new NotebookSnapshot(new HashSet<ClueType>(discoveredClues), new HashSet<ClueType>(checkedClues), candidates, selectedTrap),
             playerSnaps, ghostSnap,
             new TrapSnapshot(selectedTrap, GhostCatalog.TrapDisplayName(selectedTrap, language), trapState, trapPos, TrapTriggerRadius),
-            tris, recentEvents.ToList());
+            tris, recentEvents.ToList(),
+            new HashSet<string>(frozenDoorTimers.Keys, StringComparer.Ordinal));
     }
 }

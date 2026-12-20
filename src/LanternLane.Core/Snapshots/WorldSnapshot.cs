@@ -117,4 +117,5 @@ public sealed record WorldSnapshot(
     GhostSnapshot Ghost,
     TrapSnapshot Trap,
     IReadOnlyList<NavTriangleView> NavTriangles,
-    IReadOnlyList<SimEvent> RecentEvents);
+    IReadOnlyList<SimEvent> RecentEvents,
+    IReadOnlySet<string>? FrozenDoorIds = null);

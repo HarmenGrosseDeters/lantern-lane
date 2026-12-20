@@ -305,28 +305,70 @@ window.LanternRenderer = (() => {
         const isAlert = g.state === "Spotted";
         const isSlow = g.state === "SlowedBySalt";
         const body = isCaught ? "#a7f3d0" : isAlert ? "#fde0c2" : isSlow ? "#e2e8f0" : (palette[g.id] || "#f2f8f7");
+        // Hushmire fades nearly invisible until hit by direct or mirror-reflected light!
+        const baseAlpha = (g.id === "hushmire" && !g.lit && !isCaught) ? 0.28 : 1.0;
 
         ctx.save(); ctx.translate(gx, gy + bob);
         const grad = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.1);
-        grad.addColorStop(0, isAlert ? "rgba(251,146,60,0.42)" : isCaught ? "rgba(110,231,183,0.45)" : "rgba(165,243,252,0.28)");
+        const haloCol = isAlert ? "rgba(251,146,60,0.42)"
+            : isCaught ? "rgba(110,231,183,0.45)"
+            : g.id === "emberwisp" ? "rgba(251,146,60,0.34)"
+            : g.id === "frostbell" ? "rgba(103,232,249,0.36)"
+            : "rgba(165,243,252,0.28)";
+        grad.addColorStop(0, haloCol);
         grad.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2); ctx.fill();
 
         const wave = Math.sin(time * 6.5) * r * 0.28;
-        ctx.fillStyle = body; ctx.globalAlpha = 0.85;
+        ctx.fillStyle = body; ctx.globalAlpha = 0.85 * baseAlpha;
         ctx.beginPath(); ctx.moveTo(sx * r * 0.72, sy * r * 0.72);
         ctx.quadraticCurveTo(-ux * r * 1.15 + sx * wave, -uy * r * 1.15 + sy * wave, -ux * r * 1.7 + sx * wave, -uy * r * 1.7 + sy * wave);
         ctx.quadraticCurveTo(-ux * r * 1.15 - sx * wave, -uy * r * 1.15 - sy * wave, -sx * r * 0.72, -sy * r * 0.72);
-        ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+        ctx.closePath(); ctx.fill();
 
-        ctx.fillStyle = body; ctx.strokeStyle = isCaught ? "#047857" : isAlert ? "#c2410c" : "#3b5663"; ctx.lineWidth = 2;
+        ctx.globalAlpha = baseAlpha;
+        ctx.fillStyle = body; ctx.strokeStyle = isCaught ? "#047857" : isAlert ? "#c2410c" : g.id === "frostbell" ? "#06b6d4" : g.id === "emberwisp" ? "#ea580c" : "#3b5663"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
+        // Signature visual traits per ghost type
+        if (g.id === "frostbell") {
+            ctx.strokeStyle = "rgba(103,232,249,0.85)"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(0, 0, r * 1.32, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = "#cffafe";
+            for (let k = 0; k < 3; k++) {
+                const a = time * 1.8 + k * 2.094;
+                const cx = Math.cos(a) * r * 1.32, cy = Math.sin(a) * r * 1.32;
+                ctx.beginPath(); ctx.arc(cx, cy, 2.3, 0, Math.PI * 2); ctx.fill();
+            }
+        } else if (g.id === "emberwisp") {
+            ctx.fillStyle = "#fb923c";
+            for (let k = 0; k < 4; k++) {
+                const ph = (time * 2.4 + k * 0.25) % 1;
+                const a = k * 1.57 + time * 1.4;
+                const d = r * (0.9 + ph * 0.9);
+                ctx.globalAlpha = (1 - ph) * 0.9;
+                ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d - ph * 5, 2.2 * (1 - ph * 0.4), 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = baseAlpha;
+        } else if (g.id === "clatterkin") {
+            const by = -r * 1.18 + Math.sin(time * 9) * 2;
+            ctx.fillStyle = "#fbbf24"; ctx.strokeStyle = "#78350f"; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.arc(0, by, r * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        } else if (g.id === "inkwell") {
+            ctx.fillStyle = "rgba(99,102,241,0.55)";
+            for (let k = 1; k <= 2; k++) {
+                ctx.beginPath();
+                ctx.arc(-ux * r * (0.8 + k * 0.5) + sx * Math.sin(time * 5 + k) * 4, -uy * r * (0.8 + k * 0.5) + sy * Math.sin(time * 5 + k) * 4, r * 0.16, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        ctx.globalAlpha = g.id === "hushmire" && !g.lit && !isCaught ? 0.58 : 1.0;
         for (const sign of [-1, 1]) {
             const ex = ux * r * 0.28 + sx * r * 0.28 * sign;
             const ey = uy * r * 0.28 + sy * r * 0.28 * sign;
             ctx.fillStyle = "#16202e"; ctx.beginPath(); ctx.arc(ex, ey, r * 0.16, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = isAlert ? "#fb923c" : g.id === "frostbell" ? "#67e8f9" : "#99f6e4";
+            ctx.fillStyle = isAlert ? "#fb923c" : g.id === "frostbell" ? "#67e8f9" : g.id === "emberwisp" ? "#fdba74" : "#99f6e4";
             ctx.beginPath(); ctx.arc(ex + ux * r * 0.04, ey + uy * r * 0.04, r * 0.07, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
@@ -347,6 +389,14 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = "rgba(251,113,133,0.92)"; ctx.lineWidth = 3.2;
             ctx.beginPath(); ctx.arc(0, 0, r * (1.22 + 0.14 * Math.sin(time * 12)), 0, Math.PI * 2); ctx.stroke();
         }
+        // Per-player circular battery arc
+        const bat = Math.max(0, Math.min(1, p.battery ?? 1));
+        ctx.strokeStyle = "rgba(15,23,42,0.55)"; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = bat <= 0.30 ? "#fb7185" : isLighter ? "#fde047" : "#5eead4";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.18, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * bat); ctx.stroke();
+
         ctx.fillStyle = isLighter ? "#d97706" : "#0f766e"; ctx.strokeStyle = "#fff8e7"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.88, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
         ctx.fillStyle = isLighter ? (p.lampMode === "UvLamp" ? "#c084fc" : "#fcd34d") : "#5eead4";
@@ -710,6 +760,7 @@ window.LanternRenderer = (() => {
 
         // 15. Doors
         const barred = new Set(frame.barredDoorIds || []);
+        const frozen = new Set(frame.frozenDoorIds || []);
         for (const d of staticData.doors) {
             const [x, y, dw, dh] = rectPx(d.bounds);
             if (d.isSecret) {
@@ -719,6 +770,11 @@ window.LanternRenderer = (() => {
                 } else {
                     ctx.fillStyle = "rgba(110,231,183,0.22)"; ctx.fillRect(x, y, dw, dh);
                 }
+            } else if (frozen.has(d.id)) {
+                ctx.fillStyle = "rgba(103,232,249,0.58)"; ctx.fillRect(x, y, dw, dh);
+                ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 2.2; ctx.strokeRect(x, y, dw, dh);
+                ctx.beginPath(); ctx.moveTo(x + 2, y + dh * 0.5); ctx.lineTo(x + dw - 2, y + dh * 0.5);
+                ctx.moveTo(x + dw * 0.5, y + 2); ctx.lineTo(x + dw * 0.5, y + dh - 2); ctx.stroke();
             } else if (barred.has(d.id)) {
                 ctx.fillStyle = "#8a4224"; ctx.fillRect(x, y, dw, dh);
                 ctx.strokeStyle = "#f6be73"; ctx.lineWidth = 2; ctx.strokeRect(x, y, dw, dh);

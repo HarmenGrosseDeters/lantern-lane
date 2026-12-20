@@ -164,6 +164,82 @@ public static class VisibilityPolygon2d
         return diff.Ok ? diff.Polygons : new List<GeneralPolygon2d>(subject);
     }
 
+    /// <summary>
+    /// Computes a directional ghost visibility polygon: intersects the occluded sight shape with the union of
+    /// a forward-facing cone (<paramref name="fovHalfAngleRad"/>) and a close proximity aura (<paramref name="proximityRadius"/>),
+    /// then cuts out all hiding spots via Clipper2Polygons.Difference so players can sneak behind the ghost!
+    /// </summary>
+    public static List<GeneralPolygon2d> ComputeDirectionalWithHidingCutouts(
+        Vector2d origin,
+        Vector2d forward,
+        IReadOnlyList<Polygon2d> occluders,
+        IReadOnlyList<Polygon2d> hidingSpots,
+        double maxRange,
+        double fovHalfAngleRad,
+        double proximityRadius,
+        Clipper2Options? options = null)
+    {
+        Polygon2d raw = Compute(origin, occluders, maxRange);
+        if (raw.VertexCount < 3)
+            return new List<GeneralPolygon2d>();
+
+        Vector2d fwd = GeometryHelpers.NormalizeOrFallback(forward, Vector2d.AxisX);
+        var maskParts = new List<GeneralPolygon2d>(2);
+
+        if (fovHalfAngleRad > 0 && fovHalfAngleRad < Math.PI - 1e-4)
+        {
+            const int sectorSteps = 20;
+            double sectorRadius = maxRange * 1.45;
+            double baseAngle = Math.Atan2(fwd.y, fwd.x);
+            var pts = new List<Vector2d>(sectorSteps + 2) { origin };
+            for (int i = 0; i <= sectorSteps; i++)
+            {
+                double a = baseAngle - fovHalfAngleRad + (2.0 * fovHalfAngleRad * i) / sectorSteps;
+                pts.Add(new Vector2d(origin.x + Math.Cos(a) * sectorRadius, origin.y + Math.Sin(a) * sectorRadius));
+            }
+            maskParts.Add(GeometryHelpers.ToGeneral(new Polygon2d(pts)));
+        }
+
+        if (proximityRadius > 0)
+        {
+            const int circleSteps = 16;
+            var pts = new List<Vector2d>(circleSteps);
+            for (int i = 0; i < circleSteps; i++)
+            {
+                double a = (2.0 * Math.PI * i) / circleSteps;
+                pts.Add(new Vector2d(origin.x + Math.Cos(a) * proximityRadius, origin.y + Math.Sin(a) * proximityRadius));
+            }
+            maskParts.Add(GeometryHelpers.ToGeneral(new Polygon2d(pts)));
+        }
+
+        List<GeneralPolygon2d> subject;
+        if (maskParts.Count > 0)
+        {
+            Clipper2Result clipped = GeometryHelpers.Intersect(new[] { GeometryHelpers.ToGeneral(raw) }, maskParts, options);
+            subject = clipped.Ok && clipped.Polygons.Count > 0 ? clipped.Polygons : new List<GeneralPolygon2d>();
+        }
+        else
+        {
+            subject = new List<GeneralPolygon2d> { GeometryHelpers.ToGeneral(raw) };
+        }
+
+        if (subject.Count == 0 || hidingSpots.Count == 0)
+            return subject;
+
+        var clip = new List<GeneralPolygon2d>(hidingSpots.Count);
+        for (int i = 0; i < hidingSpots.Count; i++)
+        {
+            if (hidingSpots[i].VertexCount >= 3)
+                clip.Add(GeometryHelpers.ToGeneral(hidingSpots[i]));
+        }
+
+        if (clip.Count == 0)
+            return subject;
+
+        Clipper2Result diff = GeometryHelpers.Subtract(subject, clip, options);
+        return diff.Ok ? diff.Polygons : subject;
+    }
+
     private static bool TryMarkSeen(List<Vector2d> seen, Vector2d pt, double tolSq)
     {
         for (int i = 0; i < seen.Count; i++)

@@ -9,8 +9,8 @@
             <div>
                 <div class="ll-title">Lantern Lane <span class="ll-num">@(isDe ? "Villa" : "Manor")</span></div>
                 <div class="ll-sub">
-                    <span class="ll-chip">EMF <strong id="hud-emf">0</strong></span>
-                    <span class="ll-chip">@(isDe ? "Temp" : "Temp") <strong id="hud-temp">18°C</strong></span>
+                    <span class="ll-chip">EMF <strong id="hud-emf">0</strong><span class="ll-hud-dots" id="hud-emf-dots"></span></span>
+                    <span class="ll-chip">@(isDe ? "Temp" : "Temp") <strong id="hud-temp">18°C</strong><span class="ll-hud-dots" id="hud-temp-dots"></span></span>
                     <span class="ll-chip">@(isDe ? "Akku" : "Bat") <strong id="hud-bat">100%</strong></span>
                     <span class="ll-chip">@(isDe ? "Salz" : "Salt") <strong id="hud-salt">3</strong></span>
                 </div>
@@ -37,12 +37,12 @@
         </div>
     </header>
 
-    <main class="ll-stage" id="game-stage">
+    <main class="ll-stage @(showTouch ? "touch-active" : "")" id="game-stage">
         <canvas id="game-canvas" width="1280" height="800" tabindex="0"></canvas>
 
         @if (showTouch)
         {
-            <div class="ll-touch-layer @(showNotebook || showHelp ? "ll-touch-hidden" : "")" id="touch-layer">
+            <div class="ll-touch-layer @(showNotebook || showHelp || showWelcome ? "ll-touch-hidden" : "")" id="touch-layer">
                 <div class="ll-touch-mode-wrap">
                     <div class="ll-touch-hint">
                         @(touchMode == "coop"
@@ -59,6 +59,12 @@
                         <button class="ll-mode-pill @(touchMode == "coop" ? "active" : "")" @onclick='() => SetTouchMode("coop")'>
                             @(isDe ? "2S · iPad" : "2P · Split")
                         </button>
+                        @if (touchMode != "coop")
+                        {
+                            <button class="ll-mode-pill ll-buddy-pill @(buddyFollow ? "active" : "")" id="btn-buddy" @onclick="OnToggleBuddy">
+                                @T("Buddy", "Folgt")
+                            </button>
+                        }
                     </div>
                 </div>
 
@@ -95,7 +101,8 @@
                         </div>
                     </div>
                     <div class="ll-pad-group ll-pos-br">
-                        <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-lg" data-ll-act="p1i">@T("Trap", "Falle")</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-lg" data-ll-act="p1i" id="btn-p1-act">@T("Use", "Aktion")</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-t" data-ll-act="p1l">@T("Lamp", "Licht")</button>
                         <button type="button" class="ll-tbtn ll-tbtn-t" data-ll-act="p1salt">@T("Salt", "Salz")</button>
                         <button type="button" class="ll-tbtn" data-ll-act="p1trap">@T("Cycle", "Wechs.")</button>
                         <button type="button" class="ll-tbtn" data-ll-act="p1music">@T("Box", "Musik")</button>
@@ -123,7 +130,8 @@
                     </div>
                     <div class="ll-coop-side ll-coop-right ll-pos-br">
                         <div class="ll-coop-btns">
-                            <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1i">@T("Trap", "Falle")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1i" id="btn-p1-act">@T("Use", "Akt.")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1l">@T("Lamp", "Licht")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1salt">@T("Salt", "Salz")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-sm" data-ll-act="p1music">@T("Box", "Musik")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-sm" data-ll-act="p1trap">@T("Swap", "Wech.")</button>
@@ -140,6 +148,30 @@
                         </div>
                     </div>
                 }
+            </div>
+        }
+
+        @if (showWelcome)
+        {
+            <div class="ll-welcome-overlay" id="welcome-modal" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+                <div class="ll-welcome-card">
+                    <div class="ll-welcome-kicker">@T("CO-OP GHOST MYSTERY · AGES 10–12", "KOOP-GEISTERJAGD · AB 10 JAHREN")</div>
+                    <h2 class="ll-welcome-title" id="welcome-title">@T("Welcome to Lantern Lane", "Willkommen in der Villa Laternenweg")</h2>
+                    <div class="ll-welcome-steps">
+                        <div class="ll-wstep"><strong>1. @T("Search", "Suchen")</strong><span>@T("Check EMF, Cold, UV runes, Flour & Salt.", "EMF, Kälte, UV-Runen, Mehl & Salz prüfen.")</span></div>
+                        <div class="ll-wstep"><strong>2. @T("Deduce", "Notizbuch")</strong><span>@T("Tick 3 clues to spot the ghost & its trap.", "3 Beweise abhaken — Geist & Falle finden.")</span></div>
+                        <div class="ll-wstep"><strong>3. @T("Trap!", "Fangen!")</strong><span>@T("Lure the ghost with the Music Box & catch it!", "Mit der Spieluhr in die Falle locken!")</span></div>
+                    </div>
+                    <div class="ll-welcome-roles">
+                        <span class="ll-lighter">● <strong>@T("L · Lighter:", "L · Leuchter:")</strong> @T("UV, Mirrors & Hide", "UV, Spiegel & Verstecke")</span>
+                        <span class="ll-tinkerer">● <strong>@T("T · Tinkerer:", "T · Tüftler:")</strong> @T("Salt, Traps & Music Box", "Salz, Falle & Spieluhr")</span>
+                    </div>
+                    <div class="ll-welcome-actions">
+                        <button type="button" class="ll-icon-btn" @onclick='() => StartFromWelcome("solo")'>@T("1 Player (Buddy follows)", "1 Spieler (Partner folgt)")</button>
+                        <button type="button" class="ll-icon-btn" @onclick='() => StartFromWelcome("coop")'>@T("2 Players · iPad Split", "2 Spieler · iPad Split")</button>
+                        <button type="button" class="ll-victory-btn ll-welcome-go" @onclick='() => StartFromWelcome("go")'>@T("Let's go!", "Los geht's!")</button>
+                    </div>
+                </div>
             </div>
         }
 
@@ -254,13 +286,18 @@
     </main>
 
     <footer class="ll-bar">
-        <span class="ll-bar-label">@T("Scenes:", "Szenen:")</span>
-        <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
-        <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
-        <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
-        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
-        <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
-        <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
+        <button type="button" class="ll-pill ll-bar-toggle @(showScenes ? "active" : "")" @onclick="() => showScenes = !showScenes">
+            @T("Scenes / Demo", "Szenen") @(showScenes ? "▾" : "▸")
+        </button>
+        @if (showScenes)
+        {
+            <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
+            <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
+            <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
+            <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
+            <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
+            <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
+        }
         <span class="ll-pads" id="hud-pads">@T("No gamepads · Keyboard + Mouse ready", "Keine Gamepads · Tastatur + Maus bereit")</span>
     </footer>
 </div>
@@ -273,6 +310,9 @@
     private DotNetObjectReference<GameBridge>? bridgeRef;
     private bool showHelp;
     private bool showNotebook;
+    private bool showWelcome;
+    private bool showScenes = true;
+    private bool buddyFollow;
     private bool showTouch;
     private string touchMode = "p0";
     private bool touchNeedsRebind;
@@ -321,6 +361,9 @@
             RefreshCatalogDefs();
 
             showTouch = await JS.InvokeAsync<bool>("LanternTouch.isTouchPreferred");
+            showScenes = !showTouch;
+            bool welcomeSeen = await JS.InvokeAsync<bool>("LanternLaneApp.isWelcomeSeen");
+            showWelcome = !welcomeSeen;
             await JS.InvokeVoidAsync("LanternTouch.setMode", touchMode);
 
             bridgeRef = DotNetObjectReference.Create(bridge);
@@ -349,20 +392,56 @@
         touchNeedsRebind = true;
     }
 
-    private void SetTouchMode(string mode)
+    private async Task SetTouchMode(string mode)
     {
         touchMode = mode;
         touchNeedsRebind = true;
+        if (mode == "coop" && buddyFollow)
+        {
+            buddyFollow = false;
+            await JS.InvokeVoidAsync("LanternLaneApp.setBuddyFollow", false, 0);
+        }
+        else if (buddyFollow)
+        {
+            await JS.InvokeVoidAsync("LanternLaneApp.setBuddyFollow", true, mode == "p1" ? 1 : 0);
+        }
     }
 
-    private async Task OnRestart() { activeScene = "free"; await JS.InvokeVoidAsync("LanternLaneApp.reset"); }
+    private async Task OnToggleBuddy()
+    {
+        buddyFollow = !buddyFollow;
+        await JS.InvokeVoidAsync("LanternLaneApp.setBuddyFollow", buddyFollow, touchMode == "p1" ? 1 : 0);
+    }
+
+    private async Task StartFromWelcome(string mode)
+    {
+        showWelcome = false;
+        await JS.InvokeVoidAsync("LanternLaneApp.markWelcomeSeen");
+        if (mode == "solo")
+        {
+            buddyFollow = true;
+            touchMode = "p0";
+            await JS.InvokeVoidAsync("LanternLaneApp.setBuddyFollow", true, 0);
+            if (showTouch) touchNeedsRebind = true;
+        }
+        else if (mode == "coop")
+        {
+            showTouch = true;
+            touchMode = "coop";
+            buddyFollow = false;
+            touchNeedsRebind = true;
+            await JS.InvokeVoidAsync("LanternLaneApp.setBuddyFollow", false, 0);
+        }
+    }
+
+    private async Task OnRestart() { activeScene = "free"; showWelcome = false; await JS.InvokeVoidAsync("LanternLaneApp.reset"); }
     private async Task OnToggleNav() => await JS.InvokeVoidAsync("LanternLaneApp.toggleNav");
     private async Task OnToggleMute() { muted = !muted; await JS.InvokeVoidAsync("LanternLaneApp.setMuted", muted); }
-    private void OnToggleHelp() { showHelp = !showHelp; if (showHelp) showNotebook = false; }
-    private void OnToggleNotebook() { showNotebook = !showNotebook; if (showNotebook) showHelp = false; }
+    private void OnToggleHelp() { showHelp = !showHelp; if (showHelp) { showNotebook = false; showWelcome = false; } }
+    private void OnToggleNotebook() { showNotebook = !showNotebook; if (showNotebook) { showHelp = false; showWelcome = false; } }
     private async Task ToggleClue(string id) => await JS.InvokeVoidAsync("LanternLaneApp.toggleClue", id);
     private async Task SelectTrap(string id) => await JS.InvokeVoidAsync("LanternLaneApp.selectTrap", id);
-    private async Task Load(string scene) { activeScene = scene; await JS.InvokeVoidAsync("LanternLaneApp.loadScenario", scene); }
+    private async Task Load(string scene) { activeScene = scene; showWelcome = false; await JS.InvokeVoidAsync("LanternLaneApp.loadScenario", scene); }
 
     public async ValueTask DisposeAsync()
     {
