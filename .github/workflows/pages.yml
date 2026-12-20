@@ -34,6 +34,20 @@ jobs:
       - name: Publish Blazor WebAssembly client
         run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out
 
+      - name: Browser smoke check (Playwright Chromium, 0 console errors, frame timing)
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps chromium)
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/wwwroot "$RUNNER_TEMP/shots"
+
+      - name: Upload smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-smoke-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
       - name: Prepare GitHub Pages site (base path, 404 fallback, no Jekyll)
         run: |
           base="/${{ github.event.repository.name }}/"

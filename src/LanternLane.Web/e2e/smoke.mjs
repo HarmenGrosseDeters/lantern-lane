@@ -1,0 +1,145 @@
+// Headless Playwright smoke, interaction, responsiveness, and frame-time test for LanternLane.Web.
+// Mirrors geometry3Sharp/demos/G3Demos/e2e/smoke.mjs (pure Canvas 2D, no external CDN dependencies).
+//
+//   node src/LanternLane.Web/e2e/smoke.mjs <publish>/wwwroot <screenshot dir>
+
+import { createServer } from 'node:http';
+import { readFile, mkdir } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+
+const [root, shotDir] = process.argv.slice(2);
+if (!root || !shotDir) {
+    console.error('usage: node smoke.mjs <publish/wwwroot> <screenshot dir>');
+    process.exit(2);
+}
+
+const types = {
+    '.html': 'text/html',
+    '.js': 'text/javascript',
+    '.mjs': 'text/javascript',
+    '.css': 'text/css',
+    '.json': 'application/json',
+    '.wasm': 'application/wasm',
+    '.dll': 'application/octet-stream',
+    '.dat': 'application/octet-stream',
+    '.pdb': 'application/octet-stream',
+    '.webcil': 'application/octet-stream',
+    '.svg': 'image/svg+xml'
+};
+
+const server = createServer(async (req, res) => {
+    const cleanPath = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+    try {
+        const file = join(root, (cleanPath.endsWith('/') || cleanPath.endsWith('\\')) ? cleanPath + 'index.html' : cleanPath);
+        const body = await readFile(file);
+        res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
+        res.end(body);
+    } catch {
+        res.writeHead(404);
+        res.end();
+    }
+}).listen(0, '127.0.0.1');
+
+const port = server.address().port;
+await mkdir(shotDir, { recursive: true });
+
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+
+const problems = [];
+page.on('console', m => {
+    if (m.type() === 'error') problems.push('console: ' + m.text());
+});
+page.on('pageerror', e => problems.push('pageerror: ' + e.message));
+page.on('requestfailed', r => problems.push('requestfailed: ' + r.url()));
+
+try {
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#game-canvas', { timeout: 60000 });
+    await page.waitForTimeout(800);
+
+    // 1. Exercise real keyboard inputs on Free Play.
+    await page.click('#game-canvas');
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(250);
+    await page.keyboard.up('KeyW');
+    await page.keyboard.press('KeyQ'); // UV toggle
+    await page.keyboard.press('Tab');  // NavMesh debug overlay
+    await page.waitForTimeout(250);
+    await page.keyboard.press('Tab');
+
+    // 2. Measure frame pacing over 90 animation frames during live Canvas 2D + WASM ticks.
+    const timing = await page.evaluate(() => new Promise(resolve => {
+        const deltas = [];
+        let last = performance.now();
+        function tick(now) {
+            deltas.push(now - last);
+            last = now;
+            if (deltas.length >= 90) {
+                const sorted = deltas.slice(5).sort((a, b) => a - b);
+                const median = sorted[Math.floor(sorted.length / 2)];
+                const p95 = sorted[Math.floor(sorted.length * 0.95)];
+                resolve({ median, p95, samples: sorted.length });
+            } else {
+                requestAnimationFrame(tick);
+            }
+        }
+        requestAnimationFrame(tick);
+    }));
+    console.log(`frame timing: median=${timing.median.toFixed(1)}ms p95=${timing.p95.toFixed(1)}ms (${timing.samples} samples)`);
+
+    // 3. Click through every showcase scene pill and capture screenshots.
+    const scenes = ['UV & Mirrors', 'EMF & Cold', 'Push & Secret', 'Music Box', 'Caught!'];
+    for (const label of scenes) {
+        await page.getByRole('button', { name: label }).click();
+        await page.waitForTimeout(550);
+        const toast = (await page.textContent('#hud-toast'))?.trim() || '';
+        const nav = (await page.textContent('#hud-nav'))?.trim() || '';
+        console.log(`scene [${label}]: nav="${nav}" toast="${toast}"`);
+        const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+        await page.screenshot({ path: join(shotDir, `scene_${slug}.png`) });
+    }
+
+    // 4. Open Field Notebook on EMF & Cold and verify unique ghost match highlight.
+    await page.getByRole('button', { name: 'EMF & Cold' }).click();
+    await page.waitForTimeout(450);
+    await page.getByRole('button', { name: /Notebook/i }).click();
+    await page.waitForTimeout(300);
+    const uniqueCount = await page.locator('.ll-ghost-card.unique-match').count();
+    console.log(`notebook unique-match count on EMF & Cold: ${uniqueCount}`);
+    if (uniqueCount !== 1)
+        problems.push(`expected 1 unique-match ghost in Notebook on EMF & Cold, got ${uniqueCount}`);
+    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold.png') });
+    await page.keyboard.press('KeyN');
+
+    // 5. Check responsive HUD overflow across desktop viewports.
+    for (const vp of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(200);
+        const overflow = await page.evaluate(() => {
+            const hud = document.querySelector('.ll-hud');
+            const bar = document.querySelector('.ll-bar');
+            return {
+                hudOverflow: hud ? hud.scrollWidth > hud.clientWidth + 2 : false,
+                barOverflow: bar ? bar.scrollWidth > bar.clientWidth + 2 : false
+            };
+        });
+        console.log(`viewport ${vp.width}x${vp.height}: hudOverflow=${overflow.hudOverflow} barOverflow=${overflow.barOverflow}`);
+        if (overflow.hudOverflow || overflow.barOverflow)
+            problems.push(`HUD/bar horizontal overflow at ${vp.width}x${vp.height}: ${JSON.stringify(overflow)}`);
+    }
+
+    if (problems.length > 0) {
+        console.error('SMOKE FAILED:\n' + problems.join('\n'));
+        process.exitCode = 1;
+    } else {
+        console.log('SMOKE PASSED: 0 errors, all scenes & Notebook verified.');
+    }
+} finally {
+    await browser.close();
+    server.close();
+}
