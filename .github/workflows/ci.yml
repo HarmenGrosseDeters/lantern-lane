@@ -29,6 +29,9 @@ jobs:
       - name: Run Core Tests (Release)
         run: dotnet test tests/LanternLane.Core.Tests/LanternLane.Core.Tests.csproj -c Release --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx"
 
+      - name: Publish Browser Build (Blazor WebAssembly)
+        run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out/web
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
