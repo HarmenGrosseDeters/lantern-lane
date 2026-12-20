@@ -463,7 +463,11 @@ public sealed class GameSimulation
         RecomputeVisibilityAndLight();
 
         // Update DenseGrid2f wall-damped trail field (EMF + cold zones!).
-        trailField.Update(ghostPos, dt, ghostArchetype.HasClue(ClueType.EmfSpike) ? 1.05 : 0.72, GetSecretBeacons());
+        // Both EmfSpike and FreezingBreath ghosts deposit full strength; SampleEmfLevel still caps non-EMF-5 ghosts at 4.
+        double trailStrength = ghostArchetype.HasClue(ClueType.EmfSpike) || ghostArchetype.HasClue(ClueType.FreezingBreath)
+            ? 1.05
+            : 0.72;
+        trailField.Update(ghostPos, dt, trailStrength, GetSecretBeacons());
 
         // Check player EMF, freezing temperature/breath puffs, and UV runes.
         for (int i = 0; i < players.Length; i++)
@@ -507,7 +511,13 @@ public sealed class GameSimulation
                 {
                     if (rune.Id == "rune_study")
                         uvLockRevealed = true;
-                    PushEvent("uv", $"UV revealed: {rune.HintText} ({rune.Symbol})", rune.Position);
+                    string sym = rune.Id == "rune_cons" && targetBookOrder.Count > 0
+                        ? string.Join("·", targetBookOrder.Select(c => c[0]))
+                        : rune.Symbol;
+                    string hint = rune.Id == "rune_cons" && targetBookOrder.Count > 0
+                        ? $"Book Order: {string.Join(" → ", targetBookOrder)}"
+                        : rune.HintText;
+                    PushEvent("uv", $"UV revealed: {hint} ({sym})", rune.Position);
                     if (ghostArchetype.HasClue(ClueType.UvRunes))
                         DiscoverClue(ClueType.UvRunes, "UV Runes discovered!");
                 }
@@ -1115,8 +1125,13 @@ public sealed class GameSimulation
         var mirrorSnaps = mirrors.Select(m => new MirrorSnapshot(
             m.Id, m.Label, m.A, m.B, m.Center, m.Normal, m.AngleRad)).ToList();
 
-        var runeSnaps = floor.UvRunes.Select(r => new UvRuneSnapshot(
-            r.Id, r.Position, r.Symbol, r.HintText, revealedRunes.Contains(r.Id))).ToList();
+        var runeSnaps = floor.UvRunes.Select(r =>
+        {
+            bool isBookHint = r.Id == "rune_cons" && targetBookOrder.Count > 0;
+            string sym = isBookHint ? string.Join("·", targetBookOrder.Select(c => c[0])) : r.Symbol;
+            string hint = isBookHint ? $"Book Order: {string.Join(" → ", targetBookOrder)}" : r.HintText;
+            return new UvRuneSnapshot(r.Id, r.Position, sym, hint, revealedRunes.Contains(r.Id));
+        }).ToList();
 
         var bookSnaps = floor.Books.Select(b => new BookSwitchSnapshot(
             b.Id, b.ColorName, b.Position,
