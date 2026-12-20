@@ -42,8 +42,12 @@ const server = createServer(async (req, res) => {
         res.writeHead(404);
         res.end();
     }
-}).listen(0, '127.0.0.1');
+});
 
+await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+});
 const port = server.address().port;
 await mkdir(shotDir, { recursive: true });
 
@@ -141,5 +145,6 @@ try {
     }
 } finally {
     await browser.close();
+    server.closeAllConnections?.();
     server.close();
 }

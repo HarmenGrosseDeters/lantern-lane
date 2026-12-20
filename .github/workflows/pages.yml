@@ -22,27 +22,33 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository with geometry3Sharp submodule
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Setup .NET 10 SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+
+      - name: Setup Node.js 26 (latest LTS)
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.x'
 
       - name: Publish Blazor WebAssembly client
         run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out
 
       - name: Browser smoke check (Playwright Chromium, 0 console errors, frame timing)
         run: |
+          node -v
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps chromium)
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/wwwroot "$RUNNER_TEMP/shots"
 
       - name: Upload smoke screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-smoke-screenshots
           path: ${{ runner.temp }}/shots
@@ -58,7 +64,7 @@ jobs:
           du -sh out/wwwroot
 
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: out/wwwroot
 
@@ -74,4 +80,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
