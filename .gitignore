@@ -1,0 +1,26 @@
+# .NET build artifacts
+bin/
+obj/
+*.user
+*.suo
+*.cache
+TestResults/
+*.trx
+
+# Godot 4 generated files
+.godot/
+.mono/
+data_*/
+export_presets.cfg
+*.translation
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vs/
+.vscode/
+.idea/
+
+# Local captures / temp output
+screenshots/
+*.log

@@ -1,0 +1,3 @@
+[submodule "external/geometry3Sharp"]
+	path = external/geometry3Sharp
+	url = https://github.com/HarmenGrosseDeters/geometry3Sharp.git
