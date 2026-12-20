@@ -9,42 +9,45 @@ window.LanternLaneApp = (() => {
     let busy = false;
 
     const keys = new Set();
-    let queuedP0Interact = false;
-    let queuedP0Light = false;
-    let queuedP1Interact = false;
-    let queuedP1Light = false;
-    let prevPadState = [{ a: false, b: false, back: false, start: false }, { a: false, b: false, back: false, start: false }];
+    let q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
+    let prevPads = [
+        { a: false, b: false, x: false, y: false, rb: false, back: false, start: false },
+        { a: false, b: false, x: false, y: false, rb: false, back: false, start: false }
+    ];
     let mouseWorld = null;
     let lastPadLabel = "";
 
     function onKeyDown(e) {
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Space"].includes(e.code)) {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Space"].includes(e.code))
             e.preventDefault();
-        }
         window.LanternAudio.unlock();
         if (!e.repeat) {
-            if (e.code === "KeyE") queuedP0Interact = true;
-            if (e.code === "KeyF") queuedP0Light = true;
-            if (e.code === "Enter") queuedP1Interact = true;
-            if (e.code === "ShiftRight" || e.code === "ShiftLeft") queuedP1Light = true;
+            if (e.code === "KeyE") q.p0i = true;
+            if (e.code === "KeyF") q.p0l = true;
+            if (e.code === "KeyQ") q.p0uv = true;
+            if (e.code === "Enter") q.p1i = true;
+            if (e.code === "ShiftRight") q.p1l = true;
+            if (e.code === "KeyV") q.p1salt = true;
+            if (e.code === "KeyG") q.p1trap = true;
+            if (e.code === "KeyM") q.p1music = true;
             if (e.code === "Tab" && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
             if (e.code === "KeyR" && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
+            if (e.code === "KeyN") {
+                const btn = document.querySelector(".ll-note-btn");
+                if (btn) btn.click();
+            }
         }
         keys.add(e.code);
     }
 
-    function onKeyUp(e) {
-        keys.delete(e.code);
-    }
+    function onKeyUp(e) { keys.delete(e.code); }
 
     function onMouseMove(e) {
         if (!canvas || !staticData) return;
         mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, e.clientX, e.clientY);
     }
 
-    function onMouseDown() {
-        window.LanternAudio.unlock();
-    }
+    function onMouseDown() { window.LanternAudio.unlock(); }
 
     function readInputs() {
         const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
@@ -59,62 +62,73 @@ window.LanternLaneApp = (() => {
 
         function pollPad(idx) {
             const p = pads[idx];
-            if (!p) return { mx: 0, my: 0, ax: 0, ay: 0, a: false, b: false, back: false, start: false };
+            if (!p) return { mx: 0, my: 0, ax: 0, ay: 0, a: false, b: false, x: false, y: false, rb: false, back: false, start: false };
             const dz = 0.22;
-            let mx = Math.abs(p.axes[0] || 0) > dz ? p.axes[0] : 0;
-            let my = Math.abs(p.axes[1] || 0) > dz ? -(p.axes[1]) : 0;
-            let ax = Math.abs(p.axes[2] || 0) > dz ? p.axes[2] : 0;
-            let ay = Math.abs(p.axes[3] || 0) > dz ? -(p.axes[3]) : 0;
-            const aNow = !!(p.buttons[0] && p.buttons[0].pressed);
-            const bNow = !!(p.buttons[1] && p.buttons[1].pressed);
-            const backNow = !!(p.buttons[8] && p.buttons[8].pressed);
-            const startNow = !!(p.buttons[9] && p.buttons[9].pressed);
-            const prev = prevPadState[idx];
-            const res = {
-                mx, my, ax, ay,
-                a: aNow && !prev.a,
-                b: bNow && !prev.b,
-                back: backNow && !prev.back,
-                start: startNow && !prev.start
+            const btn = (i) => !!(p.buttons[i] && p.buttons[i].pressed);
+            const cur = { a: btn(0), b: btn(1), x: btn(2), y: btn(3), rb: btn(5), back: btn(8), start: btn(9) };
+            const prev = prevPads[idx];
+            prevPads[idx] = cur;
+            return {
+                mx: Math.abs(p.axes[0] || 0) > dz ? p.axes[0] : 0,
+                my: Math.abs(p.axes[1] || 0) > dz ? -(p.axes[1]) : 0,
+                ax: Math.abs(p.axes[2] || 0) > dz ? p.axes[2] : 0,
+                ay: Math.abs(p.axes[3] || 0) > dz ? -(p.axes[3]) : 0,
+                a: cur.a && !prev.a,
+                b: cur.b && !prev.b,
+                x: cur.x && !prev.x,
+                y: cur.y && !prev.y,
+                rb: cur.rb && !prev.rb,
+                back: cur.back && !prev.back,
+                start: cur.start && !prev.start
             };
-            prevPadState[idx] = { a: aNow, b: bNow, back: backNow, start: startNow };
-            return res;
         }
 
-        const gp0 = pollPad(0);
-        const gp1 = pollPad(1);
+        const g0 = pollPad(0);
+        const g1 = pollPad(1);
+        if ((g0.back || g1.back) && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
+        if ((g0.start || g1.start) && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
 
-        if ((gp0.back || gp1.back) && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
-        if ((gp0.start || gp1.start) && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
-
-        let p0mx = gp0.mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-        let p0my = gp0.my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
-        let p0ax = gp0.ax;
-        let p0ay = gp0.ay;
-        if (Math.hypot(p0ax, p0ay) < 0.1 && mouseWorld && lastFrame && lastFrame.players && lastFrame.players[0]) {
+        const p0mx = g0.mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+        const p0my = g0.my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        let p0ax = g0.ax, p0ay = g0.ay;
+        if (Math.hypot(p0ax, p0ay) < 0.1 && mouseWorld && lastFrame?.players?.[0]) {
             const dx = mouseWorld[0] - lastFrame.players[0].x;
             const dy = mouseWorld[1] - lastFrame.players[0].y;
             const d = Math.hypot(dx, dy);
             if (d > 0.25) { p0ax = dx / d; p0ay = dy / d; }
         }
+        const p1mx = g1.mx + (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+        const p1my = g1.my + (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
 
-        let p1mx = gp1.mx + (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-        let p1my = gp1.my + (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
-
-        const p0i = queuedP0Interact || gp0.a;
-        const p0l = queuedP0Light || gp0.b;
-        const p1i = queuedP1Interact || gp1.a;
-        const p1l = queuedP1Light || gp1.b;
-        queuedP0Interact = queuedP0Light = queuedP1Interact = queuedP1Light = false;
-
-        return [p0mx, p0my, p0ax, p0ay, p0i, p0l, p1mx, p1my, gp1.ax, gp1.ay, p1i, p1l];
+        const out = [
+            p0mx, p0my, p0ax, p0ay,
+            q.p0i || g0.a, q.p0l || g0.b, q.p0uv || g0.x, keys.has("KeyC"), keys.has("ShiftLeft"),
+            p1mx, p1my, g1.ax, g1.ay,
+            q.p1i || g1.a, q.p1l || g1.b, q.p1salt || g1.y, q.p1trap || g1.x, q.p1music || g1.rb, keys.has("Space")
+        ];
+        q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
+        return out;
     }
 
     function updateHud(frame) {
         const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-        set("hud-clues", String(frame.evidenceCount));
+        const p0 = frame.players[0], p1 = frame.players[1];
+        const maxEmf = Math.max(p0.emf, p1.emf);
+        const minTemp = Math.min(p0.tempC, p1.tempC);
+        const minBat = Math.round(Math.min(p0.battery, p1.battery) * 100);
+
+        set("hud-emf", String(maxEmf));
+        const emfChip = document.getElementById("hud-emf")?.parentElement;
+        if (emfChip) emfChip.classList.toggle("emf-hot", maxEmf >= 5);
+
+        set("hud-temp", `${minTemp.toFixed(1)}°C`);
+        const tempChip = document.getElementById("hud-temp")?.parentElement;
+        if (tempChip) tempChip.classList.toggle("cold-zone", minTemp <= 2.5);
+
+        set("hud-bat", `${minBat}%`);
+        set("hud-salt", String(frame.saltCharges));
         set("hud-nav", `v${frame.navMeshVersion} · ${frame.navMeshTriangleCount}t`);
-        set("hud-resets", String(frame.scareResets));
+        set("hud-clues", `${frame.notebook.discovered.length}/3`);
         const pct = Math.round(frame.scareMeter * 100);
         set("hud-scare-pct", `${pct}%`);
         const fill = document.getElementById("hud-scare-fill");
@@ -122,6 +136,26 @@ window.LanternLaneApp = (() => {
         if (frame.eventMessage) set("hud-toast", frame.eventMessage);
         const navBtn = document.getElementById("btn-nav");
         if (navBtn) navBtn.classList.toggle("active", !!frame.showNavDebug);
+
+        // Sync Notebook card highlights if open
+        const disc = new Set(frame.notebook.discovered);
+        const chkd = new Set(frame.notebook.checked);
+        const cands = new Set(frame.notebook.candidates);
+        document.querySelectorAll("[data-clue]").forEach(el => {
+            const id = el.getAttribute("data-clue");
+            el.classList.toggle("discovered", disc.has(id));
+            el.classList.toggle("checked", chkd.has(id));
+        });
+        document.querySelectorAll("[data-ghost]").forEach(el => {
+            const id = el.getAttribute("data-ghost");
+            el.classList.toggle("eliminated", !cands.has(id));
+            el.classList.toggle("unique-match", cands.size === 1 && cands.has(id));
+        });
+        document.querySelectorAll("[data-trap]").forEach(el => {
+            el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
+        });
+
+        window.LanternAudio.tickEmf(maxEmf);
     }
 
     async function loop(now) {
@@ -176,6 +210,8 @@ window.LanternLaneApp = (() => {
         },
         reset: () => dotNetRef && dotNetRef.invokeMethodAsync("ResetGame"),
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),
+        toggleClue: (c) => dotNetRef && dotNetRef.invokeMethodAsync("ToggleClue", c),
+        selectTrap: (t) => dotNetRef && dotNetRef.invokeMethodAsync("SelectTrap", t),
         loadScenario: (name) => {
             mouseWorld = null;
             if (dotNetRef) dotNetRef.invokeMethodAsync("LoadScenario", name);

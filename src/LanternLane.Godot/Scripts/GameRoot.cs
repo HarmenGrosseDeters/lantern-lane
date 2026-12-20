@@ -2,6 +2,7 @@ using Godot;
 using g3;
 using LanternLane.Core.Simulation;
 using LanternLane.Core.Snapshots;
+using LanternLane.Core.World;
 
 namespace LanternLane.Godot;
 
@@ -28,7 +29,7 @@ public partial class GameRoot : Node2D
 
     public override void _Ready()
     {
-        sim = new GameSimulation();
+        sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 2026, shuffleGhost: true);
         input = new InputAdapter();
         renderer = GetNode<WorldRenderer>("WorldRenderer");
         audio = new AudioSynth();

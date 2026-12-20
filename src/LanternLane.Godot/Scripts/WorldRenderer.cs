@@ -76,10 +76,24 @@ public partial class WorldRenderer : Node2D
                 room.DisplayName.ToUpperInvariant(), fontSize: 11, modulate: new Color(1f, 0.96f, 0.85f, 0.50f));
         }
 
-        // 2. Ornate fringed Safe Hallway rug
-        DrawSafeRug(RectToScreen(snapshot.SafeZone));
+        // 2. Cold zones (DenseGrid2f)
+        foreach (var cc in snapshot.ColdCells)
+        {
+            Vector2 cp = ToScreen(new Vector2d(cc.X, cc.Y));
+            float sz = (float)(cc.HalfSize * 2.1 * scale);
+            DrawRect(new Rect2(cp - new Vector2(sz * 0.5f, sz * 0.5f), new Vector2(sz, sz)), new Color(0.40f, 0.91f, 0.98f, (float)(cc.Intensity * 0.24)));
+        }
 
-        // 3. Soft spilled flour clouds
+        // 3. Ornate fringed Safe Hallway rug & charging station
+        DrawSafeRug(RectToScreen(snapshot.SafeZone));
+        if (snapshot.ChargingStation.HasValue)
+        {
+            Vector2 cs = ToScreen(snapshot.ChargingStation.Value);
+            DrawArc(cs, 0.55f * scale, 0, MathF.Tau, 24, new Color("#6EE7B7"), 2f);
+            DrawCircle(cs, 0.42f * scale, new Color(0.06f, 0.72f, 0.50f, 0.22f));
+        }
+
+        // 4. Soft spilled flour clouds
         foreach (var patch in snapshot.FlourPatches)
         {
             Vector2[] pts = ToScreenPoly(patch, ToScreen);
@@ -90,15 +104,23 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        // 4. Recommended trap chalk circle
+        // 5. Salt lines
+        foreach (var sl in snapshot.SaltLines)
+        {
+            Vector2 sp = ToScreen(sl.Position);
+            Vector2 t = new Vector2(-(float)sl.Normal.y, -(float)sl.Normal.x) * (0.7f * scale);
+            DrawLine(sp - t, sp + t, sl.Disturbed ? new Color("#FDE047") : new Color("#F8FAFC"), sl.Disturbed ? 2.5f : 3.5f);
+        }
+
+        // 6. Recommended trap chalk circle
         Vector2 trapHint = ToScreen(snapshot.RecommendedTrapSpot);
         DrawDashedArc(trapHint, 0.9f * scale, 16, new Color(0.98f, 0.85f, 0.48f, 0.48f), 2f);
 
-        // 5. Detailed hiding spots
+        // 7. Detailed hiding spots
         foreach (var h in snapshot.HidingSpots)
             DrawHidingSpot(h, RectToScreen(h.Bounds));
 
-        // 6. Optional CDT NavMesh debug wireframe & funnel path
+        // 8. Optional CDT NavMesh debug wireframe & funnel path
         if (showNavMeshDebug)
         {
             foreach (var tri in snapshot.NavTriangles)
@@ -117,7 +139,7 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        // 7. Directional glowing flour footprints
+        // 9. Directional glowing flour footprints
         foreach (var fp in snapshot.Footprints)
         {
             float alpha = Math.Clamp(1.0f - (float)(fp.Age / fp.MaxAge), 0.2f, 1.0f);
@@ -132,27 +154,49 @@ public partial class WorldRenderer : Node2D
             DrawCircle(p + fwd * (0.15f * scale), 0.068f * scale, col);
         }
 
-        // 8. Illustrated furniture
+        // 10. Illustrated furniture & pushable crates
         foreach (var f in snapshot.Furniture)
             DrawFurniture(f, RectToScreen(f.Bounds));
+        foreach (var cr in snapshot.Crates)
+        {
+            Rect2 crRect = RectToScreen(cr.Bounds);
+            DrawRect(crRect, new Color("#92623A"));
+            DrawRect(crRect, new Color("#F2C179"), filled: false, width: 2f);
+            DrawLine(crRect.Position, crRect.End, new Color("#F2C179"), 1.5f);
+        }
 
-        // 9. Ghost visibility polygon (with Clipper2 hiding cutouts!)
+        // 11. Ghost visibility polygon (with Clipper2 hiding cutouts!)
         bool alert = snapshot.Ghost.State == GhostState.Spotted;
         DrawGeneralPolygons(snapshot.Ghost.VisibilityPolygons,
             alert ? SightAlertFill : SightPatrolFill,
             alert ? SightAlertEdge : SightPatrolEdge, ToScreen);
 
-        // 10. Clipped flashlight cones (warm amber for Lighter, soft mint-brass for Tinkerer)
+        // 12. Clipped flashlight / UV cones + mirror reflections!
         foreach (var p in snapshot.Players)
         {
             if (!p.FlashlightOn || p.IsHidden) continue;
+            bool isUv = p.LampMode == LampMode.UvLamp;
             bool isLighter = p.Role == PlayerRole.Lighter;
-            Color cf = isLighter ? LightFill : new Color(0.70f, 0.96f, 0.88f, 0.24f);
-            Color ce = isLighter ? LightEdge : new Color(0.68f, 0.95f, 0.88f, 0.50f);
+            Color cf = isUv ? new Color(0.75f, 0.52f, 0.98f, 0.28f) : isLighter ? LightFill : new Color(0.70f, 0.96f, 0.88f, 0.24f);
+            Color ce = isUv ? new Color(0.85f, 0.70f, 0.99f, 0.60f) : isLighter ? LightEdge : new Color(0.68f, 0.95f, 0.88f, 0.50f);
             DrawGeneralPolygons(p.LightCone, cf, ce, ToScreen);
+            DrawGeneralPolygons(p.ReflectedCones, cf with { A = cf.A + 0.08f }, ce, ToScreen);
         }
 
-        // 11. Layered walls with floor shadows & bevel caps
+        // 13. Mirrors & revealed UV runes
+        foreach (var m in snapshot.Mirrors)
+        {
+            Vector2 ma = ToScreen(m.A), mb = ToScreen(m.B);
+            DrawLine(ma, mb, new Color("#94A3B8"), 6f);
+            DrawLine(ma, mb, new Color("#E0F2FE"), 2.5f);
+        }
+        foreach (var r in snapshot.UvRunes)
+        {
+            if (r.Revealed)
+                DrawString(ThemeDB.FallbackFont, ToScreen(r.Position), r.Symbol, fontSize: 12, modulate: new Color("#E9D5FF"));
+        }
+
+        // 14. Layered walls with floor shadows & bevel caps
         foreach (var w in snapshot.Walls)
         {
             Rect2 wr = RectToScreen(w.Bounds);
@@ -163,11 +207,16 @@ public partial class WorldRenderer : Node2D
                 DrawRect(wr.Grow(-3f), new Color(0.8f, 0.85f, 0.98f, 0.16f), filled: false, width: 1f);
         }
 
-        // 12. Doors (open thresholds vs bolted barred cross-planks)
+        // 15. Doors (open thresholds vs bolted barred cross-planks vs secret bookcase wall)
         foreach (var d in snapshot.Doors)
         {
             Rect2 dr = RectToScreen(d.Bounds);
-            if (snapshot.BarredDoorIds.Contains(d.Id))
+            if (d.IsSecret && snapshot.BarredDoorIds.Contains(d.Id))
+            {
+                DrawRect(dr, new Color("#4C3224"));
+                DrawRect(dr, new Color("#A78BFA"), filled: false, width: 2f);
+            }
+            else if (snapshot.BarredDoorIds.Contains(d.Id))
             {
                 DrawRect(dr, new Color("#8A4224"));
                 DrawRect(dr, new Color("#F6BE73"), filled: false, width: 2.2f);
@@ -182,22 +231,14 @@ public partial class WorldRenderer : Node2D
             }
         }
 
-        // 13. Brass Bell-Net Trap with filigree bells
+        // 16. Trap with filigree bells
         if (snapshot.Trap.State != TrapState.Carried)
         {
             Vector2 tp = ToScreen(snapshot.Trap.Position);
             float tr = (float)snapshot.Trap.TriggerRadius * scale;
             bool caught = snapshot.Trap.State == TrapState.Triggered;
-            Color ring = caught ? new Color("#6EE7B7") : new Color("#FBBF24");
+            Color ring = caught ? new Color("#6EE7B7") : snapshot.Trap.Kind == TrapKind.PrismLight ? new Color("#C084FC") : snapshot.Trap.Kind == TrapKind.ChimeJar ? new Color("#67E8F9") : new Color("#FBBF24");
             DrawDashedArc(tp, tr, 18, ring, 2.5f);
-            if (caught)
-            {
-                for (int i = 0; i < 8; i++)
-                {
-                    float a = i * MathF.Tau / 8f;
-                    DrawLine(tp, tp + new Vector2(MathF.Cos(a), MathF.Sin(a)) * tr, ring with { A = 0.55f }, 1.5f);
-                }
-            }
             for (int i = 0; i < 4; i++)
             {
                 float a = i * MathF.Tau / 4f + MathF.PI * 0.25f;
@@ -206,12 +247,12 @@ public partial class WorldRenderer : Node2D
             DrawCircle(tp, 0.28f * scale, ring with { A = 0.28f });
         }
 
-        // 14. Dustwick & players
+        // 17. Ghost & players
         DrawGhost(snapshot.Ghost, ToScreen, scale);
         foreach (var p in snapshot.Players)
             DrawPlayer(p, ToScreen, scale);
 
-        // 15. HUD bar
+        // 18. HUD bar
         DrawHud(snapshot, vp);
     }
 
@@ -229,11 +270,7 @@ public partial class WorldRenderer : Node2D
                 for (float x = r.Position.X, col = 0; x < r.End.X; x += tile, col++)
                 {
                     if (((int)row + (int)col) % 2 == 0)
-                    {
-                        float w = MathF.Min(tile, r.End.X - x);
-                        float h = MathF.Min(tile, r.End.Y - y);
-                        DrawRect(new Rect2(x, y, w, h), cB);
-                    }
+                        DrawRect(new Rect2(x, y, MathF.Min(tile, r.End.X - x), MathF.Min(tile, r.End.Y - y)), cB);
                 }
             }
         }
@@ -242,25 +279,28 @@ public partial class WorldRenderer : Node2D
             DrawRect(r, new Color("#2D453B"));
             float step = MathF.Max(18f, 1.1f * scale);
             for (float y = r.Position.Y; y < r.End.Y; y += step)
-            {
                 for (float x = r.Position.X; x < r.End.X; x += step)
-                {
-                    float w = MathF.Min(step - 4f, r.End.X - x);
-                    float h = MathF.Min(step - 4f, r.End.Y - y);
-                    if (w > 4 && h > 4)
-                        DrawRect(new Rect2(x + 2f, y + 2f, w, h), new Color("#39584A"));
-                }
-            }
+                    DrawRect(new Rect2(x + 2f, y + 2f, MathF.Max(1f, MathF.Min(step - 4f, r.End.X - x)), MathF.Max(1f, MathF.Min(step - 4f, r.End.Y - y))), new Color("#39584A"));
+        }
+        else if (room.Theme == "library")
+        {
+            DrawRect(r, new Color("#4D2C32"));
+        }
+        else if (room.Theme == "basement")
+        {
+            DrawRect(r, new Color("#2A303D"));
+        }
+        else if (room.Theme == "attic")
+        {
+            DrawRect(r, new Color("#574431"));
         }
         else
         {
             bool study = room.Theme == "study";
-            Color baseCol = study ? new Color("#5C4A35") : new Color("#5C3D3E");
-            Color seamCol = study ? new Color(0.10f, 0.07f, 0.04f, 0.35f) : new Color(0.12f, 0.06f, 0.07f, 0.35f);
-            DrawRect(r, baseCol);
+            DrawRect(r, study ? new Color("#5C4A35") : new Color("#5C3D3E"));
             float plank = MathF.Max(10f, 0.45f * scale);
             for (float y = r.Position.Y; y < r.End.Y; y += plank)
-                DrawLine(new Vector2(r.Position.X, y), new Vector2(r.End.X, y), seamCol, 1f);
+                DrawLine(new Vector2(r.Position.X, y), new Vector2(r.End.X, y), new Color(0.10f, 0.07f, 0.04f, 0.35f), 1f);
         }
     }
 

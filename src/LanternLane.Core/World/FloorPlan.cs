@@ -17,7 +17,7 @@ public sealed record RoomDef(string Id, string DisplayName, RectBox Bounds, stri
 
 public sealed record WallDef(string Id, RectBox Bounds, bool IsExterior);
 
-public sealed record DoorDef(string Id, string Label, RectBox Bounds, bool Barrable)
+public sealed record DoorDef(string Id, string Label, RectBox Bounds, bool Barrable, bool IsSecret = false, bool RequiresUvUnlock = false)
 {
     public Vector2d InteractPoint => Bounds.Center;
 }
@@ -36,6 +36,18 @@ public sealed record FlourPatchDef(string Id, RectBox Bounds)
 {
     public Polygon2d ToPolygonCCW() => Bounds.ToPolygonCCW();
 }
+
+public sealed record MirrorDef(string Id, string Label, Vector2d Center, double HalfWidth, double InitialAngleRad);
+
+public sealed record UvRuneDef(string Id, Vector2d Position, string Symbol, string HintText);
+
+public sealed record BookSwitchDef(string Id, string ColorName, Vector2d Position);
+
+public sealed record CrateSpawnDef(string Id, double Width, double Height, Vector2d InitialCenter);
+
+public sealed record PaintingDef(string Id, string Label, Vector2d Position, double InitialTiltDeg);
+
+public sealed record BatteryPickupDef(string Id, Vector2d Position);
 
 /// <summary>
 /// Pure geometry definition of a playable floor in Lantern Lane.
@@ -61,6 +73,19 @@ public sealed class FloorPlan
     public IReadOnlyList<FlourPatchDef> FlourPatches { get; }
     public IReadOnlyList<Vector2d> PatrolWaypoints { get; }
 
+    // Expanded mystery/puzzle elements (optional on the classic 5-room MVP layout).
+    public IReadOnlyList<MirrorDef> Mirrors { get; }
+    public IReadOnlyList<UvRuneDef> UvRunes { get; }
+    public IReadOnlyList<BookSwitchDef> Books { get; }
+    public IReadOnlyList<CrateSpawnDef> Crates { get; }
+    public IReadOnlyList<BatteryPickupDef> Batteries { get; }
+    public Vector2d? ChargingStation { get; }
+    public Vector2d? FuseBoxPosition { get; }
+    public PaintingDef? CrookedPainting { get; }
+    public Vector2d? MusicBoxSpawn { get; }
+    public string? SecretDoorId { get; }
+    public IReadOnlyList<Vector2d> PoweredLights { get; }
+
     public FloorPlan(
         string name,
         double width,
@@ -77,7 +102,18 @@ public sealed class FloorPlan
         IReadOnlyList<FurnitureDef> furniture,
         IReadOnlyList<HidingSpotDef> hidingSpots,
         IReadOnlyList<FlourPatchDef> flourPatches,
-        IReadOnlyList<Vector2d> patrolWaypoints)
+        IReadOnlyList<Vector2d> patrolWaypoints,
+        IReadOnlyList<MirrorDef>? mirrors = null,
+        IReadOnlyList<UvRuneDef>? uvRunes = null,
+        IReadOnlyList<BookSwitchDef>? books = null,
+        IReadOnlyList<CrateSpawnDef>? crates = null,
+        IReadOnlyList<BatteryPickupDef>? batteries = null,
+        Vector2d? chargingStation = null,
+        Vector2d? fuseBoxPosition = null,
+        PaintingDef? crookedPainting = null,
+        Vector2d? musicBoxSpawn = null,
+        string? secretDoorId = null,
+        IReadOnlyList<Vector2d>? poweredLights = null)
     {
         Name = name;
         Width = width;
@@ -95,6 +131,18 @@ public sealed class FloorPlan
         HidingSpots = hidingSpots;
         FlourPatches = flourPatches;
         PatrolWaypoints = patrolWaypoints;
+
+        Mirrors = mirrors ?? Array.Empty<MirrorDef>();
+        UvRunes = uvRunes ?? Array.Empty<UvRuneDef>();
+        Books = books ?? Array.Empty<BookSwitchDef>();
+        Crates = crates ?? Array.Empty<CrateSpawnDef>();
+        Batteries = batteries ?? Array.Empty<BatteryPickupDef>();
+        ChargingStation = chargingStation;
+        FuseBoxPosition = fuseBoxPosition;
+        CrookedPainting = crookedPainting;
+        MusicBoxSpawn = musicBoxSpawn;
+        SecretDoorId = secretDoorId;
+        PoweredLights = poweredLights ?? Array.Empty<Vector2d>();
     }
 
     public List<Polygon2d> CollectLightOccluders(IReadOnlySet<string> barredDoorIds)
