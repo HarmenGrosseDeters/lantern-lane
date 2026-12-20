@@ -3,17 +3,23 @@ using g3.Clipper2;
 
 namespace LanternLane.Core.Geometry;
 
+public sealed record MirrorSegment(string Id, Vector2d A, Vector2d B, Vector2d Normal)
+{
+    public Vector2d Center => (A + B) * 0.5;
+}
+
+public sealed record ReflectedLightResult(
+    List<GeneralPolygon2d> Primary,
+    List<GeneralPolygon2d> Reflected);
+
 /// <summary>
-/// Builds flashlight (and future UV/reflected) light cones clipped against walls and tall furniture
-/// using Clipper2Polygons booleans.
+/// Builds flashlight and UV light cones clipped against walls and tall furniture
+/// using Clipper2Polygons booleans, with optional mirror polygon reflection around corners.
 /// </summary>
 public static class LightConeBuilder
 {
     public const int DefaultArcSegments = 24;
 
-    /// <summary>
-    /// Builds the raw unobstructed flashlight sector polygon centered at <paramref name="origin"/>.
-    /// </summary>
     public static Polygon2d BuildRawCone(
         Vector2d origin,
         Vector2d direction,
@@ -44,10 +50,6 @@ public static class LightConeBuilder
         return poly;
     }
 
-    /// <summary>
-    /// Computes the clipped light cone: intersects the raw sector with the origin visibility polygon
-    /// (so walls cast true shadows behind them) and subtracts opaque occluder interiors via Clipper2Polygons.
-    /// </summary>
     public static List<GeneralPolygon2d> ComputeClippedCone(
         Vector2d origin,
         Vector2d direction,
@@ -65,7 +67,6 @@ public static class LightConeBuilder
         if (rawCone.VertexCount < 3)
             return new List<GeneralPolygon2d>();
 
-        // Visibility from the light source ensures true hard shadows behind walls and tall furniture.
         Polygon2d vis = VisibilityPolygon2d.Compute(origin, occluders, range * 1.15);
         if (vis.VertexCount < 3)
             return new List<GeneralPolygon2d>();
@@ -94,6 +95,121 @@ public static class LightConeBuilder
 
         Clipper2Result clipped = GeometryHelpers.Subtract(lit.Polygons, occluderGenerals, opts);
         return clipped.Ok ? clipped.Polygons : lit.Polygons;
+    }
+
+    /// <summary>
+    /// Computes the primary clipped cone and reflects beams off any mirror facing the light origin
+    /// (polygon reflection around the mirror normal, clipped via Clipper2Polygons).
+    /// </summary>
+    public static ReflectedLightResult ComputeConeWithReflections(
+        Vector2d origin,
+        Vector2d direction,
+        double range,
+        double halfAngleRadians,
+        IReadOnlyList<Polygon2d> occluders,
+        IReadOnlyList<MirrorSegment> mirrors,
+        bool enabled = true,
+        double bounceRangeFactor = 0.72,
+        Clipper2Options? options = null)
+    {
+        List<GeneralPolygon2d> primary = ComputeClippedCone(
+            origin, direction, range, halfAngleRadians, occluders, enabled, DefaultArcSegments, options);
+        var reflected = new List<GeneralPolygon2d>();
+
+        if (!enabled || primary.Count == 0 || mirrors.Count == 0)
+            return new ReflectedLightResult(primary, reflected);
+
+        Clipper2Options opts = options ?? GeometryHelpers.DefaultOptions();
+        var occluderGenerals = occluders
+            .Where(o => o.VertexCount >= 3)
+            .Select(GeometryHelpers.ToGeneral)
+            .ToList();
+
+        for (int m = 0; m < mirrors.Count; m++)
+        {
+            MirrorSegment mir = mirrors[m];
+            Vector2d n = GeometryHelpers.NormalizeOrFallback(mir.Normal, Vector2d.AxisX);
+
+            // Light must hit the front (reflective) side of the mirror.
+            Vector2d toOrigin = origin - mir.Center;
+            double sideDist = toOrigin.Dot(n);
+            if (sideDist <= 0.05)
+                continue;
+
+            // Sample lit contact span along the mirror segment.
+            const int samples = 8;
+            bool anyHit = false;
+            Vector2d hitMin = mir.B;
+            Vector2d hitMax = mir.A;
+            double minT = 1.0, maxT = 0.0;
+            for (int s = 0; s <= samples; s++)
+            {
+                double t = (double)s / samples;
+                Vector2d pt = mir.A + (mir.B - mir.A) * t + n * 0.05;
+                if (IsPointLit(primary, pt))
+                {
+                    anyHit = true;
+                    if (t < minT) { minT = t; hitMin = mir.A + (mir.B - mir.A) * t; }
+                    if (t > maxT) { maxT = t; hitMax = mir.A + (mir.B - mir.A) * t; }
+                }
+            }
+
+            if (!anyHit) continue;
+            if (maxT - minT < 0.08)
+            {
+                // Ensure a minimum crisp reflected wedge width if a narrow edge catches the beam.
+                double mid = (minT + maxT) * 0.5;
+                hitMin = mir.A + (mir.B - mir.A) * Math.Clamp(mid - 0.12, 0.0, 1.0);
+                hitMax = mir.A + (mir.B - mir.A) * Math.Clamp(mid + 0.12, 0.0, 1.0);
+            }
+
+            // Virtual mirrored origin behind the mirror plane: O' = O - 2 * ((O - P) . n) * n.
+            Vector2d reflOrigin = origin - n * (2.0 * sideDist);
+            double bounceRange = range * bounceRangeFactor;
+            Vector2d dirA = GeometryHelpers.NormalizeOrFallback(hitMin - reflOrigin, n);
+            Vector2d dirB = GeometryHelpers.NormalizeOrFallback(hitMax - reflOrigin, n);
+            Vector2d farA = hitMin + dirA * bounceRange;
+            Vector2d farB = hitMax + dirB * bounceRange;
+
+            // Build the reflected trapezoid wedge starting right on the front face of the mirror.
+            var wedge = new Polygon2d(new[]
+            {
+                hitMin + n * 0.02,
+                hitMax + n * 0.02,
+                farB,
+                farA
+            });
+            if (wedge.IsClockwise)
+                wedge.Reverse();
+
+            // Clip reflected beam using visibility from the mirror midpoint so walls behind the bend still cast shadows.
+            Vector2d visOrigin = (hitMin + hitMax) * 0.5 + n * 0.06;
+            Polygon2d vis = VisibilityPolygon2d.Compute(visOrigin, occluders, bounceRange * 1.25);
+            if (vis.VertexCount < 3)
+                continue;
+
+            Clipper2Result litBounce = GeometryHelpers.Intersect(
+                new[] { GeometryHelpers.ToGeneral(wedge) },
+                new[] { GeometryHelpers.ToGeneral(vis) },
+                opts);
+            if (!litBounce.Ok || litBounce.Polygons.Count == 0)
+                continue;
+
+            if (occluderGenerals.Count > 0)
+            {
+                Clipper2Result clipped = GeometryHelpers.Subtract(litBounce.Polygons, occluderGenerals, opts);
+                if (clipped.Ok && clipped.Polygons.Count > 0)
+                    reflected.AddRange(clipped.Polygons);
+                else
+                    reflected.AddRange(litBounce.Polygons);
+            }
+            else
+            {
+                reflected.AddRange(litBounce.Polygons);
+            }
+        }
+
+        return new ReflectedLightResult(primary, reflected);
     }
 
     public static bool IsPointLit(IReadOnlyList<GeneralPolygon2d> lightPolygons, Vector2d pt)

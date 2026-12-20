@@ -6,59 +6,108 @@
         <div class="ll-brand">
             <div class="ll-lantern-pip" aria-hidden="true"></div>
             <div>
-                <div class="ll-title">Lantern Lane <span class="ll-num">No. 14</span></div>
+                <div class="ll-title">Lantern Lane <span class="ll-num">Manor</span></div>
                 <div class="ll-sub">
-                    <span class="ll-chip">Clues: <strong id="hud-clues">0</strong></span>
+                    <span class="ll-chip">EMF <strong id="hud-emf">0</strong></span>
+                    <span class="ll-chip">Temp <strong id="hud-temp">18°C</strong></span>
+                    <span class="ll-chip">Bat <strong id="hud-bat">100%</strong></span>
+                    <span class="ll-chip">Salt <strong id="hud-salt">3</strong></span>
                     <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="Toggle CDT NavMesh overlay (Tab)">
-                        NavMesh <strong id="hud-nav">v1 · 104t</strong>
+                        Nav <strong id="hud-nav">v1</strong>
                     </button>
-                    <span class="ll-chip">Resets: <strong id="hud-resets">0</strong></span>
                 </div>
             </div>
         </div>
 
-        <div class="ll-toast" id="hud-toast">Explore Lantern Lane No. 14 and trap the Dustwick.</div>
+        <div class="ll-toast" id="hud-toast">Explore all 8 rooms. Gather 3 clues to choose the matching trap!</div>
 
         <div class="ll-hud-right">
             <div class="ll-scare-wrap">
-                <div class="ll-scare-label">SCARE METER <span id="hud-scare-pct">0%</span></div>
+                <div class="ll-scare-label">SCARE <span id="hud-scare-pct">0%</span></div>
                 <div class="ll-scare-track">
                     <div class="ll-scare-fill" id="hud-scare-fill" style="width:0%"></div>
                 </div>
             </div>
-            <button class="ll-icon-btn" id="btn-sound" @onclick="OnToggleMute" title="Toggle sound">@(muted ? "Muted" : "Sound")</button>
-            <button class="ll-icon-btn" @onclick="OnToggleHelp" title="Controls">Keys</button>
-            <button class="ll-icon-btn ll-accent" @onclick="OnRestart" title="Restart run (R)">Restart</button>
+            <button class="ll-icon-btn ll-note-btn" @onclick="OnToggleNotebook" title="Clue Notebook (N)">Notebook <span class="ll-badge" id="hud-clues">0/3</span></button>
+            <button class="ll-icon-btn" @onclick="OnToggleMute">@(muted ? "Muted" : "Sound")</button>
+            <button class="ll-icon-btn" @onclick="OnToggleHelp">Keys</button>
+            <button class="ll-icon-btn ll-accent" @onclick="OnRestart">New Run</button>
         </div>
     </header>
 
     <main class="ll-stage">
         <canvas id="game-canvas" width="1280" height="800" tabindex="0"></canvas>
 
+        @if (showNotebook)
+        {
+            <div class="ll-notebook-card">
+                <div class="ll-help-head">
+                    <span>Field Notebook — 6 Ghosts</span>
+                    <button class="ll-close" @onclick="OnToggleNotebook">×</button>
+                </div>
+
+                <div class="ll-nb-section">
+                    <div class="ll-nb-label">Clues (tick to narrow down)</div>
+                    <div class="ll-clue-row" id="nb-clues">
+                        @foreach (var clue in clueDefs)
+                        {
+                            <button class="ll-clue-chip" data-clue="@clue.Id" @onclick="() => ToggleClue(clue.Id)">@clue.Name</button>
+                        }
+                    </div>
+                </div>
+
+                <div class="ll-nb-section">
+                    <div class="ll-nb-label">Matching Ghost Candidates</div>
+                    <div class="ll-ghost-grid" id="nb-ghosts">
+                        @foreach (var g in ghostDefs)
+                        {
+                            <div class="ll-ghost-card" data-ghost="@g.Id">
+                                <div class="ll-ghost-name">@g.Name</div>
+                                <div class="ll-ghost-desc">@g.Personality</div>
+                                <div class="ll-ghost-trap">Trap: @g.TrapName</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <div class="ll-nb-section">
+                    <div class="ll-nb-label">Active Trap (Tinkerer · [G] to cycle)</div>
+                    <div class="ll-clue-row" id="nb-traps">
+                        @foreach (var t in trapDefs)
+                        {
+                            <button class="ll-clue-chip" data-trap="@t.Id" @onclick="() => SelectTrap(t.Id)">@t.Name</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
         @if (showHelp)
         {
             <div class="ll-help-card">
                 <div class="ll-help-head">
-                    <span>Co-op Controls</span>
+                    <span>Co-op Controls (1–2 Players)</span>
                     <button class="ll-close" @onclick="OnToggleHelp">×</button>
                 </div>
                 <div class="ll-help-grid">
                     <div>
                         <strong class="ll-lighter">Lighter (P1)</strong>
                         <p>Move: <code>WASD</code> / Pad 0 Left</p>
+                        <p>Sneak / Run: <code>C</code> / <code>Left Shift</code></p>
                         <p>Aim: Mouse / Pad 0 Right</p>
-                        <p>Hide / Bar: <code>E</code> / Pad 0 <code>A</code></p>
-                        <p>Lamp: <code>F</code> / Pad 0 <code>B</code></p>
+                        <p>Interact: <code>E</code> / Pad 0 <code>A</code></p>
+                        <p>Lamp / UV: <code>F</code> / <code>Q</code> (Pad <code>B</code>/<code>X</code>)</p>
                     </div>
                     <div>
                         <strong class="ll-tinkerer">Tinkerer (P2)</strong>
                         <p>Move: <code>Arrows</code> / Pad 1 Left</p>
-                        <p>Aim: Move dir / Pad 1 Right</p>
-                        <p>Trap / Bar / Hide: <code>Enter</code> / Pad 1 <code>A</code></p>
-                        <p>Lamp: <code>Shift</code> / Pad 1 <code>B</code></p>
+                        <p>Run: <code>Space</code></p>
+                        <p>Trap / Interact: <code>Enter</code> / Pad 1 <code>A</code></p>
+                        <p>Salt / Cycle Trap: <code>V</code> / <code>G</code></p>
+                        <p>Music Box: <code>M</code> / Pad 1 <code>RB</code></p>
                     </div>
                 </div>
-                <p class="ll-help-foot"><code>Tab</code> NavMesh overlay · <code>R</code> Restart · Two players with gamepads work automatically.</p>
+                <p class="ll-help-foot"><code>N</code> Notebook · <code>Tab</code> NavMesh · <code>R</code> New shuffled run</p>
             </div>
         }
     </main>
@@ -66,20 +115,51 @@
     <footer class="ll-bar">
         <span class="ll-bar-label">Scenes:</span>
         <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>Free Play</button>
-        <button class="ll-pill @(activeScene == "flour" ? "active" : "")" @onclick='() => Load("flour")'>Kitchen Flour</button>
-        <button class="ll-pill @(activeScene == "hide" ? "active" : "")" @onclick='() => Load("hide")'>Wardrobe Stealth</button>
-        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>Barred Door CDT</button>
+        <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>UV &amp; Mirrors</button>
+        <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>EMF &amp; Cold</button>
+        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>Push &amp; Secret</button>
+        <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>Music Box</button>
         <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>Caught!</button>
         <span class="ll-pads" id="hud-pads">No gamepads · Keyboard + Mouse ready</span>
     </footer>
 </div>
 
 @code {
+    private sealed record DefItem(string Id, string Name);
+    private sealed record GhostDefItem(string Id, string Name, string Personality, string TrapName);
+
     private GameBridge bridge = new();
     private DotNetObjectReference<GameBridge>? bridgeRef;
     private bool showHelp;
+    private bool showNotebook;
     private bool muted;
     private string activeScene = "free";
+
+    private readonly List<DefItem> clueDefs = new()
+    {
+        new("UvRunes", "UV Runes"),
+        new("FreezingBreath", "Freezing Breath"),
+        new("EmfSpike", "EMF Level 5"),
+        new("FlourTrail", "Flour / Salt"),
+        new("AcousticEcho", "Acoustic Echo")
+    };
+
+    private readonly List<DefItem> trapDefs = new()
+    {
+        new("BellNet", "Bell-Net Trap"),
+        new("PrismLight", "Prism Light Trap"),
+        new("ChimeJar", "Chime Jar")
+    };
+
+    private readonly List<GhostDefItem> ghostDefs = new()
+    {
+        new("dustwick", "Dustwick", "Paper-lantern drifter", "Bell-Net Trap"),
+        new("hushmire", "Hushmire", "Light-shy shadow spirit", "Prism Light Trap"),
+        new("clatterkin", "Clatterkin", "Noisy mischief spirit", "Bell-Net Trap"),
+        new("frostbell", "Frostbell", "Chilly attic chime ghost", "Chime Jar"),
+        new("inkwell", "Inkwell", "Bookish library shade", "Prism Light Trap"),
+        new("emberwisp", "Emberwisp", "Restless lantern spark", "Chime Jar")
+    };
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -88,28 +168,14 @@
         await JS.InvokeVoidAsync("LanternLaneApp.start", bridgeRef, "game-canvas");
     }
 
-    private async Task OnRestart()
-    {
-        activeScene = "free";
-        await JS.InvokeVoidAsync("LanternLaneApp.reset");
-    }
-
-    private async Task OnToggleNav() =>
-        await JS.InvokeVoidAsync("LanternLaneApp.toggleNav");
-
-    private async Task OnToggleMute()
-    {
-        muted = !muted;
-        await JS.InvokeVoidAsync("LanternLaneApp.setMuted", muted);
-    }
-
-    private void OnToggleHelp() => showHelp = !showHelp;
-
-    private async Task Load(string scene)
-    {
-        activeScene = scene;
-        await JS.InvokeVoidAsync("LanternLaneApp.loadScenario", scene);
-    }
+    private async Task OnRestart() { activeScene = "free"; await JS.InvokeVoidAsync("LanternLaneApp.reset"); }
+    private async Task OnToggleNav() => await JS.InvokeVoidAsync("LanternLaneApp.toggleNav");
+    private async Task OnToggleMute() { muted = !muted; await JS.InvokeVoidAsync("LanternLaneApp.setMuted", muted); }
+    private void OnToggleHelp() { showHelp = !showHelp; if (showHelp) showNotebook = false; }
+    private void OnToggleNotebook() { showNotebook = !showNotebook; if (showNotebook) showHelp = false; }
+    private async Task ToggleClue(string id) => await JS.InvokeVoidAsync("LanternLaneApp.toggleClue", id);
+    private async Task SelectTrap(string id) => await JS.InvokeVoidAsync("LanternLaneApp.selectTrap", id);
+    private async Task Load(string scene) { activeScene = scene; await JS.InvokeVoidAsync("LanternLaneApp.loadScenario", scene); }
 
     public async ValueTask DisposeAsync()
     {

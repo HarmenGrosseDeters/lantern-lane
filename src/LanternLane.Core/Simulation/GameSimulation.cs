@@ -7,52 +7,91 @@ namespace LanternLane.Core.Simulation;
 
 /// <summary>
 /// Headless, deterministic simulation for Lantern Lane.
-/// Zero engine/Godot dependencies; advances at fixed timesteps and produces read-only WorldSnapshots.
+/// Integrates Clipper2 clipped &amp; mirror-reflected light/UV cones, visibility polygons with hiding cutouts,
+/// CDT navmesh with live door-bar &amp; crate-push rebuilds, DenseGrid2f wall-damped EMF/cold trail field,
+/// wall-damped noise polygons, 6 original ghosts, Clue Notebook deduction, 3 traps, and 3 logic puzzles.
 /// </summary>
 public sealed class GameSimulation
 {
     public const double PlayerRadius = 0.36;
     public const double GhostRadius = 0.40;
+    public const double SneakSpeed = 2.05;
     public const double PlayerSpeed = 3.6;
-    public const double GhostPatrolSpeed = 1.95;
+    public const double RunSpeed = 5.0;
     public const double GhostChaseSpeed = 2.65;
     public const double GhostSightRange = 6.2;
-    public const double InteractRange = 1.45;
-    public const double TrapTriggerRadius = 1.15;
-    public const double LighterConeRange = 7.8;
+    public const double InteractRange = 1.55;
+    public const double TrapTriggerRadius = 1.20;
+    public const double LighterConeRange = 8.0;
     public const double LighterConeHalfAngle = 28.0 * Math.PI / 180.0;
-    public const double TinkererConeRange = 5.2;
+    public const double TinkererConeRange = 5.4;
     public const double TinkererConeHalfAngle = 36.0 * Math.PI / 180.0;
-    public const double ScareFillPerSecond = 0.38;
+    public const double ScareFillPerSecond = 0.36;
     public const double ScareDecayPerSecond = 0.14;
     public const double NavClearance = 0.28;
+    public const double BatteryDrainPerSecond = 0.012;
+    public const double ChargeRatePerSecond = 0.38;
 
     private readonly FloorPlan floor;
-    private readonly int seed;
+    private int seed;
+    private bool shuffleGhost;
+    private string? forcedGhostId;
+
     private readonly HashSet<string> barredDoorIds = new(StringComparer.Ordinal);
     private readonly List<RectBox> extraObstacles = new();
     private readonly List<Polygon2d> hidingPolys;
     private readonly FlourField flour;
+    private readonly TrailField trailField;
     private readonly List<SimEvent> recentEvents = new();
+
+    private readonly List<SaltLineState> saltLines = new();
+    private readonly List<MirrorState> mirrors = new();
+    private readonly List<CrateState> crates = new();
+    private readonly HashSet<string> revealedRunes = new(StringComparer.Ordinal);
+    private readonly HashSet<string> collectedBatteries = new(StringComparer.Ordinal);
+    private readonly List<string> targetBookOrder = new();
+    private readonly List<string> enteredBookOrder = new();
+    private readonly HashSet<ClueType> discoveredClues = new();
+    private readonly HashSet<ClueType> checkedClues = new();
 
     private List<Polygon2d> lightOccluders = new();
     private List<Polygon2d> sightOccluders = new();
+    private List<Polygon2d> wallOnlyOccluders = new();
     private List<RectBox> solidColliders = new();
     private NavMesh2d navMesh = null!;
     private int navBuildVersion;
 
     private readonly PlayerState[] players = new PlayerState[2];
+    private GhostArchetype ghostArchetype = GhostCatalog.All[0];
     private Vector2d ghostPos;
     private Vector2d ghostForward = Vector2d.AxisX;
     private GhostState ghostState = GhostState.Patrol;
     private bool ghostLit;
+    private double saltSlowTimer;
+    private double wrongTrapCooldown;
     private List<GeneralPolygon2d> ghostVisibility = new();
     private List<Vector2d> ghostPath = new();
     private int patrolIndex;
     private double ghostRepathTimer;
+    private Vector2d? noiseTarget;
+    private double noiseInvestigateTimer;
 
+    private TrapKind selectedTrap = TrapKind.BellNet;
     private TrapState trapState = TrapState.Carried;
     private Vector2d trapPos;
+    private int saltCharges = 3;
+
+    private bool fuseRepaired;
+    private bool paintingStraightened;
+    private double paintingTiltDeg;
+    private bool secretPassageOpen;
+    private bool uvLockRevealed;
+
+    private bool musicBoxActive;
+    private bool musicBoxCarried = true;
+    private Vector2d musicBoxPos;
+    private Polygon2d musicBoxNoise = new();
+
     private RunStatus runStatus = RunStatus.Playing;
     private double scareMeter;
     private int scareResets;
@@ -60,7 +99,9 @@ public sealed class GameSimulation
 
     public FloorPlan Floor => floor;
     public NavMesh2d NavMesh => navMesh;
+    public TrailField Trail => trailField;
     public int Seed => seed;
+    public GhostArchetype GhostType => ghostArchetype;
     public RunStatus Status => runStatus;
     public double ScareMeter => scareMeter;
     public int ScareResets => scareResets;
@@ -68,27 +109,95 @@ public sealed class GameSimulation
     public GhostState CurrentGhostState => ghostState;
     public IReadOnlyList<Vector2d> GhostPath => ghostPath;
     public IReadOnlySet<string> BarredDoorIds => barredDoorIds;
+    public IReadOnlyList<CrateState> Crates => crates;
+    public IReadOnlyList<SaltLineState> SaltLines => saltLines;
+    public IReadOnlySet<ClueType> DiscoveredClues => discoveredClues;
+    public IReadOnlySet<ClueType> CheckedClues => checkedClues;
+    public TrapKind SelectedTrap => selectedTrap;
 
-    public GameSimulation(FloorPlan? floorPlan = null, int seed = 1401)
+    public GameSimulation(FloorPlan? floorPlan = null, int seed = 1401, bool shuffleGhost = false, string? forcedGhostId = null)
     {
         floor = floorPlan ?? VillaLayout.CreateLanternLane14();
         this.seed = seed;
+        this.shuffleGhost = shuffleGhost;
+        this.forcedGhostId = forcedGhostId;
         hidingPolys = floor.CollectHidingPolygons();
         flour = new FlourField(floor.FlourPatches.Select(p => p.ToPolygonCCW()));
+        trailField = new TrailField(floor.Width, floor.Height, cellSize: 0.5);
 
-        Reset();
+        Reset(seed, shuffleGhost, forcedGhostId);
     }
 
-    public void Reset()
+    public void Reset(int? newSeed = null, bool? shuffle = null, string? ghostId = null)
     {
+        if (newSeed.HasValue) seed = newSeed.Value;
+        if (shuffle.HasValue) shuffleGhost = shuffle.Value;
+        if (ghostId != null) forcedGhostId = ghostId;
+
+        var rng = new Random(seed);
+
         barredDoorIds.Clear();
         extraObstacles.Clear();
         recentEvents.Clear();
+        saltLines.Clear();
+        mirrors.Clear();
+        crates.Clear();
+        revealedRunes.Clear();
+        collectedBatteries.Clear();
+        enteredBookOrder.Clear();
+        targetBookOrder.Clear();
+        discoveredClues.Clear();
+        checkedClues.Clear();
         flour.Reset();
+        trailField.Reset();
+
+        // Pick ghost archetype deterministically (shuffle runs pick across all 6!).
+        if (!string.IsNullOrEmpty(forcedGhostId))
+            ghostArchetype = GhostCatalog.ById(forcedGhostId);
+        else if (shuffleGhost)
+            ghostArchetype = GhostCatalog.All[rng.Next(GhostCatalog.All.Count)];
+        else
+            ghostArchetype = GhostCatalog.ById("dustwick");
+
+        // Secret bookcase door starts closed (looks like a wall until Book Order puzzle is solved!).
+        if (!string.IsNullOrEmpty(floor.SecretDoorId))
+            barredDoorIds.Add(floor.SecretDoorId);
+
+        // Initialize mirrors
+        foreach (var m in floor.Mirrors)
+            mirrors.Add(new MirrorState(m.Id, m.Label, m.Center, m.HalfWidth, m.InitialAngleRad));
+
+        // Initialize pushable crates
+        foreach (var c in floor.Crates)
+            crates.Add(new CrateState(c.Id, c.Width, c.Height, c.InitialCenter));
+
+        // Shuffle book order deterministically
+        targetBookOrder.AddRange(floor.Books.Select(b => b.ColorName));
+        for (int i = targetBookOrder.Count - 1; i > 0; i--)
+        {
+            int j = rng.Next(i + 1);
+            (targetBookOrder[i], targetBookOrder[j]) = (targetBookOrder[j], targetBookOrder[i]);
+        }
+
+        fuseRepaired = floor.FuseBoxPosition == null;
+        paintingStraightened = floor.CrookedPainting == null;
+        paintingTiltDeg = floor.CrookedPainting?.InitialTiltDeg ?? 0.0;
+        secretPassageOpen = string.IsNullOrEmpty(floor.SecretDoorId);
+        uvLockRevealed = false;
+
+        saltCharges = 3;
+        musicBoxActive = false;
+        musicBoxCarried = true;
+        musicBoxPos = floor.MusicBoxSpawn ?? floor.TinkererSpawn;
+        musicBoxNoise = new Polygon2d();
 
         elapsedTime = 0.0;
         scareMeter = 0.0;
         scareResets = 0;
+        saltSlowTimer = 0.0;
+        wrongTrapCooldown = 0.0;
+        noiseTarget = null;
+        noiseInvestigateTimer = 0.0;
         runStatus = RunStatus.Playing;
 
         players[0] = new PlayerState
@@ -97,8 +206,10 @@ public sealed class GameSimulation
             Role = PlayerRole.Lighter,
             Name = "Lighter",
             Position = floor.LighterSpawn,
-            Aim = new Vector2d(-0.7, 0.7).Normalized,
-            FlashlightOn = true
+            Aim = new Vector2d(-0.6, 0.8).Normalized,
+            FlashlightOn = true,
+            LampMode = LampMode.Flashlight,
+            Battery = 1.0
         };
 
         players[1] = new PlayerState
@@ -107,8 +218,10 @@ public sealed class GameSimulation
             Role = PlayerRole.Tinkerer,
             Name = "Tinkerer",
             Position = floor.TinkererSpawn,
-            Aim = new Vector2d(0.4, 0.9).Normalized,
-            FlashlightOn = true
+            Aim = new Vector2d(0.3, 0.95).Normalized,
+            FlashlightOn = true,
+            LampMode = LampMode.Flashlight,
+            Battery = 1.0
         };
 
         ghostPos = floor.GhostSpawn;
@@ -118,13 +231,15 @@ public sealed class GameSimulation
         patrolIndex = 1 % Math.Max(1, floor.PatrolWaypoints.Count);
         ghostRepathTimer = 0.0;
 
+        selectedTrap = TrapKind.BellNet;
         trapState = TrapState.Carried;
         trapPos = players[1].Position;
 
         RebuildGeometry(initialBuild: true);
+        trailField.Update(ghostPos, 0.0, ghostStrength: 1.0, GetSecretBeacons());
         RecomputeVisibilityAndLight();
         ComputeGhostPathToCurrentPatrol();
-        PushEvent("info", "Explore Lantern Lane No. 14 and trap the Dustwick.", floor.SafeZone.Center);
+        PushEvent("info", "Explore 8 rooms — find clues & pick the right trap!", floor.SafeZone.Center);
     }
 
     public void SetDoorBarred(string doorId, bool barred)
@@ -153,26 +268,156 @@ public sealed class GameSimulation
             ComputeGhostPathToCurrentPatrol();
     }
 
+    public bool TryPushCrate(string crateId, Vector2d direction)
+    {
+        int idx = crates.FindIndex(c => c.Id == crateId);
+        if (idx < 0) return false;
+
+        CrateState cur = crates[idx];
+        Vector2d step = Math.Abs(direction.x) >= Math.Abs(direction.y)
+            ? new Vector2d(direction.x >= 0 ? 0.65 : -0.65, 0)
+            : new Vector2d(0, direction.y >= 0 ? 0.65 : -0.65);
+
+        Vector2d nextCenter = cur.Center + step;
+        double hw = cur.Width * 0.5;
+        double hh = cur.Height * 0.5;
+        if (nextCenter.x - hw < floor.WalkableBounds.MinX + 0.05 ||
+            nextCenter.x + hw > floor.WalkableBounds.MaxX - 0.05 ||
+            nextCenter.y - hh < floor.WalkableBounds.MinY + 0.05 ||
+            nextCenter.y + hh > floor.WalkableBounds.MaxY - 0.05)
+            return false;
+
+        var candidate = new RectBox(nextCenter.x - hw, nextCenter.y - hh, nextCenter.x + hw, nextCenter.y + hh);
+        // Check static walls & doors (excluding crates).
+        foreach (var w in floor.Walls)
+            if (BoxesOverlap(candidate, w.Bounds)) return false;
+        foreach (var d in floor.Doors)
+            if (barredDoorIds.Contains(d.Id) && BoxesOverlap(candidate, d.Bounds)) return false;
+        foreach (var f in floor.Furniture)
+            if (f.BlocksNav && BoxesOverlap(candidate, f.Bounds)) return false;
+        for (int i = 0; i < crates.Count; i++)
+            if (i != idx && BoxesOverlap(candidate, crates[i].Bounds)) return false;
+
+        crates[idx] = cur with { Center = nextCenter };
+        RebuildGeometry(initialBuild: false);
+        PushEvent("crate", "Crate pushed — navmesh rebuilt!", nextCenter);
+        if (ghostState != GhostState.Trapped)
+            ComputeGhostPathToCurrentPatrol();
+        return true;
+    }
+
+    public void RotateMirror(string mirrorId, double deltaRad = Math.PI / 6.0)
+    {
+        int idx = mirrors.FindIndex(m => m.Id == mirrorId);
+        if (idx < 0) return;
+        MirrorState m = mirrors[idx];
+        mirrors[idx] = m with { AngleRad = m.AngleRad + deltaRad };
+        RecomputeVisibilityAndLight();
+        PushEvent("mirror", $"Rotated {m.Label}.", m.Center);
+    }
+
+    public void DropSaltLine(Vector2d pos, Vector2d forward)
+    {
+        if (saltCharges <= 0) return;
+        saltCharges--;
+        saltLines.Add(new SaltLineState(pos, GeometryHelpers.NormalizeOrFallback(forward, Vector2d.AxisY), Disturbed: false));
+        PushEvent("salt", $"Salt line placed ({saltCharges} left).", pos);
+    }
+
+    public void SelectTrap(TrapKind kind)
+    {
+        selectedTrap = kind;
+        PushEvent("trap", $"Selected {GhostCatalog.TrapDisplayName(kind)}.", trapPos);
+    }
+
+    public void CycleTrap()
+    {
+        int next = ((int)selectedTrap + 1) % GhostCatalog.AllTraps.Count;
+        SelectTrap(GhostCatalog.AllTraps[next]);
+    }
+
+    public void ToggleNotebookClue(ClueType clue)
+    {
+        if (!checkedClues.Add(clue))
+            checkedClues.Remove(clue);
+    }
+
+    public void SetMusicBox(bool active, Vector2d pos)
+    {
+        musicBoxActive = active;
+        musicBoxCarried = !active;
+        musicBoxPos = pos;
+        musicBoxNoise = active
+            ? NoiseField.BuildNoisePolygon(pos, NoiseField.MusicBoxRadius, wallOnlyOccluders)
+            : new Polygon2d();
+        PushEvent("music", active ? "Music box wound — luring the ghost!" : "Music box picked up.", pos);
+    }
+
+    public bool TryPressBook(string colorName)
+    {
+        if (secretPassageOpen || targetBookOrder.Count == 0) return false;
+
+        int expectedIdx = enteredBookOrder.Count;
+        if (expectedIdx < targetBookOrder.Count &&
+            string.Equals(targetBookOrder[expectedIdx], colorName, StringComparison.OrdinalIgnoreCase))
+        {
+            enteredBookOrder.Add(colorName);
+            if (enteredBookOrder.Count == targetBookOrder.Count)
+            {
+                secretPassageOpen = true;
+                if (!string.IsNullOrEmpty(floor.SecretDoorId))
+                    barredDoorIds.Remove(floor.SecretDoorId);
+                RebuildGeometry(initialBuild: false);
+                PushEvent("puzzle", "Secret Bookcase Wall slid open!", GetDoorCenter(floor.SecretDoorId ?? ""));
+            }
+            else
+            {
+                PushEvent("puzzle", $"Correct book ({colorName})! {targetBookOrder.Count - enteredBookOrder.Count} left.", players[0].Position);
+            }
+            return true;
+        }
+
+        enteredBookOrder.Clear();
+        PushEvent("puzzle", "Wrong book order — sequence reset! Check Conservatory UV runes.", players[0].Position);
+        return false;
+    }
+
+    public void RepairFuseBox()
+    {
+        if (fuseRepaired) return;
+        fuseRepaired = true;
+        PushEvent("puzzle", "Fuse repaired! Hallway & Library lights restored.", floor.FuseBoxPosition ?? floor.SafeZone.Center);
+    }
+
+    public void StraightenPainting()
+    {
+        if (paintingStraightened) return;
+        paintingStraightened = true;
+        paintingTiltDeg = 0.0;
+        DiscoverClue(ghostArchetype.Clues[0], "Behind the straight painting: a clue!");
+    }
+
     public void PlaceTrap(Vector2d pos)
     {
         trapState = TrapState.Armed;
         trapPos = pos;
-        PushEvent("trap", "Bell-Net Trap armed!", pos);
+        PushEvent("trap", $"{GhostCatalog.TrapDisplayName(selectedTrap)} armed!", pos);
     }
 
     public void PickupTrap()
     {
         trapState = TrapState.Carried;
         trapPos = players[1].Position;
-        PushEvent("trap", "Bell-Net Trap picked up.", trapPos);
+        PushEvent("trap", $"{GhostCatalog.TrapDisplayName(selectedTrap)} picked up.", trapPos);
     }
 
-    public void SetPlayerPoseForScenario(int playerId, Vector2d pos, Vector2d aim, bool flashlightOn, bool hidden = false, string? spotId = null)
+    public void SetPlayerPoseForScenario(int playerId, Vector2d pos, Vector2d aim, bool flashlightOn, bool hidden = false, string? spotId = null, LampMode mode = LampMode.Flashlight)
     {
         PlayerState p = players[playerId];
         p.Position = pos;
         p.Aim = GeometryHelpers.NormalizeOrFallback(aim, p.Aim);
         p.FlashlightOn = flashlightOn;
+        p.LampMode = mode;
         p.IsHidden = hidden;
         p.HiddenInSpotId = hidden ? spotId : null;
         RecomputeVisibilityAndLight();
@@ -182,6 +427,8 @@ public sealed class GameSimulation
     {
         ghostPos = pos;
         ghostForward = GeometryHelpers.NormalizeOrFallback(forward, ghostForward);
+        trailField.DepositTrail(ghostPos, 1.0);
+        trailField.Update(ghostPos, 0.0, 1.0, GetSecretBeacons());
         RecomputeVisibilityAndLight();
         ComputeGhostPathToCurrentPatrol();
     }
@@ -193,6 +440,8 @@ public sealed class GameSimulation
 
         elapsedTime += dt;
         TrimEvents();
+        if (saltSlowTimer > 0) saltSlowTimer = Math.Max(0, saltSlowTimer - dt);
+        if (wrongTrapCooldown > 0) wrongTrapCooldown = Math.Max(0, wrongTrapCooldown - dt);
 
         if (runStatus == RunStatus.Caught)
         {
@@ -205,17 +454,79 @@ public sealed class GameSimulation
 
         if (trapState == TrapState.Carried)
             trapPos = players[1].Position;
+        if (musicBoxCarried)
+            musicBoxPos = players[1].Position;
+        else if (musicBoxActive)
+            musicBoxNoise = NoiseField.BuildNoisePolygon(musicBoxPos, NoiseField.MusicBoxRadius, wallOnlyOccluders);
 
         UpdateGhost(dt);
         RecomputeVisibilityAndLight();
 
-        // Update flour footprints and detect newly illuminated prints.
-        var cones = new IReadOnlyList<GeneralPolygon2d>[] { players[0].LightCone, players[1].LightCone };
-        int beforeEvidence = flour.Footprints.Count(f => f.Discovered);
+        // Update DenseGrid2f wall-damped trail field (EMF + cold zones!).
+        trailField.Update(ghostPos, dt, ghostArchetype.HasClue(ClueType.EmfSpike) ? 1.05 : 0.72, GetSecretBeacons());
+
+        // Check player EMF, freezing temperature/breath puffs, and UV runes.
+        for (int i = 0; i < players.Length; i++)
+        {
+            PlayerState p = players[i];
+            p.EmfLevel = trailField.SampleEmfLevel(p.Position, ghostArchetype.HasClue(ClueType.EmfSpike));
+            p.TemperatureC = trailField.SampleTemperatureC(p.Position, ghostArchetype.HasClue(ClueType.FreezingBreath));
+            p.BreathVisible = p.TemperatureC <= 2.5;
+
+            if (p.EmfLevel >= 5 && ghostArchetype.HasClue(ClueType.EmfSpike))
+                DiscoverClue(ClueType.EmfSpike, "EMF spiked to Level 5!");
+            if (p.TemperatureC <= 0.5 && ghostArchetype.HasClue(ClueType.FreezingBreath))
+                DiscoverClue(ClueType.FreezingBreath, "Freezing breath spotted!");
+        }
+
+        // Check flour footprints and reveal under flashlight or UV (primary or mirror-reflected!).
+        var cones = new List<IReadOnlyList<GeneralPolygon2d>>
+        {
+            players[0].LightCone, players[0].ReflectedCones,
+            players[1].LightCone, players[1].ReflectedCones
+        };
+        int beforePrints = flour.Footprints.Count(f => f.Discovered);
         flour.UpdateGhost(ghostPos, ghostForward, dt, cones);
-        int afterEvidence = flour.Footprints.Count(f => f.Discovered);
-        if (afterEvidence > beforeEvidence && beforeEvidence == 0)
-            PushEvent("clue", "Flour footprints lit! Follow the Dustwick's trail.", ghostPos);
+        int afterPrints = flour.Footprints.Count(f => f.Discovered);
+        if (afterPrints > beforePrints)
+        {
+            if (beforePrints == 0)
+                PushEvent("clue", "Flour footprints lit! Follow the trail.", ghostPos);
+            if (ghostArchetype.HasClue(ClueType.FlourTrail))
+                DiscoverClue(ClueType.FlourTrail, "Flour footprints recorded in Notebook!");
+        }
+
+        // Check UV runes & UV-locked door reveal (primary or reflected UV beam!).
+        if (players[0].FlashlightOn && !players[0].IsHidden && players[0].LampMode == LampMode.UvLamp)
+        {
+            foreach (var rune in floor.UvRunes)
+            {
+                bool lit = LightConeBuilder.IsPointLit(players[0].LightCone, rune.Position) ||
+                           LightConeBuilder.IsPointLit(players[0].ReflectedCones, rune.Position);
+                if (lit && revealedRunes.Add(rune.Id))
+                {
+                    if (rune.Id == "rune_study")
+                        uvLockRevealed = true;
+                    PushEvent("uv", $"UV revealed: {rune.HintText} ({rune.Symbol})", rune.Position);
+                    if (ghostArchetype.HasClue(ClueType.UvRunes))
+                        DiscoverClue(ClueType.UvRunes, "UV Runes discovered!");
+                }
+            }
+        }
+
+        // Check Salt line crossing (slows ghost & records disturbed evidence!).
+        for (int s = 0; s < saltLines.Count; s++)
+        {
+            SaltLineState sl = saltLines[s];
+            if (!sl.Disturbed && sl.Position.Distance(ghostPos) <= 0.72)
+            {
+                saltLines[s] = sl with { Disturbed = true };
+                saltSlowTimer = 2.2;
+                PushEvent("salt", "The ghost stepped through salt and slowed down!", sl.Position);
+                if (ghostArchetype.HasClue(ClueType.FlourTrail))
+                    DiscoverClue(ClueType.FlourTrail, "Salt trail disturbed!");
+            }
+        }
 
         // Check ghost visibility against both players (excluding safe zone & hiding spots).
         bool anySeen = false;
@@ -226,33 +537,63 @@ public sealed class GameSimulation
             bool seen = !inSafe && !p.IsHidden && GeometryHelpers.Contains(ghostVisibility, p.Position);
             p.SeenByGhost = seen;
             anySeen |= seen;
+
+            // Flashlights flicker when the ghost is close or chasing!
+            double dist = p.Position.Distance(ghostPos);
+            p.IsFlickering = p.FlashlightOn && !p.IsHidden && (seen || dist < 3.6);
         }
 
-        ghostState = anySeen ? GhostState.Spotted : GhostState.Patrol;
+        // Determine ghost AI state (spotted vs flee light vs investigate noise vs salt slow).
+        if (saltSlowTimer > 0)
+            ghostState = GhostState.SlowedBySalt;
+        else if (ghostArchetype.LightShy && ghostLit && !anySeen)
+            ghostState = GhostState.FleeLight;
+        else if (anySeen)
+            ghostState = GhostState.Spotted;
+        else if (noiseInvestigateTimer > 0)
+            ghostState = GhostState.InvestigateNoise;
+        else
+            ghostState = GhostState.Patrol;
 
         if (anySeen)
         {
             scareMeter = Math.Min(1.0, scareMeter + ScareFillPerSecond * dt);
             if (scareMeter >= 1.0)
-            {
                 TriggerScareReset();
-            }
         }
         else
         {
             scareMeter = Math.Max(0.0, scareMeter - ScareDecayPerSecond * dt);
         }
 
-        // Check trap capture!
+        // Check trap capture! Matching trap catches the ghost; wrong trap shakes & notifies players.
         if (trapState == TrapState.Armed && ghostPos.Distance(trapPos) <= TrapTriggerRadius)
         {
-            trapState = TrapState.Triggered;
-            ghostState = GhostState.Trapped;
-            runStatus = RunStatus.Caught;
-            ghostPath.Clear();
-            foreach (var p in players)
-                p.SeenByGhost = false;
-            PushEvent("caught", "The Dustwick is caught in the Bell-Net Trap!", trapPos);
+            if (selectedTrap == ghostArchetype.MatchingTrap)
+            {
+                trapState = TrapState.Triggered;
+                ghostState = GhostState.Trapped;
+                runStatus = RunStatus.Caught;
+                ghostPath.Clear();
+                foreach (var p in players)
+                    p.SeenByGhost = false;
+                PushEvent("caught", $"{ghostArchetype.Name} is caught in the {GhostCatalog.TrapDisplayName(selectedTrap)}!", trapPos);
+            }
+            else if (wrongTrapCooldown <= 0.0)
+            {
+                wrongTrapCooldown = 2.5;
+                saltSlowTimer = 0.8;
+                PushEvent("trap", $"Wrong trap for {ghostArchetype.Name}! Check Notebook & switch trap [G].", trapPos);
+            }
+        }
+    }
+
+    private void DiscoverClue(ClueType clue, string message)
+    {
+        if (discoveredClues.Add(clue))
+        {
+            checkedClues.Add(clue);
+            PushEvent("clue", message, ghostPos);
         }
     }
 
@@ -272,8 +613,7 @@ public sealed class GameSimulation
         players[1].HiddenInSpotId = null;
         players[1].SeenByGhost = false;
 
-        // Evidence (discovered footprints) is intentionally kept — no game over!
-        PushEvent("scare", "Too spooky! Back to the Front Hallway — clues kept.", floor.SafeZone.Center);
+        PushEvent("scare", "Too spooky! Back to the Front Hallway — clues & Notebook kept.", floor.SafeZone.Center);
         ComputeGhostPathToCurrentPatrol();
     }
 
@@ -282,8 +622,45 @@ public sealed class GameSimulation
         if (input.ToggleFlashlightPressed)
             p.FlashlightOn = !p.FlashlightOn;
 
+        if (input.ToggleUvPressed && p.Role == PlayerRole.Lighter)
+        {
+            p.LampMode = p.LampMode == LampMode.Flashlight ? LampMode.UvLamp : LampMode.Flashlight;
+            PushEvent("uv", p.LampMode == LampMode.UvLamp ? "UV Lamp active — sweep for hidden runes!" : "Warm Flashlight active.", p.Position);
+        }
+
+        if (input.CycleTrapPressed && p.Role == PlayerRole.Tinkerer)
+            CycleTrap();
+
+        if (input.DropSaltPressed && p.Role == PlayerRole.Tinkerer)
+            DropSaltLine(p.Position, p.Aim);
+
+        if (input.ToggleMusicBoxPressed && p.Role == PlayerRole.Tinkerer)
+            SetMusicBox(!musicBoxActive, p.Position);
+
+        // Battery drain & safe charger recharge
+        bool onCharger = floor.ChargingStation.HasValue && p.Position.Distance(floor.ChargingStation.Value) <= 1.65;
+        if (onCharger)
+            p.Battery = Math.Min(1.0, p.Battery + ChargeRatePerSecond * dt);
+        else if (p.FlashlightOn && !p.IsHidden)
+            p.Battery = Math.Max(0.15, p.Battery - BatteryDrainPerSecond * ghostArchetype.BatteryDrainFactor * dt);
+
+        // Collect spare batteries
+        foreach (var bat in floor.Batteries)
+        {
+            if (!collectedBatteries.Contains(bat.Id) && p.Position.Distance(bat.Position) <= 0.95)
+            {
+                collectedBatteries.Add(bat.Id);
+                p.Battery = 1.0;
+                PushEvent("battery", $"{p.Name} grabbed a spare battery (100%).", bat.Position);
+            }
+        }
+
         if (input.Aim.LengthSquared > 0.04)
             p.Aim = GeometryHelpers.NormalizeOrFallback(input.Aim, p.Aim);
+
+        p.IsSneaking = input.SneakHeld;
+        p.IsRunning = input.RunHeld && !input.SneakHeld && input.Move.LengthSquared > 0.01;
+        double speed = p.IsSneaking ? SneakSpeed : p.IsRunning ? RunSpeed : PlayerSpeed;
 
         if (!p.IsHidden && input.Move.LengthSquared > 0.0001)
         {
@@ -293,10 +670,20 @@ public sealed class GameSimulation
             if (input.Aim.LengthSquared <= 0.04)
                 p.Aim = move.Normalized;
 
-            Vector2d next = p.Position + move * (PlayerSpeed * dt);
+            Vector2d next = p.Position + move * (speed * dt);
             next = ResolveEntityCollisions(next, PlayerRadius);
             p.Position = next;
         }
+
+        // Build noise polygon for this player
+        double noiseR = p.IsHidden ? 0.0
+            : p.IsRunning ? NoiseField.RunRadius
+            : p.IsSneaking ? NoiseField.SneakRadius
+            : input.Move.LengthSquared > 0.01 ? NoiseField.WalkRadius
+            : 0.0;
+        p.NoisePolygon = noiseR > 0
+            ? NoiseField.BuildNoisePolygon(p.Position, noiseR, wallOnlyOccluders, rayCount: 36)
+            : new Polygon2d();
 
         p.NearbyPrompt = ComputePrompt(p);
 
@@ -307,26 +694,52 @@ public sealed class GameSimulation
     private string? ComputePrompt(PlayerState p)
     {
         if (p.IsHidden)
-            return "[A] Leave hiding spot";
+            return "[E/A] Leave hiding spot";
 
         foreach (var spot in floor.HidingSpots)
-        {
             if (spot.Bounds.Center.Distance(p.Position) <= InteractRange + 0.35)
-                return $"[A] Hide in {spot.Label}";
+                return $"[E/A] Hide in {spot.Label}";
+
+        foreach (var m in mirrors)
+            if (m.Center.Distance(p.Position) <= InteractRange)
+                return $"[E/A] Rotate {m.Label}";
+
+        if (floor.CrookedPainting != null && !paintingStraightened &&
+            floor.CrookedPainting.Position.Distance(p.Position) <= InteractRange)
+            return $"[E/A] Straighten {floor.CrookedPainting.Label}";
+
+        if (floor.FuseBoxPosition.HasValue && !fuseRepaired &&
+            floor.FuseBoxPosition.Value.Distance(p.Position) <= InteractRange)
+            return "[E/A] Repair Fuse Cable";
+
+        if (!secretPassageOpen)
+        {
+            foreach (var b in floor.Books)
+                if (b.Position.Distance(p.Position) <= InteractRange)
+                    return $"[E/A] Press {b.ColorName} Book";
         }
+
+        foreach (var c in crates)
+            if (c.Center.Distance(p.Position) <= InteractRange + 0.25)
+                return "[E/A] Push Crate";
 
         foreach (var door in floor.Doors)
         {
-            if (door.Barrable && door.InteractPoint.Distance(p.Position) <= InteractRange)
-                return barredDoorIds.Contains(door.Id) ? $"[A] Unbar {door.Label}" : $"[A] Bar {door.Label}";
+            if (door.IsSecret || !door.Barrable) continue;
+            if (door.InteractPoint.Distance(p.Position) <= InteractRange)
+            {
+                if (door.RequiresUvUnlock && !uvLockRevealed && barredDoorIds.Contains(door.Id))
+                    return "Needs Lighter's UV beam!";
+                return barredDoorIds.Contains(door.Id) ? $"[E/A] Unbar {door.Label}" : $"[E/A] Bar {door.Label}";
+            }
         }
 
         if (p.Role == PlayerRole.Tinkerer)
         {
             if (trapState == TrapState.Armed && trapPos.Distance(p.Position) <= InteractRange)
-                return "[A] Pick up Bell-Net Trap";
+                return $"[Enter/A] Pick up {GhostCatalog.TrapDisplayName(selectedTrap)}";
             if (trapState == TrapState.Carried && !floor.SafeZone.Contains(p.Position))
-                return "[A] Set Bell-Net Trap";
+                return $"[Enter/A] Set {GhostCatalog.TrapDisplayName(selectedTrap)}";
         }
 
         return null;
@@ -344,7 +757,7 @@ public sealed class GameSimulation
             return;
         }
 
-        // Priority 1: Hiding spots
+        // 1. Hiding spots
         HidingSpotDef? nearestSpot = floor.HidingSpots
             .Where(s => s.Bounds.Center.Distance(p.Position) <= InteractRange + 0.35)
             .OrderBy(s => s.Bounds.Center.DistanceSquared(p.Position))
@@ -359,18 +772,76 @@ public sealed class GameSimulation
             return;
         }
 
-        // Priority 2: Barrable doors (triggers live CDT navmesh rebuild!)
+        // 2. Mirrors
+        MirrorState? nearestMirror = mirrors
+            .Where(m => m.Center.Distance(p.Position) <= InteractRange)
+            .OrderBy(m => m.Center.DistanceSquared(p.Position))
+            .FirstOrDefault();
+        if (nearestMirror != null)
+        {
+            RotateMirror(nearestMirror.Id);
+            return;
+        }
+
+        // 3. Crooked Painting puzzle
+        if (floor.CrookedPainting != null && !paintingStraightened &&
+            floor.CrookedPainting.Position.Distance(p.Position) <= InteractRange)
+        {
+            StraightenPainting();
+            return;
+        }
+
+        // 4. Fuse Cable puzzle
+        if (floor.FuseBoxPosition.HasValue && !fuseRepaired &&
+            floor.FuseBoxPosition.Value.Distance(p.Position) <= InteractRange)
+        {
+            RepairFuseBox();
+            return;
+        }
+
+        // 5. Library Book Order puzzle
+        if (!secretPassageOpen)
+        {
+            BookSwitchDef? book = floor.Books
+                .Where(b => b.Position.Distance(p.Position) <= InteractRange)
+                .OrderBy(b => b.Position.DistanceSquared(p.Position))
+                .FirstOrDefault();
+            if (book != null)
+            {
+                TryPressBook(book.ColorName);
+                return;
+            }
+        }
+
+        // 6. Pushable Crates (live CDT rebuild!)
+        CrateState? crate = crates
+            .Where(c => c.Center.Distance(p.Position) <= InteractRange + 0.25)
+            .OrderBy(c => c.Center.DistanceSquared(p.Position))
+            .FirstOrDefault();
+        if (crate != null)
+        {
+            Vector2d pushDir = crate.Center - p.Position;
+            TryPushCrate(crate.Id, pushDir.LengthSquared > 1e-6 ? pushDir : p.Aim);
+            return;
+        }
+
+        // 7. Barrable Doors
         DoorDef? nearestDoor = floor.Doors
-            .Where(d => d.Barrable && d.InteractPoint.Distance(p.Position) <= InteractRange)
+            .Where(d => !d.IsSecret && d.Barrable && d.InteractPoint.Distance(p.Position) <= InteractRange)
             .OrderBy(d => d.InteractPoint.DistanceSquared(p.Position))
             .FirstOrDefault();
         if (nearestDoor != null)
         {
+            if (nearestDoor.RequiresUvUnlock && !uvLockRevealed && barredDoorIds.Contains(nearestDoor.Id))
+            {
+                PushEvent("uv", "Shine the UV Lamp on the Hall-Study lock first!", nearestDoor.InteractPoint);
+                return;
+            }
             ToggleDoorBarred(nearestDoor.Id);
             return;
         }
 
-        // Priority 3: Tinkerer's Bell-Net Trap
+        // 8. Tinkerer's Trap
         if (p.Role == PlayerRole.Tinkerer)
         {
             if (trapState == TrapState.Armed && trapPos.Distance(p.Position) <= InteractRange)
@@ -383,28 +854,72 @@ public sealed class GameSimulation
     private void UpdateGhost(double dt)
     {
         ghostRepathTimer -= dt;
+        if (noiseInvestigateTimer > 0)
+            noiseInvestigateTimer = Math.Max(0, noiseInvestigateTimer - dt);
 
-        // Pick target: chase closest seen player, otherwise follow patrol loop.
+        // Acoustic check: Music Box lure takes top priority over patrol!
+        if (musicBoxActive && NoiseField.IsHeard(musicBoxNoise, ghostPos))
+        {
+            noiseTarget = musicBoxPos;
+            noiseInvestigateTimer = 2.5;
+            if (ghostArchetype.HasClue(ClueType.AcousticEcho))
+                DiscoverClue(ClueType.AcousticEcho, $"{ghostArchetype.Name} echoed at the Music Box!");
+        }
+        else
+        {
+            for (int i = 0; i < players.Length; i++)
+            {
+                if (NoiseField.IsHeard(players[i].NoisePolygon, ghostPos))
+                {
+                    noiseTarget = players[i].Position;
+                    noiseInvestigateTimer = ghostArchetype.LovesNoise ? 3.5 : 2.0;
+                    if (ghostArchetype.HasClue(ClueType.AcousticEcho))
+                        DiscoverClue(ClueType.AcousticEcho, $"{ghostArchetype.Name} heard a noise!");
+                }
+            }
+        }
+
         PlayerState? seenPlayer = players
             .Where(p => p.SeenByGhost && !p.IsHidden && !floor.SafeZone.Contains(p.Position))
             .OrderBy(p => p.Position.DistanceSquared(ghostPos))
             .FirstOrDefault();
 
-        double speed = seenPlayer != null ? GhostChaseSpeed : GhostPatrolSpeed;
+        double speed = ghostArchetype.BaseSpeed;
+        if (seenPlayer != null) speed = GhostChaseSpeed;
+        if (saltSlowTimer > 0) speed *= 0.35;
 
-        if (seenPlayer != null && ghostRepathTimer <= 0.0)
+        if (ghostArchetype.LightShy && ghostLit && seenPlayer == null)
+        {
+            // Light-shy spirits dart back along away direction from the nearest lit player.
+            if (ghostRepathTimer <= 0.0)
+            {
+                Vector2d away = GeometryHelpers.NormalizeOrFallback(ghostPos - players[0].Position, -ghostForward);
+                Vector2d fleeGoal = GeometryHelpers.ClampInsideBounds(
+                    ghostPos + away * 5.0,
+                    floor.WalkableBounds.MinX + 1.0, floor.WalkableBounds.MinY + 1.0,
+                    floor.WalkableBounds.MaxX - 1.0, floor.WalkableBounds.MaxY - 1.0);
+                List<Vector2d>? fp = navMesh.FindPath(ghostPos, fleeGoal, requireExactLocate: false);
+                if (fp != null && fp.Count > 1) ghostPath = fp;
+                ghostRepathTimer = 0.5;
+            }
+        }
+        else if (seenPlayer != null && ghostRepathTimer <= 0.0)
         {
             List<Vector2d>? chasePath = navMesh.FindPath(ghostPos, seenPlayer.Position, requireExactLocate: false);
-            if (chasePath != null && chasePath.Count > 1)
-                ghostPath = chasePath;
+            if (chasePath != null && chasePath.Count > 1) ghostPath = chasePath;
             ghostRepathTimer = 0.25;
         }
-        else if (ghostPath.Count <= 1 || ghostRepathTimer <= 0.0 && seenPlayer == null && ghostPath.Count == 0)
+        else if (noiseTarget.HasValue && noiseInvestigateTimer > 0 && ghostRepathTimer <= 0.0)
+        {
+            List<Vector2d>? nPath = navMesh.FindPath(ghostPos, noiseTarget.Value, requireExactLocate: false);
+            if (nPath != null && nPath.Count > 1) ghostPath = nPath;
+            ghostRepathTimer = 0.45;
+        }
+        else if (ghostPath.Count <= 1 && seenPlayer == null && noiseInvestigateTimer <= 0)
         {
             AdvancePatrolTarget();
         }
 
-        // Move along current smoothed CDT waypoints.
         double remainingMove = speed * dt;
         while (remainingMove > 1e-6 && ghostPath.Count > 0)
         {
@@ -416,32 +931,25 @@ public sealed class GameSimulation
                 ghostPath.RemoveAt(0);
                 continue;
             }
-
             Vector2d dir = delta / dist;
             ghostForward = dir;
             double step = Math.Min(remainingMove, dist);
-            Vector2d next = ghostPos + dir * step;
-            ghostPos = ResolveEntityCollisions(next, GhostRadius);
+            ghostPos = ResolveEntityCollisions(ghostPos + dir * step, GhostRadius);
             remainingMove -= step;
         }
 
-        if (seenPlayer == null && ghostPath.Count == 0)
+        if (seenPlayer == null && noiseInvestigateTimer <= 0 && ghostPath.Count == 0)
             AdvancePatrolTarget();
     }
 
     private void AdvancePatrolTarget()
     {
-        if (floor.PatrolWaypoints.Count == 0)
-            return;
-
-        // Try waypoints starting at patrolIndex until one is reachable after any door barring.
+        if (floor.PatrolWaypoints.Count == 0) return;
         for (int attempt = 0; attempt < floor.PatrolWaypoints.Count; attempt++)
         {
             int idx = (patrolIndex + attempt) % floor.PatrolWaypoints.Count;
             Vector2d wp = floor.PatrolWaypoints[idx];
-            if (wp.Distance(ghostPos) < 0.4)
-                continue;
-
+            if (wp.Distance(ghostPos) < 0.4) continue;
             List<Vector2d>? path = navMesh.FindPath(ghostPos, wp, requireExactLocate: false);
             if (path != null && path.Count > 1)
             {
@@ -451,7 +959,6 @@ public sealed class GameSimulation
                 return;
             }
         }
-
         ghostPath.Clear();
         ghostRepathTimer = 0.5;
     }
@@ -463,21 +970,32 @@ public sealed class GameSimulation
             ghostPath.Clear();
             return;
         }
-
         Vector2d wp = floor.PatrolWaypoints[patrolIndex % floor.PatrolWaypoints.Count];
-        List<Vector2d>? path = navMesh.FindPath(ghostPos, wp, requireExactLocate: false);
-        ghostPath = path ?? new List<Vector2d>();
+        ghostPath = navMesh.FindPath(ghostPos, wp, requireExactLocate: false) ?? new List<Vector2d>();
         if (ghostPath.Count == 0)
             AdvancePatrolTarget();
     }
 
+    private List<Vector2d> GetSecretBeacons()
+    {
+        var list = new List<Vector2d>();
+        if (!secretPassageOpen && !string.IsNullOrEmpty(floor.SecretDoorId))
+            list.Add(GetDoorCenter(floor.SecretDoorId));
+        return list;
+    }
+
     private void RebuildGeometry(bool initialBuild)
     {
+        var allExtra = new List<RectBox>(extraObstacles);
+        foreach (var c in crates)
+            allExtra.Add(c.Bounds);
+
         lightOccluders = floor.CollectLightOccluders(barredDoorIds);
         sightOccluders = floor.CollectSightOccluders(barredDoorIds);
-        solidColliders = floor.CollectSolidColliders(barredDoorIds, extraObstacles);
+        wallOnlyOccluders = floor.Walls.Select(w => w.Bounds.ToPolygonCCW()).ToList();
+        solidColliders = floor.CollectSolidColliders(barredDoorIds, allExtra);
 
-        var navObstacles = floor.CollectNavObstacles(barredDoorIds, extraObstacles);
+        var navObstacles = floor.CollectNavObstacles(barredDoorIds, allExtra);
         navBuildVersion++;
         navMesh = NavMesh2d.Build(
             floor.WalkableBounds.ToPolygonCCW(),
@@ -485,24 +1003,35 @@ public sealed class GameSimulation
             clearance: NavClearance,
             buildVersion: navBuildVersion);
 
+        trailField.UpdateWallMask(sightOccluders);
+
         if (!initialBuild)
             RecomputeVisibilityAndLight();
     }
 
     private void RecomputeVisibilityAndLight()
     {
+        var mirrorSegs = mirrors.Select(m => new MirrorSegment(m.Id, m.A, m.B, m.Normal)).ToList();
+
         for (int i = 0; i < players.Length; i++)
         {
             PlayerState p = players[i];
-            double range = p.Role == PlayerRole.Lighter ? LighterConeRange : TinkererConeRange;
+            double baseRange = p.Role == PlayerRole.Lighter ? LighterConeRange : TinkererConeRange;
+            double range = baseRange * (0.55 + 0.45 * p.Battery);
             double halfAngle = p.Role == PlayerRole.Lighter ? LighterConeHalfAngle : TinkererConeHalfAngle;
-            p.LightCone = LightConeBuilder.ComputeClippedCone(
+            bool active = p.FlashlightOn && !p.IsHidden;
+
+            ReflectedLightResult res = LightConeBuilder.ComputeConeWithReflections(
                 p.Position,
                 p.Aim,
                 range,
                 halfAngle,
                 lightOccluders,
-                enabled: p.FlashlightOn && !p.IsHidden);
+                mirrorSegs,
+                enabled: active);
+
+            p.LightCone = res.Primary;
+            p.ReflectedCones = res.Reflected;
         }
 
         ghostVisibility = VisibilityPolygon2d.ComputeWithHidingCutouts(
@@ -513,7 +1042,9 @@ public sealed class GameSimulation
 
         ghostLit =
             LightConeBuilder.IsPointLit(players[0].LightCone, ghostPos) ||
-            LightConeBuilder.IsPointLit(players[1].LightCone, ghostPos);
+            LightConeBuilder.IsPointLit(players[0].ReflectedCones, ghostPos) ||
+            LightConeBuilder.IsPointLit(players[1].LightCone, ghostPos) ||
+            LightConeBuilder.IsPointLit(players[1].ReflectedCones, ghostPos);
     }
 
     private Vector2d ResolveEntityCollisions(Vector2d candidate, double radius)
@@ -537,6 +1068,9 @@ public sealed class GameSimulation
         return pos;
     }
 
+    private static bool BoxesOverlap(RectBox a, RectBox b) =>
+        a.MinX < b.MaxX && a.MaxX > b.MinX && a.MinY < b.MaxY && a.MaxY > b.MinY;
+
     private string DoorLabel(string doorId) =>
         floor.Doors.FirstOrDefault(d => d.Id == doorId)?.Label ?? doorId;
 
@@ -546,14 +1080,13 @@ public sealed class GameSimulation
     private void PushEvent(string kind, string message, Vector2d pos)
     {
         recentEvents.Add(new SimEvent(kind, message, pos, elapsedTime));
-        if (recentEvents.Count > 10)
+        if (recentEvents.Count > 12)
             recentEvents.RemoveAt(0);
     }
 
     private void TrimEvents()
     {
-        const double maxEventAge = 7.0;
-        recentEvents.RemoveAll(e => elapsedTime - e.Time > maxEventAge);
+        recentEvents.RemoveAll(e => elapsedTime - e.Time > 7.5);
     }
 
     public WorldSnapshot BuildSnapshot()
@@ -569,52 +1102,56 @@ public sealed class GameSimulation
         }
 
         var playerSnaps = players.Select(p => new PlayerSnapshot(
-            p.Id,
-            p.Role,
-            p.Name,
-            p.Position,
-            p.Aim,
-            p.FlashlightOn,
-            p.IsHidden,
-            p.HiddenInSpotId,
-            p.SeenByGhost,
-            p.LightCone.ToList(),
-            p.NearbyPrompt)).ToList();
+            p.Id, p.Role, p.Name, p.Position, p.Aim, p.FlashlightOn, p.LampMode,
+            p.Battery, p.IsFlickering, p.IsHidden, p.HiddenInSpotId, p.SeenByGhost,
+            p.IsSneaking, p.IsRunning, p.TemperatureC, p.BreathVisible, p.EmfLevel,
+            p.LightCone.ToList(), p.ReflectedCones.ToList(), p.NoisePolygon, p.NearbyPrompt)).ToList();
 
         var ghostSnap = new GhostSnapshot(
-            "Dustwick",
-            ghostPos,
-            ghostForward,
-            ghostState,
-            ghostLit,
-            ghostVisibility.ToList(),
-            ghostPath.ToList());
+            ghostArchetype.Id, ghostArchetype.Name, ghostArchetype.Personality,
+            ghostPos, ghostForward, ghostState, ghostLit,
+            ghostVisibility.ToList(), ghostPath.ToList());
+
+        var mirrorSnaps = mirrors.Select(m => new MirrorSnapshot(
+            m.Id, m.Label, m.A, m.B, m.Center, m.Normal, m.AngleRad)).ToList();
+
+        var runeSnaps = floor.UvRunes.Select(r => new UvRuneSnapshot(
+            r.Id, r.Position, r.Symbol, r.HintText, revealedRunes.Contains(r.Id))).ToList();
+
+        var bookSnaps = floor.Books.Select(b => new BookSwitchSnapshot(
+            b.Id, b.ColorName, b.Position,
+            enteredBookOrder.Contains(b.ColorName, StringComparer.OrdinalIgnoreCase))).ToList();
+
+        var batSnaps = floor.Batteries.Select(b => new BatterySnapshot(
+            b.Id, b.Position, collectedBatteries.Contains(b.Id))).ToList();
+
+        var candidates = GhostCatalog.FilterByClues(checkedClues).Select(g => g.Id).ToList();
+
+        var coldCells = ghostArchetype.HasClue(ClueType.FreezingBreath)
+            ? trailField.CollectColdCells(0.32)
+            : new List<ColdCell>();
 
         return new WorldSnapshot(
-            floor.Name,
-            floor.Width,
-            floor.Height,
-            elapsedTime,
-            runStatus,
-            scareMeter,
-            scareResets,
-            flour.Footprints.Count(f => f.Discovered),
-            navMesh.BuildVersion,
-            navMesh.TriangleCount,
-            floor.SafeZone,
-            floor.RecommendedTrapSpot,
-            floor.Rooms,
-            floor.Walls,
-            floor.Doors,
+            floor.Name, floor.Width, floor.Height, elapsedTime, seed,
+            runStatus, scareMeter, scareResets,
+            discoveredClues.Count + flour.Footprints.Count(f => f.Discovered),
+            saltCharges,
+            navMesh.BuildVersion, navMesh.TriangleCount,
+            floor.SafeZone, floor.RecommendedTrapSpot,
+            floor.Rooms, floor.Walls, floor.Doors,
             new HashSet<string>(barredDoorIds, StringComparer.Ordinal),
-            floor.Furniture,
-            floor.HidingSpots,
-            flour.Patches,
-            flour.Footprints.ToList(),
-            playerSnaps,
-            ghostSnap,
-            new TrapSnapshot("Bell-Net Trap", trapState, trapPos, TrapTriggerRadius),
-            tris,
-            recentEvents.ToList());
+            floor.Furniture, floor.HidingSpots,
+            flour.Patches, flour.Footprints.ToList(),
+            saltLines.ToList(), mirrorSnaps, crates.ToList(),
+            runeSnaps, bookSnaps, batSnaps,
+            floor.ChargingStation, floor.FuseBoxPosition,
+            paintingTiltDeg, floor.CrookedPainting?.Position,
+            floor.MusicBoxSpawn.HasValue ? new MusicBoxSnapshot(musicBoxPos, musicBoxActive, musicBoxCarried, musicBoxNoise) : null,
+            floor.PoweredLights, coldCells,
+            new PuzzleSnapshot(fuseRepaired, paintingStraightened, secretPassageOpen, uvLockRevealed, targetBookOrder.ToList(), enteredBookOrder.ToList()),
+            new NotebookSnapshot(new HashSet<ClueType>(discoveredClues), new HashSet<ClueType>(checkedClues), candidates, selectedTrap),
+            playerSnaps, ghostSnap,
+            new TrapSnapshot(selectedTrap, GhostCatalog.TrapDisplayName(selectedTrap), trapState, trapPos, TrapTriggerRadius),
+            tris, recentEvents.ToList());
     }
 }
