@@ -64,13 +64,14 @@ window.LanternTouch = (() => {
     function clearAllInputs() {
         activeSticks.clear();
         activeHolds.clear();
+        activePressedBtns.clear();
         canvasDragKey = null;
         canvasDragClient = null;
         state.p0mx = 0; state.p0my = 0; state.p0Run = false;
         state.p1mx = 0; state.p1my = 0; state.p1Run = false;
         document.querySelectorAll(".ll-stick-zone.active").forEach(z => z.classList.remove("active"));
         document.querySelectorAll(".ll-stick-knob").forEach(k => k.style.transform = "translate(0px, 0px)");
-        document.querySelectorAll("[data-ll-hold].pressed").forEach(b => b.classList.remove("pressed"));
+        document.querySelectorAll("[data-ll-hold].pressed,[data-ll-act].pressed").forEach(b => b.classList.remove("pressed"));
     }
 
     function updateStickVec(entry, clientX, clientY) {
@@ -111,6 +112,8 @@ window.LanternTouch = (() => {
         else { state.p1mx = 0; state.p1my = 0; }
     }
 
+    const activePressedBtns = new Map(); // key -> btn (for [data-ll-act] visual feedback)
+
     function handleStart(key, target, clientX, clientY, isTouchLike, preventFn) {
         if (!target || !target.closest) return;
 
@@ -134,6 +137,7 @@ window.LanternTouch = (() => {
             if (preventFn) preventFn();
             window.LanternAudio?.unlock();
             btn.classList.add("pressed");
+            activePressedBtns.set(key, btn);
             const act = btn.getAttribute("data-ll-act");
             const hold = btn.getAttribute("data-ll-hold");
             if (act === "sneak") {
@@ -175,6 +179,11 @@ window.LanternTouch = (() => {
         if (activeSticks.has(key)) {
             releaseStick(key);
         }
+        const pressedBtn = activePressedBtns.get(key);
+        if (pressedBtn) {
+            pressedBtn.classList.remove("pressed");
+            activePressedBtns.delete(key);
+        }
         const holdEntry = activeHolds.get(key);
         if (holdEntry) {
             holdEntry.btn.classList.remove("pressed");
@@ -188,12 +197,13 @@ window.LanternTouch = (() => {
     }
 
     function onPointerDown(e) {
-        if (useTouchFallback && e.pointerType === "touch") return;
+        // Deduplicate: on touch-capable browsers (Safari/iPadOS/Android), handle touch via Touch Events only.
+        if (e.pointerType === "touch" && (useTouchFallback || "ontouchstart" in window)) return;
         const isTouchLike = e.pointerType === "touch" || e.pointerType === "pen";
         handleStart("p" + e.pointerId, e.target, e.clientX, e.clientY, isTouchLike, () => e.preventDefault());
     }
     function onPointerMove(e) {
-        if (useTouchFallback && e.pointerType === "touch") return;
+        if (e.pointerType === "touch" && (useTouchFallback || "ontouchstart" in window)) return;
         handleMove("p" + e.pointerId, e.clientX, e.clientY, () => e.preventDefault());
     }
     function onPointerUp(e) {

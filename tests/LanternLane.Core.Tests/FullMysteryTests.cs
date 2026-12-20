@@ -149,7 +149,9 @@ public class FullMysteryTests
         sim.Step(1.0 / 60.0, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Equal(RunStatus.Playing, sim.Status);
 
+        sim.PickupTrap();
         sim.SelectTrap(TrapKind.PrismLight);
+        sim.PlaceTrap(new Vector2d(14.0, 8.2));
         sim.Step(1.0 / 60.0, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Equal(RunStatus.Caught, sim.Status);
         Assert.Equal(GhostState.Trapped, sim.CurrentGhostState);

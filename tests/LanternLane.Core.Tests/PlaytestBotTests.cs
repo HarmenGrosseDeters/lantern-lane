@@ -96,7 +96,8 @@ public class PlaytestBotTests
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Equal(RunStatus.Playing, sim.Status);
 
-        // 3. Switch to the MATCHING trap and catch the ghost!
+        // 3. Pick up wrong trap, switch to the MATCHING trap, and catch the ghost!
+        sim.PickupTrap();
         sim.SelectTrap(target.MatchingTrap);
         sim.PlaceTrap(sim.GhostPosition);
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);

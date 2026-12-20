@@ -15,11 +15,14 @@ window.LanternLaneApp = (() => {
         { a: false, b: false, x: false, y: false, rb: false, back: false, start: false }
     ];
     let mouseWorld = null;
+    let mouseMovedAt = 0;
     let lastPadLabel = "";
     let currentLang = "de";
 
     function onKeyDown(e) {
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Space"].includes(e.code))
+            e.preventDefault();
+        if (e.code === "Enter" && !e.target?.closest?.(".ll-notebook-card, .ll-help-card, .ll-victory-card, input, textarea, select"))
             e.preventDefault();
         window.LanternAudio.unlock();
         if (!e.repeat) {
@@ -46,6 +49,7 @@ window.LanternLaneApp = (() => {
     function onMouseMove(e) {
         if (!canvas || !staticData) return;
         mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, e.clientX, e.clientY);
+        mouseMovedAt = performance.now();
     }
 
     function onMouseDown() { window.LanternAudio.unlock(); }
@@ -105,7 +109,8 @@ window.LanternLaneApp = (() => {
         if (Math.hypot(p0ax, p0ay) < 0.1 && Math.hypot(t.p0mx, t.p0my) > 0.2) {
             p0ax = t.p0ax; p0ay = t.p0ay;
         }
-        if (Math.hypot(p0ax, p0ay) < 0.1 && mouseWorld && lastFrame?.players?.[0]) {
+        const mouseFresh = mouseWorld && (performance.now() - mouseMovedAt < 3000);
+        if (Math.hypot(p0ax, p0ay) < 0.1 && mouseFresh && lastFrame?.players?.[0]) {
             const dx = mouseWorld[0] - lastFrame.players[0].x;
             const dy = mouseWorld[1] - lastFrame.players[0].y;
             const d = Math.hypot(dx, dy);
@@ -172,6 +177,45 @@ window.LanternLaneApp = (() => {
         document.querySelectorAll("[data-trap]").forEach(el => {
             el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
         });
+        document.querySelectorAll("[data-card-clue]").forEach(el => {
+            const id = el.getAttribute("data-card-clue");
+            el.classList.toggle("discovered", disc.has(id));
+            el.classList.toggle("checked", chkd.has(id));
+        });
+        document.querySelectorAll("[data-equip-trap]").forEach(el => {
+            el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
+        });
+        const trapNote = document.getElementById("nb-trap-note");
+        if (trapNote) {
+            trapNote.textContent = frame.trap.state === "Armed"
+                ? (frame.lang === "de" ? " · Erst aufheben zum Wechseln" : " · Pick up trap first to swap")
+                : "";
+        }
+
+        // Sync HTML Victory Modal & hide touch layer while caught
+        const isCaught = frame.runStatus === "Caught";
+        const stage = document.getElementById("game-stage");
+        if (stage) stage.classList.toggle("victory-open", isCaught);
+        const modal = document.getElementById("victory-modal");
+        if (modal) {
+            modal.classList.toggle("open", isCaught);
+            if (isCaught) {
+                const isDe = frame.lang === "de";
+                set("victory-title", isDe ? `${frame.ghost.name} gefangen!` : `${frame.ghost.name} Caught!`);
+                set("victory-sub", isDe
+                    ? `Sitzt sicher ${frame.trap.inPhrase || frame.trap.name}!`
+                    : `Safely caught ${frame.trap.inPhrase || frame.trap.name}!`);
+                const secs = Math.max(0, Math.round(frame.time || 0));
+                const mm = Math.floor(secs / 60);
+                const ss = String(secs % 60).padStart(2, "0");
+                set("vstat-time", `${mm}:${ss}`);
+                set("vstat-resets", String(frame.scareResets ?? 0));
+                const p = frame.puzzles || {};
+                const solved = (p.fuseRepaired ? 1 : 0) + (p.paintingStraightened ? 1 : 0)
+                    + (p.secretPassageOpen ? 1 : 0) + (p.uvLockRevealed ? 1 : 0);
+                set("vstat-puzzles", `${solved}/4`);
+            }
+        }
 
         window.LanternAudio.tickEmf(maxEmf);
         window.LanternAudio.updateAmbience?.(frame);

@@ -98,7 +98,8 @@ html, body {
 
 .ll-toast {
     flex: 1; min-width: 0; text-align: center; font-size: 12px; color: #e8e2d2;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px;
+    white-space: normal; line-height: 1.25; padding: 0 6px;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 
 .ll-hud-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; flex-wrap: nowrap; }
@@ -207,7 +208,7 @@ html, body {
     -webkit-overflow-scrolling: touch;
 }
 .ll-help-card { width: 420px; }
-.ll-notebook-card { width: 470px; }
+.ll-notebook-card { width: 510px; }
 .ll-help-head { display: flex; justify-content: space-between; align-items: center; font-family: Georgia, serif; font-size: 15px; color: var(--gold); margin-bottom: 10px; }
 .ll-close { background: transparent; border: none; color: var(--slate); font-size: 24px; cursor: pointer; line-height: 1; padding: 0 4px; touch-action: manipulation; }
 .ll-help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -215,10 +216,14 @@ html, body {
 .ll-help-grid code, .ll-help-foot code { background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; color: var(--cream); font-size: 10.5px; }
 .ll-lighter { color: #fbbf24; }
 .ll-tinkerer { color: #5eead4; }
+.ll-help-debug { margin-top: 10px; display: flex; align-items: center; gap: 8px; }
 .ll-help-foot { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); color: var(--slate); font-size: 11px; }
+
+.ll-touch-hidden, .ll-stage.victory-open .ll-touch-layer { display: none; }
 
 .ll-nb-section { margin-bottom: 11px; }
 .ll-nb-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: #9db0dc; margin-bottom: 6px; }
+.ll-trap-armed-note { color: #fca5a5; text-transform: none; letter-spacing: 0; font-weight: 600; }
 .ll-clue-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .ll-clue-chip {
     padding: 6px 10px; border-radius: 999px; font-size: 11.5px; cursor: pointer;
@@ -230,12 +235,56 @@ html, body {
 .ll-clue-chip.selected-trap { background: rgba(251,191,36,0.22); border-color: #fbbf24; color: #fef3c7; font-weight: 700; }
 
 .ll-ghost-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-.ll-ghost-card { padding: 8px 10px; border-radius: 8px; border: 1px solid #364066; background: #161b2e; transition: opacity 0.15s, border-color 0.15s; }
+.ll-ghost-card { padding: 8px 10px; border-radius: 8px; border: 1px solid #364066; background: #161b2e; transition: opacity 0.15s, border-color 0.15s; display: flex; flex-direction: column; gap: 4px; }
 .ll-ghost-card.eliminated { opacity: 0.30; filter: grayscale(0.7); }
 .ll-ghost-card.unique-match { border-color: #6ee7b7; background: rgba(16,185,129,0.14); box-shadow: 0 0 12px rgba(110,231,183,0.28); }
 .ll-ghost-name { font-family: Georgia, serif; font-weight: 700; color: var(--cream); font-size: 13px; }
-.ll-ghost-desc { font-size: 10.5px; color: var(--slate); margin: 2px 0; }
+.ll-ghost-desc { font-size: 10.5px; color: var(--slate); }
+.ll-ghost-clues { display: flex; flex-wrap: wrap; gap: 3px; }
+.ll-ghost-clue {
+    font-size: 9.5px; padding: 2px 6px; border-radius: 999px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.28); color: #cbd5e1;
+}
+.ll-ghost-clue.discovered { border-color: rgba(251,191,36,0.75); color: #fde68a; }
+.ll-ghost-clue.checked { background: rgba(167,139,250,0.28); border-color: #a78bfa; color: #f5f3ff; font-weight: 600; }
+.ll-ghost-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
 .ll-ghost-trap { font-size: 10.5px; color: var(--gold); font-weight: 600; }
+.ll-equip-btn {
+    padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; cursor: pointer;
+    border: 1px solid rgba(251,191,36,0.45); background: rgba(251,191,36,0.10); color: #fef3c7;
+    white-space: nowrap; touch-action: manipulation;
+}
+.ll-ghost-card.unique-match .ll-equip-btn {
+    border-color: #6ee7b7; background: rgba(16,185,129,0.28); color: #ecfdf5;
+    animation: pulse-lantern 1.5s ease-in-out infinite;
+}
+.ll-equip-btn.equipped { border-color: #fbbf24; background: rgba(251,191,36,0.28); color: #fffbeb; }
+
+/* Interactive HTML Victory Modal */
+.ll-victory-overlay {
+    display: none; position: absolute; inset: 0; z-index: 16;
+    align-items: center; justify-content: center; padding: 16px;
+    background: rgba(8, 11, 22, 0.42); backdrop-filter: blur(2px);
+}
+.ll-victory-overlay.open { display: flex; }
+.ll-victory-card {
+    width: min(440px, 100%); padding: 22px 24px; border-radius: 18px; text-align: center;
+    background: linear-gradient(180deg, rgba(16,28,40,0.96) 0%, rgba(13,20,34,0.97) 100%);
+    border: 2px solid #6ee7b7; box-shadow: 0 22px 60px rgba(0,0,0,0.68), 0 0 28px rgba(110,231,183,0.24);
+}
+.ll-victory-stars { font-size: 20px; color: #fde68a; letter-spacing: 0.35em; animation: pulse-lantern 1.6s ease-in-out infinite; }
+.ll-victory-title { font-family: Georgia, serif; font-size: 28px; margin: 6px 0 4px; color: #a7f3d0; }
+.ll-victory-sub { margin: 0 0 14px; font-size: 14px; color: #e2e8f0; }
+.ll-victory-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+.ll-vstat { padding: 8px 6px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(110,231,183,0.22); }
+.ll-vstat span { display: block; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--slate); }
+.ll-vstat strong { display: block; font-size: 17px; color: #fef3c7; margin-top: 2px; }
+.ll-victory-btn {
+    padding: 11px 26px; border-radius: 999px; font-size: 15px; font-weight: 800; cursor: pointer;
+    border: 2px solid #fde68a; background: linear-gradient(180deg, #f59e0b 0%, #b45309 100%);
+    color: #140f08; box-shadow: 0 8px 22px rgba(245,158,11,0.35); touch-action: manipulation;
+}
+.ll-victory-btn:hover { filter: brightness(1.08); }
 
 .ll-bar {
     display: flex; align-items: center; gap: 6px; padding: 6px 12px; min-height: 44px;

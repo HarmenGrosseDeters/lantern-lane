@@ -105,11 +105,31 @@ try {
         await page.getByRole('button', { name: label }).click();
         await page.waitForTimeout(550);
         const toast = (await page.textContent('#hud-toast'))?.trim() || '';
-        const nav = (await page.textContent('#hud-nav'))?.trim() || '';
-        console.log(`scene [${label}]: nav="${nav}" toast="${toast}"`);
+        console.log(`scene [${label}]: toast="${toast}"`);
         const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
         await page.screenshot({ path: join(shotDir, `scene_${slug}.png`) });
     }
+
+    // 3b. Verify HTML Victory Modal is open on Gefangen! and "Neue Jagd!" restarts cleanly.
+    const victoryOpen = await page.locator('#victory-modal.open').isVisible();
+    console.log(`victory modal visible on Gefangen!: ${victoryOpen}`);
+    if (!victoryOpen)
+        problems.push('HTML #victory-modal did not open on Gefangen! scene');
+    await page.getByRole('button', { name: /Neue Jagd!/i }).click();
+    await page.waitForTimeout(450);
+    const afterRestart = await page.evaluate(() => window.LanternLaneApp.getDebugState());
+    if (afterRestart.runStatus !== 'Playing')
+        problems.push(`Neue Jagd! did not reset to Playing (got ${afterRestart.runStatus})`);
+
+    // 3c. Verify NavMesh debug toggle now lives inside Hilfe modal.
+    await page.getByRole('button', { name: 'Hilfe', exact: true }).click();
+    await page.waitForTimeout(200);
+    const navText = (await page.textContent('#hud-nav'))?.trim() || '';
+    console.log(`nav inside Hilfe: "${navText}"`);
+    if (!navText)
+        problems.push('#hud-nav missing inside Hilfe modal');
+    await page.getByRole('button', { name: 'Hilfe', exact: true }).click();
+    await page.waitForTimeout(200);
 
     // 4. Verify Spieluhr scenario never auto-wins and Lighter starts free to move (not stuck in wardrobe).
     await page.getByRole('button', { name: 'Spieluhr' }).click();
@@ -126,19 +146,25 @@ try {
     if (musicLater.runStatus === 'Caught')
         problems.push('Spieluhr auto-won while player did nothing!');
 
-    // 5. Open Field Notebook on EMF & Kälte and verify unique ghost match highlight in German.
+    // 5. Open Field Notebook on EMF & Kälte and verify unique match + 3 clues per ghost card.
     await page.getByRole('button', { name: 'EMF & Kälte' }).click();
     await page.waitForTimeout(450);
     await page.getByRole('button', { name: /Notizbuch/i }).click();
     await page.waitForTimeout(300);
     const uniqueCount = await page.locator('.ll-ghost-card.unique-match').count();
-    console.log(`notebook unique-match count on EMF & Kälte: ${uniqueCount}`);
+    const cluePillCount = await page.locator('.ll-ghost-card .ll-ghost-clue').count();
+    const equipBtnCount = await page.locator('.ll-ghost-card .ll-equip-btn').count();
+    console.log(`notebook EMF & Kälte: unique=${uniqueCount} cluePills=${cluePillCount} equipBtns=${equipBtnCount}`);
     if (uniqueCount !== 1)
         problems.push(`expected 1 unique-match ghost in Notebook on EMF & Kälte, got ${uniqueCount}`);
+    if (cluePillCount !== 18)
+        problems.push(`expected 18 clue pills (6 ghosts x 3) in Notebook, got ${cluePillCount}`);
+    if (equipBtnCount !== 6)
+        problems.push(`expected 6 equip trap buttons in Notebook, got ${equipBtnCount}`);
     await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png') });
     await page.keyboard.press('KeyN');
 
-    // 6. Verify Touch joystick ACTUALLY MOVES Player 0, plus 2S · iPad split mode & DE -> EN toggle.
+    // 6. Verify Touch joystick ACTUALLY MOVES Player 0, action buttons clear .pressed, modal hides touch layer, and DE -> EN works.
     await page.getByRole('button', { name: 'Touch', exact: true }).click();
     await page.waitForTimeout(300);
     const p0Before = await page.evaluate(() => window.LanternLaneApp.getDebugState());
@@ -159,6 +185,29 @@ try {
     console.log(`touch stick drag displacement: ${movedDist.toFixed(2)}m (${p0Before.p0x.toFixed(2)},${p0Before.p0y.toFixed(2)} -> ${p0After.p0x.toFixed(2)},${p0After.p0y.toFixed(2)})`);
     if (movedDist < 0.35)
         problems.push(`dragging #stick-p0 barely moved Player 0 (moved ${movedDist.toFixed(2)}m)`);
+
+    // Tap UV touch button and confirm .pressed class clears on release.
+    const uvBtn = page.locator('[data-ll-act="p0uv"]');
+    const uvBox = await uvBtn.boundingBox();
+    if (uvBox) {
+        await page.mouse.move(uvBox.x + uvBox.width * 0.5, uvBox.y + uvBox.height * 0.5);
+        await page.mouse.down();
+        await page.waitForTimeout(80);
+        await page.mouse.up();
+        await page.waitForTimeout(80);
+        const stillPressed = await uvBtn.evaluate(el => el.classList.contains('pressed'));
+        if (stillPressed)
+            problems.push('touch action button [data-ll-act="p0uv"] remained stuck in .pressed state');
+    }
+
+    // Confirm opening Notebook hides touch layer so portrait mode never overlaps.
+    await page.getByRole('button', { name: /Notizbuch/i }).click();
+    await page.waitForTimeout(150);
+    const touchHiddenDuringModal = await page.locator('#touch-layer').evaluate(el => el.classList.contains('ll-touch-hidden'));
+    if (!touchHiddenDuringModal)
+        problems.push('touch layer did not hide while Notebook modal was open');
+    await page.keyboard.press('KeyN');
+    await page.waitForTimeout(150);
 
     await page.getByRole('button', { name: /2S · iPad/i }).click();
     await page.waitForTimeout(250);

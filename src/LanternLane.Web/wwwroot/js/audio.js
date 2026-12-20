@@ -255,7 +255,9 @@ window.LanternAudio = (() => {
         updateAmbience: (frame) => {
             if (!frame) return;
             const p0 = frame.players?.[0], p1 = frame.players?.[1];
-            const anyMove = !!(p0 && p0.noise && p0.noise.length >= 3) || !!(p1 && p1.noise && p1.noise.length >= 3);
+            const p0Move = !!(p0 && p0.noise && p0.noise.length >= 3);
+            const p1Move = !!(p1 && p1.noise && p1.noise.length >= 3);
+            const anyMove = p0Move || p1Move;
             state = {
                 scare: frame.scareMeter || 0,
                 ghostState: frame.ghost?.state || "Patrol",
@@ -263,7 +265,7 @@ window.LanternAudio = (() => {
                 musicBoxActive: !!frame.musicBox?.active,
                 moving: anyMove,
                 running: !!(p0?.running || p1?.running),
-                sneaking: !!(p0?.sneaking && !p1?.running),
+                sneaking: !!(p0Move && p0?.sneaking && !p1Move),
                 cold: Math.min(p0?.tempC ?? 18, p1?.tempC ?? 18) <= 2.5
             };
             tickMusic(performance.now());

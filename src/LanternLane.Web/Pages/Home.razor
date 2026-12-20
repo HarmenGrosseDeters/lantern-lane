@@ -13,9 +13,6 @@
                     <span class="ll-chip">@(isDe ? "Temp" : "Temp") <strong id="hud-temp">18°C</strong></span>
                     <span class="ll-chip">@(isDe ? "Akku" : "Bat") <strong id="hud-bat">100%</strong></span>
                     <span class="ll-chip">@(isDe ? "Salz" : "Salt") <strong id="hud-salt">3</strong></span>
-                    <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="@T("Toggle CDT NavMesh overlay (Tab)", "CDT-NavMesh ein/aus (Tab)")">
-                        Nav <strong id="hud-nav">v1</strong>
-                    </button>
                 </div>
             </div>
         </div>
@@ -40,12 +37,12 @@
         </div>
     </header>
 
-    <main class="ll-stage">
+    <main class="ll-stage" id="game-stage">
         <canvas id="game-canvas" width="1280" height="800" tabindex="0"></canvas>
 
         @if (showTouch)
         {
-            <div class="ll-touch-layer" id="touch-layer">
+            <div class="ll-touch-layer @(showNotebook || showHelp ? "ll-touch-hidden" : "")" id="touch-layer">
                 <div class="ll-touch-mode-wrap">
                     <div class="ll-touch-hint">
                         @(touchMode == "coop"
@@ -172,14 +169,28 @@
                             <div class="ll-ghost-card" data-ghost="@g.Id">
                                 <div class="ll-ghost-name">@g.Name</div>
                                 <div class="ll-ghost-desc">@g.Personality</div>
-                                <div class="ll-ghost-trap">@T("Trap:", "Falle:") @g.TrapName</div>
+                                <div class="ll-ghost-clues">
+                                    @foreach (var c in g.Clues)
+                                    {
+                                        <span class="ll-ghost-clue" data-card-clue="@c.Id">@c.Name</span>
+                                    }
+                                </div>
+                                <div class="ll-ghost-foot">
+                                    <span class="ll-ghost-trap">@T("Trap:", "Falle:") @g.TrapName</span>
+                                    <button type="button" class="ll-equip-btn" data-equip-trap="@g.TrapId" @onclick="() => SelectTrap(g.TrapId)">
+                                        @T("Equip trap", "Falle wählen")
+                                    </button>
+                                </div>
                             </div>
                         }
                     </div>
                 </div>
 
                 <div class="ll-nb-section">
-                    <div class="ll-nb-label">@T("Active Trap (Tinkerer · [G] to cycle)", "Aktive Falle (Tüftler · [G] wechseln)")</div>
+                    <div class="ll-nb-label">
+                        @T("Active Trap (Tinkerer · [G] to cycle)", "Aktive Falle (Tüftler · [G] wechseln)")
+                        <span class="ll-trap-armed-note" id="nb-trap-note"></span>
+                    </div>
                     <div class="ll-clue-row" id="nb-traps">
                         @foreach (var t in trapDefs)
                         {
@@ -209,11 +220,16 @@
                     <div>
                         <strong class="ll-tinkerer">@T("Tinkerer (P2)", "Tüftler (S2)")</strong>
                         <p>@T("Move:", "Bewegen:") <code>@(isDe ? "Pfeile" : "Arrows")</code> / @T("Pad 1 Left", "Pad 1 Links")</p>
-                        <p>@T("Run:", "Rennen:") <code>Space</code></p>
+                        <p>@T("Run / Lamp:", "Rennen / Licht:") <code>Space</code> / <code>Right Shift</code></p>
                         <p>@T("Trap / Interact:", "Falle / Aktion:") <code>Enter</code> / Pad 1 <code>A</code></p>
                         <p>@T("Salt / Cycle Trap:", "Salz / Falle wechseln:") <code>V</code> / <code>G</code></p>
                         <p>@T("Music Box:", "Spieluhr:") <code>M</code> / Pad 1 <code>RB</code></p>
                     </div>
+                </div>
+                <div class="ll-help-debug">
+                    <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="@T("Toggle CDT NavMesh overlay (Tab)", "CDT-NavMesh ein/aus (Tab)")">
+                        @T("NavMesh Debug:", "NavMesh-Overlay:") <strong id="hud-nav">v1</strong>
+                    </button>
                 </div>
                 <p class="ll-help-foot">
                     <code>N</code> @T("Notebook", "Notizbuch") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
@@ -221,6 +237,20 @@
                 </p>
             </div>
         }
+
+        <div class="ll-victory-overlay" id="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+            <div class="ll-victory-card">
+                <div class="ll-victory-stars" aria-hidden="true">✦ ✧ ✦</div>
+                <h2 class="ll-victory-title" id="victory-title">@T("Ghost Caught!", "Geist gefangen!")</h2>
+                <p class="ll-victory-sub" id="victory-sub"></p>
+                <div class="ll-victory-stats">
+                    <div class="ll-vstat"><span>@T("Time", "Zeit")</span><strong id="vstat-time">0:00</strong></div>
+                    <div class="ll-vstat"><span>@T("Scare resets", "Schreck-Resets")</span><strong id="vstat-resets">0</strong></div>
+                    <div class="ll-vstat"><span>@T("Puzzles", "Rätsel")</span><strong id="vstat-puzzles">0/4</strong></div>
+                </div>
+                <button type="button" class="ll-victory-btn" @onclick="OnRestart">@T("New Hunt!", "Neue Jagd!")</button>
+            </div>
+        </div>
     </main>
 
     <footer class="ll-bar">
@@ -237,7 +267,7 @@
 
 @code {
     private sealed record DefItem(string Id, string Name);
-    private sealed record GhostDefItem(string Id, string Name, string Personality, string TrapName);
+    private sealed record GhostDefItem(string Id, string Name, string Personality, string TrapId, string TrapName, List<DefItem> Clues);
 
     private readonly GameBridge bridge = new();
     private DotNetObjectReference<GameBridge>? bridgeRef;
@@ -275,7 +305,9 @@
                 g.Id,
                 GhostCatalog.GhostDisplayName(g, lang),
                 GhostCatalog.GhostPersonality(g, lang),
-                GhostCatalog.TrapDisplayName(g.MatchingTrap, lang)))
+                g.MatchingTrap.ToString(),
+                GhostCatalog.TrapDisplayName(g.MatchingTrap, lang),
+                g.Clues.Select(c => new DefItem(c.ToString(), GhostCatalog.ClueDisplayName(c, lang))).ToList()))
             .ToList();
     }
 
