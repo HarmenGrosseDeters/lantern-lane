@@ -111,7 +111,22 @@ try {
         await page.screenshot({ path: join(shotDir, `scene_${slug}.png`) });
     }
 
-    // 4. Open Field Notebook on EMF & Kälte and verify unique ghost match highlight in German.
+    // 4. Verify Spieluhr scenario never auto-wins and Lighter starts free to move (not stuck in wardrobe).
+    await page.getByRole('button', { name: 'Spieluhr' }).click();
+    await page.waitForTimeout(400);
+    const musicStart = await page.evaluate(() => window.LanternLaneApp.getDebugState());
+    console.log(`music start: ${JSON.stringify(musicStart)}`);
+    if (musicStart.p0Hidden)
+        problems.push('Spieluhr spawned Lighter hidden inside wardrobe');
+    if (musicStart.trapState === 'Armed')
+        problems.push('Spieluhr pre-armed the matching trap on the Music Box');
+    await page.waitForTimeout(3500);
+    const musicLater = await page.evaluate(() => window.LanternLaneApp.getDebugState());
+    console.log(`music after 3.5s idle: ${JSON.stringify(musicLater)}`);
+    if (musicLater.runStatus === 'Caught')
+        problems.push('Spieluhr auto-won while player did nothing!');
+
+    // 5. Open Field Notebook on EMF & Kälte and verify unique ghost match highlight in German.
     await page.getByRole('button', { name: 'EMF & Kälte' }).click();
     await page.waitForTimeout(450);
     await page.getByRole('button', { name: /Notizbuch/i }).click();
@@ -123,9 +138,28 @@ try {
     await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png') });
     await page.keyboard.press('KeyN');
 
-    // 5. Verify Touch / iPad 2-player split overlay & DE -> EN toggle.
+    // 6. Verify Touch joystick ACTUALLY MOVES Player 0, plus 2S · iPad split mode & DE -> EN toggle.
     await page.getByRole('button', { name: 'Touch', exact: true }).click();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
+    const p0Before = await page.evaluate(() => window.LanternLaneApp.getDebugState());
+    const stickBox = await page.locator('#stick-p0').boundingBox();
+    if (!stickBox) {
+        problems.push('#stick-p0 missing in Touch L mode');
+    } else {
+        const cx = stickBox.x + stickBox.width * 0.5;
+        const cy = stickBox.y + stickBox.height * 0.5;
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+        await page.mouse.move(cx + 42, cy - 18, { steps: 6 });
+        await page.waitForTimeout(1200);
+        await page.mouse.up();
+    }
+    const p0After = await page.evaluate(() => window.LanternLaneApp.getDebugState());
+    const movedDist = Math.hypot(p0After.p0x - p0Before.p0x, p0After.p0y - p0Before.p0y);
+    console.log(`touch stick drag displacement: ${movedDist.toFixed(2)}m (${p0Before.p0x.toFixed(2)},${p0Before.p0y.toFixed(2)} -> ${p0After.p0x.toFixed(2)},${p0After.p0y.toFixed(2)})`);
+    if (movedDist < 0.35)
+        problems.push(`dragging #stick-p0 barely moved Player 0 (moved ${movedDist.toFixed(2)}m)`);
+
     await page.getByRole('button', { name: /2S · iPad/i }).click();
     await page.waitForTimeout(250);
     const stickCount = await page.locator('.ll-stick-zone').count();

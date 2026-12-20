@@ -34,6 +34,10 @@ public sealed class LocalizationTests
             Assert.False(string.IsNullOrWhiteSpace(de));
             Assert.NotEqual(GhostCatalog.TrapDisplayName(t, GameLanguage.En), de);
         }
+
+        Assert.Equal("im Glockennetz", GameText.TrapInPhrase(TrapKind.BellNet, GameLanguage.De));
+        Assert.Equal("in der Prismen-Lichtfalle", GameText.TrapInPhrase(TrapKind.PrismLight, GameLanguage.De));
+        Assert.Equal("im Klangglas", GameText.TrapInPhrase(TrapKind.ChimeJar, GameLanguage.De));
     }
 
     [Fact]

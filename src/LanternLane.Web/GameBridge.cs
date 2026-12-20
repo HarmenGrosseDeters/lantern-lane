@@ -142,11 +142,10 @@ public sealed class GameBridge
                 sim.Reset(5055, shuffle: false, ghostId: "clatterkin");
                 showNavDebug = false;
                 sim.SetMusicBox(true, new Vector2d(14.0, 8.6));
-                sim.PlaceTrap(new Vector2d(14.0, 8.6));
                 sim.DropSaltLine(new Vector2d(9.6, 9.9), Vector2d.AxisX);
                 sim.SetGhostPoseForScenario(new Vector2d(6.8, 9.9), Vector2d.AxisX);
-                sim.SetPlayerPoseForScenario(0, new Vector2d(1.6, 3.3), Vector2d.AxisX, true, hidden: true, spotId: "hide_wardrobe");
-                sim.SetPlayerPoseForScenario(1, new Vector2d(14.0, 5.4), Vector2d.AxisY, true);
+                sim.SetPlayerPoseForScenario(0, new Vector2d(12.6, 4.6), new Vector2d(0.3, 0.95), true);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(15.0, 4.6), new Vector2d(-0.2, 0.98), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 

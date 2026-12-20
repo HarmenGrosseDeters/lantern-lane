@@ -626,8 +626,8 @@ public sealed class GameSimulation
                 foreach (var p in players)
                     p.SeenByGhost = false;
                 string gName = GhostCatalog.GhostDisplayName(ghostArchetype, language);
-                string tName = GhostCatalog.TrapDisplayName(selectedTrap, language);
-                PushEvent("caught", T($"{gName} is caught in the {tName}!", $"{gName} sitzt im {tName}!"), trapPos);
+                string tIn = GameText.TrapInPhrase(selectedTrap, language);
+                PushEvent("caught", T($"{gName} is caught {tIn}!", $"{gName} sitzt {tIn}!"), trapPos);
             }
             else if (wrongTrapCooldown <= 0.0)
             {

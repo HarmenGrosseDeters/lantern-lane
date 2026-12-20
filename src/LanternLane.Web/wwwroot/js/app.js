@@ -192,6 +192,7 @@ window.LanternLaneApp = (() => {
                 lastFrame = frame;
                 if (frame.eventKind) window.LanternAudio.playEvent(frame.eventKind);
                 updateHud(frame);
+                window.LanternTouch?.setWorldContext(canvas, staticData, frame);
                 window.LanternRenderer.drawFrame(canvas, staticData, frame);
             } catch (err) {
                 console.error("LanternLane frame error:", err);
@@ -217,10 +218,7 @@ window.LanternLaneApp = (() => {
             window.addEventListener("keyup", onKeyUp);
             canvas.addEventListener("mousemove", onMouseMove);
             canvas.addEventListener("mousedown", onMouseDown);
-            window.LanternTouch?.attachCanvas(canvas, (cx, cy) => {
-                if (!canvas || !staticData) return;
-                mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, cx, cy);
-            });
+            window.LanternTouch?.install();
             rafId = requestAnimationFrame(loop);
         },
         stop: () => {
@@ -228,8 +226,7 @@ window.LanternLaneApp = (() => {
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);
-            window.LanternTouch?.detachCanvas();
-            window.LanternTouch?.detachAllSticks();
+            window.LanternTouch?.uninstall();
             if (canvas) {
                 canvas.removeEventListener("mousemove", onMouseMove);
                 canvas.removeEventListener("mousedown", onMouseDown);
@@ -240,6 +237,16 @@ window.LanternLaneApp = (() => {
             lastPadLabel = "";
             window.LanternTouch?.setLangPref(currentLang);
             if (dotNetRef) return dotNetRef.invokeMethodAsync("SetLanguage", currentLang);
+        },
+        getDebugState: () => {
+            const p0 = lastFrame?.players?.[0], p1 = lastFrame?.players?.[1];
+            return {
+                p0x: p0?.x ?? 0, p0y: p0?.y ?? 0, p0Hidden: !!p0?.isHidden,
+                p1x: p1?.x ?? 0, p1y: p1?.y ?? 0,
+                runStatus: lastFrame?.runStatus ?? "",
+                ghostState: lastFrame?.ghost?.state ?? "",
+                trapState: lastFrame?.trap?.state ?? ""
+            };
         },
         reset: () => dotNetRef && dotNetRef.invokeMethodAsync("ResetGame"),
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),
