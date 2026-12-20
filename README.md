@@ -49,6 +49,6 @@ godot --path src/LanternLane.Godot
 | Move | Gamepad 0 Left Stick / `WASD` | Gamepad 1 Left Stick / Arrow Keys |
 | Aim | Gamepad 0 Right Stick / Mouse (web) | Gamepad 1 Right Stick |
 | Interact (hide / bar door / trap) | Gamepad 0 `A` / `E` | Gamepad 1 `A` / `Enter` |
-| Toggle Flashlight | Gamepad 0 `B` / `F` | Gamepad 1 `B` / `Shift` |
+| Toggle Flashlight | Gamepad 0 `B` / `F` | Gamepad 1 `B` / `Right Shift` |
 | Toggle Navmesh Debug | `Tab` / Back | `Tab` / Back |
 | Restart Run | `R` / Start | `R` / Start |

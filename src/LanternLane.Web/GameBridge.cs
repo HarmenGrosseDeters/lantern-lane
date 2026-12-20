@@ -22,9 +22,19 @@ public sealed class GameBridge
     private readonly GameSimulation sim;
     private double accumulator;
     private int lastSentNavVersion = -1;
-    private int lastSentEventCount;
+    private long lastSentEventSeq;
     private int runCounter = 1;
     private bool showNavDebug;
+
+    // One-shot latches prevent dropped taps/keypresses on 120 Hz displays (e.g. iPad Pro ProMotion).
+    private bool pendingP0Interact, pendingP0Light, pendingP0Uv;
+    private bool pendingP1Interact, pendingP1Light, pendingP1Salt, pendingP1CycleTrap, pendingP1Music;
+
+    private void ClearPendingInputs()
+    {
+        pendingP0Interact = pendingP0Light = pendingP0Uv = false;
+        pendingP1Interact = pendingP1Light = pendingP1Salt = pendingP1CycleTrap = pendingP1Music = false;
+    }
 
     public GameBridge()
     {
@@ -48,8 +58,9 @@ public sealed class GameBridge
         sim.Reset(newSeed: 2026 + runCounter * 137, shuffle: true, ghostId: "");
         showNavDebug = false;
         lastSentNavVersion = -1;
-        lastSentEventCount = 0;
+        lastSentEventSeq = sim.EventSequence;
         accumulator = 0;
+        ClearPendingInputs();
     }
 
     [JSInvokable]
@@ -74,33 +85,11 @@ public sealed class GameBridge
     }
 
     [JSInvokable]
-    public string GetCatalogJson()
-    {
-        GameLanguage lang = sim.Language;
-        var data = new
-        {
-            lang = GameText.Code(lang),
-            clues = GhostCatalog.AllClues.Select(c => new { id = c.ToString(), name = GhostCatalog.ClueDisplayName(c, lang) }),
-            traps = GhostCatalog.AllTraps.Select(t => new { id = t.ToString(), name = GhostCatalog.TrapDisplayName(t, lang) }),
-            ghosts = GhostCatalog.All.Select(g => new
-            {
-                id = g.Id,
-                name = GhostCatalog.GhostDisplayName(g, lang),
-                personality = GhostCatalog.GhostPersonality(g, lang),
-                clues = g.Clues.Select(c => c.ToString()),
-                trap = g.MatchingTrap.ToString(),
-                trapName = GhostCatalog.TrapDisplayName(g.MatchingTrap, lang)
-            })
-        };
-        return JsonSerializer.Serialize(data, JsonOpts);
-    }
-
-    [JSInvokable]
     public void LoadScenario(string name)
     {
         accumulator = 0;
         lastSentNavVersion = -1;
-        lastSentEventCount = 0;
+        ClearPendingInputs();
 
         switch (name)
         {
@@ -128,7 +117,7 @@ public sealed class GameBridge
                 sim.Reset(4044, shuffle: false, ghostId: "dustwick");
                 showNavDebug = true;
                 sim.TryPushCrate("crate_kitchen", new Vector2d(-1, 0));
-                foreach (var c in sim.BuildSnapshot().Puzzles.TargetBookOrder)
+                foreach (var c in sim.BuildSnapshot(includeNavTriangles: false).Puzzles.TargetBookOrder)
                     sim.TryPressBook(c);
                 sim.RepairFuseBox();
                 sim.SetDoorBarred("door_hs", true);
@@ -164,6 +153,7 @@ public sealed class GameBridge
                 ResetGame();
                 break;
         }
+        lastSentEventSeq = sim.EventSequence;
     }
 
     [JSInvokable]
@@ -172,29 +162,45 @@ public sealed class GameBridge
         double p0mx, double p0my, double p0ax, double p0ay, bool p0Interact, bool p0Light, bool p0Uv, bool p0Sneak, bool p0Run,
         double p1mx, double p1my, double p1ax, double p1ay, bool p1Interact, bool p1Light, bool p1Salt, bool p1CycleTrap, bool p1Music, bool p1Run)
     {
-        var p0 = new PlayerInput(new Vector2d(p0mx, p0my), new Vector2d(p0ax, p0ay), p0Interact, p0Light, p0Uv, p0Sneak, p0Run);
-        var p1 = new PlayerInput(new Vector2d(p1mx, p1my), new Vector2d(p1ax, p1ay), p1Interact, p1Light, false, false, p1Run, p1Salt, p1CycleTrap, p1Music);
+        // Latch one-shot inputs until a fixed 60 Hz simulation step consumes them.
+        pendingP0Interact |= p0Interact;
+        pendingP0Light |= p0Light;
+        pendingP0Uv |= p0Uv;
+        pendingP1Interact |= p1Interact;
+        pendingP1Light |= p1Light;
+        pendingP1Salt |= p1Salt;
+        pendingP1CycleTrap |= p1CycleTrap;
+        pendingP1Music |= p1Music;
 
         double clamped = Math.Clamp(deltaSeconds, 0.0, 0.05);
         accumulator += clamped;
         int steps = 0;
         while (accumulator >= FixedDt && steps < 4)
         {
+            var p0 = new PlayerInput(
+                new Vector2d(p0mx, p0my), new Vector2d(p0ax, p0ay),
+                pendingP0Interact, pendingP0Light, pendingP0Uv, p0Sneak, p0Run);
+            var p1 = new PlayerInput(
+                new Vector2d(p1mx, p1my), new Vector2d(p1ax, p1ay),
+                pendingP1Interact, pendingP1Light, false, false, p1Run,
+                pendingP1Salt, pendingP1CycleTrap, pendingP1Music);
+
+            ClearPendingInputs();
             sim.Step(FixedDt, p0, p1);
-            p0 = p0 with { InteractPressed = false, ToggleFlashlightPressed = false, ToggleUvPressed = false };
-            p1 = p1 with { InteractPressed = false, ToggleFlashlightPressed = false, DropSaltPressed = false, CycleTrapPressed = false, ToggleMusicBoxPressed = false };
             accumulator -= FixedDt;
             steps++;
         }
 
-        WorldSnapshot s = sim.BuildSnapshot();
+        bool needNavTris = sim.NavMesh.BuildVersion != lastSentNavVersion;
+        WorldSnapshot s = sim.BuildSnapshot(includeNavTriangles: needNavTris);
+
         string? newEventKind = null;
-        if (s.RecentEvents.Count > lastSentEventCount && s.RecentEvents.Count > 0)
+        if (sim.EventSequence > lastSentEventSeq && s.RecentEvents.Count > 0)
             newEventKind = s.RecentEvents[^1].Kind;
-        lastSentEventCount = s.RecentEvents.Count;
+        lastSentEventSeq = sim.EventSequence;
 
         object? staticData = null;
-        if (s.NavMeshVersion != lastSentNavVersion)
+        if (needNavTris)
         {
             lastSentNavVersion = s.NavMeshVersion;
             staticData = new
@@ -315,6 +321,7 @@ public sealed class GameBridge
             {
                 kind = s.Trap.Kind.ToString(),
                 name = s.Trap.Name,
+                inPhrase = GameText.TrapInPhrase(s.Trap.Kind, sim.Language),
                 state = s.Trap.State.ToString(),
                 x = s.Trap.Position.x, y = s.Trap.Position.y,
                 radius = s.Trap.TriggerRadius

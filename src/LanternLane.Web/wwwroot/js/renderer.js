@@ -500,10 +500,16 @@ window.LanternRenderer = (() => {
             const [x, y, w, hh] = rectPx(h.bounds);
             ctx.fillStyle = "#1f474d"; roundRectPath(ctx, x, y, w, hh, 4); ctx.fill();
             ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#6ee7d7"; ctx.lineWidth = 2; roundRectPath(ctx, x, y, w, hh, 4); ctx.stroke(); ctx.restore();
-            ctx.font = "bold 9.5px system-ui, sans-serif"; ctx.fillStyle = "#d4faf4"; ctx.textAlign = "center";
-            const halfLabel = ctx.measureText(h.label).width * 0.5;
-            const lx = Math.max(wallLeftPx + halfLabel, Math.min(wallRightPx - halfLabel, x + w * 0.5));
-            ctx.fillText(h.label, lx, y + hh - 5); ctx.textAlign = "left";
+            ctx.font = "bold 9.5px system-ui, sans-serif";
+            const tw = ctx.measureText(h.label).width;
+            const halfLabel = tw * 0.5;
+            const lx = Math.max(wallLeftPx + halfLabel + 4, Math.min(wallRightPx - halfLabel - 4, x + w * 0.5));
+            const ly = y + hh - 4;
+            ctx.fillStyle = "rgba(10, 16, 28, 0.80)";
+            roundRectPath(ctx, lx - halfLabel - 5, ly - 10, tw + 10, 13, 4);
+            ctx.fill();
+            ctx.fillStyle = "#d4faf4"; ctx.textAlign = "center";
+            ctx.fillText(h.label, lx, ly); ctx.textAlign = "left";
         }
 
         // 7. Noise polygons (running/sneaking/Music Box!)
@@ -553,11 +559,18 @@ window.LanternRenderer = (() => {
         if (staticData.fuseBoxPosition) {
             const [fx, fy] = toPx(staticData.fuseBoxPosition[0], staticData.fuseBoxPosition[1]);
             ctx.fillStyle = frame.puzzles.fuseRepaired ? "#10b981" : "#f59e0b";
-            ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
-            ctx.font = "bold 9px system-ui, sans-serif"; ctx.fillStyle = "#fef9ec"; ctx.textAlign = "center";
-            ctx.fillText(frame.puzzles.fuseRepaired
+            ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.lineWidth = 1.6; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
+            ctx.fillStyle = "#1f2937"; ctx.fillRect(fx - 2, fy - 6, 4, 12);
+            const fTxt = frame.puzzles.fuseRepaired
                 ? (frame.lang === "de" ? "AN" : "ON")
-                : (frame.lang === "de" ? "SICH." : "FUSE"), fx, fy + 3); ctx.textAlign = "left";
+                : (frame.lang === "de" ? "SICH." : "FUSE");
+            ctx.font = "bold 8.5px system-ui, sans-serif";
+            const ftw = ctx.measureText(fTxt).width;
+            ctx.fillStyle = "rgba(10,16,28,0.82)";
+            roundRectPath(ctx, fx - ftw * 0.5 - 4, fy + 13, ftw + 8, 12, 3);
+            ctx.fill();
+            ctx.fillStyle = frame.puzzles.fuseRepaired ? "#a7f3d0" : "#fde68a"; ctx.textAlign = "center";
+            ctx.fillText(fTxt, fx, fy + 22); ctx.textAlign = "left";
         }
         if (staticData.paintingPosition) {
             const [px, py] = toPx(staticData.paintingPosition[0], staticData.paintingPosition[1]);
@@ -635,19 +648,52 @@ window.LanternRenderer = (() => {
         }
         ctx.restore();
 
-        // Revealed UV runes glow vividly violet/gold!
+        // Mirrors: dark wooden backing on -normal, bright reflective glass + chevron on +normal
+        for (const m of frame.mirrors || []) {
+            const [ax, ay] = toPx(m.ax, m.ay), [bx, by] = toPx(m.bx, m.by);
+            const nx = m.nx, ny = -m.ny; // canvas Y is inverted relative to world Y
+            const backOff = 2.6, frontOff = 1.8;
+            // Wooden backing (-normal side)
+            ctx.strokeStyle = "#451a03"; ctx.lineWidth = 5; ctx.lineCap = "round";
+            ctx.beginPath(); ctx.moveTo(ax - nx * backOff, ay - ny * backOff); ctx.lineTo(bx - nx * backOff, by - ny * backOff); ctx.stroke();
+            ctx.strokeStyle = "#92400e"; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(ax - nx * backOff, ay - ny * backOff); ctx.lineTo(bx - nx * backOff, by - ny * backOff); ctx.stroke();
+            // Reflective glass edge (+normal side)
+            ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 3.2;
+            ctx.beginPath(); ctx.moveTo(ax + nx * frontOff, ay + ny * frontOff); ctx.lineTo(bx + nx * frontOff, by + ny * frontOff); ctx.stroke();
+            ctx.strokeStyle = "#f0f9ff"; ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.moveTo(ax + nx * frontOff, ay + ny * frontOff); ctx.lineTo(bx + nx * frontOff, by + ny * frontOff); ctx.stroke();
+            // Reflection direction chevron
+            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+            const tx = -ny, ty = nx;
+            const tipX = mx + nx * 10, tipY = my + ny * 10;
+            ctx.strokeStyle = "rgba(186, 230, 253, 0.9)"; ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(mx + nx * 5 - tx * 3.5, my + ny * 5 - ty * 3.5);
+            ctx.lineTo(tipX, tipY);
+            ctx.lineTo(mx + nx * 5 + tx * 3.5, my + ny * 5 + ty * 3.5);
+            ctx.stroke();
+            ctx.lineCap = "butt";
+        }
+
+        // Revealed UV runes: house puzzle runes (warm gold/cyan) vs ghost clue glyph (violet), drawn above mirrors & below headers
         for (const r of frame.uvRunes || []) {
             if (!r.revealed) continue;
             const [ux, uy] = toPx(r.x, r.y);
-            ctx.font = "bold 12px Georgia, serif"; ctx.fillStyle = "#e9d5ff"; ctx.textAlign = "center";
-            ctx.fillText(r.symbol, ux, uy + 4); ctx.textAlign = "left";
-        }
-
-        // Mirrors
-        for (const m of frame.mirrors || []) {
-            const [ax, ay] = toPx(m.ax, m.ay), [bx, by] = toPx(m.bx, m.by);
-            ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-            ctx.strokeStyle = "#e0f2fe"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+            const isPuzzleRune = r.id === "rune_cons" || r.id === "rune_study";
+            const ly = r.id === "rune_cons" ? uy + 20 : uy + 15;
+            ctx.font = "bold 10.5px Georgia, serif";
+            const tw = ctx.measureText(r.symbol).width;
+            ctx.fillStyle = "rgba(12, 16, 30, 0.90)";
+            roundRectPath(ctx, ux - tw * 0.5 - 5, ly - 9, tw + 10, 14, 5);
+            ctx.fill();
+            ctx.strokeStyle = isPuzzleRune ? "rgba(253, 230, 138, 0.78)" : "rgba(192, 132, 252, 0.88)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.fillStyle = isPuzzleRune ? (r.id === "rune_study" ? "#99f6e4" : "#fde68a") : "#e9d5ff";
+            ctx.textAlign = "center";
+            ctx.fillText(r.symbol, ux, ly + 1.5);
+            ctx.textAlign = "left";
         }
 
         // 14. Walls & crisp room labels above twilight veil
@@ -708,21 +754,19 @@ window.LanternRenderer = (() => {
         drawGhost(ctx, frame.ghost, toPx, scale, animT);
         for (const p of frame.players) drawPlayer(ctx, p, toPx, scale, animT, frame.runStatus);
 
-        // Caught celebration overlay
+        // Celebratory sparkles around the caught ghost (HTML Victory Modal renders the interactive banner!)
         if (frame.runStatus === "Caught") {
-            const cx = vw * 0.5, cy = vh * 0.5;
-            ctx.fillStyle = "rgba(16,26,36,0.94)"; ctx.strokeStyle = "#6ee7b7"; ctx.lineWidth = 3;
-            roundRectPath(ctx, cx - 235, cy - 58, 470, 116, 14); ctx.fill(); ctx.stroke();
-            const isDe = frame.lang === "de";
-            ctx.font = "bold 28px Georgia, serif"; ctx.fillStyle = "#a7f3d0"; ctx.textAlign = "center";
-            ctx.fillText(isDe ? `${frame.ghost.name} gefangen!` : `${frame.ghost.name} Caught!`, cx, cy - 8);
-            ctx.font = "13.5px system-ui, sans-serif"; ctx.fillStyle = "#dbeafe";
-            ctx.fillText(
-                isDe
-                    ? `Gefangen mit: ${frame.trap.name}. Tippe auf Neu / R.`
-                    : `Caught with ${frame.trap.name}. Press New Run / R to play again.`,
-                cx, cy + 26);
-            ctx.textAlign = "left";
+            const [gx, gy] = toPx(frame.ghost.x, frame.ghost.y);
+            for (const sp of sparkles) {
+                const wave = 0.55 + 0.45 * Math.sin(animT * 3.2 + sp.phase);
+                const rad = (sp.dist + 0.35 * Math.sin(animT * 1.9 + sp.phase)) * scale;
+                const sx = gx + Math.cos(sp.ang + animT * 0.45) * rad;
+                const sy = gy + Math.sin(sp.ang + animT * 0.45) * rad;
+                ctx.globalAlpha = wave;
+                ctx.fillStyle = sp.color;
+                ctx.beginPath(); ctx.arc(sx, sy, 2.2 + wave * 2.4, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
         }
 
         ctx.restore();

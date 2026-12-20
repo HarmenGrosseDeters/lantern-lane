@@ -108,7 +108,7 @@ public sealed class TrailField
             foreach (var b in secretBeacons)
             {
                 if (TryCell(b, out int bi, out int bj))
-                    propagated[bi, bj] = Math.Max(propagated[bi, bj], 0.58f);
+                    propagated[bi, bj] = Math.Max(propagated[bi, bj], 0.26f);
             }
         }
 
