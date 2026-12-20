@@ -127,10 +127,19 @@ html, body {
     position: absolute; inset: 0; pointer-events: none; z-index: 9;
     touch-action: none;
 }
-.ll-touch-mode {
+.ll-touch-mode-wrap {
     position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    pointer-events: none;
+}
+.ll-touch-hint {
+    font-size: 10.5px; color: #e2e8f0; padding: 2px 10px; border-radius: 999px;
+    background: rgba(12, 16, 30, 0.72); border: 1px solid rgba(118, 134, 186, 0.28);
+    white-space: nowrap;
+}
+.ll-touch-mode {
     display: flex; gap: 5px; padding: 4px; border-radius: 999px;
-    background: rgba(12, 16, 30, 0.78); border: 1px solid rgba(118, 134, 186, 0.45);
+    background: rgba(12, 16, 30, 0.80); border: 1px solid rgba(118, 134, 186, 0.45);
     backdrop-filter: blur(8px); pointer-events: auto;
 }
 .ll-mode-pill {
@@ -143,20 +152,25 @@ html, body {
 .ll-pos-bl { position: absolute; left: 16px; bottom: 18px; pointer-events: auto; }
 .ll-pos-br { position: absolute; right: 16px; bottom: 18px; pointer-events: auto; }
 
-.ll-stick-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.ll-stick-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; padding: 1px 7px; border-radius: 999px; background: rgba(12,16,30,0.72); }
+.ll-stick-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px; }
+.ll-stick-tag { font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; padding: 1px 7px; border-radius: 999px; background: rgba(12,16,30,0.78); pointer-events: none; }
 .ll-stick-zone {
     width: 116px; height: 116px; border-radius: 50%; position: relative;
-    background: rgba(16, 22, 40, 0.56); border: 2px solid rgba(184, 194, 219, 0.38);
+    background: rgba(16, 22, 40, 0.62); border: 2px solid rgba(226, 232, 240, 0.48);
     display: flex; align-items: center; justify-content: center;
     backdrop-filter: blur(6px); touch-action: none;
 }
-.ll-stick-zone.active { border-color: rgba(252, 216, 125, 0.78); background: rgba(22, 30, 52, 0.72); }
+.ll-stick-zone.active { border-color: rgba(252, 216, 125, 0.90); background: rgba(22, 30, 52, 0.80); box-shadow: 0 0 18px rgba(252, 216, 125, 0.25); }
 .ll-stick-sm { width: 96px; height: 96px; }
+.ll-arr { position: absolute; font-size: 9px; color: rgba(226, 232, 240, 0.55); pointer-events: none; line-height: 1; }
+.ll-arr-n { top: 7px; left: 50%; transform: translateX(-50%); }
+.ll-arr-s { bottom: 7px; left: 50%; transform: translateX(-50%); }
+.ll-arr-w { left: 7px; top: 50%; transform: translateY(-50%); }
+.ll-arr-e { right: 7px; top: 50%; transform: translateY(-50%); }
 .ll-stick-knob {
     width: 48px; height: 48px; border-radius: 50%; pointer-events: none;
     box-shadow: 0 4px 14px rgba(0,0,0,0.45);
-    transition: transform 0.04s linear;
+    will-change: transform;
 }
 .ll-knob-l { background: radial-gradient(circle at 35% 30%, #fef08a, #d97706); border: 2px solid #fff7d6; }
 .ll-knob-t { background: radial-gradient(circle at 35% 30%, #99f6e4, #0d9488); border: 2px solid #ccfbf1; }
@@ -249,7 +263,7 @@ html, body {
 @media (max-width: 820px) {
     .ll-scare-wrap { width: 78px; }
     .ll-icon-btn { padding: 7px 8px; font-size: 11px; }
-    .ll-touch-mode { bottom: auto; top: 8px; }
+    .ll-touch-mode-wrap { bottom: auto; top: 8px; }
     .ll-help-grid, .ll-ghost-grid { grid-template-columns: 1fr; }
 }
 

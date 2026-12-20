@@ -46,23 +46,36 @@
         @if (showTouch)
         {
             <div class="ll-touch-layer" id="touch-layer">
-                <div class="ll-touch-mode" aria-label="@T("Touch control mode", "Touch-Steuerungsmodus")">
-                    <button class="ll-mode-pill @(touchMode == "p0" ? "active" : "")" @onclick='() => SetTouchMode("p0")'>
-                        @(isDe ? "L · Leuchter" : "L · Lighter")
-                    </button>
-                    <button class="ll-mode-pill @(touchMode == "p1" ? "active" : "")" @onclick='() => SetTouchMode("p1")'>
-                        @(isDe ? "T · Tüftler" : "T · Tinkerer")
-                    </button>
-                    <button class="ll-mode-pill @(touchMode == "coop" ? "active" : "")" @onclick='() => SetTouchMode("coop")'>
-                        @(isDe ? "2S · iPad" : "2P · Split")
-                    </button>
+                <div class="ll-touch-mode-wrap">
+                    <div class="ll-touch-hint">
+                        @(touchMode == "coop"
+                            ? T("Drag left/right sticks to move both", "Links/Rechts Stick ziehen zum Bewegen")
+                            : T("Drag stick or touch & drag in a room to move", "Stick ziehen oder im Raum ziehen zum Bewegen"))
+                    </div>
+                    <div class="ll-touch-mode" aria-label="@T("Touch control mode", "Touch-Steuerungsmodus")">
+                        <button class="ll-mode-pill @(touchMode == "p0" ? "active" : "")" @onclick='() => SetTouchMode("p0")'>
+                            @(isDe ? "L · Leuchter" : "L · Lighter")
+                        </button>
+                        <button class="ll-mode-pill @(touchMode == "p1" ? "active" : "")" @onclick='() => SetTouchMode("p1")'>
+                            @(isDe ? "T · Tüftler" : "T · Tinkerer")
+                        </button>
+                        <button class="ll-mode-pill @(touchMode == "coop" ? "active" : "")" @onclick='() => SetTouchMode("coop")'>
+                            @(isDe ? "2S · iPad" : "2P · Split")
+                        </button>
+                    </div>
                 </div>
 
                 @if (touchMode == "p0")
                 {
                     <div class="ll-stick-wrap ll-pos-bl">
-                        <div class="ll-stick-tag ll-lighter">L</div>
-                        <div class="ll-stick-zone" id="stick-p0"><div class="ll-stick-knob ll-knob-l"></div></div>
+                        <div class="ll-stick-tag ll-lighter">L · @T("MOVE", "LAUFEN")</div>
+                        <div class="ll-stick-zone" id="stick-p0">
+                            <span class="ll-arr ll-arr-n" aria-hidden="true">▲</span>
+                            <span class="ll-arr ll-arr-s" aria-hidden="true">▼</span>
+                            <span class="ll-arr ll-arr-w" aria-hidden="true">◄</span>
+                            <span class="ll-arr ll-arr-e" aria-hidden="true">►</span>
+                            <div class="ll-stick-knob ll-knob-l"></div>
+                        </div>
                     </div>
                     <div class="ll-pad-group ll-pos-br">
                         <button type="button" class="ll-tbtn ll-tbtn-l ll-tbtn-lg" data-ll-act="p0i">@T("Use", "Aktion")</button>
@@ -75,8 +88,14 @@
                 else if (touchMode == "p1")
                 {
                     <div class="ll-stick-wrap ll-pos-bl">
-                        <div class="ll-stick-tag ll-tinkerer">T</div>
-                        <div class="ll-stick-zone" id="stick-p1"><div class="ll-stick-knob ll-knob-t"></div></div>
+                        <div class="ll-stick-tag ll-tinkerer">T · @T("MOVE", "LAUFEN")</div>
+                        <div class="ll-stick-zone" id="stick-p1">
+                            <span class="ll-arr ll-arr-n" aria-hidden="true">▲</span>
+                            <span class="ll-arr ll-arr-s" aria-hidden="true">▼</span>
+                            <span class="ll-arr ll-arr-w" aria-hidden="true">◄</span>
+                            <span class="ll-arr ll-arr-e" aria-hidden="true">►</span>
+                            <div class="ll-stick-knob ll-knob-t"></div>
+                        </div>
                     </div>
                     <div class="ll-pad-group ll-pos-br">
                         <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-lg" data-ll-act="p1i">@T("Trap", "Falle")</button>
@@ -91,7 +110,13 @@
                     <div class="ll-coop-side ll-pos-bl">
                         <div class="ll-stick-wrap">
                             <div class="ll-stick-tag ll-lighter">L</div>
-                            <div class="ll-stick-zone ll-stick-sm" id="stick-p0"><div class="ll-stick-knob ll-knob-l"></div></div>
+                            <div class="ll-stick-zone ll-stick-sm" id="stick-p0">
+                                <span class="ll-arr ll-arr-n" aria-hidden="true">▲</span>
+                                <span class="ll-arr ll-arr-s" aria-hidden="true">▼</span>
+                                <span class="ll-arr ll-arr-w" aria-hidden="true">◄</span>
+                                <span class="ll-arr ll-arr-e" aria-hidden="true">►</span>
+                                <div class="ll-stick-knob ll-knob-l"></div>
+                            </div>
                         </div>
                         <div class="ll-coop-btns">
                             <button type="button" class="ll-tbtn ll-tbtn-l ll-tbtn-sm" data-ll-act="p0i">@T("Use", "Akt.")</button>
@@ -108,7 +133,13 @@
                         </div>
                         <div class="ll-stick-wrap">
                             <div class="ll-stick-tag ll-tinkerer">T</div>
-                            <div class="ll-stick-zone ll-stick-sm" id="stick-p1"><div class="ll-stick-knob ll-knob-t"></div></div>
+                            <div class="ll-stick-zone ll-stick-sm" id="stick-p1">
+                                <span class="ll-arr ll-arr-n" aria-hidden="true">▲</span>
+                                <span class="ll-arr ll-arr-s" aria-hidden="true">▼</span>
+                                <span class="ll-arr ll-arr-w" aria-hidden="true">◄</span>
+                                <span class="ll-arr ll-arr-e" aria-hidden="true">►</span>
+                                <div class="ll-stick-knob ll-knob-t"></div>
+                            </div>
                         </div>
                     </div>
                 }
@@ -258,7 +289,7 @@
             RefreshCatalogDefs();
 
             showTouch = await JS.InvokeAsync<bool>("LanternTouch.isTouchPreferred");
-            touchNeedsRebind = showTouch;
+            await JS.InvokeVoidAsync("LanternTouch.setMode", touchMode);
 
             bridgeRef = DotNetObjectReference.Create(bridge);
             await JS.InvokeVoidAsync("LanternLaneApp.start", bridgeRef, "game-canvas", isDe ? "de" : "en");
@@ -269,19 +300,7 @@
         if (touchNeedsRebind)
         {
             touchNeedsRebind = false;
-            if (showTouch)
-            {
-                await JS.InvokeVoidAsync("LanternTouch.bindLayer", "touch-layer");
-                if (touchMode == "p0" || touchMode == "coop")
-                    await JS.InvokeVoidAsync("LanternTouch.attachStick", "stick-p0", 0);
-                if (touchMode == "p1" || touchMode == "coop")
-                    await JS.InvokeVoidAsync("LanternTouch.attachStick", "stick-p1", 1);
-            }
-            else
-            {
-                await JS.InvokeVoidAsync("LanternTouch.unbindLayer");
-                await JS.InvokeVoidAsync("LanternTouch.detachAllSticks");
-            }
+            await JS.InvokeVoidAsync("LanternTouch.setMode", touchMode);
         }
     }
 

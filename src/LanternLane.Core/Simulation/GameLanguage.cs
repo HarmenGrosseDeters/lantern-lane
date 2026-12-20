@@ -55,6 +55,16 @@ public static class GameText
             _ => kind.ToString()
         };
 
+    public static string TrapInPhrase(TrapKind kind, GameLanguage lang) => lang == GameLanguage.De
+        ? kind switch
+        {
+            TrapKind.BellNet => "im Glockennetz",
+            TrapKind.PrismLight => "in der Prismen-Lichtfalle",
+            TrapKind.ChimeJar => "im Klangglas",
+            _ => $"in {TrapName(kind, lang)}"
+        }
+        : $"in the {TrapName(kind, lang)}";
+
     public static string GhostName(GhostArchetype ghost, GameLanguage lang) => lang == GameLanguage.De
         ? ghost.Id switch
         {

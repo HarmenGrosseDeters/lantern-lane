@@ -1,28 +1,34 @@
-// Multi-touch virtual joystick, action buttons, direct canvas touch-aim, and language preference helper.
-// Designed for iPad Safari (iPadOS) & tablets: tracks pointerId independently so two players can share one screen.
+// Bulletproof multi-touch controller for iPad Safari (iPadOS), tablets, and touch laptops.
+// Uses global delegated Pointer Events (plus Touch Events fallback) with NO reliance on setPointerCapture
+// or per-element Blazor re-binding, so joysticks & buttons never lose tracking across re-renders or mode switches.
+// Also supports direct drag-to-walk on the manor canvas in single-player L/T modes!
 window.LanternTouch = (() => {
     const state = {
+        mode: "p0", // "p0" | "p1" | "coop"
         p0mx: 0, p0my: 0, p0ax: 0, p0ay: 0, p0Sneak: false, p0Run: false,
         p1mx: 0, p1my: 0, p1ax: 0, p1ay: 0, p1Run: false,
         queue: { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false }
     };
 
-    const stickCleanups = new Map();
-    let canvasCleanup = null;
+    let installed = false;
+    let useTouchFallback = false;
+    let ctxCanvas = null;
+    let ctxStatic = null;
+    let ctxFrame = null;
+
+    // Active pointer/touch trackers: key = pointerId (or "t" + touch.identifier)
+    const activeSticks = new Map(); // key -> { zone, knob, playerIdx }
+    const activeHolds = new Map();  // key -> { btn, hold }
+    let canvasDragKey = null;
+    let canvasDragClient = null;    // { x, y }
 
     function getInitialLang() {
         try {
             const q = new URLSearchParams(window.location.search).get("lang");
-            if (q === "en" || q === "de") {
-                applyLangMeta(q);
-                return q;
-            }
+            if (q === "en" || q === "de") { applyLangMeta(q); return q; }
             const stored = window.localStorage.getItem("ll_lang");
-            if (stored === "en" || stored === "de") {
-                applyLangMeta(stored);
-                return stored;
-            }
-        } catch { /* ignore storage restrictions */ }
+            if (stored === "en" || stored === "de") { applyLangMeta(stored); return stored; }
+        } catch { /* ignore */ }
         applyLangMeta("de");
         return "de";
     }
@@ -45,142 +51,205 @@ window.LanternTouch = (() => {
         try {
             if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) return true;
         } catch { /* ignore */ }
-        return (navigator.maxTouchPoints || 0) > 0 || ("ontouchstart" in window);
+        if ((navigator.maxTouchPoints || 0) > 1) return true; // catches iPadOS desktop-mode Safari ("Macintosh")
+        if ("ontouchstart" in window) return true;
+        return /iPad|iPhone|iPod|Android/i.test(navigator.userAgent || "");
     }
 
-    function attachStick(elementId, playerIdx) {
-        detachStick(elementId);
-        const zone = document.getElementById(elementId);
-        if (!zone) return;
-        const knob = zone.querySelector(".ll-stick-knob");
-        let activePtr = null;
+    function setMode(mode) {
+        state.mode = (mode === "p1" || mode === "coop") ? mode : "p0";
+        clearAllInputs();
+    }
 
-        function setVec(dx, dy) {
-            const rect = zone.getBoundingClientRect();
-            const maxR = Math.max(24, rect.width * 0.38);
-            const dist = Math.hypot(dx, dy);
-            const clamped = Math.min(dist, maxR);
-            const nx = dist > 4 ? (dx / dist) * (clamped / maxR) : 0;
-            const ny = dist > 4 ? (dy / dist) * (clamped / maxR) : 0;
+    function clearAllInputs() {
+        activeSticks.clear();
+        activeHolds.clear();
+        canvasDragKey = null;
+        canvasDragClient = null;
+        state.p0mx = 0; state.p0my = 0; state.p0Run = false;
+        state.p1mx = 0; state.p1my = 0; state.p1Run = false;
+        document.querySelectorAll(".ll-stick-zone.active").forEach(z => z.classList.remove("active"));
+        document.querySelectorAll(".ll-stick-knob").forEach(k => k.style.transform = "translate(0px, 0px)");
+        document.querySelectorAll("[data-ll-hold].pressed").forEach(b => b.classList.remove("pressed"));
+    }
 
-            if (knob) {
-                const px = dist > 4 ? (dx / dist) * clamped : 0;
-                const py = dist > 4 ? (dy / dist) * clamped : 0;
-                knob.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
-            }
+    function updateStickVec(entry, clientX, clientY) {
+        const { zone, knob, playerIdx } = entry;
+        const rect = zone.getBoundingClientRect();
+        const maxR = Math.max(24, rect.width * 0.40);
+        const dx = clientX - (rect.left + rect.width * 0.5);
+        const dy = clientY - (rect.top + rect.height * 0.5);
+        const dist = Math.hypot(dx, dy);
+        const clamped = Math.min(dist, maxR);
+        const nx = dist > 5 ? (dx / dist) * (clamped / maxR) : 0;
+        const ny = dist > 5 ? (dy / dist) * (clamped / maxR) : 0;
 
-            if (playerIdx === 0) {
-                state.p0mx = nx;
-                state.p0my = -ny; // world +Y is up, screen +Y is down
-                if (Math.hypot(nx, ny) > 0.25) {
-                    state.p0ax = nx;
-                    state.p0ay = -ny;
-                }
-            } else {
-                state.p1mx = nx;
-                state.p1my = -ny;
-                if (Math.hypot(nx, ny) > 0.25) {
-                    state.p1ax = nx;
-                    state.p1ay = -ny;
-                }
-            }
+        if (knob) {
+            const px = dist > 5 ? (dx / dist) * clamped : 0;
+            const py = dist > 5 ? (dy / dist) * clamped : 0;
+            knob.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
         }
 
-        function reset() {
-            activePtr = null;
-            zone.classList.remove("active");
-            if (knob) knob.style.transform = "translate(0px, 0px)";
-            if (playerIdx === 0) { state.p0mx = 0; state.p0my = 0; }
-            else { state.p1mx = 0; state.p1my = 0; }
+        if (playerIdx === 0) {
+            state.p0mx = nx;
+            state.p0my = -ny; // world +Y is up, screen +Y is down
+            if (Math.hypot(nx, ny) > 0.2) { state.p0ax = nx; state.p0ay = -ny; }
+        } else {
+            state.p1mx = nx;
+            state.p1my = -ny;
+            if (Math.hypot(nx, ny) > 0.2) { state.p1ax = nx; state.p1ay = -ny; }
         }
+    }
 
-        function onDown(e) {
-            if (activePtr !== null) return;
-            e.preventDefault();
-            e.stopPropagation();
+    function releaseStick(key) {
+        const entry = activeSticks.get(key);
+        if (!entry) return;
+        activeSticks.delete(key);
+        entry.zone.classList.remove("active");
+        if (entry.knob) entry.knob.style.transform = "translate(0px, 0px)";
+        if (entry.playerIdx === 0) { state.p0mx = 0; state.p0my = 0; }
+        else { state.p1mx = 0; state.p1my = 0; }
+    }
+
+    function handleStart(key, target, clientX, clientY, isTouchLike, preventFn) {
+        if (!target || !target.closest) return;
+
+        // 1. Virtual joystick (accept touching anywhere on .ll-stick-wrap too for generous thumb target!)
+        const stickWrap = target.closest(".ll-stick-wrap");
+        const zone = stickWrap ? stickWrap.querySelector(".ll-stick-zone") : target.closest(".ll-stick-zone");
+        if (zone) {
+            if (preventFn) preventFn();
             window.LanternAudio?.unlock();
-            activePtr = e.pointerId;
+            const playerIdx = zone.id === "stick-p1" ? 1 : 0;
+            const entry = { zone, knob: zone.querySelector(".ll-stick-knob"), playerIdx };
+            activeSticks.set(key, entry);
             zone.classList.add("active");
-            try { zone.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            const rect = zone.getBoundingClientRect();
-            setVec(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+            updateStickVec(entry, clientX, clientY);
+            return;
         }
 
-        function onMove(e) {
-            if (e.pointerId !== activePtr) return;
-            e.preventDefault();
-            const rect = zone.getBoundingClientRect();
-            setVec(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
-        }
-
-        function onUp(e) {
-            if (e.pointerId !== activePtr) return;
-            e.preventDefault();
-            reset();
-        }
-
-        zone.addEventListener("pointerdown", onDown, { passive: false });
-        zone.addEventListener("pointermove", onMove, { passive: false });
-        zone.addEventListener("pointerup", onUp, { passive: false });
-        zone.addEventListener("pointercancel", onUp, { passive: false });
-        stickCleanups.set(elementId, () => {
-            zone.removeEventListener("pointerdown", onDown);
-            zone.removeEventListener("pointermove", onMove);
-            zone.removeEventListener("pointerup", onUp);
-            zone.removeEventListener("pointercancel", onUp);
-            reset();
-        });
-    }
-
-    function detachStick(elementId) {
-        const fn = stickCleanups.get(elementId);
-        if (fn) { fn(); stickCleanups.delete(elementId); }
-    }
-
-    function detachAllSticks() {
-        for (const fn of stickCleanups.values()) fn();
-        stickCleanups.clear();
-    }
-
-    function attachCanvas(canvas, onWorldAim) {
-        detachCanvas();
-        if (!canvas) return;
-        let aimPtr = null;
-
-        function onDown(e) {
-            if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
-            e.preventDefault();
+        // 2. Virtual action / hold buttons
+        const btn = target.closest("[data-ll-act],[data-ll-hold]");
+        if (btn) {
+            if (preventFn) preventFn();
             window.LanternAudio?.unlock();
-            aimPtr = e.pointerId;
-            try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            onWorldAim(e.clientX, e.clientY);
+            btn.classList.add("pressed");
+            const act = btn.getAttribute("data-ll-act");
+            const hold = btn.getAttribute("data-ll-hold");
+            if (act === "sneak") {
+                const on = toggleSneak();
+                btn.classList.toggle("toggled", on);
+            } else if (act) {
+                press(act);
+            }
+            if (hold) {
+                activeHolds.set(key, { btn, hold });
+                setHold(hold, true);
+            }
+            return;
         }
 
-        function onMove(e) {
-            if (e.pointerId !== aimPtr) return;
-            e.preventDefault();
-            onWorldAim(e.clientX, e.clientY);
+        // 3. Direct touch/drag on #game-canvas: aim (always) + walk toward finger in single-player L/T mode!
+        if (isTouchLike && target.id === "game-canvas") {
+            if (preventFn) preventFn();
+            window.LanternAudio?.unlock();
+            canvasDragKey = key;
+            canvasDragClient = { x: clientX, y: clientY };
         }
-
-        function onUp(e) {
-            if (e.pointerId !== aimPtr) return;
-            aimPtr = null;
-        }
-
-        canvas.addEventListener("pointerdown", onDown, { passive: false });
-        canvas.addEventListener("pointermove", onMove, { passive: false });
-        canvas.addEventListener("pointerup", onUp);
-        canvas.addEventListener("pointercancel", onUp);
-        canvasCleanup = () => {
-            canvas.removeEventListener("pointerdown", onDown);
-            canvas.removeEventListener("pointermove", onMove);
-            canvas.removeEventListener("pointerup", onUp);
-            canvas.removeEventListener("pointercancel", onUp);
-        };
     }
 
-    function detachCanvas() {
-        if (canvasCleanup) { canvasCleanup(); canvasCleanup = null; }
+    function handleMove(key, clientX, clientY, preventFn) {
+        const entry = activeSticks.get(key);
+        if (entry) {
+            if (preventFn) preventFn();
+            updateStickVec(entry, clientX, clientY);
+            return;
+        }
+        if (canvasDragKey === key) {
+            if (preventFn) preventFn();
+            canvasDragClient = { x: clientX, y: clientY };
+        }
+    }
+
+    function handleEnd(key) {
+        if (activeSticks.has(key)) {
+            releaseStick(key);
+        }
+        const holdEntry = activeHolds.get(key);
+        if (holdEntry) {
+            holdEntry.btn.classList.remove("pressed");
+            setHold(holdEntry.hold, false);
+            activeHolds.delete(key);
+        }
+        if (canvasDragKey === key) {
+            canvasDragKey = null;
+            canvasDragClient = null;
+        }
+    }
+
+    function onPointerDown(e) {
+        if (useTouchFallback && e.pointerType === "touch") return;
+        const isTouchLike = e.pointerType === "touch" || e.pointerType === "pen";
+        handleStart("p" + e.pointerId, e.target, e.clientX, e.clientY, isTouchLike, () => e.preventDefault());
+    }
+    function onPointerMove(e) {
+        if (useTouchFallback && e.pointerType === "touch") return;
+        handleMove("p" + e.pointerId, e.clientX, e.clientY, () => e.preventDefault());
+    }
+    function onPointerUp(e) {
+        handleEnd("p" + e.pointerId);
+    }
+
+    function onTouchStart(e) {
+        useTouchFallback = true; // prefer native Touch Events on Safari/iOS when present
+        for (const t of Array.from(e.changedTouches)) {
+            handleStart("t" + t.identifier, t.target, t.clientX, t.clientY, true, () => e.preventDefault());
+        }
+    }
+    function onTouchMove(e) {
+        for (const t of Array.from(e.changedTouches)) {
+            handleMove("t" + t.identifier, t.clientX, t.clientY, () => e.preventDefault());
+        }
+    }
+    function onTouchEnd(e) {
+        for (const t of Array.from(e.changedTouches)) {
+            handleEnd("t" + t.identifier);
+        }
+    }
+
+    function install() {
+        if (installed) return;
+        installed = true;
+        document.addEventListener("pointerdown", onPointerDown, { passive: false });
+        document.addEventListener("pointermove", onPointerMove, { passive: false });
+        document.addEventListener("pointerup", onPointerUp, { passive: true });
+        document.addEventListener("pointercancel", onPointerUp, { passive: true });
+        document.addEventListener("touchstart", onTouchStart, { passive: false });
+        document.addEventListener("touchmove", onTouchMove, { passive: false });
+        document.addEventListener("touchend", onTouchEnd, { passive: true });
+        document.addEventListener("touchcancel", onTouchEnd, { passive: true });
+        window.addEventListener("blur", clearAllInputs);
+    }
+
+    function uninstall() {
+        if (!installed) return;
+        installed = false;
+        clearAllInputs();
+        document.removeEventListener("pointerdown", onPointerDown);
+        document.removeEventListener("pointermove", onPointerMove);
+        document.removeEventListener("pointerup", onPointerUp);
+        document.removeEventListener("pointercancel", onPointerUp);
+        document.removeEventListener("touchstart", onTouchStart);
+        document.removeEventListener("touchmove", onTouchMove);
+        document.removeEventListener("touchend", onTouchEnd);
+        document.removeEventListener("touchcancel", onTouchEnd);
+        window.removeEventListener("blur", clearAllInputs);
+    }
+
+    function setWorldContext(canvas, staticData, frame) {
+        ctxCanvas = canvas;
+        ctxStatic = staticData;
+        ctxFrame = frame;
     }
 
     function press(action) {
@@ -200,72 +269,44 @@ window.LanternTouch = (() => {
         return state.p0Sneak;
     }
 
-    let layerCleanup = null;
-
-    function bindLayer(elementId) {
-        unbindLayer();
-        const layer = document.getElementById(elementId);
-        if (!layer) return;
-        const activeHolds = new Map();
-
-        function onDown(e) {
-            const btn = e.target.closest?.("[data-ll-act],[data-ll-hold]");
-            if (!btn) return;
-            e.preventDefault();
-            e.stopPropagation();
-            btn.classList.add("pressed");
-            const act = btn.getAttribute("data-ll-act");
-            const hold = btn.getAttribute("data-ll-hold");
-            if (act === "sneak") {
-                const on = toggleSneak();
-                btn.classList.toggle("toggled", on);
-            } else if (act) {
-                press(act);
-            }
-            if (hold) {
-                activeHolds.set(e.pointerId, { btn, hold });
-                setHold(hold, true);
-                try { btn.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-            }
-        }
-
-        function onUp(e) {
-            const btn = e.target.closest?.("[data-ll-act],[data-ll-hold]");
-            if (btn) btn.classList.remove("pressed");
-            const entry = activeHolds.get(e.pointerId);
-            if (entry) {
-                entry.btn.classList.remove("pressed");
-                setHold(entry.hold, false);
-                activeHolds.delete(e.pointerId);
-            }
-        }
-
-        layer.addEventListener("pointerdown", onDown, { passive: false });
-        layer.addEventListener("pointerup", onUp);
-        layer.addEventListener("pointercancel", onUp);
-        layerCleanup = () => {
-            layer.removeEventListener("pointerdown", onDown);
-            layer.removeEventListener("pointerup", onUp);
-            layer.removeEventListener("pointercancel", onUp);
-            for (const { hold, btn } of activeHolds.values()) {
-                setHold(hold, false);
-                btn.classList.remove("pressed");
-            }
-            activeHolds.clear();
-        };
-    }
-
-    function unbindLayer() {
-        if (layerCleanup) { layerCleanup(); layerCleanup = null; }
-    }
-
     function consume() {
+        let p0mx = state.p0mx, p0my = state.p0my, p0ax = state.p0ax, p0ay = state.p0ay;
+        let p1mx = state.p1mx, p1my = state.p1my, p1ax = state.p1ax, p1ay = state.p1ay;
+
+        // Direct touch/drag on canvas walks the active player toward the finger in L/T mode!
+        if (canvasDragClient && ctxCanvas && ctxStatic && ctxFrame?.players && window.LanternRenderer) {
+            const world = window.LanternRenderer.screenToWorld(ctxCanvas, ctxStatic, canvasDragClient.x, canvasDragClient.y);
+            if (world) {
+                const targetIdx = state.mode === "p1" ? 1 : 0;
+                const pl = ctxFrame.players[targetIdx];
+                if (pl) {
+                    const dx = world[0] - pl.x;
+                    const dy = world[1] - pl.y;
+                    const d = Math.hypot(dx, dy);
+                    if (d > 0.25) {
+                        const ux = dx / d, uy = dy / d;
+                        if (targetIdx === 0) {
+                            p0ax = ux; p0ay = uy;
+                            if (state.mode !== "coop" && Math.hypot(p0mx, p0my) < 0.1 && d > 0.38) {
+                                const spd = Math.min(1.0, d / 1.1);
+                                p0mx = ux * spd; p0my = uy * spd;
+                            }
+                        } else {
+                            p1ax = ux; p1ay = uy;
+                            if (Math.hypot(p1mx, p1my) < 0.1 && d > 0.38) {
+                                const spd = Math.min(1.0, d / 1.1);
+                                p1mx = ux * spd; p1my = uy * spd;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         const q = state.queue;
         const out = {
-            p0mx: state.p0mx, p0my: state.p0my, p0ax: state.p0ax, p0ay: state.p0ay,
-            p0Sneak: state.p0Sneak, p0Run: state.p0Run,
-            p1mx: state.p1mx, p1my: state.p1my, p1ax: state.p1ax, p1ay: state.p1ay,
-            p1Run: state.p1Run,
+            p0mx, p0my, p0ax, p0ay, p0Sneak: state.p0Sneak, p0Run: state.p0Run,
+            p1mx, p1my, p1ax, p1ay, p1Run: state.p1Run,
             p0i: q.p0i, p0l: q.p0l, p0uv: q.p0uv,
             p1i: q.p1i, p1l: q.p1l, p1salt: q.p1salt, p1trap: q.p1trap, p1music: q.p1music
         };
@@ -273,17 +314,23 @@ window.LanternTouch = (() => {
         return out;
     }
 
+    // Back-compat no-ops so any stale call doesn't error.
     return {
         getInitialLang,
         setLangPref,
         isTouchPreferred,
-        attachStick,
-        detachStick,
-        detachAllSticks,
-        attachCanvas,
-        detachCanvas,
-        bindLayer,
-        unbindLayer,
+        setMode,
+        install,
+        uninstall,
+        setWorldContext,
+        clearAllInputs,
+        attachStick: () => {},
+        detachStick: () => {},
+        detachAllSticks: clearAllInputs,
+        attachCanvas: () => {},
+        detachCanvas: () => {},
+        bindLayer: () => {},
+        unbindLayer: clearAllInputs,
         press,
         setHold,
         toggleSneak,
