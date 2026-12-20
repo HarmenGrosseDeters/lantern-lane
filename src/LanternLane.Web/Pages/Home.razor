@@ -1,0 +1,119 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="ll-shell">
+    <header class="ll-hud">
+        <div class="ll-brand">
+            <div class="ll-lantern-pip" aria-hidden="true"></div>
+            <div>
+                <div class="ll-title">Lantern Lane <span class="ll-num">No. 14</span></div>
+                <div class="ll-sub">
+                    <span class="ll-chip">Clues: <strong id="hud-clues">0</strong></span>
+                    <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="Toggle CDT NavMesh overlay (Tab)">
+                        NavMesh <strong id="hud-nav">v1 · 104t</strong>
+                    </button>
+                    <span class="ll-chip">Resets: <strong id="hud-resets">0</strong></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="ll-toast" id="hud-toast">Explore Lantern Lane No. 14 and trap the Dustwick.</div>
+
+        <div class="ll-hud-right">
+            <div class="ll-scare-wrap">
+                <div class="ll-scare-label">SCARE METER <span id="hud-scare-pct">0%</span></div>
+                <div class="ll-scare-track">
+                    <div class="ll-scare-fill" id="hud-scare-fill" style="width:0%"></div>
+                </div>
+            </div>
+            <button class="ll-icon-btn" id="btn-sound" @onclick="OnToggleMute" title="Toggle sound">@(muted ? "Muted" : "Sound")</button>
+            <button class="ll-icon-btn" @onclick="OnToggleHelp" title="Controls">Keys</button>
+            <button class="ll-icon-btn ll-accent" @onclick="OnRestart" title="Restart run (R)">Restart</button>
+        </div>
+    </header>
+
+    <main class="ll-stage">
+        <canvas id="game-canvas" width="1280" height="800" tabindex="0"></canvas>
+
+        @if (showHelp)
+        {
+            <div class="ll-help-card">
+                <div class="ll-help-head">
+                    <span>Co-op Controls</span>
+                    <button class="ll-close" @onclick="OnToggleHelp">×</button>
+                </div>
+                <div class="ll-help-grid">
+                    <div>
+                        <strong class="ll-lighter">Lighter (P1)</strong>
+                        <p>Move: <code>WASD</code> / Pad 0 Left</p>
+                        <p>Aim: Mouse / Pad 0 Right</p>
+                        <p>Hide / Bar: <code>E</code> / Pad 0 <code>A</code></p>
+                        <p>Lamp: <code>F</code> / Pad 0 <code>B</code></p>
+                    </div>
+                    <div>
+                        <strong class="ll-tinkerer">Tinkerer (P2)</strong>
+                        <p>Move: <code>Arrows</code> / Pad 1 Left</p>
+                        <p>Aim: Move dir / Pad 1 Right</p>
+                        <p>Trap / Bar / Hide: <code>Enter</code> / Pad 1 <code>A</code></p>
+                        <p>Lamp: <code>Shift</code> / Pad 1 <code>B</code></p>
+                    </div>
+                </div>
+                <p class="ll-help-foot"><code>Tab</code> NavMesh overlay · <code>R</code> Restart · Two players with gamepads work automatically.</p>
+            </div>
+        }
+    </main>
+
+    <footer class="ll-bar">
+        <span class="ll-bar-label">Scenes:</span>
+        <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>Free Play</button>
+        <button class="ll-pill @(activeScene == "flour" ? "active" : "")" @onclick='() => Load("flour")'>Kitchen Flour</button>
+        <button class="ll-pill @(activeScene == "hide" ? "active" : "")" @onclick='() => Load("hide")'>Wardrobe Stealth</button>
+        <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>Barred Door CDT</button>
+        <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>Caught!</button>
+        <span class="ll-pads" id="hud-pads">No gamepads · Keyboard + Mouse ready</span>
+    </footer>
+</div>
+
+@code {
+    private GameBridge bridge = new();
+    private DotNetObjectReference<GameBridge>? bridgeRef;
+    private bool showHelp;
+    private bool muted;
+    private string activeScene = "free";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        bridgeRef = DotNetObjectReference.Create(bridge);
+        await JS.InvokeVoidAsync("LanternLaneApp.start", bridgeRef, "game-canvas");
+    }
+
+    private async Task OnRestart()
+    {
+        activeScene = "free";
+        await JS.InvokeVoidAsync("LanternLaneApp.reset");
+    }
+
+    private async Task OnToggleNav() =>
+        await JS.InvokeVoidAsync("LanternLaneApp.toggleNav");
+
+    private async Task OnToggleMute()
+    {
+        muted = !muted;
+        await JS.InvokeVoidAsync("LanternLaneApp.setMuted", muted);
+    }
+
+    private void OnToggleHelp() => showHelp = !showHelp;
+
+    private async Task Load(string scene)
+    {
+        activeScene = scene;
+        await JS.InvokeVoidAsync("LanternLaneApp.loadScenario", scene);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("LanternLaneApp.stop"); } catch { }
+        bridgeRef?.Dispose();
+    }
+}
