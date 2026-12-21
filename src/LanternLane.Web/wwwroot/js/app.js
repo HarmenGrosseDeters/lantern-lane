@@ -9,7 +9,7 @@ window.LanternLaneApp = (() => {
     let busy = false;
 
     const keys = new Set();
-    let q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
+    let q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false, p1drop: false };
     let prevPads = [
         { a: false, b: false, x: false, y: false, rb: false, back: false, start: false },
         { a: false, b: false, x: false, y: false, rb: false, back: false, start: false }
@@ -19,6 +19,13 @@ window.LanternLaneApp = (() => {
     let mousePath = [];
     let mouseGoal = null;
     let mouseGoalSetAt = 0;
+    let mousePlayerIdx = 0;
+    let activeSoloPlayer = 0;
+    let pendingInteract = null; // { playerIdx, x, y, action, setAt, reach }
+    let hoverTarget = null;
+    let lastInputMode = "keyboard"; // "keyboard" | "mouse" | "touch"
+    let lastEventMsg = "";
+    let lastEventMsgAt = 0;
     let mouseDragging = false;
     let lastPathQueryAt = 0;
     let lastPadLabel = "";
@@ -27,21 +34,80 @@ window.LanternLaneApp = (() => {
     let paused = false;
     let currentLang = "de";
 
+    function findInteractableAt(sd, fr, wx, wy) {
+        if (!sd || !fr) return null;
+        const hits = [];
+        const add = (kind, x, y, r, reach, action = "interact", label = "") => {
+            const d = Math.hypot(wx - x, wy - y);
+            if (d <= r) hits.push({ kind, x, y, d, reach, action, label });
+        };
+        if (fr.trap?.state === "Armed")
+            add("trap", fr.trap.x, fr.trap.y, 0.95, 1.05, "trap", fr.trap.name || "");
+        for (const m of fr.mirrors || [])
+            add("mirror", m.cx, m.cy, 0.95, 1.32, "interact", m.label || "");
+        if (sd.paintingPosition && !fr.puzzles?.paintingStraightened)
+            add("painting", sd.paintingPosition[0], sd.paintingPosition[1], 1.0, 1.32, "interact", "");
+        if (sd.fuseBoxPosition && !fr.puzzles?.fuseRepaired)
+            add("fuse", sd.fuseBoxPosition[0], sd.fuseBoxPosition[1], 1.0, 1.32, "interact", "");
+        if (!fr.puzzles?.secretPassageOpen) {
+            for (const b of fr.books || [])
+                add("book", b.x, b.y, 0.92, 1.28, "interact", b.colorName || "");
+        }
+        for (const d of sd.doors || []) {
+            if (d.isSecret || !d.barrable) continue;
+            const cx = (d.bounds.minX + d.bounds.maxX) * 0.5;
+            const cy = (d.bounds.minY + d.bounds.maxY) * 0.5;
+            add("door", cx, cy, 0.95, 1.35, "interact", d.label || "");
+        }
+        for (const h of sd.hidingSpots || []) {
+            const b = h.bounds;
+            if (wx >= b.minX - 0.25 && wx <= b.maxX + 0.25 && wy >= b.minY - 0.25 && wy <= b.maxY + 0.25) {
+                add("hide", (b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5, 1.8, 1.45, "interact", h.label || "");
+            }
+        }
+        for (const c of fr.crates || []) {
+            const cx = (c.bounds.minX + c.bounds.maxX) * 0.5;
+            const cy = (c.bounds.minY + c.bounds.maxY) * 0.5;
+            add("crate", cx, cy, 0.92, 1.18, "interact", "");
+        }
+        for (const bat of fr.batteries || []) {
+            if (!bat.collected) add("battery", bat.x, bat.y, 0.85, 0.85, "walk", "");
+        }
+        if (hits.length === 0) return null;
+        hits.sort((a, b) => a.d - b.d);
+        return hits[0];
+    }
+
+    function triggerAutoInteract(pIdx, action) {
+        if (action === "trap") {
+            q.p1drop = true;
+            return;
+        }
+        if (action === "interact") {
+            if (pIdx === 1) q.p1i = true;
+            else q.p0i = true;
+        }
+    }
+
     function onKeyDown(e) {
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Space"].includes(e.code))
             e.preventDefault();
         if (e.code === "Enter" && !e.target?.closest?.(".ll-notebook-card, .ll-help-card, .ll-victory-card, input, textarea, select"))
             e.preventDefault();
+        lastInputMode = "keyboard";
         window.LanternAudio.unlock();
         if (!e.repeat) {
             if (e.code === "KeyE") q.p0i = true;
             if (e.code === "KeyF") q.p0l = true;
             if (e.code === "KeyQ") q.p0uv = true;
             if (e.code === "Enter") q.p1i = true;
+            if (e.code === "KeyT") q.p1drop = true;
             if (e.code === "ShiftRight") q.p1l = true;
             if (e.code === "KeyV") q.p1salt = true;
             if (e.code === "KeyG") q.p1trap = true;
             if (e.code === "KeyM") q.p1music = true;
+            if (e.code === "Digit1") { activeSoloPlayer = 0; mouseGoal = null; mousePath = []; pendingInteract = null; }
+            if (e.code === "Digit2") { activeSoloPlayer = 1; mouseGoal = null; mousePath = []; pendingInteract = null; }
             if (e.code === "Tab" && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
             if (e.code === "KeyR" && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
             if (e.code === "KeyN") {
@@ -54,14 +120,18 @@ window.LanternLaneApp = (() => {
 
     function onKeyUp(e) { keys.delete(e.code); }
 
-    async function requestMousePath(wx, wy) {
+    async function requestMousePath(wx, wy, pIdx = activeSoloPlayer, targetInteract = null) {
         if (!dotNetRef || !staticData) return;
         const clampedX = Math.max(0.5, Math.min(staticData.width - 0.5, wx));
         const clampedY = Math.max(0.5, Math.min(staticData.height - 0.5, wy));
+        mousePlayerIdx = pIdx === 1 ? 1 : 0;
         mouseGoal = [clampedX, clampedY];
         mouseGoalSetAt = performance.now();
+        pendingInteract = targetInteract && targetInteract.action !== "walk"
+            ? { playerIdx: mousePlayerIdx, x: targetInteract.x, y: targetInteract.y, action: targetInteract.action, reach: targetInteract.reach, setAt: performance.now() }
+            : null;
         try {
-            const json = await dotNetRef.invokeMethodAsync("FindPlayerPathJson", 0, clampedX, clampedY);
+            const json = await dotNetRef.invokeMethodAsync("FindPlayerPathJson", mousePlayerIdx, clampedX, clampedY);
             const pts = JSON.parse(json);
             if (Array.isArray(pts) && pts.length > 0 && mouseGoal) {
                 mousePath = pts;
@@ -71,21 +141,39 @@ window.LanternLaneApp = (() => {
         }
     }
 
+    function handleCanvasClickAt(wx, wy, pIdx = activeSoloPlayer) {
+        if (!staticData || !lastFrame) return;
+        const hit = findInteractableAt(staticData, lastFrame, wx, wy);
+        if (hit && hit.action !== "walk") {
+            const pl = lastFrame.players?.[pIdx];
+            if (pl && Math.hypot(hit.x - pl.x, hit.y - pl.y) <= hit.reach) {
+                triggerAutoInteract(pIdx, hit.action);
+                mouseGoal = null; mousePath = []; pendingInteract = null;
+                return;
+            }
+            requestMousePath(hit.x, hit.y, pIdx, hit);
+            return;
+        }
+        requestMousePath(wx, wy, pIdx, null);
+    }
+
     function onMouseMove(e) {
         if (!canvas || !staticData) return;
         mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, e.clientX, e.clientY);
         mouseMovedAt = performance.now();
+        hoverTarget = mouseWorld && lastFrame ? findInteractableAt(staticData, lastFrame, mouseWorld[0], mouseWorld[1]) : null;
         if (mouseDragging && mouseWorld && performance.now() - lastPathQueryAt > 140) {
             lastPathQueryAt = performance.now();
-            requestMousePath(mouseWorld[0], mouseWorld[1]);
+            requestMousePath(mouseWorld[0], mouseWorld[1], activeSoloPlayer, null);
         }
     }
 
     function onMouseDown(e) {
         window.LanternAudio.unlock();
         if (!canvas || !staticData) return;
+        lastInputMode = "mouse";
         if (e.button === 2) {
-            q.p0i = true; // Right-click interacts for Lighter (door, hiding, mirror, book, fuse, painting)
+            if (activeSoloPlayer === 1) q.p1i = true; else q.p0i = true;
             return;
         }
         if (e.button !== 0) return;
@@ -95,14 +183,14 @@ window.LanternLaneApp = (() => {
         mouseMovedAt = performance.now();
         mouseDragging = true;
         lastPathQueryAt = performance.now();
-        requestMousePath(world[0], world[1]);
+        handleCanvasClickAt(world[0], world[1], activeSoloPlayer);
     }
 
     function onMouseUp() { mouseDragging = false; }
 
     function onDblClick() {
         window.LanternAudio.unlock();
-        q.p0i = true;
+        if (activeSoloPlayer === 1) q.p1i = true; else q.p0i = true;
     }
 
     function onContextMenu(e) { e.preventDefault(); }
@@ -151,34 +239,57 @@ window.LanternLaneApp = (() => {
         const t = window.LanternTouch ? window.LanternTouch.consume() : {
             p0mx: 0, p0my: 0, p0ax: 0, p0ay: 0, p0Sneak: false, p0Run: false,
             p1mx: 0, p1my: 0, p1ax: 0, p1ay: 0, p1Run: false,
-            p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false
+            p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false, p1drop: false
         };
+        if (Math.hypot(t.p0mx, t.p0my, t.p1mx, t.p1my) > 0.1 || t.p0i || t.p1i || t.p1drop) lastInputMode = "touch";
         if ((g0.back || g1.back) && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
         if ((g0.start || g1.start) && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
 
-        let p0mx = g0.mx + t.p0mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-        let p0my = g0.my + t.p0my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
-        if (Math.hypot(p0mx, p0my) > 0.05) {
+        const wasdX = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+        const wasdY = (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        const arrowX = (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
+        const arrowY = (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
+
+        let p0mx = g0.mx + t.p0mx + (activeSoloPlayer === 0 ? wasdX : 0);
+        let p0my = g0.my + t.p0my + (activeSoloPlayer === 0 ? wasdY : 0);
+        let p1mx = g1.mx + t.p1mx + arrowX + (activeSoloPlayer === 1 ? wasdX : 0);
+        let p1my = g1.my + t.p1my + arrowY + (activeSoloPlayer === 1 ? wasdY : 0);
+
+        const manualActive = (mousePlayerIdx === 0 ? Math.hypot(p0mx, p0my) : Math.hypot(p1mx, p1my)) > 0.05;
+        if (manualActive) {
             mousePath = [];
             mouseGoal = null;
-        } else if (mouseGoal && lastFrame?.players?.[0]) {
-            const p0 = lastFrame.players[0];
+            pendingInteract = null;
+        } else if (mouseGoal && lastFrame?.players?.[mousePlayerIdx]) {
+            const pl = lastFrame.players[mousePlayerIdx];
             if (performance.now() - mouseGoalSetAt > 10000) {
                 mousePath = [];
                 mouseGoal = null;
+                pendingInteract = null;
             } else {
-                while (mousePath.length > 0 && Math.hypot(mousePath[0][0] - p0.x, mousePath[0][1] - p0.y) < 0.30) {
-                    mousePath.shift();
-                }
-                const target = mousePath.length > 0 ? mousePath[0] : mouseGoal;
-                const dx = target[0] - p0.x;
-                const dy = target[1] - p0.y;
-                const d = Math.hypot(dx, dy);
-                if (d < 0.28 && mousePath.length === 0) {
+                if (pendingInteract && Math.hypot(pendingInteract.x - pl.x, pendingInteract.y - pl.y) <= pendingInteract.reach) {
+                    triggerAutoInteract(pendingInteract.playerIdx, pendingInteract.action);
+                    pendingInteract = null;
                     mouseGoal = null;
-                } else if (d > 0.05) {
-                    p0mx = dx / d;
-                    p0my = dy / d;
+                    mousePath = [];
+                } else {
+                    while (mousePath.length > 0 && Math.hypot(mousePath[0][0] - pl.x, mousePath[0][1] - pl.y) < 0.30) {
+                        mousePath.shift();
+                    }
+                    const target = mousePath.length > 0 ? mousePath[0] : mouseGoal;
+                    const dx = target[0] - pl.x;
+                    const dy = target[1] - pl.y;
+                    const d = Math.hypot(dx, dy);
+                    if (d < 0.28 && mousePath.length === 0) {
+                        if (pendingInteract) {
+                            triggerAutoInteract(pendingInteract.playerIdx, pendingInteract.action);
+                            pendingInteract = null;
+                        }
+                        mouseGoal = null;
+                    } else if (d > 0.05) {
+                        if (mousePlayerIdx === 0) { p0mx = dx / d; p0my = dy / d; }
+                        else { p1mx = dx / d; p1my = dy / d; }
+                    }
                 }
             }
         }
@@ -187,27 +298,56 @@ window.LanternLaneApp = (() => {
             p0ax = t.p0ax; p0ay = t.p0ay;
         }
         const mouseFresh = mouseWorld && (performance.now() - mouseMovedAt < 3000);
-        if (Math.hypot(p0ax, p0ay) < 0.1 && mouseFresh && lastFrame?.players?.[0]) {
-            const dx = mouseWorld[0] - lastFrame.players[0].x;
-            const dy = mouseWorld[1] - lastFrame.players[0].y;
+        let p1ax = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ax : t.p1ax;
+        let p1ay = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ay : t.p1ay;
+        if (mouseFresh && lastFrame?.players?.[activeSoloPlayer]) {
+            const ap = lastFrame.players[activeSoloPlayer];
+            const dx = mouseWorld[0] - ap.x;
+            const dy = mouseWorld[1] - ap.y;
             const d = Math.hypot(dx, dy);
-            if (d > 0.25) { p0ax = dx / d; p0ay = dy / d; }
+            if (d > 0.25) {
+                if (activeSoloPlayer === 0 && Math.hypot(p0ax, p0ay) < 0.1) { p0ax = dx / d; p0ay = dy / d; }
+                else if (activeSoloPlayer === 1 && Math.hypot(p1ax, p1ay) < 0.1) { p1ax = dx / d; p1ay = dy / d; }
+            }
         }
-        const p1mx = g1.mx + t.p1mx + (keys.has("ArrowRight") ? 1 : 0) - (keys.has("ArrowLeft") ? 1 : 0);
-        const p1my = g1.my + t.p1my + (keys.has("ArrowUp") ? 1 : 0) - (keys.has("ArrowDown") ? 1 : 0);
-        const p1ax = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ax : t.p1ax;
-        const p1ay = Math.hypot(g1.ax, g1.ay) > 0.1 ? g1.ay : t.p1ay;
 
         const out = [
             p0mx, p0my, p0ax, p0ay,
             q.p0i || g0.a || t.p0i, q.p0l || g0.b || t.p0l, q.p0uv || g0.x || t.p0uv,
-            keys.has("KeyC") || t.p0Sneak, keys.has("ShiftLeft") || t.p0Run,
+            keys.has("KeyC") || t.p0Sneak, (activeSoloPlayer === 0 && keys.has("ShiftLeft")) || t.p0Run,
             p1mx, p1my, p1ax, p1ay,
             q.p1i || g1.a || t.p1i, q.p1l || g1.b || t.p1l, q.p1salt || g1.y || t.p1salt,
-            q.p1trap || g1.x || t.p1trap, q.p1music || g1.rb || t.p1music, keys.has("Space") || t.p1Run
+            q.p1trap || g1.x || t.p1trap, q.p1music || g1.rb || t.p1music, keys.has("Space") || (activeSoloPlayer === 1 && keys.has("ShiftLeft")) || t.p1Run,
+            q.p1drop || t.p1drop
         ];
-        q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
+        q = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false, p1drop: false };
         return out;
+    }
+
+    function buildObjectiveHint(frame) {
+        const isDe = frame.lang === "de";
+        const cands = frame.notebook?.candidates || [];
+        const discCount = frame.difficulty === "detective"
+            ? (frame.notebook?.checked?.length || 0)
+            : (frame.notebook?.discovered?.length || 0);
+        if (cands.length === 1) {
+            const gName = frame.ghost?.name || cands[0];
+            const trapName = frame.notebook?.selectedTrapName || frame.trap?.name || "";
+            const targetId = cands[0];
+            const matchEl = document.querySelector(`[data-ghost="${targetId}"] .ll-ghost-name`);
+            const display = matchEl?.textContent || gName;
+            return isDe
+                ? `✓ ${display} erkannt! Falle (${trapName}) aufstellen & mit Spieluhr locken!`
+                : `✓ ${display} identified! Set ${trapName} & lure with the Music Box!`;
+        }
+        if (discCount === 0) {
+            return isDe
+                ? "Ziel: Beweise suchen (EMF, Kälte, UV-Runen, Mehl & Salz)"
+                : "Goal: Search for clues (EMF, Cold, UV runes, Flour & Salt)";
+        }
+        return isDe
+            ? `${discCount}/3 Beweise · noch ${cands.length} Geister möglich — Notizbuch prüfen!`
+            : `${discCount}/3 clues · ${cands.length} ghosts left — check Notebook!`;
     }
 
     function updateHud(frame) {
@@ -241,12 +381,22 @@ window.LanternLaneApp = (() => {
         if (p1ActBtn) {
             const isDe = frame.lang === "de";
             const pr = p1.prompt || "";
-            const isPickup = /aufheben|pick up/i.test(pr);
-            p1ActBtn.textContent = isPickup
+            if (/aufheben|pick up/i.test(pr)) p1ActBtn.textContent = isDe ? "Aufheb." : "Pick";
+            else if (/drehen|rotate/i.test(pr)) p1ActBtn.textContent = isDe ? "Drehen" : "Turn";
+            else if (/buch|book/i.test(pr)) p1ActBtn.textContent = isDe ? "Buch" : "Book";
+            else if (/sicherung|fuse/i.test(pr)) p1ActBtn.textContent = isDe ? "Kabel" : "Fuse";
+            else if (/geraderücken|straighten/i.test(pr)) p1ActBtn.textContent = isDe ? "Bild" : "Fix";
+            else if (/verstecken|hide|verlassen|leave/i.test(pr)) p1ActBtn.textContent = isDe ? "Verst." : "Hide";
+            else if (/verriegeln|entriegeln|bar|unbar/i.test(pr)) p1ActBtn.textContent = isDe ? "Tür" : "Door";
+            else if (/kiste|crate/i.test(pr)) p1ActBtn.textContent = isDe ? "Kiste" : "Push";
+            else p1ActBtn.textContent = isDe ? "Aktion" : "Use";
+        }
+        const p1TrapBtn = document.getElementById("btn-p1-trap");
+        if (p1TrapBtn) {
+            const isDe = frame.lang === "de";
+            p1TrapBtn.textContent = frame.trap?.state === "Armed"
                 ? (isDe ? "Aufheb." : "Pick")
-                : pr
-                    ? (isDe ? "Aktion" : "Use")
-                    : (isDe ? "Falle" : "Trap");
+                : (isDe ? "Falle" : "Trap");
         }
 
         set("hud-bat", `${minBat}%`);
@@ -255,11 +405,22 @@ window.LanternLaneApp = (() => {
         set("hud-clues", frame.difficulty === "detective"
             ? `${frame.notebook.checked.length}/3`
             : `${frame.notebook.discovered.length}/3`);
+        const noteBtn = document.querySelector(".ll-note-btn");
+        if (noteBtn) noteBtn.classList.toggle("ll-note-match", (frame.notebook?.candidates?.length || 0) === 1);
+
         const pct = Math.round(frame.scareMeter * 100);
         set("hud-scare-pct", `${pct}%`);
         const fill = document.getElementById("hud-scare-fill");
         if (fill) fill.style.width = `${pct}%`;
-        if (frame.eventMessage) set("hud-toast", frame.eventMessage);
+
+        if (frame.eventMessage && frame.eventMessage !== lastEventMsg) {
+            lastEventMsg = frame.eventMessage;
+            lastEventMsgAt = performance.now();
+            set("hud-toast", frame.eventMessage);
+        } else if (frame.runStatus === "Playing" && performance.now() - lastEventMsgAt > 3800) {
+            set("hud-toast", buildObjectiveHint(frame));
+        }
+
         const navBtn = document.getElementById("btn-nav");
         if (navBtn) navBtn.classList.toggle("active", !!frame.showNavDebug);
 
@@ -359,9 +520,13 @@ window.LanternLaneApp = (() => {
                 if ((frame.scareResets ?? 0) > lastScareResets || frame.runStatus === "Caught") {
                     mousePath = [];
                     mouseGoal = null;
+                    pendingInteract = null;
                 }
                 lastScareResets = frame.scareResets ?? 0;
                 if (mouseGoal) frame.mouseGoal = { x: mouseGoal[0], y: mouseGoal[1] };
+                if (hoverTarget && lastInputMode === "mouse") frame.hoverTarget = hoverTarget;
+                frame.stripKeyHints = lastInputMode !== "keyboard" || !!document.getElementById("touch-layer");
+                frame.activeSoloPlayer = activeSoloPlayer;
                 lastFrame = frame;
                 if (frame.eventKind) window.LanternAudio.playEvent(frame.eventKind);
                 updateHud(frame);
@@ -417,6 +582,13 @@ window.LanternLaneApp = (() => {
             window.LanternTouch?.setLangPref(currentLang);
             if (dotNetRef) return dotNetRef.invokeMethodAsync("SetLanguage", currentLang);
         },
+        handleCanvasTap: (clientX, clientY, pIdx) => {
+            if (!canvas || !staticData) return;
+            const world = window.LanternRenderer.screenToWorld(canvas, staticData, clientX, clientY);
+            if (!world) return;
+            lastInputMode = "touch";
+            handleCanvasClickAt(world[0], world[1], pIdx === 1 ? 1 : 0);
+        },
         getDebugState: () => {
             const p0 = lastFrame?.players?.[0], p1 = lastFrame?.players?.[1];
             return {
@@ -430,6 +602,9 @@ window.LanternLaneApp = (() => {
         reset: () => {
             mousePath = [];
             mouseGoal = null;
+            pendingInteract = null;
+            lastEventMsg = "";
+            lastEventMsgAt = 0;
             return dotNetRef && dotNetRef.invokeMethodAsync("ResetGame");
         },
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),

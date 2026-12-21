@@ -105,6 +105,7 @@
                     </div>
                     <div class="ll-pad-group ll-pos-br">
                         <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-lg" data-ll-act="p1i" id="btn-p1-act">@T("Use", "Aktion")</button>
+                        <button type="button" class="ll-tbtn ll-tbtn-trap" data-ll-act="p1drop" id="btn-p1-trap">@T("Trap", "Falle")</button>
                         <button type="button" class="ll-tbtn ll-tbtn-t" data-ll-act="p1l">@T("Lamp", "Licht")</button>
                         <button type="button" class="ll-tbtn ll-tbtn-t" data-ll-act="p1salt">@T("Salt", "Salz")</button>
                         <button type="button" class="ll-tbtn" data-ll-act="p1trap">@T("Cycle", "Wechs.")</button>
@@ -134,6 +135,7 @@
                     <div class="ll-coop-side ll-coop-right ll-pos-br">
                         <div class="ll-coop-btns">
                             <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1i" id="btn-p1-act">@T("Use", "Akt.")</button>
+                            <button type="button" class="ll-tbtn ll-tbtn-trap ll-tbtn-sm" data-ll-act="p1drop" id="btn-p1-trap">@T("Trap", "Falle")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1l">@T("Lamp", "Licht")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-t ll-tbtn-sm" data-ll-act="p1salt">@T("Salt", "Salz")</button>
                             <button type="button" class="ll-tbtn ll-tbtn-sm" data-ll-act="p1music">@T("Box", "Musik")</button>
@@ -168,6 +170,14 @@
                     <div class="ll-welcome-roles">
                         <span class="ll-lighter">● <strong>@T("L · Lighter:", "L · Leuchter:")</strong> @T("UV, Mirrors & Hide", "UV, Spiegel & Verstecke")</span>
                         <span class="ll-tinkerer">● <strong>@T("T · Tinkerer:", "T · Tüftler:")</strong> @T("Salt, Traps & Music Box", "Salz, Falle & Spieluhr")</span>
+                    </div>
+                    <div class="ll-welcome-diff" role="group" aria-label="@T("Difficulty", "Schwierigkeit")">
+                        <button type="button" class="ll-chip ll-chip-btn @(difficulty == "cozy" ? "active" : "")" @onclick='() => SetDifficulty("cozy")'>
+                            @T("Cozy (auto clues)", "Gemütlich (Auto-Tipps)")
+                        </button>
+                        <button type="button" class="ll-chip ll-chip-btn @(difficulty == "detective" ? "active" : "")" @onclick='() => SetDifficulty("detective")'>
+                            @T("Detective (manual)", "Detektiv (selbst prüfen)")
+                        </button>
                     </div>
                     <div class="ll-welcome-actions">
                         <button type="button" class="ll-icon-btn" @onclick='() => StartFromWelcome("solo")'>@T("1 Player (Buddy follows)", "1 Spieler (Partner folgt)")</button>
@@ -256,7 +266,7 @@
                         <strong class="ll-tinkerer">@T("Tinkerer (P2)", "Tüftler (S2)")</strong>
                         <p>@T("Move:", "Bewegen:") <code>@(isDe ? "Pfeile" : "Arrows")</code> / @T("Pad 1 Left", "Pad 1 Links")</p>
                         <p>@T("Run / Lamp:", "Rennen / Licht:") <code>Space</code> / <code>Right Shift</code></p>
-                        <p>@T("Trap / Interact:", "Falle / Aktion:") <code>Enter</code> / Pad 1 <code>A</code></p>
+                        <p>@T("Interact / Trap:", "Aktion / Falle:") <code>Enter</code> / <code>T</code> (Pad <code>A</code>)</p>
                         <p>@T("Salt / Cycle Trap:", "Salz / Falle wechseln:") <code>V</code> / <code>G</code></p>
                         <p>@T("Music Box:", "Spieluhr:") <code>M</code> / Pad 1 <code>RB</code></p>
                     </div>
@@ -279,8 +289,8 @@
                     </button>
                 </div>
                 <p class="ll-help-foot">
-                    <code>N</code> @T("Notebook", "Notizbuch") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
-                    @T("Mouse: LMB walk · RMB / dbl-click interact", "Maus: Links laufen · Rechts / Doppelklick Aktion") ·
+                    <code>N</code> @T("Notebook", "Notizbuch") · <code>1</code>/<code>2</code> @T("Solo L/T", "Solo L/T") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
+                    @T("Mouse: click to walk or interact", "Maus: Klick zum Laufen oder Benutzen") ·
                     @T("iPad: tap Touch for sticks & 2P Split!", "iPad: Tippe auf Touch für Sticks & 2S-Split!")
                 </p>
             </div>

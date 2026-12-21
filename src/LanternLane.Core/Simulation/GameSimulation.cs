@@ -548,6 +548,26 @@ public sealed class GameSimulation
         PushEvent("trap", T($"{name} picked up.", $"{name} aufgehoben."), trapPos);
     }
 
+    private void HandleTrapButton(PlayerState p)
+    {
+        if (p.IsHidden) return;
+        if (trapState == TrapState.Armed)
+        {
+            if (trapPos.Distance(p.Position) <= InteractRange + 0.45)
+                PickupTrap();
+            else
+                PushEvent("hint", T("Walk to the armed trap to pick it up.", "Geh zur Falle, um sie aufzuheben."), p.Position);
+            return;
+        }
+        if (trapState == TrapState.Carried)
+        {
+            if (floor.SafeZone.Contains(p.Position))
+                PushEvent("hint", T("Place the trap outside the safe hallway!", "Stelle die Falle außerhalb der sicheren Halle auf!"), p.Position);
+            else
+                PlaceTrap(p.Position);
+        }
+    }
+
     public void SetPlayerPoseForScenario(int playerId, Vector2d pos, Vector2d aim, bool flashlightOn, bool hidden = false, string? spotId = null, LampMode mode = LampMode.Flashlight)
     {
         PlayerState p = players[playerId];
@@ -828,6 +848,9 @@ public sealed class GameSimulation
 
         if (input.ToggleMusicBoxPressed && p.Role == PlayerRole.Tinkerer)
             SetMusicBox(!musicBoxActive, p.Position);
+
+        if (input.TrapPressed && p.Role == PlayerRole.Tinkerer)
+            HandleTrapButton(p);
 
         // Battery drain & safe charger recharge
         bool onCharger = floor.ChargingStation.HasValue && p.Position.Distance(floor.ChargingStation.Value) <= 1.65;
