@@ -63,11 +63,11 @@ public sealed class CourtyardCampaign
     public CourtyardRoomId Room { get; private set; } = CourtyardRoomId.Gatehouse;
     public string RoomTitle => Room switch
     {
-        CourtyardRoomId.Gatehouse => "1.1 · Gatehouse",
-        CourtyardRoomId.CarvedCloister => "1.2 · Carved Cloister",
-        CourtyardRoomId.MirrorTerrace => "1.3 · Mirror Terrace",
-        CourtyardRoomId.BouncyCellar => "1.4 · Bouncy Cellar",
-        _ => "1.5 · Dustwick Duel"
+        CourtyardRoomId.Gatehouse => "1.1 · Manor Kitchen",
+        CourtyardRoomId.CarvedCloister => "1.2 · Grand Library",
+        CourtyardRoomId.MirrorTerrace => "1.3 · Conservatory",
+        CourtyardRoomId.BouncyCellar => "1.4 · Boiler Cellar",
+        _ => "1.5 · Villa Belfry"
     };
     public string RoomHint => Room switch
     {

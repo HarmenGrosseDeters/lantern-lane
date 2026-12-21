@@ -24,8 +24,8 @@ public partial class Launcher : Node2D
 
     private readonly (string Title, string Sub, string Badge, string BgImg, string SpriteImg, Color Accent)[] cards =
     {
-        ("I · Moonlit Courtyard", "Phase 1 flagship campaign (1.1→1.5)\nCarve curtains, tilt mirrors, bounce\nEcto-Springs & seal Dustwick", "Flagship · Poly.Core", "bg_courtyard_ori.jpg", "hero_lighter_action.png", new Color(0.42f, 0.96f, 0.88f)),
-        ("II · Villa Mystery", "8-room co-op detective\nClipper2 light cones, CDT navmesh,\nhiding cutouts & Clue Notebook", "LanternLane.Core", "bg_library.jpg", "ghost_dustwick.png", new Color(0.98f, 0.78f, 0.28f)),
+        ("I · Villa Lantern Lane", "Villa campaign (1.1→1.5)\nKitchen, Library, Conservatory,\nBoiler Cellar & Belfry boss", "Flagship · Poly.Core", "bg_library.jpg", "hero_lighter_action.png", new Color(0.98f, 0.82f, 0.36f)),
+        ("II · Villa Mystery", "8-room co-op detective\nClipper2 light cones, CDT navmesh,\nhiding cutouts & Clue Notebook", "LanternLane.Core", "bg_kitchen.jpg", "ghost_dustwick.png", new Color(0.42f, 0.96f, 0.88f)),
         ("III · Classic Boss Rush", "7 biome-matched boss arenas\nSlopes, grapple bells, telegraphed\nattacks & GameCamera2d", "Platformer.Core", "bg_conservatory.jpg", "ghost_hushmire.png", new Color(0.75f, 0.56f, 0.98f))
     };
 
@@ -218,7 +218,7 @@ public partial class Launcher : Node2D
 
         // Title header
         DrawString(font, new Vector2(64, 96), "LANTERN LANE", fontSize: 42, modulate: new Color(1f, 0.92f, 0.62f));
-        DrawString(font, new Vector2(66, 134), "Godot 4.8 (.NET) Desktop Edition  ·  Moonlit Courtyard Flagship & Companion Modes  ·  geometry3Sharp", fontSize: 16, modulate: new Color(0.75f, 0.92f, 0.96f));
+        DrawString(font, new Vector2(66, 134), "Godot 4.8 (.NET) Desktop Edition  ·  Villa Lantern Lane Flagship & Companion Modes  ·  geometry3Sharp", fontSize: 16, modulate: new Color(0.75f, 0.92f, 0.96f));
 
         // 3 Game Cards
         for (int i = 0; i < 3; i++)
@@ -245,7 +245,7 @@ public partial class Launcher : Node2D
             DrawString(font, r.Position + new Vector2(20, 386), $"Press [{i + 1}] or Click to Launch →", fontSize: 13, modulate: sel ? Colors.White : c.Accent);
         }
 
-        DrawString(font, new Vector2(64, 668), "Controls:  [1/2/3] or Click to launch  ·  [Esc] pauses / returns here  ·  [F3] toggles dev oracles in Courtyard",
+        DrawString(font, new Vector2(64, 668), "Controls:  [1/2/3] or Click to launch  ·  [Esc] pauses / returns here  ·  [F3] toggles dev oracles in Villa Lantern Lane",
             fontSize: 13, modulate: new Color(0.70f, 0.78f, 0.90f));
     }
 }

@@ -394,6 +394,18 @@ public partial class CourtyardHost : Node2D
         }
         else runeLight.Visible = false;
 
+        if (fogRect.Material is ShaderMaterial fogMat)
+        {
+            fogMat.SetShaderParameter("fog_color", sim.Room switch
+            {
+                CourtyardRoomId.Gatehouse => new Color(0.28f, 0.19f, 0.11f, 0.22f),       // Warm hearth haze
+                CourtyardRoomId.CarvedCloister => new Color(0.14f, 0.17f, 0.30f, 0.26f),  // Moonlit library dusk
+                CourtyardRoomId.MirrorTerrace => new Color(0.12f, 0.28f, 0.30f, 0.28f),   // Conservatory mist
+                CourtyardRoomId.BouncyCellar => new Color(0.30f, 0.20f, 0.12f, 0.26f),    // Boiler cellar steam
+                _ => new Color(0.16f, 0.20f, 0.36f, 0.26f)                                // Belfry twilight
+            });
+        }
+
         if (sim.HeroLight != null && sim.HeroLight.Ring.Length >= 3)
         {
             var pts = sim.HeroLight.Ring.Select(p => ToPx(Math.Clamp(p.x, 0.8, 27.2), Math.Clamp(p.y, 1.5, 13.8))).ToArray();
@@ -430,23 +442,33 @@ public partial class CourtyardHost : Node2D
         var vp = GetViewportRect().Size;
         var font = ArtCache.GetFont();
 
-        // 1. Calm Ori-inspired atmospheric backdrop tinted delicately per room!
-        var bg = ArtCache.Get("bg_courtyard_ori.jpg");
-        var bgTint = sim.Room switch
+        // 1. Cohesive Victorian Villa interior backdrops tinted with a calm readability veil!
+        string bgFile = sim.Room switch
         {
-            CourtyardRoomId.Gatehouse => new Color(0.76f, 0.84f, 0.96f),
-            CourtyardRoomId.CarvedCloister => new Color(0.64f, 0.84f, 0.90f),
-            CourtyardRoomId.MirrorTerrace => new Color(0.84f, 0.80f, 0.96f),
-            CourtyardRoomId.BouncyCellar => new Color(0.56f, 0.82f, 0.84f),
-            _ => new Color(0.86f, 0.78f, 0.92f)
+            CourtyardRoomId.Gatehouse => "bg_kitchen.jpg",
+            CourtyardRoomId.CarvedCloister => "bg_library.jpg",
+            CourtyardRoomId.MirrorTerrace => "bg_conservatory.jpg",
+            CourtyardRoomId.BouncyCellar => "bg_boiler.jpg",
+            _ => "bg_belfry.jpg"
         };
+        var (bgTint, veilCol) = sim.Room switch
+        {
+            CourtyardRoomId.Gatehouse => (new Color(0.76f, 0.72f, 0.70f), new Color(0.08f, 0.06f, 0.09f, 0.34f)),
+            CourtyardRoomId.CarvedCloister => (new Color(0.74f, 0.78f, 0.90f), new Color(0.05f, 0.06f, 0.14f, 0.36f)),
+            CourtyardRoomId.MirrorTerrace => (new Color(0.70f, 0.84f, 0.88f), new Color(0.04f, 0.08f, 0.12f, 0.32f)),
+            CourtyardRoomId.BouncyCellar => (new Color(0.74f, 0.68f, 0.64f), new Color(0.09f, 0.06f, 0.06f, 0.38f)),
+            _ => (new Color(0.78f, 0.80f, 0.92f), new Color(0.05f, 0.06f, 0.15f, 0.30f))
+        };
+        var bg = ArtCache.Get(bgFile);
         if (bg != null) DrawTextureRect(bg, new Rect2(0, 0, vp.X, vp.Y), false, bgTint);
-        else DrawRect(new Rect2(0, 0, vp.X, vp.Y), new Color(0.05f, 0.08f, 0.16f));
-        DrawRect(new Rect2(0, 0, vp.X, vp.Y), new Color(0.04f, 0.07f, 0.15f, 0.28f));
+        else DrawRect(new Rect2(0, 0, vp.X, vp.Y), new Color(0.06f, 0.07f, 0.14f));
+        DrawRect(new Rect2(0, 0, vp.X, vp.Y), veilCol);
 
         float floorTopY = ToPx(0, CourtyardCampaign.FloorY).Y;
+        bool useWoodArchitecture = sim.Room is CourtyardRoomId.Gatehouse or CourtyardRoomId.CarvedCloister;
+        bool useBoilerIron = sim.Room == CourtyardRoomId.BouncyCellar;
 
-        // 2. Grounded carved stone support pillars beneath elevated ledges
+        // 2. Grounded support columns matched to each Villa room's architecture
         var pillarTex = ArtCache.Get("fg_stone_pillar.png");
         foreach (var p in sim.Platforms)
         {
@@ -456,39 +478,76 @@ public partial class CourtyardHost : Node2D
             foreach (float px in new[] { tl.X, tr.X })
             {
                 float h = Math.Max(36f, floorTopY - tl.Y + 6f);
-                if (pillarTex != null)
-                    DrawTextureRect(pillarTex, new Rect2(px - 17f, tl.Y - 4f, 34f, h), false, new Color(0.70f, 0.76f, 0.86f, 0.94f));
+                if (useWoodArchitecture)
+                {
+                    DrawRect(new Rect2(px - 11f, tl.Y - 2f, 22f, h), new Color(0.24f, 0.16f, 0.11f));
+                    DrawRect(new Rect2(px - 8f, tl.Y - 2f, 4f, h), new Color(0.38f, 0.25f, 0.16f, 0.55f));
+                    DrawRect(new Rect2(px - 14f, tl.Y - 2f, 28f, 8f), new Color(0.34f, 0.22f, 0.14f));
+                    DrawRect(new Rect2(px - 14f, floorTopY - 8f, 28f, 10f), new Color(0.30f, 0.20f, 0.12f));
+                    DrawLine(new Vector2(px - 11f, tl.Y + 6f), new Vector2(px + 11f, tl.Y + 6f), new Color(0.76f, 0.58f, 0.28f, 0.65f), 1.6f);
+                }
+                else if (useBoilerIron)
+                {
+                    DrawRect(new Rect2(px - 10f, tl.Y - 2f, 20f, h), new Color(0.18f, 0.19f, 0.23f));
+                    DrawRect(new Rect2(px - 10f, tl.Y - 2f, 20f, h), new Color(0.56f, 0.40f, 0.24f, 0.55f), false, 1.5f);
+                    for (float ry = tl.Y + 18f; ry < floorTopY - 12f; ry += 32f)
+                        DrawCircle(new Vector2(px, ry), 2.5f, new Color(0.72f, 0.54f, 0.30f, 0.85f));
+                }
+                else if (pillarTex != null)
+                {
+                    DrawTextureRect(pillarTex, new Rect2(px - 17f, tl.Y - 4f, 34f, h), false, new Color(0.72f, 0.78f, 0.86f, 0.94f));
+                }
                 else
+                {
                     DrawRect(new Rect2(px - 10f, tl.Y, 20f, h), new Color(0.16f, 0.19f, 0.26f));
+                }
             }
         }
 
-        // 3. Stone floor & mossy cap trim
+        // 3. Villa room floor & wainscot / masonry trim
+        var woodTex = ArtCache.Get("floor_wood.jpg");
+        var consTex = ArtCache.Get("floor_conservatory.jpg");
         var stoneTex = ArtCache.Get("mat_stone.jpg");
+        var floorTex = useWoodArchitecture ? woodTex : (sim.Room == CourtyardRoomId.MirrorTerrace ? consTex : stoneTex);
+        var floorTint = useWoodArchitecture
+            ? new Color(0.78f, 0.66f, 0.54f)
+            : sim.Room == CourtyardRoomId.MirrorTerrace
+                ? new Color(0.68f, 0.80f, 0.78f)
+                : new Color(0.66f, 0.72f, 0.80f);
+        var trimCol = useWoodArchitecture
+            ? new Color(0.62f, 0.44f, 0.24f, 0.68f)
+            : useBoilerIron
+                ? new Color(0.72f, 0.48f, 0.24f, 0.58f)
+                : new Color(0.38f, 0.58f, 0.64f, 0.55f);
+
         var floorRect = new Rect2(0, floorTopY, vp.X, vp.Y - floorTopY + 4f);
-        if (stoneTex != null) DrawTextureRect(stoneTex, floorRect, true, new Color(0.66f, 0.74f, 0.84f));
-        else DrawRect(floorRect, new Color(0.18f, 0.22f, 0.28f));
-        DrawRect(new Rect2(0, floorTopY - 3f, vp.X, 6f), new Color(0.38f, 0.58f, 0.64f, 0.58f));
-        // Courtyard stone masonry side walls catching sconce beams cleanly
+        if (floorTex != null) DrawTextureRect(floorTex, floorRect, true, floorTint);
+        else DrawRect(floorRect, new Color(0.18f, 0.16f, 0.20f));
+        DrawRect(new Rect2(0, floorTopY - 3f, vp.X, 6f), trimCol);
+
+        // Villa side walls catching sconce beams cleanly
+        var wallTex = useWoodArchitecture ? woodTex : stoneTex;
+        var wallTint = useWoodArchitecture ? new Color(0.46f, 0.34f, 0.26f) : new Color(0.44f, 0.50f, 0.60f);
         var lWall = new Rect2(0, 0, 36, floorTopY + 4);
         var rWall = new Rect2(vp.X - 36, 0, 36, floorTopY + 4);
-        if (stoneTex != null)
+        if (wallTex != null)
         {
-            DrawTextureRect(stoneTex, lWall, true, new Color(0.46f, 0.54f, 0.66f));
-            DrawTextureRect(stoneTex, rWall, true, new Color(0.46f, 0.54f, 0.66f));
+            DrawTextureRect(wallTex, lWall, true, wallTint);
+            DrawTextureRect(wallTex, rWall, true, wallTint);
         }
         else
         {
-            DrawRect(lWall, new Color(0.10f, 0.14f, 0.22f));
-            DrawRect(rWall, new Color(0.10f, 0.14f, 0.22f));
+            DrawRect(lWall, new Color(0.12f, 0.12f, 0.18f));
+            DrawRect(rWall, new Color(0.12f, 0.12f, 0.18f));
         }
-        DrawRect(new Rect2(34, 0, 4, floorTopY), new Color(0.32f, 0.44f, 0.54f, 0.52f));
-        DrawRect(new Rect2(vp.X - 38, 0, 4, floorTopY), new Color(0.32f, 0.44f, 0.54f, 0.52f));
+        DrawRect(new Rect2(34, 0, 4, floorTopY), trimCol);
+        DrawRect(new Rect2(vp.X - 38, 0, 4, floorTopY), trimCol);
 
-        // 4. Contained Gothic arched stained-glass window frame seated flush on stone ledges!
-        if (sim.WindowRect.HasValue)
+        // 4. Standalone Gothic stained-glass window in Villa Belfry climax (other rooms showcase their own painted windows!)
+        bool drawStandaloneWindow = sim.Room == CourtyardRoomId.DustwickDuel && sim.WindowRect.HasValue;
+        if (drawStandaloneWindow)
         {
-            var w = sim.WindowRect.Value;
+            var w = sim.WindowRect!.Value;
             var wTopL = ToPx(w.MinX - 0.35, w.MaxY + 0.45);
             var wBotR = ToPx(w.MaxX + 0.35, w.MinY - 0.42);
             var wRect = new Rect2(wTopL, wBotR - wTopL);
@@ -517,15 +576,43 @@ public partial class CourtyardHost : Node2D
             }
         }
 
-        // 5. Hand-painted mossy stone ledges aligned so Hero boots rest firmly on top!
+        // 5. Elevated Villa gallery ledges (walnut wood + brass brackets in Kitchen/Library, riveted iron in Boiler, stone in Conservatory/Belfry)
         var ledgeTex = ArtCache.Get("fg_stone_ledge.png");
         foreach (var p in sim.Platforms)
         {
             if (p.Grounded) continue;
-            var tl = ToPx(p.MinX - 0.30, p.MaxY + 0.16);
-            var br = ToPx(p.MaxX + 0.30, p.MinY - 1.15);
-            if (ledgeTex != null) DrawTextureRect(ledgeTex, new Rect2(tl, br - tl), false, Colors.White);
-            else DrawRect(new Rect2(tl, br - tl), new Color(0.30f, 0.36f, 0.46f));
+            if (useWoodArchitecture)
+            {
+                var tl = ToPx(p.MinX - 0.14, p.MaxY + 0.04);
+                var br = ToPx(p.MaxX + 0.14, p.MinY - 0.14);
+                var r = new Rect2(tl, br - tl);
+                if (woodTex != null) DrawTextureRect(woodTex, r, true, new Color(0.84f, 0.66f, 0.50f));
+                else DrawRect(r, new Color(0.32f, 0.21f, 0.13f));
+                DrawRect(new Rect2(r.Position.X, r.Position.Y, r.Size.X, 5f), new Color(0.68f, 0.48f, 0.26f, 0.85f));
+                DrawRect(r, new Color(0.18f, 0.11f, 0.07f), false, 2.0f);
+                // Subtle brass corner brackets
+                DrawRect(new Rect2(r.Position.X + 4, r.Position.Y + 4, 10, 6), new Color(0.82f, 0.64f, 0.30f, 0.88f));
+                DrawRect(new Rect2(r.End.X - 14, r.Position.Y + 4, 10, 6), new Color(0.82f, 0.64f, 0.30f, 0.88f));
+            }
+            else if (useBoilerIron)
+            {
+                var tl = ToPx(p.MinX - 0.12, p.MaxY + 0.04);
+                var br = ToPx(p.MaxX + 0.12, p.MinY - 0.14);
+                var r = new Rect2(tl, br - tl);
+                if (stoneTex != null) DrawTextureRect(stoneTex, r, true, new Color(0.54f, 0.50f, 0.52f));
+                else DrawRect(r, new Color(0.24f, 0.24f, 0.28f));
+                DrawRect(new Rect2(r.Position.X, r.Position.Y, r.Size.X, 5f), new Color(0.76f, 0.52f, 0.26f, 0.82f));
+                DrawRect(r, new Color(0.16f, 0.12f, 0.10f), false, 2.0f);
+                for (float rx = r.Position.X + 16; rx < r.End.X - 12; rx += 36)
+                    DrawCircle(new Vector2(rx, r.Position.Y + r.Size.Y * 0.6f), 2.4f, new Color(0.80f, 0.60f, 0.32f));
+            }
+            else
+            {
+                var tl = ToPx(p.MinX - 0.30, p.MaxY + 0.16);
+                var br = ToPx(p.MaxX + 0.30, p.MinY - 1.15);
+                if (ledgeTex != null) DrawTextureRect(ledgeTex, new Rect2(tl, br - tl), false, Colors.White);
+                else DrawRect(new Rect2(tl, br - tl), new Color(0.30f, 0.36f, 0.46f));
+            }
         }
 
         // 6. Glowing arched Exit Gate on the right side!
@@ -929,8 +1016,8 @@ public partial class CourtyardHost : Node2D
         DrawRect(new Rect2(0, 0, vp.X, vp.Y), new Color(0.03f, 0.05f, 0.10f, 0.68f));
         DrawRect(new Rect2(370, 178, 540, 344), new Color(0.08f, 0.11f, 0.20f, 0.96f));
         DrawRect(new Rect2(370, 178, 540, 344), new Color(1f, 0.86f, 0.36f), false, 3.0f);
-        DrawString(font, new Vector2(452, 232), "COURTYARD CLEARED!", fontSize: 32, modulate: new Color(1f, 0.92f, 0.54f));
-        DrawString(font, new Vector2(478, 270), "Dustwick sealed inside the Moonlit Courtyard!", fontSize: 15, modulate: new Color(0.76f, 0.94f, 0.98f));
+        DrawString(font, new Vector2(492, 232), "VILLA CLEARED!", fontSize: 32, modulate: new Color(1f, 0.92f, 0.54f));
+        DrawString(font, new Vector2(480, 270), "Dustwick sealed inside Lantern Lane Manor!", fontSize: 15, modulate: new Color(0.76f, 0.94f, 0.98f));
 
         DrawString(font, new Vector2(458, 326), $"Time:  {(int)runClock / 60:00}:{(int)runClock % 60:00}", fontSize: 18, modulate: Colors.White);
         DrawString(font, new Vector2(458, 360), $"Lantern Shards:  {sim.TotalCollected}", fontSize: 18, modulate: new Color(1f, 0.90f, 0.44f));
