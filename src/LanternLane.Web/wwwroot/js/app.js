@@ -17,6 +17,8 @@ window.LanternLaneApp = (() => {
     let mouseWorld = null;
     let mouseMovedAt = 0;
     let lastPadLabel = "";
+    let lastNbKey = "";
+    let paused = false;
     let currentLang = "de";
 
     function onKeyDown(e) {
@@ -186,39 +188,56 @@ window.LanternLaneApp = (() => {
         const navBtn = document.getElementById("btn-nav");
         if (navBtn) navBtn.classList.toggle("active", !!frame.showNavDebug);
 
-        // Sync Notebook card highlights if open (3-state: unknown -> checked -> ruled-out)
-        const disc = new Set(frame.notebook.discovered);
-        const chkd = new Set(frame.notebook.checked);
-        const ruled = new Set(frame.notebook.ruledOut || []);
-        const cands = new Set(frame.notebook.candidates);
-        document.querySelectorAll("[data-clue]").forEach(el => {
-            const id = el.getAttribute("data-clue");
-            el.classList.toggle("discovered", disc.has(id));
-            el.classList.toggle("checked", chkd.has(id));
-            el.classList.toggle("ruled-out", ruled.has(id));
-        });
-        document.querySelectorAll("[data-ghost]").forEach(el => {
-            const id = el.getAttribute("data-ghost");
-            el.classList.toggle("eliminated", !cands.has(id));
-            el.classList.toggle("unique-match", cands.size === 1 && cands.has(id));
-        });
-        document.querySelectorAll("[data-trap]").forEach(el => {
-            el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
-        });
-        document.querySelectorAll("[data-card-clue]").forEach(el => {
-            const id = el.getAttribute("data-card-clue");
-            el.classList.toggle("discovered", disc.has(id));
-            el.classList.toggle("checked", chkd.has(id));
-            el.classList.toggle("ruled-out", ruled.has(id));
-        });
-        document.querySelectorAll("[data-equip-trap]").forEach(el => {
-            el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
-        });
-        const trapNote = document.getElementById("nb-trap-note");
-        if (trapNote) {
-            trapNote.textContent = frame.trap.state === "Armed"
-                ? (frame.lang === "de" ? " · Erst aufheben zum Wechseln" : " · Pick up trap first to swap")
-                : "";
+        // Sync Notebook DOM only when the modal is open AND its state changed (avoids 38 DOM writes/frame).
+        const nbOpen = !!document.querySelector(".ll-notebook-card");
+        if (!nbOpen) {
+            lastNbKey = "";
+        } else {
+            const nbKey = [
+                frame.lang,
+                frame.notebook.selectedTrap,
+                frame.trap.state,
+                frame.notebook.discovered.join(","),
+                frame.notebook.checked.join(","),
+                (frame.notebook.ruledOut || []).join(","),
+                frame.notebook.candidates.join(",")
+            ].join("|");
+            if (nbKey !== lastNbKey) {
+                lastNbKey = nbKey;
+                const disc = new Set(frame.notebook.discovered);
+                const chkd = new Set(frame.notebook.checked);
+                const ruled = new Set(frame.notebook.ruledOut || []);
+                const cands = new Set(frame.notebook.candidates);
+                document.querySelectorAll("[data-clue]").forEach(el => {
+                    const id = el.getAttribute("data-clue");
+                    el.classList.toggle("discovered", disc.has(id));
+                    el.classList.toggle("checked", chkd.has(id));
+                    el.classList.toggle("ruled-out", ruled.has(id));
+                });
+                document.querySelectorAll("[data-ghost]").forEach(el => {
+                    const id = el.getAttribute("data-ghost");
+                    el.classList.toggle("eliminated", !cands.has(id));
+                    el.classList.toggle("unique-match", cands.size === 1 && cands.has(id));
+                });
+                document.querySelectorAll("[data-trap]").forEach(el => {
+                    el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
+                });
+                document.querySelectorAll("[data-card-clue]").forEach(el => {
+                    const id = el.getAttribute("data-card-clue");
+                    el.classList.toggle("discovered", disc.has(id));
+                    el.classList.toggle("checked", chkd.has(id));
+                    el.classList.toggle("ruled-out", ruled.has(id));
+                });
+                document.querySelectorAll("[data-equip-trap]").forEach(el => {
+                    el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
+                });
+                const trapNote = document.getElementById("nb-trap-note");
+                if (trapNote) {
+                    trapNote.textContent = frame.trap.state === "Armed"
+                        ? (frame.lang === "de" ? " · Erst aufheben zum Wechseln" : " · Pick up trap first to swap")
+                        : "";
+                }
+            }
         }
 
         // Sync HTML Victory Modal & hide touch layer while caught
@@ -255,7 +274,7 @@ window.LanternLaneApp = (() => {
         const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
         lastTime = now;
 
-        if (!busy && dotNetRef) {
+        if (!paused && !busy && dotNetRef) {
             busy = true;
             try {
                 const args = readInputs();
@@ -272,7 +291,7 @@ window.LanternLaneApp = (() => {
             } finally {
                 busy = false;
             }
-        } else if (staticData && lastFrame) {
+        } else if (!paused && staticData && lastFrame) {
             window.LanternRenderer.drawFrame(canvas, staticData, lastFrame);
         }
 
@@ -327,6 +346,7 @@ window.LanternLaneApp = (() => {
         selectTrap: (t) => dotNetRef && dotNetRef.invokeMethodAsync("SelectTrap", t),
         setBuddyFollow: (en, leader) => dotNetRef && dotNetRef.invokeMethodAsync("SetBuddyFollow", !!en, leader ? 1 : 0),
         setDifficulty: (mode) => dotNetRef && dotNetRef.invokeMethodAsync("SetDifficulty", mode),
+        setPaused: (p) => { paused = !!p; lastTime = performance.now(); },
         isWelcomeSeen: () => {
             try { return localStorage.getItem("ll_welcomed") === "1"; } catch { return true; }
         },

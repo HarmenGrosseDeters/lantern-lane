@@ -323,7 +323,7 @@
     private bool showHelp;
     private bool showNotebook;
     private bool showWelcome;
-    private bool showScenes = true;
+    private bool showScenes;
     private bool buddyFollow;
     private bool showTouch;
     private string touchMode = "p0";
@@ -376,7 +376,6 @@
             RefreshCatalogDefs();
 
             showTouch = await JS.InvokeAsync<bool>("LanternTouch.isTouchPreferred");
-            showScenes = !showTouch;
             bool welcomeSeen = await JS.InvokeAsync<bool>("LanternLaneApp.isWelcomeSeen");
             showWelcome = !welcomeSeen;
             await JS.InvokeVoidAsync("LanternTouch.setMode", touchMode);
