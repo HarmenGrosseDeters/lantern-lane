@@ -12,7 +12,17 @@ public enum PolyMaterial
     Ice = 4,
     SkinLighter = 5,
     SkinDustwick = 6,
-    SolidGold = 7
+    SolidGold = 7,
+    SkinHushmire = 8,
+    SkinFrostbell = 9,
+    Mist = 10
+}
+
+public enum PolyAct
+{
+    Dustwick = 0,
+    Hushmire = 1,
+    Frostbell = 2
 }
 
 public readonly record struct PolyInput(
@@ -116,6 +126,8 @@ public sealed record PolyCutResult(
     double AreaRemoved,
     CutOracleResult Oracle);
 
+public sealed record PolySfxEvent(string Kind, double Param = 0.0);
+
 public sealed record OracleReport(
     int CutsPerformed,
     double LastCutRelErr,
@@ -132,4 +144,10 @@ public sealed record OracleReport(
     bool BroadphaseOk,
     bool AllFinite,
     string StateHashHex,
-    string? FirstViolation);
+    string? FirstViolation,
+    double MvcCanaryErr = 0.0,
+    int VisTris = 0,
+    double VisArea = 0.0,
+    double MistCoveragePct = 0.0,
+    int SealCells = 0,
+    int BeamBounces = 0);

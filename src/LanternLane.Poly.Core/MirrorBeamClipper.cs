@@ -7,12 +7,13 @@ public sealed record ClippedBeamResult(
     List<PolyLine2d> Segments,
     bool BlockedByEctoplasm,
     bool HitMirror,
-    bool HitBoss);
+    bool HitBoss,
+    int BounceCount = 0);
 
 /// <summary>
-/// Section 5: Golden lantern beam reflection off an angled brass mirror, clipped directly against
-/// carved ectoplasm wall polygons using <see cref="Clipper2Polygons.ClipPolyLines"/>.
-/// Carving a hole through the ectoplasm wall literally lets the beam shine through!
+/// Multi-mirror golden lantern beam reflection tracer clipped directly against carved ectoplasm
+/// wall polygons using <see cref="Clipper2Polygons.ClipPolyLines"/>.
+/// Supports single-bounce (Act I Dustwick) and chained double-bounce (Act II Hushmire / Act III Frostbell) bank shots!
 /// </summary>
 public static class MirrorBeamClipper
 {
@@ -24,92 +25,119 @@ public static class MirrorBeamClipper
         (Vector2d A, Vector2d B, Vector2d Normal) mirror,
         Vector2d bossCenter,
         double bossRadius,
-        double worldScale)
+        double worldScale) =>
+        TraceMultiBounce(origin, dir, maxLen, ectoplasmWalls, new[] { mirror }, bossCenter, bossRadius, worldScale, maxBounces: 2);
+
+    public static ClippedBeamResult TraceMultiBounce(
+        Vector2d origin,
+        Vector2d dir,
+        double maxLen,
+        IReadOnlyList<PolyMesh2d> ectoplasmWalls,
+        IReadOnlyList<(Vector2d A, Vector2d B, Vector2d Normal)> mirrors,
+        Vector2d bossCenter,
+        double bossRadius,
+        double worldScale,
+        int maxBounces = 3)
     {
-        var d = dir;
-        if (d.Length > 1e-12) d.Normalize(); else d = new Vector2d(1, 0);
-
-        // 1. Trace raw ray + optional single bounce off the brass mirror
-        double mirrorT = maxLen;
-        bool hitMirror = false;
-        Vector2d hitPt = origin + d * maxLen;
-        var line = new Line2d(origin, d);
-        var mSeg = new Segment2d(mirror.A, mirror.B);
-        var intr = new IntrLine2Segment2(line, mSeg);
-        intr.Find();
-        if (intr.Quantity > 0 && intr.Parameter > 1e-4 * worldScale && intr.Parameter < mirrorT)
-        {
-            mirrorT = intr.Parameter;
-            hitPt = origin + d * mirrorT;
-            hitMirror = true;
-        }
-
-        var rawLines = new List<PolyLine2d>();
-        rawLines.Add(new PolyLine2d(new[] { origin, hitPt }));
-        if (hitMirror)
-        {
-            var n = mirror.Normal.Dot(d) <= 0 ? mirror.Normal : -mirror.Normal;
-            var rDir = d - 2.0 * d.Dot(n) * n;
-            rDir.Normalize();
-            rawLines.Add(new PolyLine2d(new[] { hitPt + n * (0.01 * worldScale), hitPt + rDir * Math.Max(0.5 * worldScale, maxLen - mirrorT) }));
-        }
-
-        // 2. Clip raw beam polylines against current carved ectoplasm barrier polygons using Clipper2Polygons.ClipPolyLines!
-        var walls = new List<GeneralPolygon2d>();
+        var walls = new List<GeneralPolygon2d>(ectoplasmWalls.Count);
         for (int i = 0; i < ectoplasmWalls.Count; i++)
         {
             var gp = BlobMergeSplit.ExtractBoundaryPolygon(ectoplasmWalls[i]);
             if (gp.Outer.VertexCount >= 3) walls.Add(gp);
         }
 
-        List<PolyLine2d> kept;
-        bool blocked = false;
-        if (walls.Count > 0)
-        {
-            var opts = new Clipper2Options { FillRule = FillRule.NonZero, PrecisionBits = CutAndUvEngine.PrecisionBits };
-            var clipRes = Clipper2Polygons.ClipPolyLines(ClipType.Difference, rawLines, walls, opts);
-            kept = clipRes.Ok ? clipRes.PolyLines : rawLines;
-            var hitCheck = Clipper2Polygons.ClipPolyLines(ClipType.Intersection, rawLines, walls, opts);
-            blocked = hitCheck.Ok && hitCheck.PolyLines.Count > 0;
-        }
-        else
-        {
-            kept = rawLines;
-        }
+        Clipper2Options? opts = walls.Count > 0
+            ? new Clipper2Options { FillRule = FillRule.NonZero, PrecisionBits = CutAndUvEngine.PrecisionBits }
+            : null;
 
-        // Keep only the first contiguous segment reachable from origin so carved holes open passage truthfully
+        var d = dir;
+        if (d.Length > 1e-12) d.Normalize(); else d = new Vector2d(1, 0);
+
+        var curOrigin = origin;
+        double remaining = maxLen;
+        int lastMirrorIdx = -1;
+        bool blocked = false;
+        bool hitMirrorAny = false;
         bool hitBoss = false;
+        int bounceCount = 0;
         var outLines = new List<PolyLine2d>();
-        double bestOriginDist = double.PositiveInfinity;
-        PolyLine2d? firstSeg = null;
-        foreach (var pl in kept)
+
+        for (int bounce = 0; bounce <= maxBounces && remaining > 0.2 * worldScale; bounce++)
         {
-            if (pl.VertexCount < 2) continue;
-            double d0 = Math.Min((pl[0] - origin).Length, (pl[pl.VertexCount - 1] - origin).Length);
-            if (d0 < bestOriginDist) { bestOriginDist = d0; firstSeg = pl; }
-        }
-        if (firstSeg != null)
-        {
-            outLines.Add(firstSeg);
-            // If firstSeg reaches the mirror (not blocked early), include the reflected bounce too!
-            if (hitMirror && !blocked)
+            // Find closest mirror ahead along curOrigin + t * d
+            double bestT = remaining;
+            int hitIdx = -1;
+            Vector2d hitPt = curOrigin + d * remaining;
+            var line = new Line2d(curOrigin, d);
+            for (int mi = 0; mi < mirrors.Count; mi++)
             {
-                foreach (var pl in kept)
+                if (mi == lastMirrorIdx) continue;
+                var mSeg = new Segment2d(mirrors[mi].A, mirrors[mi].B);
+                var intr = new IntrLine2Segment2(line, mSeg);
+                intr.Find();
+                if (intr.Quantity > 0 && intr.Parameter > 1e-3 * worldScale && intr.Parameter < bestT)
                 {
-                    if (ReferenceEquals(pl, firstSeg) || pl.VertexCount < 2) continue;
-                    outLines.Add(pl);
+                    bestT = intr.Parameter;
+                    hitPt = curOrigin + d * bestT;
+                    hitIdx = mi;
                 }
             }
+
+            var rawSeg = new PolyLine2d(new[] { curOrigin, hitPt });
+            PolyLine2d? keptSeg = rawSeg;
+            bool segBlocked = false;
+
+            if (walls.Count > 0 && opts != null)
+            {
+                var diff = Clipper2Polygons.ClipPolyLines(ClipType.Difference, new[] { rawSeg }, walls, opts);
+                var inter = Clipper2Polygons.ClipPolyLines(ClipType.Intersection, new[] { rawSeg }, walls, opts);
+                segBlocked = inter.Ok && inter.PolyLines.Count > 0;
+                if (diff.Ok)
+                {
+                    double bestDist = double.PositiveInfinity;
+                    keptSeg = null;
+                    foreach (var pl in diff.PolyLines)
+                    {
+                        if (pl.VertexCount < 2) continue;
+                        double d0 = Math.Min((pl[0] - curOrigin).Length, (pl[pl.VertexCount - 1] - curOrigin).Length);
+                        if (d0 < bestDist) { bestDist = d0; keptSeg = pl; }
+                    }
+                    // If origin started inside a wall, don't emit past the wall
+                    if (keptSeg != null && segBlocked && bestDist > 0.25 * worldScale)
+                        keptSeg = null;
+                }
+            }
+
+            if (keptSeg != null && keptSeg.VertexCount >= 2)
+            {
+                outLines.Add(keptSeg);
+                for (int i = 0; i < keptSeg.VertexCount - 1; i++)
+                {
+                    var s = new Segment2d(keptSeg[i], keptSeg[i + 1]);
+                    if (s.DistanceSquared(bossCenter) <= bossRadius * bossRadius) hitBoss = true;
+                }
+            }
+
+            if (segBlocked)
+            {
+                blocked = true;
+                break; // Wall genuinely stops the beam before it reaches the next mirror!
+            }
+
+            if (hitIdx < 0) break;
+
+            // Bounce off mirror hitIdx!
+            hitMirrorAny = true;
+            bounceCount++;
+            lastMirrorIdx = hitIdx;
+            var n = mirrors[hitIdx].Normal.Dot(d) <= 0 ? mirrors[hitIdx].Normal : -mirrors[hitIdx].Normal;
+            n.Normalize();
+            d = d - 2.0 * d.Dot(n) * n;
+            d.Normalize();
+            curOrigin = hitPt + n * (0.015 * worldScale);
+            remaining -= bestT;
         }
 
-        foreach (var pl in outLines)
-        {
-            for (int i = 0; i < pl.VertexCount - 1; i++)
-            {
-                var s = new Segment2d(pl[i], pl[i + 1]);
-                if (s.DistanceSquared(bossCenter) <= bossRadius * bossRadius) hitBoss = true;
-            }
-        }
-        return new ClippedBeamResult(outLines, blocked, hitMirror, hitBoss);
+        return new ClippedBeamResult(outLines, blocked, hitMirrorAny, hitBoss, bounceCount);
     }
 }
