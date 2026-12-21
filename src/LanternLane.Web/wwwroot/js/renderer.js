@@ -489,6 +489,33 @@ window.LanternRenderer = (() => {
             ctx.beginPath(); ctx.arc(ex + ux * r * 0.04, ey + uy * r * 0.04, r * 0.07, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
+
+        // AcousticEcho expanding violet chime ring
+        if (typeof g.echoAge === "number" && g.echoAge >= 0 && g.echoAge < 1.6) {
+            const t = g.echoAge / 1.6;
+            ctx.save();
+            ctx.strokeStyle = `rgba(192,132,252,${(1 - t) * 0.85})`;
+            ctx.lineWidth = 3.2 - t * 2.0;
+            ctx.beginPath(); ctx.arc(gx, gy, r * (1.2 + t * 4.4), 0, Math.PI * 2); ctx.stroke();
+            ctx.strokeStyle = `rgba(233,213,255,${(1 - t) * 0.55})`;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(gx, gy, r * (0.9 + t * 2.8), 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+
+        // Expressive ghost tells (! spotted, ♪ lured by music box, ? investigating noise)
+        if (!isCaught && (isAlert || g.lured || g.state === "InvestigateNoise")) {
+            const sym = isAlert ? "!" : g.lured ? "♪" : "?";
+            const col = isAlert ? "#fb7185" : g.lured ? "#fde047" : "#7dd3fc";
+            const ty = gy + bob - r * 1.48 - Math.abs(Math.sin(time * 5.2)) * 4;
+            ctx.save();
+            ctx.fillStyle = "rgba(12,16,30,0.88)"; ctx.strokeStyle = col; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.arc(gx, ty, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = col; ctx.font = "bold 13px system-ui, sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(sym, gx, ty + 4.5);
+            ctx.textAlign = "left";
+            ctx.restore();
+        }
     }
 
     function drawPlayer(ctx, p, toPx, scale, time, runStatus, frame) {
@@ -508,6 +535,11 @@ window.LanternRenderer = (() => {
             ctx.setLineDash([]);
         }
         ctx.fillStyle = "rgba(0,0,0,0.38)"; ctx.beginPath(); ctx.ellipse(3, 5, r * 1.05, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+        if (p.emf >= 5 && !p.isHidden) {
+            const ep = (time * 1.6) % 1;
+            ctx.strokeStyle = `rgba(251,113,133,${(1 - ep) * 0.85})`; ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.arc(0, 0, r * (1.2 + ep * 3.0), 0, Math.PI * 2); ctx.stroke();
+        }
         if (p.seenByGhost) {
             ctx.strokeStyle = "rgba(251,113,133,0.92)"; ctx.lineWidth = 3.2;
             ctx.beginPath(); ctx.arc(0, 0, r * (1.22 + 0.14 * Math.sin(time * 12)), 0, Math.PI * 2); ctx.stroke();
@@ -547,12 +579,13 @@ window.LanternRenderer = (() => {
 
         // Visible white pixel breath puffs in Freezing Cold Zones!
         if (p.breath && !p.isHidden) {
-            for (let b = 0; b < 3; b++) {
-                const ph = (time * 1.1 + b * 0.33) % 1;
-                const bx = ux * r * (0.9 + ph * 1.2) + sx * Math.sin(ph * 6 + b) * 4;
-                const by = uy * r * (0.9 + ph * 1.2) - ph * 6;
-                ctx.fillStyle = `rgba(224,242,254,${(1 - ph) * 0.78})`;
-                ctx.fillRect(bx - 3, by - 3, 6 * (0.6 + ph * 0.6), 6 * (0.6 + ph * 0.6));
+            for (let b = 0; b < 4; b++) {
+                const ph = (time * 1.15 + b * 0.25) % 1;
+                const bx = ux * r * (0.95 + ph * 1.45) + sx * Math.sin(ph * 6 + b) * 5;
+                const by = uy * r * (0.95 + ph * 1.45) - ph * 8;
+                const sz = 7.5 * (0.65 + ph * 0.65);
+                ctx.fillStyle = `rgba(224,242,254,${(1 - ph) * 0.88})`;
+                ctx.fillRect(bx - sz * 0.5, by - sz * 0.5, sz, sz);
             }
         }
         ctx.restore();
@@ -823,17 +856,43 @@ window.LanternRenderer = (() => {
         }
 
         // 10. Puzzles: UV Runes, Books, Fuse Box, Painting, Batteries, Music Box
+        const consRevealed = (frame.uvRunes || []).some(r => r.id === "rune_cons" && r.revealed);
+        const targetOrder = frame.puzzles?.targetBookOrder || [];
+        const roman = ["I", "II", "III"];
         for (const b of frame.books || []) {
             const [bx, by] = toPx(b.x, b.y);
             const bcol = b.colorName === "Ruby" ? "#e11d48" : b.colorName === "Moss" ? "#10b981" : "#f59e0b";
+            if (!frame.puzzles?.secretPassageOpen) {
+                const gp = 0.5 + 0.5 * Math.sin(animT * 3.8 + bx * 0.1);
+                ctx.fillStyle = `rgba(253,230,138,${0.12 + gp * 0.14})`;
+                ctx.beginPath(); ctx.arc(bx, by, 13 + gp * 3, 0, Math.PI * 2); ctx.fill();
+            }
             ctx.fillStyle = bcol; ctx.strokeStyle = b.pressedCorrectly ? "#fff" : "#1e1b24"; ctx.lineWidth = b.pressedCorrectly ? 2.5 : 1.5;
             ctx.fillRect(bx - 7, by - 9, 14, 18); ctx.strokeRect(bx - 7, by - 9, 14, 18);
+            if (consRevealed && !frame.puzzles?.secretPassageOpen) {
+                const ord = targetOrder.indexOf(b.colorName);
+                if (ord >= 0 && ord < 3) {
+                    ctx.fillStyle = "#fff"; ctx.font = "bold 9px Georgia, serif"; ctx.textAlign = "center";
+                    ctx.fillText(roman[ord], bx, by + 3);
+                    ctx.textAlign = "left";
+                }
+            }
         }
         if (staticData.fuseBoxPosition) {
             const [fx, fy] = toPx(staticData.fuseBoxPosition[0], staticData.fuseBoxPosition[1]);
+            if (!frame.puzzles.fuseRepaired) {
+                const fp = 0.5 + 0.5 * Math.sin(animT * 7.2);
+                ctx.fillStyle = `rgba(251,191,36,${0.14 + fp * 0.18})`;
+                ctx.beginPath(); ctx.arc(fx, fy, 16 + fp * 4, 0, Math.PI * 2); ctx.fill();
+            }
             ctx.fillStyle = frame.puzzles.fuseRepaired ? "#10b981" : "#f59e0b";
             ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.lineWidth = 1.6; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
             ctx.fillStyle = "#1f2937"; ctx.fillRect(fx - 2, fy - 6, 4, 12);
+            if (!frame.puzzles.fuseRepaired) {
+                ctx.fillStyle = Math.sin(animT * 18) > 0.25 ? "#fef08a" : "#fde047";
+                ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("⚡", fx, fy - 13); ctx.textAlign = "left";
+            }
             const fTxt = frame.puzzles.fuseRepaired
                 ? (frame.lang === "de" ? "AN" : "ON")
                 : (frame.lang === "de" ? "SICH." : "FUSE");
@@ -847,13 +906,26 @@ window.LanternRenderer = (() => {
         }
         if (staticData.paintingPosition) {
             const [px, py] = toPx(staticData.paintingPosition[0], staticData.paintingPosition[1]);
+            if (!frame.puzzles?.paintingStraightened) {
+                const pp = 0.5 + 0.5 * Math.sin(animT * 3.4);
+                ctx.fillStyle = `rgba(252,216,125,${0.12 + pp * 0.14})`;
+                ctx.beginPath(); ctx.arc(px, py, 20 + pp * 4, 0, Math.PI * 2); ctx.fill();
+            }
             ctx.save(); ctx.translate(px, py); ctx.rotate((frame.paintingTiltDeg || 0) * Math.PI / 180);
             ctx.fillStyle = "#5c3b28"; ctx.strokeStyle = "#e6b85c"; ctx.lineWidth = 2;
             ctx.fillRect(-16, -8, 32, 16); ctx.strokeRect(-16, -8, 32, 16); ctx.restore();
+            if (!frame.puzzles?.paintingStraightened) {
+                ctx.fillStyle = "#fde68a"; ctx.font = "bold 10px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("↻ !", px, py + 20); ctx.textAlign = "left";
+            }
         }
         for (const bat of frame.batteries || []) {
             if (bat.collected) continue;
-            const [bx, by] = toPx(bat.x, bat.y);
+            const [bx, by0] = toPx(bat.x, bat.y);
+            const bob = Math.sin(animT * 4.2 + bx) * 2.4;
+            const by = by0 + bob;
+            ctx.fillStyle = "rgba(52,211,153,0.22)";
+            ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = "#34d399"; ctx.fillRect(bx - 6, by - 4, 12, 8);
             ctx.fillStyle = "#fde68a"; ctx.fillRect(bx + 6, by - 2, 3, 4);
         }
@@ -861,6 +933,18 @@ window.LanternRenderer = (() => {
             const [mx, my] = toPx(frame.musicBox.x, frame.musicBox.y);
             ctx.fillStyle = "#b45309"; ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.8;
             ctx.fillRect(mx - 8, my - 7, 16, 14); ctx.strokeRect(mx - 8, my - 7, 16, 14);
+            if (frame.musicBox.active) {
+                ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 2;
+                const kx = mx + Math.cos(animT * 5) * 4, ky = my + Math.sin(animT * 5) * 2;
+                ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(kx, ky); ctx.stroke();
+                ctx.fillStyle = "#fde047"; ctx.font = "bold 11px system-ui, sans-serif";
+                for (let n = 0; n < 2; n++) {
+                    const ph = (animT * 0.9 + n * 0.5) % 1;
+                    ctx.globalAlpha = 1 - ph;
+                    ctx.fillText(n === 0 ? "♪" : "♫", mx - 6 + n * 10 + Math.sin(ph * 6) * 4, my - 10 - ph * 18);
+                }
+                ctx.globalAlpha = 1;
+            }
         }
 
         // 11. Ghost visibility polygon (shows Clipper2 hiding cutouts!)
@@ -940,11 +1024,21 @@ window.LanternRenderer = (() => {
         }
         ctx.restore();
 
-        // Mirrors: dark wooden backing on -normal, bright reflective glass + chevron on +normal
+        // Mirrors: dark wooden backing on -normal, bright reflective glass + chevron + near rotation hint
+        const hasReflected = (frame.players || []).some(p => p.reflected?.length > 0 && p.flashlightOn && !p.isHidden);
         for (const m of frame.mirrors || []) {
             const [ax, ay] = toPx(m.ax, m.ay), [bx, by] = toPx(m.bx, m.by);
             const nx = m.nx, ny = -m.ny; // canvas Y is inverted relative to world Y
             const backOff = 2.6, frontOff = 1.8;
+            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+            const nearAny = (frame.players || []).some(p => Math.hypot(p.x - m.cx, p.y - m.cy) <= 2.3);
+            if (nearAny) {
+                ctx.save();
+                ctx.strokeStyle = "rgba(186,230,253,0.45)";
+                ctx.setLineDash([4, 4]); ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.arc(mx, my, 0.72 * scale, 0, Math.PI * 2); ctx.stroke();
+                ctx.restore();
+            }
             // Wooden backing (-normal side)
             ctx.strokeStyle = "#451a03"; ctx.lineWidth = 5; ctx.lineCap = "round";
             ctx.beginPath(); ctx.moveTo(ax - nx * backOff, ay - ny * backOff); ctx.lineTo(bx - nx * backOff, by - ny * backOff); ctx.stroke();
@@ -956,7 +1050,6 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = "#f0f9ff"; ctx.lineWidth = 1.4;
             ctx.beginPath(); ctx.moveTo(ax + nx * frontOff, ay + ny * frontOff); ctx.lineTo(bx + nx * frontOff, by + ny * frontOff); ctx.stroke();
             // Reflection direction chevron
-            const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
             const tx = -ny, ty = nx;
             const tipX = mx + nx * 10, tipY = my + ny * 10;
             ctx.strokeStyle = "rgba(186, 230, 253, 0.9)"; ctx.lineWidth = 1.6;
@@ -966,13 +1059,29 @@ window.LanternRenderer = (() => {
             ctx.lineTo(mx + nx * 5 + tx * 3.5, my + ny * 5 + ty * 3.5);
             ctx.stroke();
             ctx.lineCap = "butt";
+            if (hasReflected) {
+                const sp = 0.65 + 0.35 * Math.sin(animT * 10 + mx);
+                ctx.fillStyle = `rgba(255,250,205,${sp * 0.72})`;
+                ctx.beginPath(); ctx.arc(mx + nx * frontOff, my + ny * frontOff, 3.2 + sp * 2.2, 0, Math.PI * 2); ctx.fill();
+            }
         }
 
-        // Revealed UV runes: house puzzle runes (warm gold/cyan) vs ghost clue glyph (violet), drawn above mirrors & below headers
+        // Revealed UV runes: house puzzle runes (warm gold/cyan) vs ghost clue glyph (violet swirl), drawn above mirrors & below headers
         for (const r of frame.uvRunes || []) {
             if (!r.revealed) continue;
             const [ux, uy] = toPx(r.x, r.y);
             const isPuzzleRune = r.id === "rune_cons" || r.id === "rune_study";
+            // Orbiting sparkles distinguish ghost UV glyphs from house puzzle runes
+            const sparkCol = isPuzzleRune ? (r.id === "rune_study" ? "#99f6e4" : "#fde68a") : "#d8b4fe";
+            const sparkCount = isPuzzleRune ? 3 : 4;
+            for (let k = 0; k < sparkCount; k++) {
+                const ang = animT * (isPuzzleRune ? 1.5 : 2.8) + k * (Math.PI * 2 / sparkCount);
+                const rad = isPuzzleRune ? 11 : 14;
+                ctx.fillStyle = sparkCol;
+                ctx.globalAlpha = 0.65 + 0.35 * Math.sin(animT * 6 + k);
+                ctx.beginPath(); ctx.arc(ux + Math.cos(ang) * rad, uy + Math.sin(ang) * rad * 0.72, isPuzzleRune ? 1.7 : 2.2, 0, Math.PI * 2); ctx.fill();
+            }
+            ctx.globalAlpha = 1;
             const ly = r.id === "rune_cons" ? uy + 20 : uy + 15;
             ctx.font = "bold 10.5px Georgia, serif";
             const tw = ctx.measureText(r.symbol).width;
@@ -1093,6 +1202,22 @@ window.LanternRenderer = (() => {
                 ctx.beginPath(); ctx.arc(sx, sy, 2.2 + wave * 2.4, 0, Math.PI * 2); ctx.fill();
             }
             ctx.globalAlpha = 1;
+        }
+
+        // Cozy atmospheric viewport edge vignettes (freezing cold cyan / spotted rose)
+        const anyCold = (frame.players || []).some(p => p.tempC <= 2.5 && !p.isHidden);
+        const anySeen = (frame.players || []).some(p => p.seenByGhost && !p.isHidden);
+        if (anySeen && frame.runStatus === "Playing") {
+            const pulse = 0.14 + 0.08 * Math.sin(animT * 8);
+            const vg = ctx.createRadialGradient(vw * 0.5, vh * 0.5, Math.min(vw, vh) * 0.34, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.65);
+            vg.addColorStop(0, "rgba(0,0,0,0)");
+            vg.addColorStop(1, `rgba(244,63,94,${pulse})`);
+            ctx.fillStyle = vg; ctx.fillRect(0, 0, vw, vh);
+        } else if (anyCold && frame.runStatus === "Playing") {
+            const vg = ctx.createRadialGradient(vw * 0.5, vh * 0.5, Math.min(vw, vh) * 0.36, vw * 0.5, vh * 0.5, Math.max(vw, vh) * 0.68);
+            vg.addColorStop(0, "rgba(0,0,0,0)");
+            vg.addColorStop(1, "rgba(103,232,249,0.16)");
+            ctx.fillStyle = vg; ctx.fillRect(0, 0, vw, vh);
         }
 
         ctx.restore();

@@ -347,6 +347,8 @@ public sealed class GameBridge
                 fx = s.Ghost.Forward.x, fy = s.Ghost.Forward.y,
                 state = s.Ghost.State.ToString(),
                 lit = s.Ghost.IsLitByFlashlight,
+                lured = sim.GhostLuredByMusic,
+                echoAge = s.ElapsedTime - sim.LastEchoTime,
                 visibility = GenPolys(s.Ghost.VisibilityPolygons),
                 path = s.Ghost.CurrentPath.Select(Pt)
             },

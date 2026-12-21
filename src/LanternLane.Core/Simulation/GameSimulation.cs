@@ -118,6 +118,9 @@ public sealed class GameSimulation
     public IReadOnlyList<Vector2d> GhostPath => ghostPath;
     public IReadOnlySet<string> BarredDoorIds => barredDoorIds;
     public IReadOnlyList<CrateState> Crates => crates;
+    public bool GhostLuredByMusic =>
+        musicBoxActive && noiseInvestigateTimer > 0 && noiseTarget.HasValue && noiseTarget.Value.Distance(musicBoxPos) < 0.25;
+    public double LastEchoTime { get; private set; } = -100.0;
     public IReadOnlyList<SaltLineState> SaltLines => saltLines;
     public IReadOnlySet<ClueType> DiscoveredClues => discoveredClues;
     public IReadOnlySet<ClueType> CheckedClues => checkedClues;
@@ -217,6 +220,7 @@ public sealed class GameSimulation
         announcedClues.Clear();
         flour.Reset();
         trailField.Reset();
+        LastEchoTime = -100.0;
 
         // Pick ghost archetype deterministically (shuffle runs pick across all 6!).
         if (!string.IsNullOrEmpty(forcedGhostId))
@@ -359,10 +363,16 @@ public sealed class GameSimulation
             ComputeGhostPathToCurrentPatrol();
     }
 
-    public bool TryPushCrate(string crateId, Vector2d direction)
+    public bool TryPushCrate(string crateId, Vector2d direction) =>
+        TryMoveCrate(crateId, direction, T("Crate pushed — path blocked!", "Kiste verschoben — Weg blockiert!"));
+
+    public bool TryPullCrate(string crateId, Vector2d direction) =>
+        TryMoveCrate(crateId, direction, T("Crate pulled back.", "Kiste zurückgezogen."));
+
+    private bool TryMoveCrate(string crateId, Vector2d direction, string eventMsg)
     {
         int idx = crates.FindIndex(c => c.Id == crateId);
-        if (idx < 0) return false;
+        if (idx < 0 || direction.LengthSquared < 1e-8) return false;
 
         CrateState cur = crates[idx];
         Vector2d step = Math.Abs(direction.x) >= Math.Abs(direction.y)
@@ -379,19 +389,32 @@ public sealed class GameSimulation
             return false;
 
         var candidate = new RectBox(nextCenter.x - hw, nextCenter.y - hh, nextCenter.x + hw, nextCenter.y + hh);
-        // Check static walls & doors (excluding crates).
         foreach (var w in floor.Walls)
             if (BoxesOverlap(candidate, w.Bounds)) return false;
         foreach (var d in floor.Doors)
             if (barredDoorIds.Contains(d.Id) && BoxesOverlap(candidate, d.Bounds)) return false;
         foreach (var f in floor.Furniture)
             if (f.BlocksNav && BoxesOverlap(candidate, f.Bounds)) return false;
+        foreach (var hs in floor.HidingSpots)
+        {
+            var exitBox = new RectBox(hs.ExitPoint.x - 0.35, hs.ExitPoint.y - 0.35, hs.ExitPoint.x + 0.35, hs.ExitPoint.y + 0.35);
+            if (BoxesOverlap(candidate, exitBox)) return false;
+        }
+        var ghostBox = new RectBox(ghostPos.x - GhostRadius, ghostPos.y - GhostRadius, ghostPos.x + GhostRadius, ghostPos.y + GhostRadius);
+        if (BoxesOverlap(candidate, ghostBox)) return false;
+        for (int i = 0; i < players.Length; i++)
+        {
+            if (players[i].IsHidden) continue;
+            var pBox = new RectBox(players[i].Position.x - PlayerRadius, players[i].Position.y - PlayerRadius,
+                players[i].Position.x + PlayerRadius, players[i].Position.y + PlayerRadius);
+            if (BoxesOverlap(candidate, pBox)) return false;
+        }
         for (int i = 0; i < crates.Count; i++)
             if (i != idx && BoxesOverlap(candidate, crates[i].Bounds)) return false;
 
         crates[idx] = cur with { Center = nextCenter };
         RebuildGeometry(initialBuild: false);
-        PushEvent("crate", T("Crate pushed — path blocked!", "Kiste verschoben — Weg blockiert!"), nextCenter);
+        PushEvent("crate", eventMsg, nextCenter);
         if (ghostState != GhostState.Trapped)
             ComputeGhostPathToCurrentPatrol();
         return true;
@@ -1061,7 +1084,7 @@ public sealed class GameSimulation
             }
         }
 
-        // 6. Pushable Crates (live CDT rebuild!)
+        // 6. Pushable Crates (live CDT rebuild, auto pull-back if wedged against a wall!)
         CrateState? crate = crates
             .Where(c => c.Center.Distance(p.Position) <= InteractRange + 0.25)
             .OrderBy(c => c.Center.DistanceSquared(p.Position))
@@ -1069,7 +1092,12 @@ public sealed class GameSimulation
         if (crate != null)
         {
             Vector2d pushDir = crate.Center - p.Position;
-            TryPushCrate(crate.Id, pushDir.LengthSquared > 1e-6 ? pushDir : p.Aim);
+            if (!TryPushCrate(crate.Id, pushDir.LengthSquared > 1e-6 ? pushDir : p.Aim))
+            {
+                CrateSpawnDef? def = floor.Crates.FirstOrDefault(cd => cd.Id == crate.Id);
+                if (def != null && def.InitialCenter.Distance(crate.Center) > 0.25)
+                    TryPullCrate(crate.Id, def.InitialCenter - crate.Center);
+            }
             return;
         }
 
@@ -1114,8 +1142,8 @@ public sealed class GameSimulation
         if (noiseInvestigateTimer > 0)
             noiseInvestigateTimer = Math.Max(0, noiseInvestigateTimer - dt);
 
-        // Acoustic check: Music Box lure takes top priority over patrol!
-        if (musicBoxActive && NoiseField.IsHeard(musicBoxNoise, ghostPos))
+        // Acoustic check: Music Box lure takes top priority over patrol (never inside SafeZone!).
+        if (musicBoxActive && !floor.SafeZone.Contains(musicBoxPos) && NoiseField.IsHeard(musicBoxNoise, ghostPos))
         {
             if (noiseInvestigateTimer <= 0.0 || noiseTarget != musicBoxPos)
                 ghostRepathTimer = 0.0;
@@ -1123,6 +1151,7 @@ public sealed class GameSimulation
             noiseInvestigateTimer = 2.5;
             if (ghostArchetype.HasClue(ClueType.AcousticEcho))
             {
+                LastEchoTime = elapsedTime;
                 DiscoverClue(ClueType.AcousticEcho, T(
                     "Acoustic Echo heard at the Music Box!",
                     "Akustisches Echo bei der Spieluhr!"));
@@ -1132,7 +1161,7 @@ public sealed class GameSimulation
         {
             for (int i = 0; i < players.Length; i++)
             {
-                if (NoiseField.IsHeard(players[i].NoisePolygon, ghostPos))
+                if (!floor.SafeZone.Contains(players[i].Position) && NoiseField.IsHeard(players[i].NoisePolygon, ghostPos))
                 {
                     if (noiseInvestigateTimer <= 0.0)
                         ghostRepathTimer = 0.0;
@@ -1140,6 +1169,7 @@ public sealed class GameSimulation
                     noiseInvestigateTimer = ghostArchetype.LovesNoise ? 3.5 : 2.0;
                     if (ghostArchetype.HasClue(ClueType.AcousticEcho))
                     {
+                        LastEchoTime = elapsedTime;
                         DiscoverClue(ClueType.AcousticEcho, T(
                             "Acoustic Echo answered the noise!",
                             "Akustisches Echo auf dein Geräusch!"));
@@ -1291,7 +1321,7 @@ public sealed class GameSimulation
         {
             int idx = (patrolIndex + attempt) % floor.PatrolWaypoints.Count;
             Vector2d wp = floor.PatrolWaypoints[idx];
-            if (wp.Distance(ghostPos) < 0.4) continue;
+            if (floor.SafeZone.Contains(wp) || wp.Distance(ghostPos) < 0.4) continue;
             List<Vector2d>? path = navMesh.FindPath(ghostPos, wp, requireExactLocate: false);
             if (path != null && path.Count > 1)
             {
@@ -1313,6 +1343,11 @@ public sealed class GameSimulation
             return;
         }
         Vector2d wp = floor.PatrolWaypoints[patrolIndex % floor.PatrolWaypoints.Count];
+        if (floor.SafeZone.Contains(wp))
+        {
+            AdvancePatrolTarget();
+            return;
+        }
         ghostPath = navMesh.FindPath(ghostPos, wp, requireExactLocate: false) ?? new List<Vector2d>();
         if (ghostPath.Count == 0)
             AdvancePatrolTarget();
