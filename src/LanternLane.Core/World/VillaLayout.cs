@@ -184,63 +184,63 @@ public static class VillaLayout
 
         var furniture = new List<FurnitureDef>
         {
-            // Hallway (spacious foyer)
-            new("hall_bench_w", "bench", new RectBox(12.1, 0.85, 14.5, 2.0), false, false, true),
-            new("hall_bench", "bench", new RectBox(29.8, 0.85, 32.6, 2.05), false, false, true),
-            new("hall_fern", "planter", new RectBox(12.2, 4.3, 13.5, 5.6), false, false, true),
-            new("hall_fern_e", "planter", new RectBox(31.7, 4.3, 33.0, 5.6), false, false, true),
-            new("hall_globe", "globe", new RectBox(30.2, 2.65, 31.6, 4.05), false, false, true),
+            // Hallway (spacious foyer; benches tucked flush against south wall facing north)
+            new("hall_bench_w", "bench", new RectBox(12.1, 0.55, 14.5, 1.65), false, false, true),
+            new("hall_bench", "bench", new RectBox(29.8, 0.55, 32.6, 1.70), false, false, true),
+            new("hall_fern", "planter", new RectBox(12.0, 4.45, 13.3, 5.75), false, false, true),
+            new("hall_fern_e", "planter", new RectBox(31.9, 4.45, 33.2, 5.75), false, false, true),
+            new("hall_globe", "globe", new RectBox(30.4, 2.55, 31.8, 3.95), false, false, true),
 
-            // Parlor (cozy Victorian salon)
-            new("parlor_sofa", "sofa", new RectBox(4.2, 0.75, 7.2, 2.05), false, false, true),
+            // Parlor (cozy Victorian salon: sofa & armchair facing inward toward the tea table)
+            new("parlor_sofa", "sofa", new RectBox(4.2, 0.58, 7.2, 1.88), false, false, true),
             new("parlor_table", "table", new RectBox(4.5, 2.6, 6.9, 4.0), false, false, true),
-            new("parlor_armchair", "armchair", new RectBox(7.9, 2.45, 9.15, 3.7), false, false, true),
-            new("parlor_trunk", "trunk", new RectBox(8.7, 0.75, 10.6, 1.9), false, false, true),
-            new("parlor_cabinet", "pillar", new RectBox(9.2, 4.6, 10.5, 5.7), true, true, true),
-            new("parlor_fern", "planter", new RectBox(0.8, 4.45, 2.05, 5.7), false, false, true),
+            new("parlor_armchair", "armchair", new RectBox(7.65, 2.65, 8.9, 3.9), false, false, true),
+            new("parlor_trunk", "trunk", new RectBox(8.7, 0.58, 10.6, 1.73), false, false, true),
+            new("parlor_cabinet", "pillar", new RectBox(9.35, 4.65, 10.65, 5.75), true, true, true),
+            new("parlor_fern", "planter", new RectBox(0.7, 4.5, 1.95, 5.75), false, false, true),
 
-            // Kitchen (bustling hearth & pantry)
+            // Kitchen (bustling hearth & pantry: stove & pantry flush on west wall, bench & casks on north wall)
             new("kitchen_island", "counter", new RectBox(4.1, 8.85, 6.9, 10.3), false, false, true),
-            new("kitchen_stove", "stove", new RectBox(0.7, 6.8, 2.25, 8.35), false, false, true),
-            new("kitchen_pantry", "cabinet", new RectBox(0.7, 9.3, 2.15, 11.25), true, true, true),
-            new("kitchen_bench", "bench", new RectBox(2.45, 10.45, 4.35, 11.35), false, false, true),
-            new("kitchen_barrels", "barrels", new RectBox(7.6, 10.35, 10.4, 11.38), false, false, true),
+            new("kitchen_stove", "stove", new RectBox(0.55, 6.75, 2.1, 8.3), false, false, true),
+            new("kitchen_pantry", "cabinet", new RectBox(0.55, 9.3, 2.0, 11.25), true, true, true),
+            new("kitchen_bench", "bench", new RectBox(2.45, 10.52, 4.35, 11.45), false, false, true),
+            new("kitchen_barrels", "barrels", new RectBox(7.6, 10.42, 10.4, 11.45), false, false, true),
 
-            // Conservatory (botanical glasshouse with shadow-casting fern pillars)
-            new("cons_planter_w", "pillar", new RectBox(13.1, 8.35, 14.5, 9.75), true, true, true),
-            new("cons_planter_e", "pillar", new RectBox(19.5, 8.35, 20.9, 9.75), true, true, true),
-            new("cons_bench_w", "bench", new RectBox(12.0, 6.75, 14.3, 7.8), false, false, true),
-            new("cons_bench_e", "bench", new RectBox(19.7, 6.75, 22.0, 7.8), false, false, true),
-            new("cons_palm_nw", "planter", new RectBox(12.1, 10.15, 13.35, 11.38), false, false, true),
-            new("cons_palm_ne", "planter", new RectBox(20.65, 10.15, 21.9, 11.38), false, false, true),
+            // Conservatory (symmetrical Victorian glasshouse: planters aligned, benches flush against south wall facing north)
+            new("cons_planter_w", "pillar", new RectBox(12.6, 8.45, 13.95, 9.8), true, true, true),
+            new("cons_planter_e", "pillar", new RectBox(20.05, 8.45, 21.4, 9.8), true, true, true),
+            new("cons_bench_w", "bench", new RectBox(12.15, 6.58, 14.45, 7.62), false, false, true),
+            new("cons_bench_e", "bench", new RectBox(19.55, 6.58, 21.85, 7.62), false, false, true),
+            new("cons_palm_nw", "planter", new RectBox(11.9, 10.22, 13.15, 11.45), false, false, true),
+            new("cons_palm_ne", "planter", new RectBox(20.85, 10.22, 22.1, 11.45), false, false, true),
 
-            // Study (scholar's office)
+            // Study (scholar's office: shelves flush against east & south walls, armchair angled toward desk)
             new("study_desk", "desk", new RectBox(27.4, 8.2, 30.2, 9.75), false, false, true),
-            new("study_bookshelf", "cabinet", new RectBox(32.3, 6.9, 33.4, 10.9), true, true, true),
-            new("study_bookshelf_s", "cabinet", new RectBox(23.3, 6.65, 26.2, 7.3), true, true, true),
+            new("study_bookshelf", "cabinet", new RectBox(32.48, 6.9, 33.48, 10.9), true, true, true),
+            new("study_bookshelf_s", "cabinet", new RectBox(23.3, 6.52, 26.2, 7.17), true, true, true),
             new("study_armchair", "armchair", new RectBox(24.3, 10.0, 25.55, 11.25), false, false, true),
-            new("study_globe", "globe", new RectBox(30.7, 9.95, 32.0, 11.25), false, false, true),
+            new("study_globe", "globe", new RectBox(30.8, 10.05, 32.1, 11.35), false, false, true),
 
-            // Attic (dusty treasures & tinker nook)
-            new("attic_trunk", "cabinet", new RectBox(0.9, 15.55, 3.05, 17.1), true, true, true),
+            // Attic (dusty treasures & tinker nook; trunk clears DACHBODEN header label)
+            new("attic_trunk", "cabinet", new RectBox(0.85, 15.1, 3.0, 16.65), true, true, true),
             new("attic_post", "pillar", new RectBox(7.4, 14.55, 8.5, 15.65), true, true, true),
-            new("attic_workbench", "workbench", new RectBox(7.8, 16.0, 10.7, 17.35), false, false, true),
+            new("attic_workbench", "workbench", new RectBox(7.8, 16.12, 10.7, 17.46), false, false, true),
             new("attic_globe", "globe", new RectBox(9.1, 12.25, 10.4, 13.55), false, false, true),
 
-            // Library (grand reading hall)
-            new("lib_shelf_w", "cabinet", new RectBox(12.1, 16.4, 15.8, 17.32), true, true, true),
-            new("lib_shelf_e", "cabinet", new RectBox(18.2, 16.4, 21.9, 17.32), true, true, true),
+            // Library (symmetrical reading hall: chairs neatly flank and face the reading table)
+            new("lib_shelf_w", "cabinet", new RectBox(12.1, 16.52, 15.8, 17.45), true, true, true),
+            new("lib_shelf_e", "cabinet", new RectBox(18.2, 16.52, 21.9, 17.45), true, true, true),
             new("lib_table", "table", new RectBox(15.5, 13.55, 18.5, 15.0), false, false, true),
-            new("lib_armchair_w", "armchair", new RectBox(13.25, 13.5, 14.5, 14.75), false, false, true),
-            new("lib_armchair_e", "armchair", new RectBox(19.5, 13.5, 20.75, 14.75), false, false, true),
-            new("lib_globe", "globe", new RectBox(16.35, 16.0, 17.65, 17.3), false, false, true),
+            new("lib_armchair_w", "armchair", new RectBox(13.7, 13.65, 14.95, 14.9), false, false, true),
+            new("lib_armchair_e", "armchair", new RectBox(19.05, 13.65, 20.3, 14.9), false, false, true),
+            new("lib_globe", "globe", new RectBox(16.35, 16.05, 17.65, 17.35), false, false, true),
 
-            // Basement (cellar workshop & boiler)
-            new("base_boiler", "boiler", new RectBox(30.4, 14.9, 33.25, 17.1), true, true, true),
+            // Basement (cellar workshop & boiler: barrels & workbench flush against south wall facing north)
+            new("base_boiler", "boiler", new RectBox(30.4, 15.0, 33.25, 17.2), true, true, true),
             new("base_pipe_col", "pillar", new RectBox(24.9, 15.5, 26.15, 16.75), true, true, true),
-            new("base_barrels", "barrels", new RectBox(23.3, 12.25, 26.15, 13.45), false, false, true),
-            new("base_workbench", "workbench", new RectBox(30.2, 12.25, 33.15, 13.65), false, false, true),
-            new("base_crate_deco", "crate", new RectBox(23.3, 16.1, 24.4, 17.2), true, true, true)
+            new("base_barrels", "barrels", new RectBox(23.3, 12.15, 26.15, 13.35), false, false, true),
+            new("base_workbench", "workbench", new RectBox(30.2, 12.15, 33.15, 13.55), false, false, true),
+            new("base_crate_deco", "crate", new RectBox(23.3, 16.2, 24.4, 17.3), true, true, true)
         };
 
         var hidingSpots = new List<HidingSpotDef>

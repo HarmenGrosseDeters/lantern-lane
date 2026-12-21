@@ -73,37 +73,49 @@ window.LanternRenderer = (() => {
         library: "img/floor_library.jpg",
         conservatory: "img/floor_conservatory.jpg",
         rug: "img/rug_hallway.jpg",
-        rugEmerald: "img/rug_emerald.jpg",
-        sofa: "img/furn_sofa.png",
-        desk: "img/furn_desk.png",
-        table: "img/furn_table.png",
-        bookshelf: "img/furn_bookshelf.png",
-        kitchenIsland: "img/furn_kitchen_island.png",
-        stove: "img/furn_kitchen_stove.png",
-        boiler: "img/furn_boiler.png",
-        bed: "img/furn_bed.png",
-        crate: "img/furn_crate.png",
-        armchair: "img/furn_armchair.png",
-        wardrobe: "img/furn_wardrobe.png",
-        trunk: "img/furn_trunk.png",
-        fern: "img/furn_fern.png",
-        barrels: "img/furn_barrels.png",
-        bench: "img/furn_bench.png",
-        workbench: "img/furn_workbench.png",
-        globe: "img/furn_globe.png"
+        rugEmerald: "img/rug_emerald.jpg?v=9",
+        sofa: "img/furn_sofa.png?v=9",
+        desk: "img/furn_desk.png?v=9",
+        table: "img/furn_table.png?v=9",
+        bookshelf: "img/furn_bookshelf.png?v=9",
+        kitchenIsland: "img/furn_kitchen_island.png?v=9",
+        stove: "img/furn_kitchen_stove.png?v=9",
+        boiler: "img/furn_boiler.png?v=9",
+        bed: "img/furn_bed.png?v=9",
+        crate: "img/furn_crate.png?v=9",
+        armchair: "img/furn_armchair.png?v=9",
+        wardrobe: "img/furn_wardrobe.png?v=9",
+        trunk: "img/furn_trunk.png?v=9",
+        fern: "img/furn_fern.png?v=9",
+        barrels: "img/furn_barrels.png?v=9",
+        bench: "img/furn_bench.png?v=9",
+        workbench: "img/furn_workbench.png?v=9",
+        globe: "img/furn_globe.png?v=9"
     };
     let artStarted = false;
+
+    function isArtReady(key) {
+        if (artLoaded[key]) return true;
+        const img = artImages[key];
+        if (img && img.complete && img.naturalWidth > 0) {
+            artLoaded[key] = true;
+            return true;
+        }
+        return false;
+    }
 
     function startArtLoad() {
         if (artStarted) return;
         artStarted = true;
         for (const [key, src] of Object.entries(artSources)) {
             const img = new Image();
-            img.decoding = "async";
             img.onload = () => {
                 artLoaded[key] = true;
                 // Invalidate procedural fallback patterns so painted textures take over on next frame.
                 for (const k of Object.keys(floorPatterns)) delete floorPatterns[k];
+            };
+            img.onerror = () => {
+                console.warn("Failed to load artwork:", src);
             };
             img.src = src;
             artImages[key] = img;
@@ -252,7 +264,7 @@ window.LanternRenderer = (() => {
     }
 
     function drawSprite(ctx, key, x, y, w, h, rotRad = 0, padPx = 0) {
-        if (!artLoaded[key]) return false;
+        if (!isArtReady(key)) return false;
         const img = artImages[key];
         ctx.save();
         ctx.translate(x + w * 0.5, y + h * 0.5);
@@ -282,14 +294,16 @@ window.LanternRenderer = (() => {
         const isVertical = h > w * 1.45;
         const fl = 0.86 + 0.14 * Math.sin(time * 8.4 + cx * 0.1);
 
-        // Map furniture IDs/kinds to Nano Banana painted sprites
+        // Native sprite orientation: back/top at -Y (North), usable front/seat faces +Y (South).
+        // World Y points North: south wall items need rot=Math.PI, west wall rot=-PI/2, east wall rot=+PI/2.
         if (f.kind === "sofa") {
-            if (drawSprite(ctx, "sofa", x, y, w, h, 0, 2)) return;
+            const rot = f.id === "parlor_sofa" ? Math.PI : 0;
+            if (drawSprite(ctx, "sofa", x, y, w, h, rot, 2)) return;
         } else if (f.kind === "armchair") {
-            const rot = f.id === "lib_armchair_w" ? Math.PI * 0.5
-                : f.id === "lib_armchair_e" ? -Math.PI * 0.5
-                : f.id === "parlor_armchair" ? -Math.PI * 0.5
-                : f.id === "study_armchair" ? Math.PI * 0.35 : 0;
+            const rot = f.id === "lib_armchair_w" ? -Math.PI * 0.5
+                : f.id === "lib_armchair_e" ? Math.PI * 0.5
+                : f.id === "parlor_armchair" ? Math.PI * 0.5
+                : f.id === "study_armchair" ? -Math.PI * 0.25 : 0;
             if (drawSprite(ctx, "armchair", x, y, w, h, rot, 2)) return;
         } else if (f.kind === "table") {
             if (drawSprite(ctx, "table", x, y, w, h, 0, 2)) {
@@ -304,32 +318,43 @@ window.LanternRenderer = (() => {
         } else if (f.kind === "counter") {
             if (drawSprite(ctx, "kitchenIsland", x, y, w, h, 0, 2)) return;
         } else if (f.kind === "stove") {
-            if (drawSprite(ctx, "stove", x, y, w, h, 0, 2)) return;
+            // West wall stove: rotate -90 deg so knobs face East into the kitchen.
+            if (drawSprite(ctx, "stove", x, y, w, h, -Math.PI * 0.5, 2)) return;
         } else if (f.kind === "boiler") {
             if (drawSprite(ctx, "boiler", x, y, w, h, 0, 3)) {
                 drawWarmGlow(ctx, x + w * 0.56, cy, Math.min(w, h) * 0.55, "rgba(251,146,60,A)", 0.42 * fl);
                 return;
             }
         } else if (f.kind === "bench") {
-            if (drawSprite(ctx, "bench", x, y, w, h, 0, 2)) return;
+            const southWallBench = f.id === "hall_bench_w" || f.id === "hall_bench" ||
+                f.id === "cons_bench_w" || f.id === "cons_bench_e";
+            if (drawSprite(ctx, "bench", x, y, w, h, southWallBench ? Math.PI : 0, 2)) return;
         } else if (f.kind === "barrels") {
-            if (drawSprite(ctx, "barrels", x, y, w, h, 0, 2)) return;
+            const rot = f.id === "base_barrels" ? Math.PI : 0;
+            if (drawSprite(ctx, "barrels", x, y, w, h, rot, 2)) return;
         } else if (f.kind === "workbench") {
-            if (drawSprite(ctx, "workbench", x, y, w, h, 0, 2)) {
-                drawWarmGlow(ctx, x + w * 0.68, y + h * 0.34, Math.min(w, h) * 0.56, "rgba(255,204,102,A)", 0.34 * fl);
+            const rot = f.id === "base_workbench" ? Math.PI : 0;
+            const lampX = rot ? x + w * 0.32 : x + w * 0.68;
+            const lampY = rot ? y + h * 0.66 : y + h * 0.34;
+            if (drawSprite(ctx, "workbench", x, y, w, h, rot, 2)) {
+                drawWarmGlow(ctx, lampX, lampY, Math.min(w, h) * 0.56, "rgba(255,204,102,A)", 0.34 * fl);
                 return;
             }
         } else if (f.kind === "globe") {
             if (drawSprite(ctx, "globe", x, y, w, h, 0, 2)) return;
         } else if (f.kind === "trunk" || f.id === "attic_trunk" || f.id === "parlor_cabinet" || f.id === "kitchen_pantry") {
             const key = f.id === "kitchen_pantry" ? "wardrobe" : "trunk";
-            if (drawSprite(ctx, key, x, y, w, h, isVertical ? 0 : 0, 2)) return;
+            const rot = f.id === "parlor_trunk" ? Math.PI : 0;
+            if (drawSprite(ctx, key, x, y, w, h, rot, 2)) return;
         } else if (f.kind === "crate" || f.id === "attic_post" || f.id === "base_pipe_col") {
             if (drawSprite(ctx, "crate", x, y, w, h, 0, 1)) return;
         } else if (f.kind === "planter" || (f.kind === "pillar" && f.id.startsWith("cons_"))) {
-            if (drawSprite(ctx, "fern", x, y, w, h, (cx + cy) * 0.01, 4)) return;
+            // Keep Conservatory stone planters cleanly square and aligned symmetrically.
+            const rot = f.id.startsWith("cons_") ? 0 : (f.id.endsWith("_e") ? Math.PI * 0.5 : 0);
+            if (drawSprite(ctx, "fern", x, y, w, h, rot, 4)) return;
         } else if (f.id === "study_bookshelf" || f.id === "study_bookshelf_s" || f.id.startsWith("lib_shelf")) {
-            if (drawSprite(ctx, "bookshelf", x, y, w, h, isVertical ? Math.PI * 0.5 : 0, 1)) return;
+            const rot = isVertical ? Math.PI * 0.5 : (f.id === "study_bookshelf_s" ? Math.PI : 0);
+            if (drawSprite(ctx, "bookshelf", x, y, w, h, rot, 1)) return;
         }
 
         // Procedural fallbacks while sprites load
@@ -579,11 +604,11 @@ window.LanternRenderer = (() => {
         }
 
         // 3a. Decorative emerald Persian accent rugs in Parlor, Study & Library (non-blocking)
-        if (artLoaded.rugEmerald) {
+        if (isArtReady("rugEmerald")) {
             const roomRugs = [
-                { room: "parlor",  rect: { minX: 3.4,  minY: 1.0,  maxX: 8.8,  maxY: 4.4 } },
+                { room: "parlor",  rect: { minX: 3.3,  minY: 0.72, maxX: 8.75, maxY: 4.25 } },
                 { room: "study",   rect: { minX: 25.8, minY: 7.5,  maxX: 31.2, maxY: 10.9 } },
-                { room: "library", rect: { minX: 14.2, minY: 12.9, maxX: 19.8, maxY: 15.65 } }
+                { room: "library", rect: { minX: 13.8, minY: 12.9, maxX: 20.2, maxY: 15.65 } }
             ];
             for (const rr of roomRugs) {
                 if (!staticData.rooms.some(r => r.id === rr.room)) continue;
@@ -597,6 +622,56 @@ window.LanternRenderer = (() => {
                 ctx.fillStyle = "rgba(12, 16, 20, 0.14)";
                 ctx.fillRect(ex, ey, ew, eh);
             }
+        }
+
+        // 3b. Victorian Glasshouse Conservatory architectural details (central skylight & stone garden cross-walkway)
+        const consRoom = staticData.rooms.find(r => r.id === "conservatory");
+        if (consRoom) {
+            const [cx0, cy0, cw0, ch0] = rectPx(consRoom.bounds);
+            const midX = cx0 + cw0 * 0.5, midY = cy0 + ch0 * 0.5;
+            ctx.save();
+            // Soft moonlit overhead glass wash
+            const sg = ctx.createRadialGradient(midX, midY, cw0 * 0.05, midX, midY, cw0 * 0.62);
+            sg.addColorStop(0, "rgba(186, 238, 224, 0.16)");
+            sg.addColorStop(0.65, "rgba(110, 210, 190, 0.08)");
+            sg.addColorStop(1, "rgba(10, 28, 24, 0)");
+            ctx.fillStyle = sg;
+            ctx.fillRect(cx0, cy0, cw0, ch0);
+
+            // Symmetrical limestone cross-walkway linking the 4 garden doors
+            ctx.fillStyle = "rgba(218, 226, 214, 0.18)";
+            ctx.strokeStyle = "rgba(130, 170, 152, 0.30)";
+            ctx.lineWidth = 1.2;
+            const pathW = 1.9 * scale;
+            ctx.fillRect(midX - pathW * 0.5, cy0 + 2, pathW, ch0 - 4);
+            ctx.fillRect(cx0 + 2, midY - pathW * 0.5, cw0 - 4, pathW);
+            // Central octagonal compass stone medallion
+            ctx.beginPath();
+            ctx.arc(midX, midY, 1.18 * scale, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(220, 234, 222, 0.22)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(180, 224, 200, 0.42)";
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(midX, midY, 0.72 * scale, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(252, 216, 125, 0.34)";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+
+            // Delicate glasshouse perimeter trim & faint diagonal skylight mullions
+            ctx.strokeStyle = "rgba(148, 216, 204, 0.26)";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx0 + 3, cy0 + 3, cw0 - 6, ch0 - 6);
+            ctx.strokeStyle = "rgba(186, 238, 230, 0.08)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(cx0, cy0); ctx.lineTo(cx0 + cw0, cy0 + ch0);
+            ctx.moveTo(cx0 + cw0, cy0); ctx.lineTo(cx0, cy0 + ch0);
+            ctx.moveTo(midX, cy0); ctx.lineTo(midX, cy0 + ch0);
+            ctx.moveTo(cx0, midY); ctx.lineTo(cx0 + cw0, midY);
+            ctx.stroke();
+            ctx.restore();
         }
 
         // 3. Ornate Safe Hallway rug (painted Nano Banana art with procedural fallback) + Charging Station
@@ -793,6 +868,13 @@ window.LanternRenderer = (() => {
         };
         const sz = staticData.safeZone;
         cutRadial((sz.minX + sz.maxX) * 0.5, (sz.minY + sz.maxY) * 0.5, 6.2, 0.92);
+        const consLightRoom = staticData.rooms.find(r => r.id === "conservatory");
+        if (consLightRoom) {
+            cutRadial(
+                (consLightRoom.bounds.minX + consLightRoom.bounds.maxX) * 0.5,
+                (consLightRoom.bounds.minY + consLightRoom.bounds.maxY) * 0.5,
+                5.4, 0.36);
+        }
         // Subtle ambient light pools from painted candelabras, desk lamp, boiler & workbench oil lamp
         for (const f of staticData.furniture) {
             if (f.kind === "table" || f.kind === "desk" || f.kind === "boiler" || f.kind === "workbench") {

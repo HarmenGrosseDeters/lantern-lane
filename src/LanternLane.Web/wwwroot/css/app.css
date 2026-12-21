@@ -1,4 +1,5 @@
 :root {
+    color-scheme: dark;
     --bg-deep: #0b0d17;
     --bg-bar: #121526;
     --border: #2b3252;
@@ -11,6 +12,7 @@
 }
 
 * { box-sizing: border-box; }
+button { -webkit-appearance: none; appearance: none; font-family: inherit; }
 
 html, body {
     margin: 0;
