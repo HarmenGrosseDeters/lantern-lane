@@ -106,7 +106,20 @@ try {
     }));
     console.log(`frame timing: median=${timing.median.toFixed(1)}ms p95=${timing.p95.toFixed(1)}ms (${timing.samples} samples)`);
 
-    // 3. Click through every showcase scene pill in default German UI and capture screenshots.
+    // Pause rAF loop strictly during screenshot readback so SwiftShader captures a settled frame reliably.
+    const takeShot = async (filename) => {
+        await page.evaluate(() => window.LanternLaneApp.setPaused?.(true));
+        await page.waitForTimeout(80);
+        try {
+            await page.screenshot({ path: join(shotDir, filename), animations: 'disabled', timeout: 30000 });
+        } finally {
+            await page.evaluate(() => window.LanternLaneApp.setPaused?.(false));
+        }
+    };
+
+    // 3. Expand collapsed Szenen demo bar, then click through every showcase preset in German UI.
+    await page.locator('.ll-bar-toggle').click();
+    await page.waitForTimeout(150);
     const scenes = ['UV & Spiegel', 'EMF & Kälte', 'Kisten & Geheim', 'Spieluhr', 'Gefangen!'];
     for (const label of scenes) {
         await page.getByRole('button', { name: label }).click();
@@ -114,7 +127,7 @@ try {
         const toast = (await page.textContent('#hud-toast'))?.trim() || '';
         console.log(`scene [${label}]: toast="${toast}"`);
         const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-        await page.screenshot({ path: join(shotDir, `scene_${slug}.png`) });
+        await takeShot(`scene_${slug}.png`);
     }
 
     // 3b. Verify HTML Victory Modal is open on Gefangen! and "Neue Jagd!" restarts cleanly.
@@ -172,7 +185,7 @@ try {
         problems.push(`expected 18 clue pills (6 ghosts x 3) in Notebook, got ${cluePillCount}`);
     if (equipBtnCount !== 6)
         problems.push(`expected 6 equip trap buttons in Notebook, got ${equipBtnCount}`);
-    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png'), animations: 'disabled' });
+    await takeShot('notebook_emf_cold_de.png');
     await page.keyboard.press('KeyN');
 
     // 6. Verify Touch joystick ACTUALLY MOVES Player 0, action buttons clear .pressed, modal hides touch layer, and DE -> EN works.
@@ -230,7 +243,7 @@ try {
         problems.push('Tinkerer flashlight button [data-ll-act="p1l"] missing in 2S · iPad mode');
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: join(shotDir, 'ipad_landscape_coop_de.png') });
+    await takeShot('ipad_landscape_coop_de.png');
     await page.getByRole('button', { name: 'Touch', exact: true }).click();
     await page.waitForTimeout(200);
 
