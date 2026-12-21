@@ -30,6 +30,8 @@ window.LanternLaneApp = (() => {
     let lastPathQueryAt = 0;
     let lastPadLabel = "";
     let lastNbKey = "";
+    let lastNbEl = null;
+    let nbObserver = null;
     let lastScareResets = 0;
     let paused = false;
     let currentLang = "de";
@@ -361,6 +363,73 @@ window.LanternLaneApp = (() => {
             : `${discCount}/3 clues · ${cands.length} ghosts left — check Notebook!`;
     }
 
+    function syncNotebookDom(frame) {
+        if (!frame?.notebook) return;
+        const nbEl = document.querySelector(".ll-notebook-card");
+        if (!nbEl) {
+            lastNbEl = null;
+            lastNbKey = "";
+            return;
+        }
+        if (nbEl !== lastNbEl) {
+            lastNbEl = nbEl;
+            lastNbKey = ""; // always re-sync when Blazor mounts a fresh Notebook card
+        }
+        const pz = frame.puzzles || {};
+        const nbKey = [
+            frame.lang,
+            frame.notebook.selectedTrap,
+            frame.trap.state,
+            frame.notebook.discovered.join(","),
+            frame.notebook.checked.join(","),
+            (frame.notebook.ruledOut || []).join(","),
+            frame.notebook.candidates.join(","),
+            pz.uvLockRevealed ? 1 : 0,
+            pz.secretPassageOpen ? 1 : 0,
+            pz.fuseRepaired ? 1 : 0,
+            pz.paintingStraightened ? 1 : 0
+        ].join("|");
+        if (nbKey === lastNbKey) return;
+        lastNbKey = nbKey;
+        const disc = new Set(frame.notebook.discovered);
+        const chkd = new Set(frame.notebook.checked);
+        const ruled = new Set(frame.notebook.ruledOut || []);
+        const cands = new Set(frame.notebook.candidates);
+        document.querySelectorAll("[data-clue]").forEach(el => {
+            const id = el.getAttribute("data-clue");
+            el.classList.toggle("discovered", disc.has(id));
+            el.classList.toggle("checked", chkd.has(id));
+            el.classList.toggle("ruled-out", ruled.has(id));
+        });
+        document.querySelectorAll("[data-ghost]").forEach(el => {
+            const id = el.getAttribute("data-ghost");
+            el.classList.toggle("eliminated", !cands.has(id));
+            el.classList.toggle("unique-match", cands.size === 1 && cands.has(id));
+        });
+        document.querySelectorAll("[data-trap]").forEach(el => {
+            el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
+        });
+        document.querySelectorAll("[data-card-clue]").forEach(el => {
+            const id = el.getAttribute("data-card-clue");
+            el.classList.toggle("discovered", disc.has(id));
+            el.classList.toggle("checked", chkd.has(id));
+            el.classList.toggle("ruled-out", ruled.has(id));
+        });
+        document.querySelectorAll("[data-equip-trap]").forEach(el => {
+            el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
+        });
+        document.getElementById("pz-uv")?.classList.toggle("done", !!pz.uvLockRevealed);
+        document.getElementById("pz-secret")?.classList.toggle("done", !!pz.secretPassageOpen);
+        document.getElementById("pz-fuse")?.classList.toggle("done", !!pz.fuseRepaired);
+        document.getElementById("pz-paint")?.classList.toggle("done", !!pz.paintingStraightened);
+        const trapNote = document.getElementById("nb-trap-note");
+        if (trapNote) {
+            trapNote.textContent = frame.trap.state === "Armed"
+                ? (frame.lang === "de" ? " · Erst aufheben zum Wechseln" : " · Pick up trap first to swap")
+                : "";
+        }
+    }
+
     function updateHud(frame) {
         const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
         const p0 = frame.players[0], p1 = frame.players[1];
@@ -435,66 +504,7 @@ window.LanternLaneApp = (() => {
         const navBtn = document.getElementById("btn-nav");
         if (navBtn) navBtn.classList.toggle("active", !!frame.showNavDebug);
 
-        // Sync Notebook DOM only when the modal is open AND its state changed (avoids 38 DOM writes/frame).
-        const nbOpen = !!document.querySelector(".ll-notebook-card");
-        if (!nbOpen) {
-            lastNbKey = "";
-        } else {
-            const pz = frame.puzzles || {};
-            const nbKey = [
-                frame.lang,
-                frame.notebook.selectedTrap,
-                frame.trap.state,
-                frame.notebook.discovered.join(","),
-                frame.notebook.checked.join(","),
-                (frame.notebook.ruledOut || []).join(","),
-                frame.notebook.candidates.join(","),
-                pz.uvLockRevealed ? 1 : 0,
-                pz.secretPassageOpen ? 1 : 0,
-                pz.fuseRepaired ? 1 : 0,
-                pz.paintingStraightened ? 1 : 0
-            ].join("|");
-            if (nbKey !== lastNbKey) {
-                lastNbKey = nbKey;
-                const disc = new Set(frame.notebook.discovered);
-                const chkd = new Set(frame.notebook.checked);
-                const ruled = new Set(frame.notebook.ruledOut || []);
-                const cands = new Set(frame.notebook.candidates);
-                document.querySelectorAll("[data-clue]").forEach(el => {
-                    const id = el.getAttribute("data-clue");
-                    el.classList.toggle("discovered", disc.has(id));
-                    el.classList.toggle("checked", chkd.has(id));
-                    el.classList.toggle("ruled-out", ruled.has(id));
-                });
-                document.querySelectorAll("[data-ghost]").forEach(el => {
-                    const id = el.getAttribute("data-ghost");
-                    el.classList.toggle("eliminated", !cands.has(id));
-                    el.classList.toggle("unique-match", cands.size === 1 && cands.has(id));
-                });
-                document.querySelectorAll("[data-trap]").forEach(el => {
-                    el.classList.toggle("selected-trap", el.getAttribute("data-trap") === frame.notebook.selectedTrap);
-                });
-                document.querySelectorAll("[data-card-clue]").forEach(el => {
-                    const id = el.getAttribute("data-card-clue");
-                    el.classList.toggle("discovered", disc.has(id));
-                    el.classList.toggle("checked", chkd.has(id));
-                    el.classList.toggle("ruled-out", ruled.has(id));
-                });
-                document.querySelectorAll("[data-equip-trap]").forEach(el => {
-                    el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
-                });
-                document.getElementById("pz-uv")?.classList.toggle("done", !!pz.uvLockRevealed);
-                document.getElementById("pz-secret")?.classList.toggle("done", !!pz.secretPassageOpen);
-                document.getElementById("pz-fuse")?.classList.toggle("done", !!pz.fuseRepaired);
-                document.getElementById("pz-paint")?.classList.toggle("done", !!pz.paintingStraightened);
-                const trapNote = document.getElementById("nb-trap-note");
-                if (trapNote) {
-                    trapNote.textContent = frame.trap.state === "Armed"
-                        ? (frame.lang === "de" ? " · Erst aufheben zum Wechseln" : " · Pick up trap first to swap")
-                        : "";
-                }
-            }
-        }
+        syncNotebookDom(frame);
 
         // Sync HTML Victory Modal & hide touch layer while caught
         const isCaught = frame.runStatus === "Caught";
@@ -585,11 +595,22 @@ window.LanternLaneApp = (() => {
             canvas.addEventListener("dblclick", onDblClick);
             canvas.addEventListener("contextmenu", onContextMenu);
             window.LanternTouch?.install();
+            const stageEl = document.getElementById("game-stage");
+            if (stageEl && typeof MutationObserver !== "undefined") {
+                nbObserver?.disconnect();
+                nbObserver = new MutationObserver(() => {
+                    if (lastFrame && document.querySelector(".ll-notebook-card") !== lastNbEl)
+                        syncNotebookDom(lastFrame);
+                });
+                nbObserver.observe(stageEl, { childList: true });
+            }
             rafId = requestAnimationFrame(loop);
         },
         stop: () => {
             running = false;
             if (rafId) cancelAnimationFrame(rafId);
+            nbObserver?.disconnect();
+            nbObserver = null;
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);
             window.removeEventListener("mouseup", onMouseUp);

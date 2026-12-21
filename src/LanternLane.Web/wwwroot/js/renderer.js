@@ -1225,9 +1225,20 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = `rgba(${col},${(1 - pulse) * (1 - t) * 0.92})`;
             ctx.lineWidth = 2.8;
             ctx.beginPath(); ctx.arc(pgx, pgy, (0.35 + pulse * 1.6) * scale, 0, Math.PI * 2); ctx.stroke();
-            ctx.fillStyle = `rgba(${col},${(1 - t) * 0.95})`;
-            ctx.font = "bold 10.5px system-ui, sans-serif"; ctx.textAlign = "center";
-            ctx.fillText(frame.lang === "de" ? "HIER!" : "HERE!", pgx, pgy - 16 - Math.sin(pg.age * 6) * 3);
+            const txt = frame.lang === "de" ? "HIER!" : "HERE!";
+            const hasNearbyPrompt = (frame.players || []).some(p => p.prompt && Math.hypot(p.x - pg.x, p.y - pg.y) < 0.9);
+            const ly = pgy - Math.max(30, 0.72 * scale) - (hasNearbyPrompt ? 22 : 0) - Math.sin(pg.age * 6) * 3;
+            ctx.font = "bold 10px system-ui, sans-serif";
+            const tw = ctx.measureText(txt).width;
+            ctx.globalAlpha = 1 - t;
+            ctx.fillStyle = "rgba(12,16,30,0.88)";
+            ctx.strokeStyle = `rgba(${col},0.92)`;
+            ctx.lineWidth = 1.4;
+            roundRectPath(ctx, pgx - tw * 0.5 - 6, ly - 10, tw + 12, 15, 5);
+            ctx.fill(); ctx.stroke();
+            ctx.fillStyle = `rgb(${col})`;
+            ctx.textAlign = "center";
+            ctx.fillText(txt, pgx, ly + 1);
             ctx.textAlign = "left";
             ctx.restore();
         }
