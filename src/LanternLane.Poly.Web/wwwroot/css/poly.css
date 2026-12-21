@@ -1,0 +1,43 @@
+:root {
+    --bg: #080c1a;
+    --panel: #12182d;
+    --line: #2e3961;
+    --cream: #fff4d8;
+    --gold: #fbbf24;
+    --teal: #5eead4;
+    --rose: #fb7185;
+}
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--cream); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+.pv-loading { display: grid; place-items: center; height: 100%; color: var(--gold); font-weight: 700; }
+.pv-shell { display: grid; grid-template-rows: auto 1fr; height: 100dvh; }
+.pv-hud {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.pv-brand { display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.pv-dot { width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(#fff8dc, #2dd4bf); box-shadow: 0 0 10px #2dd4bf; }
+.pv-tag { font-size: 10.5px; color: #99f6e4; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.45); padding: 1px 6px; border-radius: 999px; }
+.pv-stats { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.pv-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #1c2440; border: 1px solid #35416e; white-space: nowrap; }
+.pv-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.pv-btn { padding: 4px 8px; border-radius: 7px; border: 1px solid #3f4d82; background: #1e2849; color: var(--cream); font-size: 11px; font-weight: 700; cursor: pointer; }
+.pv-btn:hover { background: #293661; }
+.pv-btn-gold { background: linear-gradient(180deg, #f59e0b, #b45309); border-color: #fde68a; color: #161006; }
+.pv-stage { position: relative; min-height: 0; background: radial-gradient(circle at 72% 24%, #1e2952 0%, #090e20 58%, #050812 100%); }
+#pv-gl, #pv-ov { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#pv-ov { pointer-events: none; }
+.pv-oracle {
+    position: absolute; top: 10px; left: 10px; padding: 7px 10px; border-radius: 10px;
+    background: rgba(8, 12, 26, 0.84); border: 1px solid rgba(94,234,212,0.38);
+    font-size: 10.5px; line-height: 1.5; color: #cbd5e1; pointer-events: none;
+}
+.pv-oracle strong { color: #6ee7b7; }
+.pv-oracle strong.bad { color: var(--rose); }
+.pv-oracle code { color: #fde68a; font-size: 10px; }
+.pv-touch {
+    position: absolute; inset-inline: 12px; bottom: 12px; display: none; justify-content: space-between; pointer-events: none;
+}
+@media (pointer: coarse), (max-width: 900px) { .pv-touch { display: flex; } }
+.pv-tg { display: flex; gap: 7px; pointer-events: auto; }
+.pv-tb { min-width: 48px; height: 48px; border-radius: 12px; border: 2px solid #5eead4; background: rgba(18,24,45,0.78); color: var(--cream); font-weight: 800; touch-action: none; }
