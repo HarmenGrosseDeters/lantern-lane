@@ -1,0 +1,83 @@
+@page "/"
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="pf-shell">
+    <header class="pf-hud">
+        <div class="pf-brand">
+            <span class="pf-dot" aria-hidden="true"></span>
+            <strong>Lantern Lane</strong>
+            <span class="pf-sub">Platformer Slice · Grey-box</span>
+        </div>
+
+        <div class="pf-stats">
+            <span class="pf-chip" id="hud-hearts">♥♥♥</span>
+            <span class="pf-chip pf-boss" id="hud-boss">Dustwick P1 · 12/12</span>
+            <span class="pf-chip" id="hud-event">Ready</span>
+        </div>
+
+        <div class="pf-actions">
+            <button type="button" class="pf-btn" @onclick="OnDemoSlice">Carve + Shatter</button>
+            <button type="button" class="pf-btn" @onclick="OnToggleDebug">Checks</button>
+            <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">Restart</button>
+        </div>
+    </header>
+
+    <main class="pf-stage">
+        <canvas id="pf-canvas"></canvas>
+
+        <div class="pf-checks" id="pf-checks">
+            <div>Carve ΔA: <strong id="chk-carve">0 (ok)</strong></div>
+            <div>Shatter ΔA: <strong id="chk-shatter">intact</strong></div>
+            <div>Broadphase == BF: <strong id="chk-bp">ok</strong></div>
+            <div>Hash: <code id="chk-hash">0x0</code></div>
+        </div>
+
+        <div class="pf-victory" id="pf-victory" role="dialog" aria-modal="true">
+            <div class="pf-victory-card">
+                <div class="pf-kicker">BOSS DEFEATED</div>
+                <h2>Dustwick Caught!</h2>
+                <p id="pf-victory-stats"></p>
+                <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">Play Again</button>
+            </div>
+        </div>
+
+        <div class="pf-touch" aria-label="Touch controls">
+            <div class="pf-touch-group">
+                <button type="button" class="pf-tbtn" data-pf-hold="left">◀</button>
+                <button type="button" class="pf-tbtn" data-pf-hold="right">▶</button>
+            </div>
+            <div class="pf-touch-group">
+                <button type="button" class="pf-tbtn pf-tbtn-amber" data-pf-act="pulse">Pulse</button>
+                <button type="button" class="pf-tbtn pf-tbtn-teal" data-pf-act="dash">Dash</button>
+                <button type="button" class="pf-tbtn pf-tbtn-cream" data-pf-hold="jump">Jump</button>
+            </div>
+        </div>
+    </main>
+
+    <footer class="pf-footer">
+        <span><code>A/D</code> or <code>←/→</code> Move · <code>W/↑/Space</code> Jump (variable + coyote) · <code>Shift/K</code> Dash (carves!) · <code>E/J/Click</code> Lantern Pulse · <code>Tab</code> Checks · <code>R</code> Restart</span>
+    </footer>
+</div>
+
+@code {
+    private readonly PlatformerBridge bridge = new();
+    private DotNetObjectReference<PlatformerBridge>? bridgeRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        bridgeRef = DotNetObjectReference.Create(bridge);
+        await JS.InvokeVoidAsync("LanternPlatformer.start", bridgeRef);
+    }
+
+    private Task OnRestart() => JS.InvokeVoidAsync("LanternPlatformer.restart").AsTask();
+    private Task OnToggleDebug() => JS.InvokeVoidAsync("LanternPlatformer.toggleDebug").AsTask();
+    private Task OnDemoSlice() => JS.InvokeVoidAsync("LanternPlatformer.demoCarveAndShatter").AsTask();
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("LanternPlatformer.stop"); } catch { }
+        bridgeRef?.Dispose();
+    }
+}
