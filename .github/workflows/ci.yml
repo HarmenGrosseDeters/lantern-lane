@@ -38,6 +38,12 @@ jobs:
       - name: Publish Platformer Browser Build (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Platformer.Web/LanternLane.Platformer.Web.csproj -c Release -o out/platformer
 
+      - name: Run Variant 2 Poly Core Tests (Release)
+        run: dotnet test tests/LanternLane.Poly.Core.Tests/LanternLane.Poly.Core.Tests.csproj -c Release --verbosity normal --logger "trx;LogFileName=poly-test-results.trx"
+
+      - name: Publish Variant 2 Poly WebGL2 Build (Blazor WebAssembly)
+        run: dotnet publish src/LanternLane.Poly.Web/LanternLane.Poly.Web.csproj -c Release -o out/poly
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

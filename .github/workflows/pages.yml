@@ -8,6 +8,8 @@ on:
       - 'src/LanternLane.Web/**'
       - 'src/LanternLane.Platformer.Core/**'
       - 'src/LanternLane.Platformer.Web/**'
+      - 'src/LanternLane.Poly.Core/**'
+      - 'src/LanternLane.Poly.Web/**'
       - 'external/geometry3Sharp'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -38,19 +40,23 @@ jobs:
         with:
           node-version: '26.x'
 
-      - name: Publish Blazor WebAssembly client
+      - name: Publish Villa Mystery client (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out
 
-      - name: Publish Platformer WebAssembly client
+      - name: Publish Platformer V1 client (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Platformer.Web/LanternLane.Platformer.Web.csproj -c Release -o out-platformer
 
-      - name: Browser smoke check (Playwright Chromium, 0 console errors, frame timing)
+      - name: Publish Platformer V2 WebGL2 client (Blazor WebAssembly)
+        run: dotnet publish src/LanternLane.Poly.Web/LanternLane.Poly.Web.csproj -c Release -o out-poly
+
+      - name: Browser smoke check (Playwright Chromium, all 3 apps)
         run: |
           node -v
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps chromium)
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/wwwroot "$RUNNER_TEMP/shots"
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Platformer.Web/e2e/smoke.mjs out-platformer/wwwroot "$RUNNER_TEMP/shots-platformer"
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Poly.Web/e2e/poly_smoke.mjs out-poly/wwwroot "$RUNNER_TEMP/shots-poly"
 
       - name: Upload smoke screenshots
         if: always()
@@ -60,21 +66,30 @@ jobs:
           path: |
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/shots-platformer
+            ${{ runner.temp }}/shots-poly
           if-no-files-found: ignore
 
-      - name: Prepare GitHub Pages site (base path, 404 fallback, no Jekyll)
+      - name: Prepare GitHub Pages site (/, /platformer/, /poly/, 404 fallback, no Jekyll)
         run: |
           base="/${{ github.event.repository.name }}/"
           sed -i "s|<base href=\"./\" />|<base href=\"$base\" />|" out/wwwroot/index.html
           grep -q "<base href=\"$base\" />" out/wwwroot/index.html
           cp out/wwwroot/index.html out/wwwroot/404.html
+
           mkdir -p out/wwwroot/platformer
           cp -r out-platformer/wwwroot/* out/wwwroot/platformer/
           sed -i "s|<base href=\"./\" />|<base href=\"${base}platformer/\" />|" out/wwwroot/platformer/index.html
           grep -q "<base href=\"${base}platformer/\" />" out/wwwroot/platformer/index.html
           cp out/wwwroot/platformer/index.html out/wwwroot/platformer/404.html
+
+          mkdir -p out/wwwroot/poly
+          cp -r out-poly/wwwroot/* out/wwwroot/poly/
+          sed -i "s|<base href=\"./\" />|<base href=\"${base}poly/\" />|" out/wwwroot/poly/index.html
+          grep -q "<base href=\"${base}poly/\" />" out/wwwroot/poly/index.html
+          cp out/wwwroot/poly/index.html out/wwwroot/poly/404.html
+
           touch out/wwwroot/.nojekyll
-          du -sh out/wwwroot out/wwwroot/platformer
+          du -sh out/wwwroot out/wwwroot/platformer out/wwwroot/poly
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
