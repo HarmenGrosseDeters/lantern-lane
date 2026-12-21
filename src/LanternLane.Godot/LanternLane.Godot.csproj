@@ -9,5 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" />
+    <ProjectReference Include="..\LanternLane.Platformer.Core\LanternLane.Platformer.Core.csproj" />
+    <ProjectReference Include="..\LanternLane.Poly.Core\LanternLane.Poly.Core.csproj" />
   </ItemGroup>
 </Project>
