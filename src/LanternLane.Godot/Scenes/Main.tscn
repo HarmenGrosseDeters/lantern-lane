@@ -1,10 +1,6 @@
-[gd_scene load_steps=3 format=3 uid="uid://lantern_lane_main"]
+[gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://Scripts/GameRoot.cs" id="1_root"]
-[ext_resource type="Script" path="res://Scripts/WorldRenderer.cs" id="2_render"]
+[ext_resource type="Script" path="res://Scripts/Launcher.cs" id="1_launcher"]
 
-[node name="Main" type="Node2D"]
-script = ExtResource("1_root")
-
-[node name="WorldRenderer" type="Node2D" parent="."]
-script = ExtResource("2_render")
+[node name="Launcher" type="Node2D"]
+script = ExtResource("1_launcher")
