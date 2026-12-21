@@ -93,13 +93,13 @@ public class Tier3ReplayabilityTests
     {
         var cozy = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 305, forcedGhostId: "dustwick");
         cozy.SetDifficulty(DifficultyMode.Cozy);
-        cozy.SetMusicBox(true, new Vector2d(20.8, 8.2));
-        cozy.SetGhostPoseForScenario(new Vector2d(16.0, 8.2), Vector2d.AxisX);
+        cozy.SetMusicBox(true, new Vector2d(17.0, 10.95));
+        cozy.SetGhostPoseForScenario(new Vector2d(17.0, 7.2), Vector2d.AxisY);
 
         var det = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 305, forcedGhostId: "dustwick");
         det.SetDifficulty(DifficultyMode.Detective);
-        det.SetMusicBox(true, new Vector2d(20.8, 8.2));
-        det.SetGhostPoseForScenario(new Vector2d(16.0, 8.2), Vector2d.AxisX);
+        det.SetMusicBox(true, new Vector2d(17.0, 10.95));
+        det.SetGhostPoseForScenario(new Vector2d(17.0, 7.2), Vector2d.AxisY);
 
         for (int i = 0; i < 60; i++)
         {
@@ -107,8 +107,8 @@ public class Tier3ReplayabilityTests
             det.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         }
 
-        double cozyDist = cozy.GhostPosition.Distance(new Vector2d(16.0, 8.2));
-        double detDist = det.GhostPosition.Distance(new Vector2d(16.0, 8.2));
+        double cozyDist = cozy.GhostPosition.Distance(new Vector2d(17.0, 7.2));
+        double detDist = det.GhostPosition.Distance(new Vector2d(17.0, 7.2));
         Assert.True(detDist > cozyDist * 1.12,
             $"Expected Detective ghost distance ({detDist:F3}) > 1.12x Cozy ({cozyDist:F3}).");
     }

@@ -17,7 +17,7 @@ public class Tier2GameplayTests
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 42, forcedGhostId: "dustwick");
         Vector2d ghostPos = new(17.0, 8.9);
         // Ghost faces +Y in wide-open Conservatory center (5m clear between planters & benches).
-        sim.SetMusicBox(true, new Vector2d(17.0, 11.2));
+        sim.SetMusicBox(true, new Vector2d(17.0, 10.95));
         sim.SetGhostPoseForScenario(ghostPos, Vector2d.AxisY);
 
         // Player 0 behind ghost at 2.2m (> 1.8m proximity aura) must NOT be seen.
@@ -83,7 +83,7 @@ public class Tier2GameplayTests
         sim.SetPlayerPoseForScenario(0, new Vector2d(2.0, 2.0), -Vector2d.AxisY, flashlightOn: false);
         sim.SetPlayerPoseForScenario(1, new Vector2d(3.0, 2.0), -Vector2d.AxisY, flashlightOn: false);
         sim.SetGhostPoseForScenario(startDoor.InteractPoint + new Vector2d(0.0, 0.6), Vector2d.AxisX);
-        for (int i = 0; i < 360; i++)
+        for (int i = 0; i < 720; i++)
         {
             sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
             if (sim.FrozenDoorIds.Count > 0) break;

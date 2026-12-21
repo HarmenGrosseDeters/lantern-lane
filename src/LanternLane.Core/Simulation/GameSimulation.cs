@@ -34,7 +34,7 @@ public sealed class GameSimulation
     public const double TinkererConeHalfAngle = 36.0 * Math.PI / 180.0;
     public const double ScareFillPerSecond = 0.36;
     public const double ScareDecayPerSecond = 0.14;
-    public const double NavClearance = 0.28;
+    public const double NavClearance = 0.44; // strictly > GhostRadius (0.40) so paths never snag on furniture corners
     public const double BatteryDrainPerSecond = 0.012;
     public const double ChargeRatePerSecond = 0.38;
 
@@ -79,6 +79,8 @@ public sealed class GameSimulation
     private List<Vector2d> ghostPath = new();
     private int patrolIndex;
     private double ghostRepathTimer;
+    private Vector2d ghostProgressAnchor;
+    private double ghostStuckTimer;
     private Vector2d? noiseTarget;
     private double noiseInvestigateTimer;
 
@@ -312,6 +314,8 @@ public sealed class GameSimulation
         ghostState = GhostState.Patrol;
         ghostLit = false;
         ghostRepathTimer = 0.0;
+        ghostProgressAnchor = ghostPos;
+        ghostStuckTimer = 0.0;
 
         selectedTrap = TrapKind.BellNet;
         trapState = TrapState.Carried;
@@ -456,6 +460,7 @@ public sealed class GameSimulation
         musicBoxActive = active;
         musicBoxCarried = !active;
         musicBoxPos = pos;
+        if (active) ghostRepathTimer = 0.0;
         musicBoxNoise = active
             ? NoiseField.BuildNoisePolygon(pos, NoiseField.MusicBoxRadius, wallOnlyOccluders)
             : new Polygon2d();
@@ -558,11 +563,14 @@ public sealed class GameSimulation
     public void SetGhostPoseForScenario(Vector2d pos, Vector2d forward)
     {
         ghostPos = pos;
+        ghostProgressAnchor = pos;
+        ghostStuckTimer = 0.0;
         ghostForward = GeometryHelpers.NormalizeOrFallback(forward, ghostForward);
         trailField.DepositTrail(ghostPos, 1.0);
         trailField.Update(ghostPos, 0.0, 1.0, GetSecretBeacons());
         RecomputeVisibilityAndLight();
         ComputeGhostPathToCurrentPatrol();
+        ghostRepathTimer = 0.0;
     }
 
     public void Step(double dt, PlayerInput p0Input, PlayerInput p1Input)
@@ -1086,6 +1094,8 @@ public sealed class GameSimulation
         // Acoustic check: Music Box lure takes top priority over patrol!
         if (musicBoxActive && NoiseField.IsHeard(musicBoxNoise, ghostPos))
         {
+            if (noiseInvestigateTimer <= 0.0 || noiseTarget != musicBoxPos)
+                ghostRepathTimer = 0.0;
             noiseTarget = musicBoxPos;
             noiseInvestigateTimer = 2.5;
             if (ghostArchetype.HasClue(ClueType.AcousticEcho))
@@ -1101,6 +1111,8 @@ public sealed class GameSimulation
             {
                 if (NoiseField.IsHeard(players[i].NoisePolygon, ghostPos))
                 {
+                    if (noiseInvestigateTimer <= 0.0)
+                        ghostRepathTimer = 0.0;
                     noiseTarget = players[i].Position;
                     noiseInvestigateTimer = ghostArchetype.LovesNoise ? 3.5 : 2.0;
                     if (ghostArchetype.HasClue(ClueType.AcousticEcho))
@@ -1125,7 +1137,7 @@ public sealed class GameSimulation
 
         if (ghostArchetype.LightShy && ghostLit && seenPlayer == null)
         {
-            // Light-shy spirits dart back along away direction from the nearest lit player.
+            // Light-shy spirits dart away from the nearest lit player, trying angled fallbacks if blocked by furniture/walls.
             if (ghostRepathTimer <= 0.0)
             {
                 PlayerState litBy = players
@@ -1134,12 +1146,29 @@ public sealed class GameSimulation
                     .OrderBy(p => p.Position.DistanceSquared(ghostPos))
                     .FirstOrDefault() ?? players[0];
                 Vector2d away = GeometryHelpers.NormalizeOrFallback(ghostPos - litBy.Position, -ghostForward);
-                Vector2d fleeGoal = GeometryHelpers.ClampInsideBounds(
-                    ghostPos + away * 5.0,
-                    floor.WalkableBounds.MinX + 1.0, floor.WalkableBounds.MinY + 1.0,
-                    floor.WalkableBounds.MaxX - 1.0, floor.WalkableBounds.MaxY - 1.0);
-                List<Vector2d>? fp = navMesh.FindPath(ghostPos, fleeGoal, requireExactLocate: false);
-                if (fp != null && fp.Count > 1) ghostPath = fp;
+                double baseAng = Math.Atan2(away.y, away.x);
+                double[] angleOffsets = { 0.0, 0.55, -0.55, 1.05, -1.05 };
+                double[] dists = { 5.0, 3.0 };
+                foreach (double d in dists)
+                {
+                    bool found = false;
+                    foreach (double off in angleOffsets)
+                    {
+                        var dir = new Vector2d(Math.Cos(baseAng + off), Math.Sin(baseAng + off));
+                        Vector2d fleeGoal = GeometryHelpers.ClampInsideBounds(
+                            ghostPos + dir * d,
+                            floor.WalkableBounds.MinX + 0.8, floor.WalkableBounds.MinY + 0.8,
+                            floor.WalkableBounds.MaxX - 0.8, floor.WalkableBounds.MaxY - 0.8);
+                        List<Vector2d>? fp = navMesh.FindPath(ghostPos, fleeGoal, requireExactLocate: false);
+                        if (fp != null && fp.Count > 1 && fp[^1].Distance(ghostPos) >= 0.8)
+                        {
+                            ghostPath = fp;
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found) break;
+                }
                 ghostRepathTimer = 0.5;
             }
         }
@@ -1161,12 +1190,13 @@ public sealed class GameSimulation
         }
 
         double remainingMove = speed * dt;
+        Vector2d moveStart = ghostPos;
         while (remainingMove > 1e-6 && ghostPath.Count > 0)
         {
             Vector2d target = ghostPath[0];
             Vector2d delta = target - ghostPos;
             double dist = delta.Length;
-            if (dist <= 0.12)
+            if (dist <= 0.14)
             {
                 ghostPath.RemoveAt(0);
                 continue;
@@ -1174,8 +1204,57 @@ public sealed class GameSimulation
             Vector2d dir = delta / dist;
             ghostForward = dir;
             double step = Math.Min(remainingMove, dist);
-            ghostPos = ResolveEntityCollisions(ghostPos + dir * step, GhostRadius);
+            Vector2d prev = ghostPos;
+            Vector2d moved = ResolveEntityCollisions(prev + dir * step, GhostRadius);
+
+            // Corner/wall slide: if blocked directly into a furniture corner, slide cleanly along whichever axis makes progress.
+            if (moved.Distance(prev) < step * 0.25)
+            {
+                Vector2d slideX = ResolveEntityCollisions(new Vector2d(prev.x + Math.Sign(dir.x) * step, prev.y), GhostRadius);
+                Vector2d slideY = ResolveEntityCollisions(new Vector2d(prev.x, prev.y + Math.Sign(dir.y) * step), GhostRadius);
+                double dxMove = slideX.Distance(prev);
+                double dyMove = slideY.Distance(prev);
+                Vector2d best = dxMove >= dyMove ? slideX : slideY;
+                if (best.Distance(prev) > moved.Distance(prev) + 1e-4)
+                    moved = best;
+                else
+                    break;
+            }
+
+            ghostPos = moved;
             remainingMove -= step;
+        }
+
+        // Stuck-detection safety net: pop unreachable waypoints or pick a fresh patrol target if progress stalls.
+        if (ghostPath.Count > 0 && saltSlowTimer <= 0 && ghostState != GhostState.Trapped)
+        {
+            if (ghostPos.Distance(ghostProgressAnchor) >= 0.22)
+            {
+                ghostProgressAnchor = ghostPos;
+                ghostStuckTimer = 0.0;
+            }
+            else if (ghostPos.Distance(moveStart) < speed * dt * 0.35)
+            {
+                ghostStuckTimer += dt;
+                if (ghostStuckTimer >= 0.45 && ghostPath.Count > 1)
+                {
+                    ghostPath.RemoveAt(0);
+                    ghostRepathTimer = 0.0;
+                }
+                if (ghostStuckTimer >= 0.85)
+                {
+                    noiseTarget = null;
+                    noiseInvestigateTimer = 0.0;
+                    ghostStuckTimer = 0.0;
+                    ghostProgressAnchor = ghostPos;
+                    AdvancePatrolTarget();
+                }
+            }
+        }
+        else
+        {
+            ghostProgressAnchor = ghostPos;
+            ghostStuckTimer = 0.0;
         }
 
         if (seenPlayer == null && noiseInvestigateTimer <= 0 && ghostPath.Count == 0)
