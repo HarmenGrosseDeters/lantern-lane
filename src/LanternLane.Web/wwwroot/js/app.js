@@ -16,8 +16,14 @@ window.LanternLaneApp = (() => {
     ];
     let mouseWorld = null;
     let mouseMovedAt = 0;
+    let mousePath = [];
+    let mouseGoal = null;
+    let mouseGoalSetAt = 0;
+    let mouseDragging = false;
+    let lastPathQueryAt = 0;
     let lastPadLabel = "";
     let lastNbKey = "";
+    let lastScareResets = 0;
     let paused = false;
     let currentLang = "de";
 
@@ -48,13 +54,58 @@ window.LanternLaneApp = (() => {
 
     function onKeyUp(e) { keys.delete(e.code); }
 
+    async function requestMousePath(wx, wy) {
+        if (!dotNetRef || !staticData) return;
+        const clampedX = Math.max(0.5, Math.min(staticData.width - 0.5, wx));
+        const clampedY = Math.max(0.5, Math.min(staticData.height - 0.5, wy));
+        mouseGoal = [clampedX, clampedY];
+        mouseGoalSetAt = performance.now();
+        try {
+            const json = await dotNetRef.invokeMethodAsync("FindPlayerPathJson", 0, clampedX, clampedY);
+            const pts = JSON.parse(json);
+            if (Array.isArray(pts) && pts.length > 0 && mouseGoal) {
+                mousePath = pts;
+            }
+        } catch {
+            mousePath = [[clampedX, clampedY]];
+        }
+    }
+
     function onMouseMove(e) {
         if (!canvas || !staticData) return;
         mouseWorld = window.LanternRenderer.screenToWorld(canvas, staticData, e.clientX, e.clientY);
         mouseMovedAt = performance.now();
+        if (mouseDragging && mouseWorld && performance.now() - lastPathQueryAt > 140) {
+            lastPathQueryAt = performance.now();
+            requestMousePath(mouseWorld[0], mouseWorld[1]);
+        }
     }
 
-    function onMouseDown() { window.LanternAudio.unlock(); }
+    function onMouseDown(e) {
+        window.LanternAudio.unlock();
+        if (!canvas || !staticData) return;
+        if (e.button === 2) {
+            q.p0i = true; // Right-click interacts for Lighter (door, hiding, mirror, book, fuse, painting)
+            return;
+        }
+        if (e.button !== 0) return;
+        const world = window.LanternRenderer.screenToWorld(canvas, staticData, e.clientX, e.clientY);
+        if (!world) return;
+        mouseWorld = world;
+        mouseMovedAt = performance.now();
+        mouseDragging = true;
+        lastPathQueryAt = performance.now();
+        requestMousePath(world[0], world[1]);
+    }
+
+    function onMouseUp() { mouseDragging = false; }
+
+    function onDblClick() {
+        window.LanternAudio.unlock();
+        q.p0i = true;
+    }
+
+    function onContextMenu(e) { e.preventDefault(); }
 
     function readInputs() {
         const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
@@ -105,8 +156,32 @@ window.LanternLaneApp = (() => {
         if ((g0.back || g1.back) && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
         if ((g0.start || g1.start) && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
 
-        const p0mx = g0.mx + t.p0mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
-        const p0my = g0.my + t.p0my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        let p0mx = g0.mx + t.p0mx + (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+        let p0my = g0.my + t.p0my + (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0);
+        if (Math.hypot(p0mx, p0my) > 0.05) {
+            mousePath = [];
+            mouseGoal = null;
+        } else if (mouseGoal && lastFrame?.players?.[0]) {
+            const p0 = lastFrame.players[0];
+            if (performance.now() - mouseGoalSetAt > 10000) {
+                mousePath = [];
+                mouseGoal = null;
+            } else {
+                while (mousePath.length > 0 && Math.hypot(mousePath[0][0] - p0.x, mousePath[0][1] - p0.y) < 0.30) {
+                    mousePath.shift();
+                }
+                const target = mousePath.length > 0 ? mousePath[0] : mouseGoal;
+                const dx = target[0] - p0.x;
+                const dy = target[1] - p0.y;
+                const d = Math.hypot(dx, dy);
+                if (d < 0.28 && mousePath.length === 0) {
+                    mouseGoal = null;
+                } else if (d > 0.05) {
+                    p0mx = dx / d;
+                    p0my = dy / d;
+                }
+            }
+        }
         let p0ax = g0.ax, p0ay = g0.ay;
         if (Math.hypot(p0ax, p0ay) < 0.1 && Math.hypot(t.p0mx, t.p0my) > 0.2) {
             p0ax = t.p0ax; p0ay = t.p0ay;
@@ -281,6 +356,12 @@ window.LanternLaneApp = (() => {
                 const json = await dotNetRef.invokeMethodAsync("StepFrame", dt, ...args);
                 const frame = JSON.parse(json);
                 if (frame.staticData) staticData = frame.staticData;
+                if ((frame.scareResets ?? 0) > lastScareResets || frame.runStatus === "Caught") {
+                    mousePath = [];
+                    mouseGoal = null;
+                }
+                lastScareResets = frame.scareResets ?? 0;
+                if (mouseGoal) frame.mouseGoal = { x: mouseGoal[0], y: mouseGoal[1] };
                 lastFrame = frame;
                 if (frame.eventKind) window.LanternAudio.playEvent(frame.eventKind);
                 updateHud(frame);
@@ -308,8 +389,11 @@ window.LanternLaneApp = (() => {
             lastTime = performance.now();
             window.addEventListener("keydown", onKeyDown, { passive: false });
             window.addEventListener("keyup", onKeyUp);
+            window.addEventListener("mouseup", onMouseUp);
             canvas.addEventListener("mousemove", onMouseMove);
             canvas.addEventListener("mousedown", onMouseDown);
+            canvas.addEventListener("dblclick", onDblClick);
+            canvas.addEventListener("contextmenu", onContextMenu);
             window.LanternTouch?.install();
             rafId = requestAnimationFrame(loop);
         },
@@ -318,10 +402,13 @@ window.LanternLaneApp = (() => {
             if (rafId) cancelAnimationFrame(rafId);
             window.removeEventListener("keydown", onKeyDown);
             window.removeEventListener("keyup", onKeyUp);
+            window.removeEventListener("mouseup", onMouseUp);
             window.LanternTouch?.uninstall();
             if (canvas) {
                 canvas.removeEventListener("mousemove", onMouseMove);
                 canvas.removeEventListener("mousedown", onMouseDown);
+                canvas.removeEventListener("dblclick", onDblClick);
+                canvas.removeEventListener("contextmenu", onContextMenu);
             }
         },
         setLang: (code) => {
@@ -340,7 +427,11 @@ window.LanternLaneApp = (() => {
                 trapState: lastFrame?.trap?.state ?? ""
             };
         },
-        reset: () => dotNetRef && dotNetRef.invokeMethodAsync("ResetGame"),
+        reset: () => {
+            mousePath = [];
+            mouseGoal = null;
+            return dotNetRef && dotNetRef.invokeMethodAsync("ResetGame");
+        },
         toggleNav: () => dotNetRef && dotNetRef.invokeMethodAsync("ToggleNavDebug"),
         toggleClue: (c) => dotNetRef && dotNetRef.invokeMethodAsync("ToggleClue", c),
         selectTrap: (t) => dotNetRef && dotNetRef.invokeMethodAsync("SelectTrap", t),
@@ -355,6 +446,8 @@ window.LanternLaneApp = (() => {
         },
         loadScenario: (name) => {
             mouseWorld = null;
+            mousePath = [];
+            mouseGoal = null;
             if (dotNetRef) dotNetRef.invokeMethodAsync("LoadScenario", name);
         },
         setMuted: (m) => window.LanternAudio.setMuted(m),

@@ -99,6 +99,19 @@ public sealed class GameBridge
     }
 
     [JSInvokable]
+    public string FindPlayerPathJson(int playerId, double worldX, double worldY)
+    {
+        WorldSnapshot s = sim.BuildSnapshot(includeNavTriangles: false);
+        int idx = Math.Clamp(playerId, 0, s.Players.Count - 1);
+        Vector2d start = s.Players[idx].Position;
+        Vector2d goal = new(worldX, worldY);
+        List<Vector2d>? path = sim.NavMesh.FindPath(start, goal, requireExactLocate: false);
+        if (path == null || path.Count == 0)
+            return JsonSerializer.Serialize(new[] { new[] { worldX, worldY } });
+        return JsonSerializer.Serialize(path.Select(p => new[] { p.x, p.y }));
+    }
+
+    [JSInvokable]
     public void LoadScenario(string name)
     {
         accumulator = 0;
