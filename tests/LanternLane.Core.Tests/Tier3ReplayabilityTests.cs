@@ -68,15 +68,15 @@ public class Tier3ReplayabilityTests
         // 2. Scare fill rate comparison when directly seen by ghost.
         var cozy = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 304, forcedGhostId: "dustwick");
         cozy.SetDifficulty(DifficultyMode.Cozy);
-        cozy.SetMusicBox(true, new Vector2d(18.0, 9.0));
-        cozy.SetGhostPoseForScenario(new Vector2d(14.0, 9.0), Vector2d.AxisX);
-        cozy.SetPlayerPoseForScenario(0, new Vector2d(16.0, 9.0), -Vector2d.AxisX, flashlightOn: false);
+        cozy.SetMusicBox(true, new Vector2d(18.2, 9.0));
+        cozy.SetGhostPoseForScenario(new Vector2d(15.8, 9.0), Vector2d.AxisX);
+        cozy.SetPlayerPoseForScenario(0, new Vector2d(17.4, 9.0), -Vector2d.AxisX, flashlightOn: false);
 
         var detScare = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 304, forcedGhostId: "dustwick");
         detScare.SetDifficulty(DifficultyMode.Detective);
-        detScare.SetMusicBox(true, new Vector2d(18.0, 9.0));
-        detScare.SetGhostPoseForScenario(new Vector2d(14.0, 9.0), Vector2d.AxisX);
-        detScare.SetPlayerPoseForScenario(0, new Vector2d(16.0, 9.0), -Vector2d.AxisX, flashlightOn: false);
+        detScare.SetMusicBox(true, new Vector2d(18.2, 9.0));
+        detScare.SetGhostPoseForScenario(new Vector2d(15.8, 9.0), Vector2d.AxisX);
+        detScare.SetPlayerPoseForScenario(0, new Vector2d(17.4, 9.0), -Vector2d.AxisX, flashlightOn: false);
 
         for (int i = 0; i < 30; i++)
         {

@@ -191,28 +191,28 @@ public static class VillaLayout
             new("hall_fern_e", "planter", new RectBox(31.9, 4.45, 33.2, 5.75), false, false, true),
             new("hall_globe", "globe", new RectBox(30.4, 2.55, 31.8, 3.95), false, false, true),
 
-            // Parlor (cozy Victorian salon: sofa & armchair facing inward toward the tea table)
-            new("parlor_sofa", "sofa", new RectBox(4.2, 0.58, 7.2, 1.88), false, false, true),
-            new("parlor_table", "table", new RectBox(4.5, 2.6, 6.9, 4.0), false, false, true),
-            new("parlor_armchair", "armchair", new RectBox(7.65, 2.65, 8.9, 3.9), false, false, true),
-            new("parlor_trunk", "trunk", new RectBox(8.7, 0.58, 10.6, 1.73), false, false, true),
-            new("parlor_cabinet", "pillar", new RectBox(9.35, 4.65, 10.65, 5.75), true, true, true),
+            // Parlor (cozy Victorian salon: >= 1.05m clearances around table & seating so doors connect freely)
+            new("parlor_sofa", "sofa", new RectBox(4.1, 0.52, 7.0, 1.62), false, false, true),
+            new("parlor_table", "table", new RectBox(4.35, 2.68, 6.65, 3.88), false, false, true),
+            new("parlor_armchair", "armchair", new RectBox(7.75, 2.68, 8.95, 3.88), false, false, true),
+            new("parlor_trunk", "trunk", new RectBox(8.7, 0.52, 10.55, 1.58), false, false, true),
+            new("parlor_cabinet", "pillar", new RectBox(9.5, 4.82, 10.75, 5.82), true, true, true),
             new("parlor_fern", "planter", new RectBox(0.7, 4.5, 1.95, 5.75), false, false, true),
 
-            // Kitchen (bustling hearth & pantry: stove & pantry flush on west wall, bench & casks on north wall)
-            new("kitchen_island", "counter", new RectBox(4.1, 8.85, 6.9, 10.3), false, false, true),
+            // Kitchen (bustling hearth & pantry: wide open cross-paths connecting Pantry, Attic & Conservatory doors)
+            new("kitchen_island", "counter", new RectBox(4.45, 8.25, 6.85, 9.50), false, false, true),
             new("kitchen_stove", "stove", new RectBox(0.55, 6.75, 2.1, 8.3), false, false, true),
             new("kitchen_pantry", "cabinet", new RectBox(0.55, 9.3, 2.0, 11.25), true, true, true),
-            new("kitchen_bench", "bench", new RectBox(2.45, 10.52, 4.35, 11.45), false, false, true),
-            new("kitchen_barrels", "barrels", new RectBox(7.6, 10.42, 10.4, 11.45), false, false, true),
+            new("kitchen_bench", "bench", new RectBox(2.35, 10.58, 4.05, 11.48), false, false, true),
+            new("kitchen_barrels", "barrels", new RectBox(7.85, 10.48, 10.45, 11.45), false, false, true),
 
-            // Conservatory (symmetrical Victorian glasshouse: planters aligned, benches flush against south wall facing north)
-            new("cons_planter_w", "pillar", new RectBox(12.6, 8.45, 13.95, 9.8), true, true, true),
-            new("cons_planter_e", "pillar", new RectBox(20.05, 8.45, 21.4, 9.8), true, true, true),
-            new("cons_bench_w", "bench", new RectBox(12.15, 6.58, 14.45, 7.62), false, false, true),
-            new("cons_bench_e", "bench", new RectBox(19.55, 6.58, 21.85, 7.62), false, false, true),
-            new("cons_palm_nw", "planter", new RectBox(11.9, 10.22, 13.15, 11.45), false, false, true),
-            new("cons_palm_ne", "planter", new RectBox(20.85, 10.22, 22.1, 11.45), false, false, true),
+            // Conservatory (symmetrical Victorian glasshouse: wide doorways into Kitchen & Study + clear courtyard)
+            new("cons_planter_w", "pillar", new RectBox(14.1, 8.60, 15.2, 9.70), true, true, true),
+            new("cons_planter_e", "pillar", new RectBox(18.8, 8.60, 19.9, 9.70), true, true, true),
+            new("cons_bench_w", "bench", new RectBox(12.15, 6.58, 14.45, 7.52), false, false, true),
+            new("cons_bench_e", "bench", new RectBox(19.55, 6.58, 21.85, 7.52), false, false, true),
+            new("cons_palm_nw", "planter", new RectBox(11.9, 10.25, 13.15, 11.45), false, false, true),
+            new("cons_palm_ne", "planter", new RectBox(20.85, 10.25, 22.1, 11.45), false, false, true),
 
             // Study (scholar's office: shelves flush against east & south walls, armchair angled toward desk)
             new("study_desk", "desk", new RectBox(27.4, 8.2, 30.2, 9.75), false, false, true),
@@ -280,7 +280,7 @@ public static class VillaLayout
         var crates = new List<CrateSpawnDef>
         {
             new("crate_kitchen", 1.1, 1.1, new Vector2d(9.6, 7.15)),
-            new("crate_basement", 1.1, 1.1, new Vector2d(24.9, 14.35))
+            new("crate_basement", 1.1, 1.1, new Vector2d(27.0, 14.6))
         };
 
         var batteries = new List<BatteryPickupDef>
@@ -292,18 +292,18 @@ public static class VillaLayout
 
         var patrol = new List<Vector2d>
         {
-            new(5.8, 7.6),   // Kitchen flour
-            new(9.6, 9.0),   // Kitchen -> Conservatory
+            new(5.8, 7.4),   // Kitchen flour
+            new(9.2, 9.0),   // Kitchen -> Conservatory
             new(17.0, 7.6),  // Conservatory south
             new(17.0, 9.4),  // Conservatory center
             new(24.8, 9.0),  // Study entry
             new(27.5, 7.4),  // Study trap pad area
-            new(28.2, 14.5), // Basement center
+            new(28.6, 14.6), // Basement center
             new(19.1, 12.8), // Library east (through secret door when open!)
             new(17.0, 12.8), // Library south
-            new(8.8, 14.2),  // Attic east
+            new(9.2, 14.2),  // Attic east (clear of attic_post)
             new(5.8, 13.4),  // Attic south
-            new(5.8, 7.6),   // Back to Kitchen flour
+            new(5.8, 7.4),   // Back to Kitchen flour
             new(5.8, 4.8),   // Parlor center
             new(3.0, 3.1),   // Parlor near Wardrobe
             new(5.8, 4.8)
