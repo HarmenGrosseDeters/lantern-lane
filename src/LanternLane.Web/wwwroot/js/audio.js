@@ -10,6 +10,8 @@ window.LanternAudio = (() => {
     let reverbIn = null;
     let noiseBuffer = null;
     let muted = false;
+    let musicMuted = false;
+    let sfxMuted = false;
     let startedMusic = false;
 
     let lastEmfBeep = 0;
@@ -71,11 +73,11 @@ window.LanternAudio = (() => {
             masterGain.connect(ctx.destination);
 
             musicGain = ctx.createGain();
-            musicGain.gain.value = 0.24;
+            musicGain.gain.value = musicMuted ? 0 : 0.24;
             musicGain.connect(masterGain);
 
             sfxGain = ctx.createGain();
-            sfxGain.gain.value = 0.90;
+            sfxGain.gain.value = sfxMuted ? 0 : 0.90;
             sfxGain.connect(masterGain);
 
             // Soft manor-hall feedback delay ("reverb")
@@ -252,6 +254,14 @@ window.LanternAudio = (() => {
             muted = !!m;
             if (masterGain && ctx) masterGain.gain.setTargetAtTime(muted ? 0 : 0.85, ctx.currentTime, 0.04);
         },
+        setMusicMuted: (m) => {
+            musicMuted = !!m;
+            if (musicGain && ctx) musicGain.gain.setTargetAtTime(musicMuted ? 0 : 0.24, ctx.currentTime, 0.04);
+        },
+        setSfxMuted: (m) => {
+            sfxMuted = !!m;
+            if (sfxGain && ctx) sfxGain.gain.setTargetAtTime(sfxMuted ? 0 : 0.90, ctx.currentTime, 0.04);
+        },
         updateAmbience: (frame) => {
             if (!frame) return;
             const p0 = frame.players?.[0], p1 = frame.players?.[1];
@@ -271,7 +281,7 @@ window.LanternAudio = (() => {
             tickMusic(performance.now());
         },
         tickEmf: (level) => {
-            if (muted || level < 2 || !ctx || ctx.state !== "running") return;
+            if (muted || sfxMuted || level < 2 || !ctx || ctx.state !== "running") return;
             const now = performance.now();
             const interval = level >= 5 ? 150 : level === 4 ? 250 : level === 3 ? 400 : 660;
             if (now - lastEmfBeep >= interval) {
@@ -282,7 +292,7 @@ window.LanternAudio = (() => {
             }
         },
         playEvent: (kind) => {
-            if (muted) return;
+            if (muted || sfxMuted) return;
             switch (kind) {
                 case "door":
                     tone(145, 58, 0.16, "triangle", 0.24);

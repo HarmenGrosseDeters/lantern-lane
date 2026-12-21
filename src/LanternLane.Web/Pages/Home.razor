@@ -184,7 +184,7 @@
                 </div>
 
                 <div class="ll-nb-section">
-                    <div class="ll-nb-label">@T("Clues (tick to narrow down)", "Beweise (abhaken zum Eingrenzen)")</div>
+                    <div class="ll-nb-label">@T("Clues (tap: ✓ yes · ✗ no · ?)", "Beweise (tippen: ✓ ja · ✗ nein · ?)")</div>
                     <div class="ll-clue-row" id="nb-clues">
                         @foreach (var clue in clueDefs)
                         {
@@ -259,8 +259,20 @@
                     </div>
                 </div>
                 <div class="ll-help-debug">
+                    <button class="ll-chip ll-chip-btn @(difficulty == "cozy" ? "active" : "")" id="btn-diff-cozy" @onclick='() => SetDifficulty("cozy")'>
+                        @T("Cozy", "Gemütlich")
+                    </button>
+                    <button class="ll-chip ll-chip-btn @(difficulty == "detective" ? "active" : "")" id="btn-diff-det" @onclick='() => SetDifficulty("detective")'>
+                        @T("Detective", "Detektiv")
+                    </button>
+                    <button class="ll-chip ll-chip-btn @(!musicMuted ? "active" : "")" id="btn-music-mute" @onclick="OnToggleMusicMute">
+                        @(musicMuted ? T("Music off", "Musik aus") : T("Music on", "Musik an"))
+                    </button>
+                    <button class="ll-chip ll-chip-btn @(!sfxMuted ? "active" : "")" id="btn-sfx-mute" @onclick="OnToggleSfxMute">
+                        @(sfxMuted ? T("SFX/EMF off", "SFX/EMF aus") : T("SFX/EMF on", "SFX/EMF an"))
+                    </button>
                     <button class="ll-chip ll-chip-btn" id="btn-nav" @onclick="OnToggleNav" title="@T("Toggle CDT NavMesh overlay (Tab)", "CDT-NavMesh ein/aus (Tab)")">
-                        @T("NavMesh Debug:", "NavMesh-Overlay:") <strong id="hud-nav">v1</strong>
+                        @T("NavMesh:", "NavMesh:") <strong id="hud-nav">v1</strong>
                     </button>
                 </div>
                 <p class="ll-help-foot">
@@ -317,6 +329,9 @@
     private string touchMode = "p0";
     private bool touchNeedsRebind;
     private bool muted;
+    private bool musicMuted;
+    private bool sfxMuted;
+    private string difficulty = "cozy";
     private bool isDe = true;
     private string activeScene = "free";
 
@@ -437,6 +452,9 @@
     private async Task OnRestart() { activeScene = "free"; showWelcome = false; await JS.InvokeVoidAsync("LanternLaneApp.reset"); }
     private async Task OnToggleNav() => await JS.InvokeVoidAsync("LanternLaneApp.toggleNav");
     private async Task OnToggleMute() { muted = !muted; await JS.InvokeVoidAsync("LanternLaneApp.setMuted", muted); }
+    private async Task OnToggleMusicMute() { musicMuted = !musicMuted; await JS.InvokeVoidAsync("LanternLaneApp.setMusicMuted", musicMuted); }
+    private async Task OnToggleSfxMute() { sfxMuted = !sfxMuted; await JS.InvokeVoidAsync("LanternLaneApp.setSfxMuted", sfxMuted); }
+    private async Task SetDifficulty(string mode) { difficulty = mode; await JS.InvokeVoidAsync("LanternLaneApp.setDifficulty", mode); }
     private void OnToggleHelp() { showHelp = !showHelp; if (showHelp) { showNotebook = false; showWelcome = false; } }
     private void OnToggleNotebook() { showNotebook = !showNotebook; if (showNotebook) { showHelp = false; showWelcome = false; } }
     private async Task ToggleClue(string id) => await JS.InvokeVoidAsync("LanternLaneApp.toggleClue", id);

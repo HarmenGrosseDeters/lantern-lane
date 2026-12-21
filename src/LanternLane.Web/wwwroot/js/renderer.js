@@ -439,7 +439,9 @@ window.LanternRenderer = (() => {
         const cw = Math.max(320, Math.round(rect.width * dpr));
         const ch = Math.max(200, Math.round(rect.height * dpr));
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
-        if (lightCanvas.width !== cw || lightCanvas.height !== ch) { lightCanvas.width = cw; lightCanvas.height = ch; }
+        const lw = Math.max(160, Math.round(cw * 0.5));
+        const lh = Math.max(100, Math.round(ch * 0.5));
+        if (lightCanvas.width !== lw || lightCanvas.height !== lh) { lightCanvas.width = lw; lightCanvas.height = lh; }
 
         const ctx = canvas.getContext("2d");
         ctx.save(); ctx.scale(dpr, dpr);
@@ -648,10 +650,13 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = isAlert ? "rgba(255,165,120,0.75)" : "rgba(125,232,220,0.55)"; ctx.lineWidth = 1.5; ctx.stroke();
         }
 
-        // 12. Real-time atmospheric darkness & clipped/reflected lightmap!
+        // 12. Real-time atmospheric darkness & clipped/reflected lightmap (half-res for speed & soft edges)!
         lightCtx.save();
-        lightCtx.setTransform(1, 0, 0, 1, 0, 0); lightCtx.clearRect(0, 0, cw, ch); lightCtx.scale(dpr, dpr);
-        lightCtx.fillStyle = frame.puzzles.fuseRepaired ? "rgba(11,13,27,0.48)" : "rgba(11,13,27,0.62)";
+        lightCtx.setTransform(1, 0, 0, 1, 0, 0); lightCtx.clearRect(0, 0, lw, lh); lightCtx.scale(lw / vw, lh / vh);
+        const isDet = frame.difficulty === "detective";
+        lightCtx.fillStyle = frame.puzzles.fuseRepaired
+            ? (isDet ? "rgba(11,13,27,0.54)" : "rgba(11,13,27,0.48)")
+            : (isDet ? "rgba(11,13,27,0.68)" : "rgba(11,13,27,0.62)");
         lightCtx.fillRect(0, 0, vw, vh);
         lightCtx.globalCompositeOperation = "destination-out";
 
