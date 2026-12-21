@@ -188,12 +188,12 @@ public class PlaytestBotTests
 
         // Bar Hall-Study door: cannot unbar while uvLockRevealed == false!
         sim.SetDoorBarred("door_hs", true);
-        sim.SetPlayerPoseForScenario(1, new Vector2d(23.2, 5.8), Vector2d.AxisY, true);
+        sim.SetPlayerPoseForScenario(1, new Vector2d(28.2, 5.2), Vector2d.AxisY, true);
         sim.Step(FixedDt, PlayerInput.Empty, new PlayerInput(Vector2d.Zero, Vector2d.Zero, InteractPressed: true, false));
         Assert.Contains("door_hs", sim.BarredDoorIds);
 
         // Shine Lighter's UV beam on rune_study to unlock it, then Tinkerer can unbar!
-        sim.SetPlayerPoseForScenario(0, new Vector2d(24.0, 8.8), -Vector2d.AxisY, true, mode: LampMode.UvLamp);
+        sim.SetPlayerPoseForScenario(0, new Vector2d(28.2, 7.6), -Vector2d.AxisY, true, mode: LampMode.UvLamp);
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         Assert.True(sim.BuildSnapshot().Puzzles.UvLockRevealed);
 

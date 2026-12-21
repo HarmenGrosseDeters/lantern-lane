@@ -29,6 +29,9 @@
             <button class="ll-icon-btn ll-note-btn" @onclick="OnToggleNotebook" title="@T("Clue Notebook (N)", "Notizbuch (N)")">
                 @T("Notebook", "Notizbuch") <span class="ll-badge" id="hud-clues">0/3</span>
             </button>
+            <button type="button" class="ll-icon-btn ll-bar-toggle @(showScenes ? "ll-btn-on" : "")" @onclick="() => showScenes = !showScenes" title="@T("Demo scenes", "Demo-Szenen")">
+                @T("Scenes", "Szenen") @(showScenes ? "▾" : "▸")
+            </button>
             <button class="ll-icon-btn @(showTouch ? "ll-btn-on" : "")" id="btn-touch" @onclick="OnToggleTouch" title="@T("Toggle iPad / Touch Controls", "Touch-Steuerung ein/aus")">Touch</button>
             <button class="ll-icon-btn" id="btn-lang" @onclick="OnToggleLang" title="@T("Switch language (DE / EN)", "Sprache wechseln (DE / EN)")">@(isDe ? "DE" : "EN")</button>
             <button class="ll-icon-btn" @onclick="OnToggleMute">@(muted ? T("Muted", "Stumm") : T("Sound", "Ton"))</button>
@@ -298,21 +301,19 @@
         </div>
     </main>
 
-    <footer class="ll-bar">
-        <button type="button" class="ll-pill ll-bar-toggle @(showScenes ? "active" : "")" @onclick="() => showScenes = !showScenes">
-            @T("Scenes / Demo", "Szenen") @(showScenes ? "▾" : "▸")
-        </button>
-        @if (showScenes)
-        {
+    @if (showScenes)
+    {
+        <footer class="ll-bar">
+            <span class="ll-bar-label">@T("Demo:", "Szenen:")</span>
             <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
             <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
             <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
             <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
             <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
             <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
-        }
-        <span class="ll-pads" id="hud-pads">@T("No gamepads · Keyboard + Mouse ready", "Keine Gamepads · Tastatur + Maus bereit")</span>
-    </footer>
+            <span class="ll-pads" id="hud-pads">@T("No gamepads · Keyboard + Mouse ready", "Keine Gamepads · Tastatur + Maus bereit")</span>
+        </footer>
+    }
 </div>
 
 @code {

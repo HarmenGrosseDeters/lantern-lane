@@ -68,7 +68,7 @@ html, body {
 
 .ll-hud {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 8px; padding: 7px 12px; min-height: 60px;
+    gap: 8px; padding: 5px 10px; min-height: 52px;
     background: linear-gradient(180deg, #171b30 0%, #101322 100%);
     border-bottom: 1px solid var(--border);
     box-shadow: 0 6px 24px rgba(0,0,0,0.35);
@@ -109,7 +109,7 @@ html, body {
 .ll-scare-fill { height: 100%; background: linear-gradient(90deg, #fbbf24 0%, #fb7185 100%); transition: width 0.08s linear; }
 
 .ll-icon-btn {
-    padding: 6px 9px; border-radius: 7px; border: 1px solid var(--border);
+    padding: 5px 8px; border-radius: 7px; border: 1px solid var(--border);
     background: #1c2138; color: var(--cream); font-size: 11.5px; cursor: pointer;
     transition: background 0.15s, border-color 0.15s; white-space: nowrap;
     touch-action: manipulation;
@@ -120,8 +120,8 @@ html, body {
 .ll-badge { display: inline-block; margin-left: 3px; padding: 0 5px; border-radius: 999px; background: rgba(167,139,250,0.28); color: #ede9fe; font-size: 10px; font-weight: 700; }
 .ll-accent { background: linear-gradient(180deg, #d99b38 0%, #a96d1e 100%); border-color: #f3c873; color: #17120a; font-weight: 700; }
 
-.ll-stage { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 6px; touch-action: none; }
-#game-canvas { width: 100%; height: 100%; display: block; outline: none; border-radius: 10px; box-shadow: 0 18px 50px rgba(0,0,0,0.55); touch-action: none; }
+.ll-stage { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 2px; touch-action: none; }
+#game-canvas { width: 100%; height: 100%; display: block; outline: none; border-radius: 8px; box-shadow: 0 14px 44px rgba(0,0,0,0.55); touch-action: none; }
 
 /* Multi-touch virtual controls (iPad / Tablet) */
 .ll-touch-layer {
@@ -315,6 +315,7 @@ html, body {
 }
 
 @media (max-width: 820px) {
+    .ll-hud-right { flex-wrap: wrap; justify-content: flex-end; }
     .ll-scare-wrap { width: 78px; }
     .ll-icon-btn { padding: 7px 8px; font-size: 11px; }
     .ll-touch-mode-wrap { bottom: auto; top: 8px; }

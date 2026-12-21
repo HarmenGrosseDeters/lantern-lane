@@ -123,20 +123,20 @@ public sealed class GameBridge
             case "uv":
                 sim.Reset(2026, shuffle: false, ghostId: "hushmire");
                 showNavDebug = false;
-                sim.SetPlayerPoseForScenario(0, new Vector2d(14.0, 9.8), new Vector2d(0.0, 1.0), true, mode: LampMode.UvLamp);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(22.4, 5.2), new Vector2d(0.3, 0.95), true);
-                sim.SetGhostPoseForScenario(new Vector2d(4.8, 4.9), new Vector2d(1.0, 0.0));
+                sim.SetPlayerPoseForScenario(0, new Vector2d(17.0, 9.0), new Vector2d(0.0, 1.0), true, mode: LampMode.UvLamp);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(27.2, 4.9), new Vector2d(0.3, 0.95), true);
+                sim.SetGhostPoseForScenario(new Vector2d(5.8, 4.8), new Vector2d(1.0, 0.0));
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 
             case "emf":
                 sim.Reset(3033, shuffle: false, ghostId: "frostbell");
                 showNavDebug = false;
-                sim.SetGhostPoseForScenario(new Vector2d(14.0, 9.6), Vector2d.AxisX);
+                sim.SetGhostPoseForScenario(new Vector2d(17.0, 8.8), Vector2d.AxisX);
                 for (int i = 0; i < 65; i++)
                     sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
-                sim.SetPlayerPoseForScenario(0, new Vector2d(13.8, 8.2), new Vector2d(0.1, 0.99), true);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(22.0, 15.2), new Vector2d(0.9, 0.2), true);
+                sim.SetPlayerPoseForScenario(0, new Vector2d(16.8, 7.6), new Vector2d(0.1, 0.99), true);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(27.4, 14.6), new Vector2d(0.9, 0.2), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 
@@ -148,20 +148,20 @@ public sealed class GameBridge
                     sim.TryPressBook(c);
                 sim.RepairFuseBox();
                 sim.SetDoorBarred("door_hs", true);
-                sim.SetGhostPoseForScenario(new Vector2d(22.5, 9.2), new Vector2d(-1, 0));
-                sim.SetPlayerPoseForScenario(0, new Vector2d(15.2, 2.6), new Vector2d(-0.2, 0.98), true);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(23.2, 5.5), new Vector2d(0.0, 1.0), true);
+                sim.SetGhostPoseForScenario(new Vector2d(26.4, 8.6), new Vector2d(-1, 0));
+                sim.SetPlayerPoseForScenario(0, new Vector2d(19.2, 2.6), new Vector2d(-0.2, 0.98), true);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(28.2, 5.1), new Vector2d(0.0, 1.0), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 
             case "music":
                 sim.Reset(5055, shuffle: false, ghostId: "clatterkin");
                 showNavDebug = false;
-                sim.SetMusicBox(true, new Vector2d(14.0, 8.6));
-                sim.DropSaltLine(new Vector2d(9.6, 9.9), Vector2d.AxisX);
-                sim.SetGhostPoseForScenario(new Vector2d(6.8, 9.9), Vector2d.AxisX);
-                sim.SetPlayerPoseForScenario(0, new Vector2d(12.6, 4.6), new Vector2d(0.3, 0.95), true);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(15.0, 4.6), new Vector2d(-0.2, 0.98), true);
+                sim.SetMusicBox(true, new Vector2d(17.0, 8.2));
+                sim.DropSaltLine(new Vector2d(11.6, 9.0), Vector2d.AxisX);
+                sim.SetGhostPoseForScenario(new Vector2d(8.4, 9.0), Vector2d.AxisX);
+                sim.SetPlayerPoseForScenario(0, new Vector2d(15.6, 4.4), new Vector2d(0.3, 0.95), true);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(18.4, 4.4), new Vector2d(-0.2, 0.98), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 
@@ -169,10 +169,10 @@ public sealed class GameBridge
                 sim.Reset(6066, shuffle: false, ghostId: "inkwell");
                 showNavDebug = false;
                 sim.SelectTrap(TrapKind.PrismLight);
-                sim.PlaceTrap(new Vector2d(20.8, 8.6));
-                sim.SetGhostPoseForScenario(new Vector2d(20.3, 8.6), Vector2d.AxisX);
-                sim.SetPlayerPoseForScenario(0, new Vector2d(19.2, 7.6), new Vector2d(0.8, 0.6), true, mode: LampMode.UvLamp);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(22.4, 7.8), new Vector2d(-0.7, 0.6), true);
+                sim.PlaceTrap(new Vector2d(25.0, 8.6));
+                sim.SetGhostPoseForScenario(new Vector2d(24.5, 8.6), Vector2d.AxisX);
+                sim.SetPlayerPoseForScenario(0, new Vector2d(23.5, 7.6), new Vector2d(0.8, 0.6), true, mode: LampMode.UvLamp);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(26.6, 7.8), new Vector2d(-0.7, 0.6), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 

@@ -101,14 +101,14 @@ public class FullMysteryTests
 
         var roomPoints = new[]
         {
-            new Vector2d(16.0, 3.0), // Hallway
-            new Vector2d(4.8, 5.0),  // Parlor (north of table)
-            new Vector2d(4.8, 8.2),  // Kitchen
-            new Vector2d(14.0, 8.2), // Conservatory
-            new Vector2d(20.8, 8.6), // Study
-            new Vector2d(4.8, 14.2), // Attic
-            new Vector2d(14.0, 13.6),// Library (south of table)
-            new Vector2d(23.2, 15.2) // Basement
+            new Vector2d(20.0, 2.8), // Hallway
+            new Vector2d(5.8, 4.8),  // Parlor (north of table)
+            new Vector2d(5.8, 7.6),  // Kitchen
+            new Vector2d(17.0, 7.6), // Conservatory
+            new Vector2d(25.0, 8.6), // Study
+            new Vector2d(5.8, 13.4), // Attic
+            new Vector2d(17.0, 12.8),// Library (south of table)
+            new Vector2d(28.2, 14.5) // Basement
         };
 
         foreach (var pt in roomPoints)
@@ -163,14 +163,14 @@ public class FullMysteryTests
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 99, forcedGhostId: "dustwick");
 
         // UV reveals Conservatory rune
-        sim.SetPlayerPoseForScenario(0, new Vector2d(14.0, 10.6), Vector2d.AxisY, true, mode: LampMode.UvLamp);
+        sim.SetPlayerPoseForScenario(0, new Vector2d(17.0, 9.6), Vector2d.AxisY, true, mode: LampMode.UvLamp);
         sim.Step(1.0 / 60.0, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Contains(sim.BuildSnapshot().UvRunes, r => r.Id == "rune_cons" && r.Revealed);
         Assert.Contains(ClueType.UvRunes, sim.DiscoveredClues);
 
         // Salt slows ghost and marks disturbed
-        sim.DropSaltLine(new Vector2d(5.0, 8.2), Vector2d.AxisX);
-        sim.SetGhostPoseForScenario(new Vector2d(5.0, 8.2), Vector2d.AxisX);
+        sim.DropSaltLine(new Vector2d(5.8, 7.6), Vector2d.AxisX);
+        sim.SetGhostPoseForScenario(new Vector2d(5.8, 7.6), Vector2d.AxisX);
         sim.Step(1.0 / 60.0, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Contains(sim.SaltLines, s => s.Disturbed);
         Assert.Equal(GhostState.SlowedBySalt, sim.CurrentGhostState);

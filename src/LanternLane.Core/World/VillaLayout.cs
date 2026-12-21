@@ -113,25 +113,26 @@ public static class VillaLayout
     }
 
     /// <summary>
-    /// Expanded 8-room manor (28m x 19m): Hallway, Parlor, Kitchen, Conservatory, Study,
-    /// Attic, Library (secret wall passage), and Basement (fuse cable puzzle).
+    /// Expanded widescreen 8-room manor (34m x 18m, 1.89:1 aspect to fill 16:9 screens):
+    /// Hallway, Parlor, Kitchen, Conservatory, Study, Attic, Library (secret wall passage),
+    /// and Basement (fuse cable puzzle), richly furnished with clear 2.2m doorways.
     /// </summary>
     public static FloorPlan CreateFullVilla()
     {
-        const double W = 28.0;
-        const double H = 19.0;
+        const double W = 34.0;
+        const double H = 18.0;
         const double T = 0.4;
 
         var rooms = new List<RoomDef>
         {
-            new("hallway", "Front Hallway", new RectBox(9.6, 0.4, 27.6, 6.6), "hallway"),
-            new("parlor", "Parlor", new RectBox(0.4, 0.4, 9.2, 6.6), "parlor"),
-            new("kitchen", "Kitchen", new RectBox(0.4, 7.0, 9.2, 12.6), "kitchen"),
-            new("conservatory", "Conservatory", new RectBox(9.6, 7.0, 18.4, 12.6), "conservatory"),
-            new("study", "Study", new RectBox(18.8, 7.0, 27.6, 12.6), "study"),
-            new("attic", "Attic", new RectBox(0.4, 13.0, 9.2, 18.6), "attic"),
-            new("library", "Library", new RectBox(9.6, 13.0, 18.4, 18.6), "library"),
-            new("basement", "Basement", new RectBox(18.8, 13.0, 27.6, 18.6), "basement")
+            new("hallway", "Front Hallway", new RectBox(11.6, 0.4, 33.6, 6.0), "hallway"),
+            new("parlor", "Parlor", new RectBox(0.4, 0.4, 11.2, 6.0), "parlor"),
+            new("kitchen", "Kitchen", new RectBox(0.4, 6.4, 11.2, 11.6), "kitchen"),
+            new("conservatory", "Conservatory", new RectBox(11.6, 6.4, 22.4, 11.6), "conservatory"),
+            new("study", "Study", new RectBox(22.8, 6.4, 33.6, 11.6), "study"),
+            new("attic", "Attic", new RectBox(0.4, 12.0, 11.2, 17.6), "attic"),
+            new("library", "Library", new RectBox(11.6, 12.0, 22.4, 17.6), "library"),
+            new("basement", "Basement", new RectBox(22.8, 12.0, 33.6, 17.6), "basement")
         };
 
         var walls = new List<WallDef>
@@ -142,152 +143,177 @@ public static class VillaLayout
             new("ext_west", new RectBox(0.0, T, T, H - T), true),
             new("ext_east", new RectBox(W - T, T, W, H - T), true),
 
-            // Vertical divider A (x = 9.2..9.6)
-            new("div_a_0", new RectBox(9.2, 0.4, 9.6, 2.4), false),   // gap D_HP: 2.4..4.6
-            new("div_a_1", new RectBox(9.2, 4.6, 9.6, 8.8), false),   // gap D_KC: 8.8..11.0
-            new("div_a_2", new RectBox(9.2, 11.0, 9.6, 14.6), false), // gap D_AL: 14.6..16.8
-            new("div_a_3", new RectBox(9.2, 16.8, 9.6, 18.6), false),
+            // Vertical divider A (x = 11.2..11.6)
+            new("div_a_0", new RectBox(11.2, 0.4, 11.6, 2.1), false),   // gap D_HP: 2.1..4.3
+            new("div_a_1", new RectBox(11.2, 4.3, 11.6, 7.9), false),   // gap D_KC: 7.9..10.1
+            new("div_a_2", new RectBox(11.2, 10.1, 11.6, 13.7), false), // gap D_AL: 13.7..15.9
+            new("div_a_3", new RectBox(11.2, 15.9, 11.6, 17.6), false),
 
-            // Vertical divider B (x = 18.4..18.8, open in Front Hallway!)
-            new("div_b_0", new RectBox(18.4, 7.0, 18.8, 8.8), false),  // gap D_CS: 8.8..11.0
-            new("div_b_1", new RectBox(18.4, 11.0, 18.8, 14.6), false),// gap SECRET_LB: 14.6..16.8
-            new("div_b_2", new RectBox(18.4, 16.8, 18.8, 18.6), false),
+            // Vertical divider B (x = 22.4..22.8, open in Front Hallway!)
+            new("div_b_0", new RectBox(22.4, 6.4, 22.8, 7.9), false),   // gap D_CS: 7.9..10.1
+            new("div_b_1", new RectBox(22.4, 10.1, 22.8, 13.7), false), // gap SECRET_LB: 13.7..15.9
+            new("div_b_2", new RectBox(22.4, 15.9, 22.8, 17.6), false),
 
-            // Horizontal divider 1 (y = 6.6..7.0)
-            new("div_h1_0", new RectBox(0.4, 6.6, 3.7, 7.0), false),   // gap D_PK: 3.7..5.9
-            new("div_h1_1", new RectBox(5.9, 6.6, 12.9, 7.0), false),  // gap D_HC: 12.9..15.1
-            new("div_h1_2", new RectBox(15.1, 6.6, 22.1, 7.0), false), // gap D_HS: 22.1..24.3
-            new("div_h1_3", new RectBox(24.3, 6.6, 27.6, 7.0), false),
+            // Horizontal divider 1 (y = 6.0..6.4)
+            new("div_h1_0", new RectBox(0.4, 6.0, 4.7, 6.4), false),    // gap D_PK: 4.7..6.9
+            new("div_h1_1", new RectBox(6.9, 6.0, 15.9, 6.4), false),   // gap D_HC: 15.9..18.1
+            new("div_h1_2", new RectBox(18.1, 6.0, 27.1, 6.4), false),  // gap D_HS: 27.1..29.3
+            new("div_h1_3", new RectBox(29.3, 6.0, 33.6, 6.4), false),
 
-            // Horizontal divider 2 (y = 12.6..13.0)
-            new("div_h2_0", new RectBox(0.4, 12.6, 3.7, 13.0), false),   // gap D_KA: 3.7..5.9
-            new("div_h2_1", new RectBox(5.9, 12.6, 12.9, 13.0), false),  // gap D_CL: 12.9..15.1
-            new("div_h2_2", new RectBox(15.1, 12.6, 22.1, 13.0), false), // gap D_SB: 22.1..24.3
-            new("div_h2_3", new RectBox(24.3, 12.6, 27.6, 13.0), false)
+            // Horizontal divider 2 (y = 11.6..12.0)
+            new("div_h2_0", new RectBox(0.4, 11.6, 4.7, 12.0), false),   // gap D_KA: 4.7..6.9
+            new("div_h2_1", new RectBox(6.9, 11.6, 15.9, 12.0), false),  // gap D_CL: 15.9..18.1
+            new("div_h2_2", new RectBox(18.1, 11.6, 27.1, 12.0), false), // gap D_SB: 27.1..29.3
+            new("div_h2_3", new RectBox(29.3, 11.6, 33.6, 12.0), false)
         };
 
         var doors = new List<DoorDef>
         {
-            new("door_hp", "Parlor Arch", new RectBox(9.2, 2.4, 9.6, 4.6), Barrable: true),
-            new("door_pk", "Pantry Door", new RectBox(3.7, 6.6, 5.9, 7.0), Barrable: true),
-            new("door_kc", "Garden Gate", new RectBox(9.2, 8.8, 9.6, 11.0), Barrable: true),
-            new("door_hc", "Glass Door", new RectBox(12.9, 6.6, 15.1, 7.0), Barrable: true),
-            new("door_cs", "Study Door", new RectBox(18.4, 8.8, 18.8, 11.0), Barrable: true),
-            new("door_hs", "Hall-Study Door", new RectBox(22.1, 6.6, 24.3, 7.0), Barrable: true, RequiresUvUnlock: true),
-            new("door_ka", "Attic Hatch", new RectBox(3.7, 12.6, 5.9, 13.0), Barrable: true),
-            new("door_cl", "Library Arch", new RectBox(12.9, 12.6, 15.1, 13.0), Barrable: true),
-            new("door_sb", "Cellar Stairs", new RectBox(22.1, 12.6, 24.3, 13.0), Barrable: true),
-            new("door_al", "Rafter Door", new RectBox(9.2, 14.6, 9.6, 16.8), Barrable: true),
-            new("secret_lb", "Secret Bookcase Wall", new RectBox(18.4, 14.6, 18.8, 16.8), Barrable: false, IsSecret: true)
+            new("door_hp", "Parlor Arch", new RectBox(11.2, 2.1, 11.6, 4.3), Barrable: true),
+            new("door_pk", "Pantry Door", new RectBox(4.7, 6.0, 6.9, 6.4), Barrable: true),
+            new("door_kc", "Garden Gate", new RectBox(11.2, 7.9, 11.6, 10.1), Barrable: true),
+            new("door_hc", "Glass Door", new RectBox(15.9, 6.0, 18.1, 6.4), Barrable: true),
+            new("door_cs", "Study Door", new RectBox(22.4, 7.9, 22.8, 10.1), Barrable: true),
+            new("door_hs", "Hall-Study Door", new RectBox(27.1, 6.0, 29.3, 6.4), Barrable: true, RequiresUvUnlock: true),
+            new("door_ka", "Attic Hatch", new RectBox(4.7, 11.6, 6.9, 12.0), Barrable: true),
+            new("door_cl", "Library Arch", new RectBox(15.9, 11.6, 18.1, 12.0), Barrable: true),
+            new("door_sb", "Cellar Stairs", new RectBox(27.1, 11.6, 29.3, 12.0), Barrable: true),
+            new("door_al", "Rafter Door", new RectBox(11.2, 13.7, 11.6, 15.9), Barrable: true),
+            new("secret_lb", "Secret Bookcase Wall", new RectBox(22.4, 13.7, 22.8, 15.9), Barrable: false, IsSecret: true)
         };
 
         var furniture = new List<FurnitureDef>
         {
-            // Hallway
-            new("hall_bench", "bench", new RectBox(24.6, 0.9, 26.8, 1.9), false, false, true),
-            new("hall_fern", "planter", new RectBox(10.3, 0.9, 11.3, 1.9), false, false, true),
+            // Hallway (spacious foyer)
+            new("hall_bench_w", "bench", new RectBox(12.1, 0.85, 14.5, 2.0), false, false, true),
+            new("hall_bench", "bench", new RectBox(29.8, 0.85, 32.6, 2.05), false, false, true),
+            new("hall_fern", "planter", new RectBox(12.2, 4.3, 13.5, 5.6), false, false, true),
+            new("hall_fern_e", "planter", new RectBox(31.7, 4.3, 33.0, 5.6), false, false, true),
+            new("hall_globe", "globe", new RectBox(30.2, 2.65, 31.6, 4.05), false, false, true),
 
-            // Parlor
-            new("parlor_table", "table", new RectBox(3.8, 2.2, 6.0, 3.6), false, false, true),
-            new("parlor_cabinet", "pillar", new RectBox(7.2, 4.6, 8.2, 5.8), true, true, true),
+            // Parlor (cozy Victorian salon)
+            new("parlor_sofa", "sofa", new RectBox(4.2, 0.75, 7.2, 2.05), false, false, true),
+            new("parlor_table", "table", new RectBox(4.5, 2.6, 6.9, 4.0), false, false, true),
+            new("parlor_armchair", "armchair", new RectBox(7.9, 2.45, 9.15, 3.7), false, false, true),
+            new("parlor_trunk", "trunk", new RectBox(8.7, 0.75, 10.6, 1.9), false, false, true),
+            new("parlor_cabinet", "pillar", new RectBox(9.2, 4.6, 10.5, 5.7), true, true, true),
+            new("parlor_fern", "planter", new RectBox(0.8, 4.45, 2.05, 5.7), false, false, true),
 
-            // Kitchen
-            new("kitchen_island", "counter", new RectBox(4.0, 9.4, 6.4, 10.7), false, false, true),
-            new("kitchen_pantry", "cabinet", new RectBox(0.7, 10.2, 2.0, 12.1), true, true, true),
+            // Kitchen (bustling hearth & pantry)
+            new("kitchen_island", "counter", new RectBox(4.1, 8.85, 6.9, 10.3), false, false, true),
+            new("kitchen_stove", "stove", new RectBox(0.7, 6.8, 2.25, 8.35), false, false, true),
+            new("kitchen_pantry", "cabinet", new RectBox(0.7, 9.3, 2.15, 11.25), true, true, true),
+            new("kitchen_bench", "bench", new RectBox(2.45, 10.45, 4.35, 11.35), false, false, true),
+            new("kitchen_barrels", "barrels", new RectBox(7.6, 10.35, 10.4, 11.38), false, false, true),
 
-            // Conservatory (tall fern pillars cast dramatic shadows!)
-            new("cons_planter_w", "pillar", new RectBox(11.3, 9.3, 12.5, 10.5), true, true, true),
-            new("cons_planter_e", "pillar", new RectBox(15.5, 9.3, 16.7, 10.5), true, true, true),
+            // Conservatory (botanical glasshouse with shadow-casting fern pillars)
+            new("cons_planter_w", "pillar", new RectBox(13.1, 8.35, 14.5, 9.75), true, true, true),
+            new("cons_planter_e", "pillar", new RectBox(19.5, 8.35, 20.9, 9.75), true, true, true),
+            new("cons_bench_w", "bench", new RectBox(12.0, 6.75, 14.3, 7.8), false, false, true),
+            new("cons_bench_e", "bench", new RectBox(19.7, 6.75, 22.0, 7.8), false, false, true),
+            new("cons_palm_nw", "planter", new RectBox(12.1, 10.15, 13.35, 11.38), false, false, true),
+            new("cons_palm_ne", "planter", new RectBox(20.65, 10.15, 21.9, 11.38), false, false, true),
 
-            // Study
-            new("study_desk", "desk", new RectBox(22.2, 9.2, 25.0, 10.5), false, false, true),
-            new("study_bookshelf", "cabinet", new RectBox(26.1, 7.6, 27.3, 9.8), true, true, true),
+            // Study (scholar's office)
+            new("study_desk", "desk", new RectBox(27.4, 8.2, 30.2, 9.75), false, false, true),
+            new("study_bookshelf", "cabinet", new RectBox(32.3, 6.9, 33.4, 10.9), true, true, true),
+            new("study_bookshelf_s", "cabinet", new RectBox(23.3, 6.65, 26.2, 7.3), true, true, true),
+            new("study_armchair", "armchair", new RectBox(24.3, 10.0, 25.55, 11.25), false, false, true),
+            new("study_globe", "globe", new RectBox(30.7, 9.95, 32.0, 11.25), false, false, true),
 
-            // Attic
-            new("attic_trunk", "cabinet", new RectBox(0.8, 16.8, 2.6, 18.0), true, true, true),
-            new("attic_post", "pillar", new RectBox(6.8, 16.5, 7.8, 17.5), true, true, true),
+            // Attic (dusty treasures & tinker nook)
+            new("attic_trunk", "cabinet", new RectBox(0.9, 15.55, 3.05, 17.1), true, true, true),
+            new("attic_post", "pillar", new RectBox(7.4, 14.55, 8.5, 15.65), true, true, true),
+            new("attic_workbench", "workbench", new RectBox(7.8, 16.0, 10.7, 17.35), false, false, true),
+            new("attic_globe", "globe", new RectBox(9.1, 12.25, 10.4, 13.55), false, false, true),
 
-            // Library
-            new("lib_shelf_w", "cabinet", new RectBox(10.4, 16.8, 12.8, 18.1), true, true, true),
-            new("lib_shelf_e", "cabinet", new RectBox(15.2, 16.8, 17.6, 18.1), true, true, true),
-            new("lib_table", "table", new RectBox(12.8, 14.3, 15.2, 15.5), false, false, true),
+            // Library (grand reading hall)
+            new("lib_shelf_w", "cabinet", new RectBox(12.1, 16.4, 15.8, 17.32), true, true, true),
+            new("lib_shelf_e", "cabinet", new RectBox(18.2, 16.4, 21.9, 17.32), true, true, true),
+            new("lib_table", "table", new RectBox(15.5, 13.55, 18.5, 15.0), false, false, true),
+            new("lib_armchair_w", "armchair", new RectBox(13.25, 13.5, 14.5, 14.75), false, false, true),
+            new("lib_armchair_e", "armchair", new RectBox(19.5, 13.5, 20.75, 14.75), false, false, true),
+            new("lib_globe", "globe", new RectBox(16.35, 16.0, 17.65, 17.3), false, false, true),
 
-            // Basement
-            new("base_boiler", "cabinet", new RectBox(25.4, 15.8, 27.2, 18.0), true, true, true),
-            new("base_pipe_col", "pillar", new RectBox(20.4, 16.2, 21.6, 17.4), true, true, true)
+            // Basement (cellar workshop & boiler)
+            new("base_boiler", "boiler", new RectBox(30.4, 14.9, 33.25, 17.1), true, true, true),
+            new("base_pipe_col", "pillar", new RectBox(24.9, 15.5, 26.15, 16.75), true, true, true),
+            new("base_barrels", "barrels", new RectBox(23.3, 12.25, 26.15, 13.45), false, false, true),
+            new("base_workbench", "workbench", new RectBox(30.2, 12.25, 33.15, 13.65), false, false, true),
+            new("base_crate_deco", "crate", new RectBox(23.3, 16.1, 24.4, 17.2), true, true, true)
         };
 
         var hidingSpots = new List<HidingSpotDef>
         {
-            new("hide_wardrobe", "Wardrobe", new RectBox(0.6, 2.2, 2.0, 4.4), new Vector2d(2.55, 3.3)),
-            new("hide_under_desk", "Under Desk", new RectBox(22.6, 10.65, 24.6, 12.05), new Vector2d(21.7, 11.2)),
-            new("hide_attic_bed", "Under Bed", new RectBox(0.7, 13.5, 2.7, 15.1), new Vector2d(3.25, 14.3))
+            new("hide_wardrobe", "Wardrobe", new RectBox(0.6, 2.0, 2.0, 4.2), new Vector2d(2.65, 3.1)),
+            new("hide_under_desk", "Under Desk", new RectBox(27.8, 9.9, 29.8, 11.2), new Vector2d(26.75, 10.5)),
+            new("hide_attic_bed", "Under Bed", new RectBox(0.7, 12.5, 3.3, 14.5), new Vector2d(3.95, 13.5))
         };
 
         var flourPatches = new List<FlourPatchDef>
         {
-            new("flour_kitchen", new RectBox(2.2, 7.4, 7.6, 9.0)),
-            new("flour_trail", new RectBox(7.0, 9.0, 8.8, 11.8))
+            new("flour_kitchen", new RectBox(2.8, 6.75, 9.2, 8.5)),
+            new("flour_trail", new RectBox(8.4, 8.5, 10.6, 10.3))
         };
 
         var mirrors = new List<MirrorDef>
         {
-            new("mirror_parlor", "Parlor Mirror", new Vector2d(5.2, 5.2), HalfWidth: 0.72, InitialAngleRad: -Math.PI * 0.25),
-            new("mirror_cons", "Conservatory Mirror", new Vector2d(14.0, 11.4), HalfWidth: 0.75, InitialAngleRad: -Math.PI * 0.5),
-            new("mirror_attic", "Attic Mirror", new Vector2d(5.4, 15.8), HalfWidth: 0.72, InitialAngleRad: -Math.PI * 0.15)
+            new("mirror_parlor", "Parlor Mirror", new Vector2d(6.8, 4.85), HalfWidth: 0.72, InitialAngleRad: -Math.PI * 0.25),
+            new("mirror_cons", "Conservatory Mirror", new Vector2d(17.0, 10.35), HalfWidth: 0.78, InitialAngleRad: -Math.PI * 0.5),
+            new("mirror_attic", "Attic Mirror", new Vector2d(6.2, 14.95), HalfWidth: 0.72, InitialAngleRad: -Math.PI * 0.15)
         };
 
         var uvRunes = new List<UvRuneDef>
         {
-            new("rune_cons", new Vector2d(14.0, 12.1), "I·II·III", "Book Order Hint"),
-            new("rune_attic", new Vector2d(4.8, 17.6), "☽✦", "Ghost Glyph"),
-            new("rune_study", new Vector2d(24.0, 7.5), "KEY", "UV Bolt Lock")
+            new("rune_cons", new Vector2d(17.0, 11.15), "I·II·III", "Book Order Hint"),
+            new("rune_attic", new Vector2d(5.8, 16.95), "☽✦", "Ghost Glyph"),
+            new("rune_study", new Vector2d(28.2, 6.85), "KEY", "UV Bolt Lock")
         };
 
         var books = new List<BookSwitchDef>
         {
-            new("book_ruby", "Ruby", new Vector2d(11.6, 16.2)),
-            new("book_moss", "Moss", new Vector2d(14.0, 16.2)),
-            new("book_amber", "Amber", new Vector2d(16.4, 16.2))
+            new("book_ruby", "Ruby", new Vector2d(14.1, 15.7)),
+            new("book_moss", "Moss", new Vector2d(17.0, 15.45)),
+            new("book_amber", "Amber", new Vector2d(19.9, 15.7))
         };
 
         var crates = new List<CrateSpawnDef>
         {
-            new("crate_kitchen", 1.1, 1.1, new Vector2d(7.4, 7.8)),
-            new("crate_basement", 1.1, 1.1, new Vector2d(20.6, 13.8))
+            new("crate_kitchen", 1.1, 1.1, new Vector2d(9.6, 7.15)),
+            new("crate_basement", 1.1, 1.1, new Vector2d(24.9, 14.35))
         };
 
         var batteries = new List<BatteryPickupDef>
         {
-            new("bat_parlor", new Vector2d(1.6, 5.5)),
-            new("bat_basement", new Vector2d(24.2, 17.2)),
-            new("bat_attic", new Vector2d(8.1, 14.0))
+            new("bat_parlor", new Vector2d(1.5, 1.0)),
+            new("bat_basement", new Vector2d(29.3, 15.2)),
+            new("bat_attic", new Vector2d(9.9, 14.7))
         };
 
         var patrol = new List<Vector2d>
         {
-            new(4.8, 8.2),   // Kitchen flour
-            new(8.0, 10.0),  // Kitchen -> Conservatory
-            new(14.0, 8.2),  // Conservatory south
-            new(14.0, 11.4), // Conservatory north
-            new(20.4, 9.8),  // Study entry
-            new(23.2, 8.2),  // Study trap pad area
-            new(23.2, 14.8), // Basement center
-            new(16.0, 15.8), // Library east (through secret door when open!)
-            new(14.0, 13.8), // Library south
-            new(7.4, 15.5),  // Attic east
-            new(4.8, 14.2),  // Attic south
-            new(4.8, 8.2),   // Back to Kitchen flour
-            new(4.8, 4.9),   // Parlor center
-            new(2.8, 3.3),   // Parlor near Wardrobe
-            new(4.8, 4.9)
+            new(5.8, 7.6),   // Kitchen flour
+            new(9.6, 9.0),   // Kitchen -> Conservatory
+            new(17.0, 7.6),  // Conservatory south
+            new(17.0, 9.4),  // Conservatory center
+            new(24.8, 9.0),  // Study entry
+            new(27.5, 7.4),  // Study trap pad area
+            new(28.2, 14.5), // Basement center
+            new(19.1, 12.8), // Library east (through secret door when open!)
+            new(17.0, 12.8), // Library south
+            new(8.8, 14.2),  // Attic east
+            new(5.8, 13.4),  // Attic south
+            new(5.8, 7.6),   // Back to Kitchen flour
+            new(5.8, 4.8),   // Parlor center
+            new(3.0, 3.1),   // Parlor near Wardrobe
+            new(5.8, 4.8)
         };
 
         var poweredLights = new List<Vector2d>
         {
-            new(18.6, 3.5),  // Front Hallway east chandelier
-            new(14.0, 15.8), // Library reading lamp
-            new(23.2, 15.2)  // Basement work bulb
+            new(22.5, 3.2),  // Front Hallway grand chandelier
+            new(17.0, 14.5), // Library reading lamp
+            new(28.2, 14.6)  // Basement work bulb
         };
 
         return new FloorPlan(
@@ -295,11 +321,11 @@ public static class VillaLayout
             width: W,
             height: H,
             walkableBounds: new RectBox(T, T, W - T, H - T),
-            safeZone: new RectBox(12.2, 0.8, 22.8, 4.4),
-            lighterSpawn: new Vector2d(15.2, 2.6),
-            tinkererSpawn: new Vector2d(19.0, 2.6),
-            ghostSpawn: new Vector2d(4.8, 8.2),
-            recommendedTrapSpot: new Vector2d(20.8, 8.6),
+            safeZone: new RectBox(15.0, 0.85, 29.0, 4.35),
+            lighterSpawn: new Vector2d(19.2, 2.6),
+            tinkererSpawn: new Vector2d(23.6, 2.6),
+            ghostSpawn: new Vector2d(5.8, 7.6),
+            recommendedTrapSpot: new Vector2d(25.0, 8.6),
             rooms: rooms,
             walls: walls,
             doors: doors,
@@ -312,10 +338,10 @@ public static class VillaLayout
             books: books,
             crates: crates,
             batteries: batteries,
-            chargingStation: new Vector2d(13.2, 1.8),
-            fuseBoxPosition: new Vector2d(24.0, 17.6),
-            crookedPainting: new PaintingDef("paint_parlor", "Founder's Portrait", new Vector2d(4.8, 0.9), InitialTiltDeg: 18.0),
-            musicBoxSpawn: new Vector2d(4.6, 17.5),
+            chargingStation: new Vector2d(16.1, 1.85),
+            fuseBoxPosition: new Vector2d(28.6, 16.75),
+            crookedPainting: new PaintingDef("paint_parlor", "Founder's Portrait", new Vector2d(3.0, 0.8), InitialTiltDeg: 18.0),
+            musicBoxSpawn: new Vector2d(4.4, 16.6),
             secretDoorId: "secret_lb",
             poweredLights: poweredLights);
     }
