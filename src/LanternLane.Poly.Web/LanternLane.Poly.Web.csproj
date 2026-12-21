@@ -25,6 +25,11 @@
 
   <ItemGroup>
     <SharedPolyArt Include="..\LanternLane.Web\wwwroot\img\ghost_dustwick.png" />
+    <SharedPolyArt Include="..\LanternLane.Web\wwwroot\img\ghost_hushmire.png" />
+    <SharedPolyArt Include="..\LanternLane.Web\wwwroot\img\ghost_frostbell.png" />
+    <SharedPolyArt Include="..\LanternLane.Platformer.Web\wwwroot\img\bg_rooftops.jpg" />
+    <SharedPolyArt Include="..\LanternLane.Platformer.Web\wwwroot\img\bg_conservatory.jpg" />
+    <SharedPolyArt Include="..\LanternLane.Platformer.Web\wwwroot\img\bg_belfry.jpg" />
   </ItemGroup>
 
   <Target Name="SyncSharedPolyArt" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsInputs">

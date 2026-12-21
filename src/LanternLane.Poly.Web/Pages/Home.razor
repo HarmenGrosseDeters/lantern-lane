@@ -6,42 +6,74 @@
     <header class="pv-hud">
         <div class="pv-brand">
             <span class="pv-dot"></span>
-            <strong>Lantern Lane</strong>
-            <span class="pv-tag">Variant 2 · WebGL2 Polygons</span>
+            <strong>Lantern Lane V2</strong>
+            <div class="pv-acts">
+                <button type="button" class="pv-act active" id="act-0" @onclick="() => OnAct(0)">I · Dustwick</button>
+                <button type="button" class="pv-act" id="act-1" @onclick="() => OnAct(1)">II · Hushmire</button>
+                <button type="button" class="pv-act" id="act-2" @onclick="() => OnAct(2)">III · Frostbell</button>
+            </div>
         </div>
         <div class="pv-stats">
-            <span class="pv-chip" id="pv-boss">Dustwick P1 · 12/12</span>
-            <span class="pv-chip" id="pv-mesh">0 tris · 0.00 ms</span>
-            <span class="pv-chip" id="pv-event">Ready</span>
+            <div class="pv-hp-wrap">
+                <span id="pv-boss">Dustwick P1</span>
+                <div class="pv-hp-bar"><div class="pv-hp-fill" id="pv-hp-fill"></div></div>
+                <span id="pv-hp-txt">12/12</span>
+            </div>
+            <span class="pv-chip pv-chip-hearts" id="pv-hearts">♥♥♥♥</span>
+            <span class="pv-chip pv-chip-combo" id="pv-combo">×2</span>
+            <span class="pv-chip" id="pv-mesh">0 tris</span>
         </div>
         <div class="pv-actions">
-            <a class="pv-btn" style="text-decoration:none" href="../platformer/" title="Open Version 1 (painted sprites)">← V1</a>
-            <button type="button" class="pv-btn" @onclick="OnDemoCut">Cut + Shatter</button>
-            <button type="button" class="pv-btn" @onclick="OnBenchS1">Bench S1</button>
-            <button type="button" class="pv-btn" id="btn-s2" @onclick="OnToggleS2">Bench S2 (5k tris)</button>
-            <button type="button" class="pv-btn" @onclick="OnToggleWire">Wireframe</button>
+            <a class="pv-btn" href="../platformer/" title="Open Version 1 (painted sprites)">← V1</a>
+            <button type="button" class="pv-btn active" id="tool-seal" @onclick='() => OnTool("seal")' title="Drag canvas to sketch a Salt Seal loop (Arrangement2d)">Draw Seal</button>
+            <button type="button" class="pv-btn tool-slash" id="tool-slash" @onclick='() => OnTool("slash")' title="Drag canvas to slice ectoplasm walls & shatter glass">Slash</button>
+            <button type="button" class="pv-btn" @onclick="OnDemoCut" title="Carve all pillars & shatter glass to reveal full laser bank shot">Clear</button>
+            <button type="button" class="pv-btn" @onclick="OnToggleBlobs" title="Key V: Merge/Split soft blobs">Blob</button>
+            <button type="button" class="pv-btn" id="btn-wire" @onclick="OnToggleWire" title="Show live CDT wireframe + Floater 2003 MVC cage">Cage/Wire</button>
+            <button type="button" class="pv-btn" id="btn-oracles" @onclick="OnToggleOracles" title="Toggle live geometry oracles">Oracles</button>
+            <button type="button" class="pv-btn" id="btn-mute" @onclick="OnToggleMute" title="Toggle procedural Web Audio music & foley">Audio</button>
             <button type="button" class="pv-btn pv-btn-gold" @onclick="OnReset">Reset</button>
         </div>
     </header>
 
-    <main class="pv-stage">
+    <main class="pv-stage act-0" id="pv-stage">
         <canvas id="pv-gl"></canvas>
         <canvas id="pv-ov"></canvas>
+        <div class="pv-event-toast" id="pv-event">Act I · Dustwick — Carve the wall to aim the Mirror Beam!</div>
         <div class="pv-oracle" id="pv-oracle">
-            <div>Cut ΔA: <strong id="or-cut">0 (ok)</strong></div>
-            <div>Shatter ΔA: <strong id="or-shatter">intact</strong></div>
-            <div>Flipped: <strong id="or-flip">0</strong> · Blob drift: <strong id="or-blob">0%</strong></div>
-            <div>Broadphase == BF: <strong id="or-bp">0 (ok)</strong> · Finite: <strong id="or-fin">ok</strong></div>
+            <div>Cut ΔA: <strong id="or-cut">0 (ok)</strong> · Shatter: <strong id="or-shatter">intact</strong></div>
+            <div>MVC Cage err: <strong id="or-mvc">0</strong> · Light: <strong id="or-light">0</strong></div>
+            <div>Blobs: <strong id="or-blobs">2</strong> (<strong id="or-blob">0%</strong>) · Seals: <strong id="or-seals">0</strong></div>
+            <div>Beam: <strong id="or-beam">blocked</strong> · Mist: <strong id="or-mist">0%</strong></div>
+            <div>Flipped: <strong id="or-flip">0</strong> · BP==BF: <strong id="or-bp">0</strong> · Finite: <strong id="or-fin">ok</strong></div>
             <div>Hash: <code id="or-hash">0x0</code></div>
-            <div id="or-bench" style="color:#fde68a"></div>
+            <div style="display:flex;gap:4px;margin-top:4px;pointer-events:auto">
+                <button type="button" class="pv-btn" @onclick="OnBenchS1">Bench S1</button>
+                <button type="button" class="pv-btn" id="btn-s2" @onclick="OnToggleS2">Bench S2 (5k)</button>
+            </div>
+            <div id="or-bench" style="color:#fde68a;margin-top:2px"></div>
         </div>
+        <div class="pv-hint">Drag on canvas to sketch a Salt Seal (or Slash) · Right-drag slices anytime · A/D Move · Space×2 Jump · Shift Dash · F Pulse · V Blob · E Seal</div>
+
+        <div class="pv-victory" id="pv-victory">
+            <div class="pv-victory-card">
+                <h2 id="vic-title">Dustwick Sealed!</h2>
+                <div class="pv-victory-stats" id="vic-stats"></div>
+                <div class="pv-victory-actions">
+                    <button type="button" class="pv-btn" @onclick="OnReset">Replay Act</button>
+                    <button type="button" class="pv-btn pv-btn-gold" id="vic-next" @onclick="OnNextAct">Next Act →</button>
+                </div>
+            </div>
+        </div>
+
         <div class="pv-touch">
             <div class="pv-tg">
                 <button type="button" class="pv-tb" data-pv-h="l">◀</button>
                 <button type="button" class="pv-tb" data-pv-h="r">▶</button>
             </div>
             <div class="pv-tg">
-                <button type="button" class="pv-tb" data-pv-a="c">Cut</button>
+                <button type="button" class="pv-tb" data-pv-a="v">Blob</button>
+                <button type="button" class="pv-tb" data-pv-a="e">Seal</button>
                 <button type="button" class="pv-tb" data-pv-a="f">Pulse</button>
                 <button type="button" class="pv-tb" data-pv-a="d">Dash</button>
                 <button type="button" class="pv-tb" data-pv-h="j">Jump</button>
@@ -61,10 +93,16 @@
         await JS.InvokeVoidAsync("LanternPolyGL.start", bridgeRef);
     }
 
+    private Task OnAct(int act) => JS.InvokeVoidAsync("LanternPolyGL.loadAct", act).AsTask();
+    private Task OnNextAct() => JS.InvokeVoidAsync("LanternPolyGL.nextAct").AsTask();
+    private Task OnTool(string t) => JS.InvokeVoidAsync("LanternPolyGL.setTool", t).AsTask();
     private Task OnDemoCut() => JS.InvokeVoidAsync("LanternPolyGL.demoCut").AsTask();
+    private Task OnToggleBlobs() => JS.InvokeVoidAsync("LanternPolyGL.toggleBlobs").AsTask();
+    private Task OnToggleWire() => JS.InvokeVoidAsync("LanternPolyGL.toggleWire").AsTask();
+    private Task OnToggleOracles() => JS.InvokeVoidAsync("LanternPolyGL.toggleOracles").AsTask();
+    private Task OnToggleMute() => JS.InvokeVoidAsync("LanternPolyGL.toggleMute").AsTask();
     private Task OnBenchS1() => JS.InvokeVoidAsync("LanternPolyGL.benchS1").AsTask();
     private Task OnToggleS2() => JS.InvokeVoidAsync("LanternPolyGL.toggleS2").AsTask();
-    private Task OnToggleWire() => JS.InvokeVoidAsync("LanternPolyGL.toggleWire").AsTask();
     private Task OnReset() => JS.InvokeVoidAsync("LanternPolyGL.reset").AsTask();
 
     public async ValueTask DisposeAsync()
