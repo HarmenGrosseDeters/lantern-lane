@@ -2,7 +2,7 @@
 
 An original 2D top-down co-op ghost-hunting game for ages 10–12, built on top of a standalone pure-C# geometry and simulation core powered by [`geometry3Sharp`](https://github.com/HarmenGrosseDeters/geometry3Sharp).
 
-**[Play the Blazor WebAssembly demo in your browser](https://harmengrossedeters.github.io/lantern-lane/)** *(deployed from `main` via GitHub Pages)*
+**[Villa Mystery (top-down)](https://harmengrossedeters.github.io/lantern-lane/)** · **[Platformer V1 (sprites)](https://harmengrossedeters.github.io/lantern-lane/platformer/)** · **[Platformer V2 (WebGL2 polygons)](https://harmengrossedeters.github.io/lantern-lane/poly/)** *(deployed from `main` via GitHub Pages)*
 
 ## Hosts
 
@@ -12,6 +12,7 @@ Both clients share the exact same `LanternLane.Core` simulation (zero duplicated
 - **`src/LanternLane.Godot/`** — Thin **Godot 4.8 .NET** desktop client (Godot 4.8 C# does not support Web export).
 - **`src/LanternLane.Core/`** — Pure C# library (`net10.0`) referencing `geometry3Sharp` and `geometry3Sharp.Clipper2` directly.
 - **`tests/LanternLane.Core.Tests/`** — xUnit test suite covering cone clipping, visibility cutouts, CDT navmesh rebuilds, `2^k` scale invariance, flour footprints, scare resets, trap capture, and determinism.
+- **`src/LanternLane.Poly.Core/`** & **`src/LanternLane.Poly.Web/`** — **Variant 2 (Fully Polygonal WebGL2 Platformer):** standalone sibling prototype where every visible foreground object is a polygon mesh with world-space seamless Nano Banana tiles, `Clipper2` cutting + `TriangulationMesh2.TryLocate` UV transfer, CDT glass shatter, Tier A/B deformation, soft blobs, live oracles, and built-in S1/S2 iPad benchmarks (`docs/POLY_SPIKES_REPORT.md`).
 - **`external/geometry3Sharp/`** — Git submodule pinned to an exact `master` commit SHA. Never edited directly; library bugs are filed as issues on `geometry3Sharp` with procedural repros.
 
 ## Run in the Browser (Blazor WebAssembly)

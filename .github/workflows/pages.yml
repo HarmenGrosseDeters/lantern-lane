@@ -6,6 +6,8 @@ on:
     paths:
       - 'src/LanternLane.Core/**'
       - 'src/LanternLane.Web/**'
+      - 'src/LanternLane.Poly.Core/**'
+      - 'src/LanternLane.Poly.Web/**'
       - 'external/geometry3Sharp'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -39,19 +41,25 @@ jobs:
       - name: Publish Blazor WebAssembly client
         run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out
 
+      - name: Publish Variant 2 Polygonal WebGL2 client
+        run: dotnet publish src/LanternLane.Poly.Web/LanternLane.Poly.Web.csproj -c Release -o out-poly
+
       - name: Browser smoke check (Playwright Chromium, 0 console errors, frame timing)
         run: |
           node -v
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
           (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps chromium)
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/wwwroot "$RUNNER_TEMP/shots"
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Poly.Web/e2e/poly_smoke.mjs out-poly/wwwroot "$RUNNER_TEMP/shots-poly"
 
       - name: Upload smoke screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: web-smoke-screenshots
-          path: ${{ runner.temp }}/shots
+          path: |
+            ${{ runner.temp }}/shots
+            ${{ runner.temp }}/shots-poly
           if-no-files-found: ignore
 
       - name: Prepare GitHub Pages site (base path, 404 fallback, no Jekyll)
@@ -60,8 +68,13 @@ jobs:
           sed -i "s|<base href=\"./\" />|<base href=\"$base\" />|" out/wwwroot/index.html
           grep -q "<base href=\"$base\" />" out/wwwroot/index.html
           cp out/wwwroot/index.html out/wwwroot/404.html
+          mkdir -p out/wwwroot/poly
+          cp -r out-poly/wwwroot/* out/wwwroot/poly/
+          sed -i "s|<base href=\"./\" />|<base href=\"${base}poly/\" />|" out/wwwroot/poly/index.html
+          grep -q "<base href=\"${base}poly/\" />" out/wwwroot/poly/index.html
+          cp out/wwwroot/poly/index.html out/wwwroot/poly/404.html
           touch out/wwwroot/.nojekyll
-          du -sh out/wwwroot
+          du -sh out/wwwroot out/wwwroot/poly
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
