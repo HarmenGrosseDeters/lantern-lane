@@ -53,6 +53,7 @@ public sealed class GameSimulation
     private readonly List<SaltLineState> saltLines = new();
     private readonly List<MirrorState> mirrors = new();
     private readonly List<CrateState> crates = new();
+    private readonly List<BatteryPickupDef> activeBatteries = new();
     private readonly HashSet<string> revealedRunes = new(StringComparer.Ordinal);
     private readonly HashSet<string> collectedBatteries = new(StringComparer.Ordinal);
     private readonly List<string> targetBookOrder = new();
@@ -73,6 +74,9 @@ public sealed class GameSimulation
     private Vector2d ghostForward = Vector2d.AxisX;
     private GhostState ghostState = GhostState.Patrol;
     private bool ghostLit;
+    private bool ghostHitByMirror;
+    private double mirrorLockTimer;
+    private double mirrorLockCooldown;
     private double saltSlowTimer;
     private double wrongTrapCooldown;
     private List<GeneralPolygon2d> ghostVisibility = new();
@@ -121,6 +125,7 @@ public sealed class GameSimulation
     public bool GhostLuredByMusic =>
         musicBoxActive && noiseInvestigateTimer > 0 && noiseTarget.HasValue && noiseTarget.Value.Distance(musicBoxPos) < 0.25;
     public double LastEchoTime { get; private set; } = -100.0;
+    public bool IsMirrorLocked => mirrorLockTimer > 0.0;
     public IReadOnlyList<SaltLineState> SaltLines => saltLines;
     public IReadOnlySet<ClueType> DiscoveredClues => discoveredClues;
     public IReadOnlySet<ClueType> CheckedClues => checkedClues;
@@ -239,9 +244,33 @@ public sealed class GameSimulation
                 barredDoorIds.Add(d.Id);
         }
 
-        // Initialize mirrors
+        // Initialize mirrors (seeded angle variety on shuffled runs; exact defaults for deterministic tests)
         foreach (var m in floor.Mirrors)
-            mirrors.Add(new MirrorState(m.Id, m.Label, m.Center, m.HalfWidth, m.InitialAngleRad));
+        {
+            double angle = shuffleGhost
+                ? m.InitialAngleRad + rng.Next(-2, 3) * (Math.PI / 6.0)
+                : m.InitialAngleRad;
+            mirrors.Add(new MirrorState(m.Id, m.Label, m.Center, m.HalfWidth, angle));
+        }
+
+        // Initialize spare batteries (pick 3 from expanded safe pool on shuffled runs)
+        activeBatteries.Clear();
+        if (shuffleGhost && floor.Batteries.Count >= 3 && floor.Width >= 32)
+        {
+            var pool = floor.Batteries.ToList();
+            pool.Add(new BatteryPickupDef("bat_cons", new Vector2d(14.2, 8.2)));
+            pool.Add(new BatteryPickupDef("bat_study", new Vector2d(28.5, 10.6)));
+            for (int i = pool.Count - 1; i > 0; i--)
+            {
+                int j = rng.Next(i + 1);
+                (pool[i], pool[j]) = (pool[j], pool[i]);
+            }
+            activeBatteries.AddRange(pool.Take(3));
+        }
+        else
+        {
+            activeBatteries.AddRange(floor.Batteries);
+        }
 
         // Initialize pushable crates
         foreach (var c in floor.Crates)
@@ -271,6 +300,9 @@ public sealed class GameSimulation
         scareMeter = 0.0;
         scareResets = 0;
         saltSlowTimer = 0.0;
+        mirrorLockTimer = 0.0;
+        mirrorLockCooldown = 0.0;
+        ghostHitByMirror = false;
         wrongTrapCooldown = 0.0;
         noiseTarget = null;
         noiseInvestigateTimer = 0.0;
@@ -883,7 +915,7 @@ public sealed class GameSimulation
             p.Battery = Math.Max(0.15, p.Battery - BatteryDrainPerSecond * ghostArchetype.BatteryDrainFactor * dt);
 
         // Collect spare batteries
-        foreach (var bat in floor.Batteries)
+        foreach (var bat in activeBatteries)
         {
             if (!collectedBatteries.Contains(bat.Id) && p.Position.Distance(bat.Position) <= 0.95)
             {
@@ -1183,10 +1215,22 @@ public sealed class GameSimulation
             .OrderBy(p => p.Position.DistanceSquared(ghostPos))
             .FirstOrDefault();
 
+        if (mirrorLockTimer > 0) mirrorLockTimer = Math.Max(0, mirrorLockTimer - dt);
+        if (mirrorLockCooldown > 0) mirrorLockCooldown = Math.Max(0, mirrorLockCooldown - dt);
+        if (ghostHitByMirror && ghostArchetype.Id == "hushmire" && mirrorLockCooldown <= 0 && ghostState != GhostState.Trapped)
+        {
+            mirrorLockTimer = 1.5;
+            mirrorLockCooldown = 4.5;
+            PushEvent("mirror_lock", T(
+                "Mirror flash! Hushmire is briefly stunned!",
+                "Spiegel-Blitz! Stillmoor ist kurz geblendet!"), ghostPos);
+        }
+
         double speed = ghostArchetype.BaseSpeed;
         if (seenPlayer != null) speed = GhostChaseSpeed;
         if (difficulty == DifficultyMode.Detective) speed *= 1.18;
         if (saltSlowTimer > 0) speed *= 0.35;
+        if (mirrorLockTimer > 0) speed *= 0.25;
 
         if (ghostArchetype.LightShy && ghostLit && seenPlayer == null)
         {
@@ -1514,11 +1558,13 @@ public sealed class GameSimulation
             GhostSightHalfAngleRad,
             GhostProximitySightRadius);
 
-        ghostLit =
-            LightConeBuilder.IsPointLit(players[0].LightCone, ghostPos) ||
+        ghostHitByMirror =
             LightConeBuilder.IsPointLit(players[0].ReflectedCones, ghostPos) ||
-            LightConeBuilder.IsPointLit(players[1].LightCone, ghostPos) ||
             LightConeBuilder.IsPointLit(players[1].ReflectedCones, ghostPos);
+        ghostLit =
+            ghostHitByMirror ||
+            LightConeBuilder.IsPointLit(players[0].LightCone, ghostPos) ||
+            LightConeBuilder.IsPointLit(players[1].LightCone, ghostPos);
     }
 
     private Vector2d ResolveEntityCollisions(Vector2d candidate, double radius)
@@ -1620,7 +1666,7 @@ public sealed class GameSimulation
             b.Id, b.ColorName, b.Position,
             enteredBookOrder.Contains(b.ColorName, StringComparer.OrdinalIgnoreCase))).ToList();
 
-        var batSnaps = floor.Batteries.Select(b => new BatterySnapshot(
+        var batSnaps = activeBatteries.Select(b => new BatterySnapshot(
             b.Id, b.Position, collectedBatteries.Contains(b.Id))).ToList();
 
         var candidates = GhostCatalog.FilterByClues(checkedClues, ruledOutClues).Select(g => g.Id).ToList();

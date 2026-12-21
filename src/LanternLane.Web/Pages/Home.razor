@@ -68,6 +68,7 @@
                                 @T("Buddy", "Folgt")
                             </button>
                         }
+                        <button type="button" class="ll-mode-pill" data-ll-act="ping" title="@T("Ping Here! (P)", "Hier! rufen (P)")">📍</button>
                     </div>
                 </div>
 
@@ -243,6 +244,16 @@
                         }
                     </div>
                 </div>
+
+                <div class="ll-nb-section">
+                    <div class="ll-nb-label">@T("Manor Puzzles (bonus rewards)", "Villa-Rätsel (Extras & Abkürzungen)")</div>
+                    <div class="ll-puzzle-row" id="nb-puzzles">
+                        <span class="ll-puzzle-pill" id="pz-uv" title="@T("UV beam unlocks the Study door", "UV-Licht öffnet die Arbeitszimmer-Tür")">🔒 @T("UV Door", "UV-Tür")</span>
+                        <span class="ll-puzzle-pill" id="pz-secret" title="@T("Press books in rune order to open the shortcut", "Bücher in Runen-Folge öffnen die Abkürzung")">📚 @T("Secret Wall", "Geheimwand")</span>
+                        <span class="ll-puzzle-pill" id="pz-fuse" title="@T("Restores hallway lights & slows battery drain", "Macht Licht an & schont die Akkus")">⚡ @T("Fuse Box", "Sicherung")</span>
+                        <span class="ll-puzzle-pill" id="pz-paint" title="@T("Rules out 1 clue + gives Salt & Battery", "Streicht 1 Hinweis + Salz & Akku")">🖼️ @T("Painting", "Gemälde")</span>
+                    </div>
+                </div>
             </div>
         }
 
@@ -289,7 +300,7 @@
                     </button>
                 </div>
                 <p class="ll-help-foot">
-                    <code>N</code> @T("Notebook", "Notizbuch") · <code>1</code>/<code>2</code> @T("Solo L/T", "Solo L/T") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
+                    <code>N</code> @T("Notebook", "Notizbuch") · <code>P</code> @T("Ping", "Hier!") · <code>1</code>/<code>2</code> @T("Solo L/T", "Solo L/T") · <code>Tab</code> NavMesh · <code>R</code> @T("New run", "Neu") ·
                     @T("Mouse: click to walk or interact", "Maus: Klick zum Laufen oder Benutzen") ·
                     @T("iPad: tap Touch for sticks & 2P Split!", "iPad: Tippe auf Touch für Sticks & 2S-Split!")
                 </p>
@@ -314,13 +325,13 @@
     @if (showScenes)
     {
         <footer class="ll-bar">
-            <span class="ll-bar-label">@T("Demo:", "Szenen:")</span>
-            <button class="ll-pill @(activeScene == "free" ? "active" : "")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
-            <button class="ll-pill @(activeScene == "uv" ? "active" : "")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
-            <button class="ll-pill @(activeScene == "emf" ? "active" : "")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
-            <button class="ll-pill @(activeScene == "nav" ? "active" : "")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
-            <button class="ll-pill @(activeScene == "music" ? "active" : "")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
-            <button class="ll-pill @(activeScene == "caught" ? "active" : "")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
+            <span class="ll-bar-label">@T("Practice:", "Übungen:")</span>
+            <button class="ll-pill @(activeScene == "free" ? "active" : "")" title="@T("Start a fresh 8-room ghost hunt", "Startet eine normale 8-Raum-Geisterjagd")" @onclick='() => Load("free")'>@T("Free Play", "Freies Spiel")</button>
+            <button class="ll-pill @(activeScene == "uv" ? "active" : "")" title="@T("Practice bouncing UV light off mirrors", "Übe UV-Licht über Spiegel zu reflektieren")" @onclick='() => Load("uv")'>@T("UV & Mirrors", "UV & Spiegel")</button>
+            <button class="ll-pill @(activeScene == "emf" ? "active" : "")" title="@T("Spot EMF 5 radar & freezing breath clouds", "Erkenne EMF 5 und Atemwölkchen in der Kälte")" @onclick='() => Load("emf")'>@T("EMF & Cold", "EMF & Kälte")</button>
+            <button class="ll-pill @(activeScene == "nav" ? "active" : "")" title="@T("Bar doors, push crates & watch the NavMesh rebuild", "Verriegle Türen & verschiebe Kisten live")" @onclick='() => Load("nav")'>@T("Push & Secret", "Kisten & Geheim")</button>
+            <button class="ll-pill @(activeScene == "music" ? "active" : "")" title="@T("Lure a ghost across salt using the Music Box", "Locke den Geist mit der Spieluhr über Salz")" @onclick='() => Load("music")'>@T("Music Box", "Spieluhr")</button>
+            <button class="ll-pill @(activeScene == "caught" ? "active" : "")" title="@T("Preview the Prism Light trap capture", "Vorschau: Geist in der Prismenfalle fangen")" @onclick='() => Load("caught")'>@T("Caught!", "Gefangen!")</button>
             <span class="ll-pads" id="hud-pads">@T("No gamepads · Keyboard + Mouse ready", "Keine Gamepads · Tastatur + Maus bereit")</span>
         </footer>
     }

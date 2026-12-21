@@ -459,6 +459,14 @@ window.LanternAudio = (() => {
                     tone(1046.5, 1318.5, 0.18, "sine", 0.10, 0, sfxGain, true);
                     tone(1568.0, 1568.0, 0.24, "sine", 0.06, 0.04, sfxGain, true);
                     break;
+                case "mirror_lock":
+                    [987.77, 1318.5, 1975.5].forEach((f, i) =>
+                        tone(f, f * 1.02, 0.30, "triangle", 0.11, i * 0.04, sfxGain, true));
+                    break;
+                case "ping":
+                    tone(783.99, 1046.5, 0.14, "sine", 0.09, 0, sfxGain, true);
+                    tone(1174.66, 1174.66, 0.16, "sine", 0.05, 0.06, sfxGain, true);
+                    break;
                 case "crate":
                     noiseBurst(0.26, 260, 1.6, 0.22);
                     tone(96, 62, 0.24, "sawtooth", 0.07);

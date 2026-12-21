@@ -33,6 +33,16 @@ window.LanternLaneApp = (() => {
     let lastScareResets = 0;
     let paused = false;
     let currentLang = "de";
+    const pings = []; // { x, y, at, role }
+
+    function dropPing(pIdx = activeSoloPlayer) {
+        const pl = lastFrame?.players?.[pIdx === 1 ? 1 : 0];
+        if (!pl) return;
+        pings.push({ x: pl.x, y: pl.y, at: performance.now(), role: pl.role });
+        while (pings.length > 4) pings.shift();
+        window.LanternAudio?.unlock();
+        window.LanternAudio?.playEvent?.("ping");
+    }
 
     function findInteractableAt(sd, fr, wx, wy) {
         if (!sd || !fr) return null;
@@ -108,6 +118,7 @@ window.LanternLaneApp = (() => {
             if (e.code === "KeyM") q.p1music = true;
             if (e.code === "Digit1") { activeSoloPlayer = 0; mouseGoal = null; mousePath = []; pendingInteract = null; }
             if (e.code === "Digit2") { activeSoloPlayer = 1; mouseGoal = null; mousePath = []; pendingInteract = null; }
+            if (e.code === "KeyP") dropPing(activeSoloPlayer);
             if (e.code === "Tab" && dotNetRef) dotNetRef.invokeMethodAsync("ToggleNavDebug");
             if (e.code === "KeyR" && dotNetRef) dotNetRef.invokeMethodAsync("ResetGame");
             if (e.code === "KeyN") {
@@ -429,6 +440,7 @@ window.LanternLaneApp = (() => {
         if (!nbOpen) {
             lastNbKey = "";
         } else {
+            const pz = frame.puzzles || {};
             const nbKey = [
                 frame.lang,
                 frame.notebook.selectedTrap,
@@ -436,7 +448,11 @@ window.LanternLaneApp = (() => {
                 frame.notebook.discovered.join(","),
                 frame.notebook.checked.join(","),
                 (frame.notebook.ruledOut || []).join(","),
-                frame.notebook.candidates.join(",")
+                frame.notebook.candidates.join(","),
+                pz.uvLockRevealed ? 1 : 0,
+                pz.secretPassageOpen ? 1 : 0,
+                pz.fuseRepaired ? 1 : 0,
+                pz.paintingStraightened ? 1 : 0
             ].join("|");
             if (nbKey !== lastNbKey) {
                 lastNbKey = nbKey;
@@ -467,6 +483,10 @@ window.LanternLaneApp = (() => {
                 document.querySelectorAll("[data-equip-trap]").forEach(el => {
                     el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
                 });
+                document.getElementById("pz-uv")?.classList.toggle("done", !!pz.uvLockRevealed);
+                document.getElementById("pz-secret")?.classList.toggle("done", !!pz.secretPassageOpen);
+                document.getElementById("pz-fuse")?.classList.toggle("done", !!pz.fuseRepaired);
+                document.getElementById("pz-paint")?.classList.toggle("done", !!pz.paintingStraightened);
                 const trapNote = document.getElementById("nb-trap-note");
                 if (trapNote) {
                     trapNote.textContent = frame.trap.state === "Armed"
@@ -527,6 +547,11 @@ window.LanternLaneApp = (() => {
                 if (hoverTarget && lastInputMode === "mouse") frame.hoverTarget = hoverTarget;
                 frame.stripKeyHints = lastInputMode !== "keyboard" || !!document.getElementById("touch-layer");
                 frame.activeSoloPlayer = activeSoloPlayer;
+                const nowMs = performance.now();
+                while (pings.length > 0 && nowMs - pings[0].at > 4000) pings.shift();
+                if (pings.length > 0) {
+                    frame.pings = pings.map(pg => ({ x: pg.x, y: pg.y, age: (nowMs - pg.at) * 0.001, role: pg.role }));
+                }
                 lastFrame = frame;
                 if (frame.eventKind) window.LanternAudio.playEvent(frame.eventKind);
                 updateHud(frame);
@@ -582,6 +607,7 @@ window.LanternLaneApp = (() => {
             window.LanternTouch?.setLangPref(currentLang);
             if (dotNetRef) return dotNetRef.invokeMethodAsync("SetLanguage", currentLang);
         },
+        dropPing,
         handleCanvasTap: (clientX, clientY, pIdx) => {
             if (!canvas || !staticData) return;
             const world = window.LanternRenderer.screenToWorld(canvas, staticData, clientX, clientY);

@@ -144,6 +144,8 @@ window.LanternTouch = (() => {
             if (act === "sneak") {
                 const on = toggleSneak();
                 btn.classList.toggle("toggled", on);
+            } else if (act === "ping") {
+                window.LanternLaneApp?.dropPing?.(state.mode === "p1" ? 1 : 0);
             } else if (act) {
                 press(act);
             }
