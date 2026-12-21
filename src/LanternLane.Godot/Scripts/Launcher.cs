@@ -18,14 +18,15 @@ public partial class Launcher : Node2D
     private readonly Dictionary<Key, bool> prevKeys = new();
 
     private bool captureMode;
+    private bool captureCourtyard;
     private int captureStep;
     private int waitFrames;
 
     private readonly (string Title, string Sub, string Badge, string BgImg, string SpriteImg, Color Accent)[] cards =
     {
-        ("I · Villa Mystery", "8-room co-op detective\nClipper2 light cones, CDT navmesh,\nhiding cutouts & Clue Notebook", "LanternLane.Core", "bg_library.jpg", "ghost_dustwick.png", new Color(0.98f, 0.78f, 0.28f)),
-        ("II · Action Platformer", "7 biome-matched boss arenas\nSlopes, grapple bells, telegraphed\nattacks & GameCamera2d", "Platformer.Core", "bg_conservatory.jpg", "ghost_hushmire.png", new Color(0.75f, 0.56f, 0.98f)),
-        ("III · Polygonal Arena", "Live geometry3Sharp meshes\nFloater MVC cage, Z-laser bank shot,\nmist carve & freehand Salt Seal", "Poly.Core", "bg_belfry.jpg", "ghost_frostbell.png", new Color(0.38f, 0.92f, 0.84f))
+        ("I · Moonlit Courtyard", "Phase 1 flagship campaign (1.1→1.5)\nCarve curtains, tilt mirrors, bounce\nEcto-Springs & seal Dustwick", "Flagship · Poly.Core", "bg_courtyard_ori.jpg", "hero_lighter_action.png", new Color(0.42f, 0.96f, 0.88f)),
+        ("II · Villa Mystery", "8-room co-op detective\nClipper2 light cones, CDT navmesh,\nhiding cutouts & Clue Notebook", "LanternLane.Core", "bg_library.jpg", "ghost_dustwick.png", new Color(0.98f, 0.78f, 0.28f)),
+        ("III · Classic Boss Rush", "7 biome-matched boss arenas\nSlopes, grapple bells, telegraphed\nattacks & GameCamera2d", "Platformer.Core", "bg_conservatory.jpg", "ghost_hushmire.png", new Color(0.75f, 0.56f, 0.98f))
     };
 
     public override void _Ready()
@@ -34,11 +35,12 @@ public partial class Launcher : Node2D
         AddChild(audio);
 
         string[] args = OS.GetCmdlineUserArgs();
-        captureMode = args.Contains("--capture-trilogy");
+        captureCourtyard = args.Contains("--capture-courtyard");
+        captureMode = captureCourtyard || args.Contains("--capture-trilogy");
         if (captureMode)
         {
             captureStep = 0;
-            waitFrames = 4;
+            waitFrames = 5;
         }
     }
 
@@ -70,13 +72,13 @@ public partial class Launcher : Node2D
         if (activeHost != null) { activeHost.QueueFree(); activeHost = null; }
         Node2D host = index switch
         {
-            0 => new VillaHost(),
-            1 => new PlatformerHost(),
-            _ => new PolyHost()
+            0 => new CourtyardHost(),
+            1 => new VillaHost(),
+            _ => new PlatformerHost()
         };
-        if (host is VillaHost vh) vh.Init(audio, ReturnToLauncher);
+        if (host is CourtyardHost ch) ch.Init(audio, ReturnToLauncher);
+        else if (host is VillaHost vh) vh.Init(audio, ReturnToLauncher);
         else if (host is PlatformerHost ph) ph.Init(audio, ReturnToLauncher);
-        else if (host is PolyHost poly) poly.Init(audio, ReturnToLauncher);
 
         activeHost = host;
         GetTree().Root.AddChild(host);
@@ -125,40 +127,75 @@ public partial class Launcher : Node2D
         string dir = ProjectSettings.GlobalizePath("res://../../screenshots/godot48");
         DirAccess.MakeDirRecursiveAbsolute(dir);
 
-        string file = captureStep switch
+        if (captureCourtyard)
+        {
+            string file = captureStep switch
+            {
+                0 => "c00_title.png",
+                1 => "c01_room1_gatehouse.png",
+                2 => "c02_room2_cloister_carved.png",
+                3 => "c03_room3_mirror_terrace.png",
+                4 => "c04_room4_bouncy_cellar.png",
+                5 => "c05_room5_dustwick_boss.png",
+                _ => $"c_{captureStep}.png"
+            };
+            GetViewport().GetTexture().GetImage().SavePng(Path.Combine(dir, file));
+            GD.Print($"Saved Godot 4.8 courtyard screenshot: {file}");
+
+            captureStep++;
+            switch (captureStep)
+            {
+                case 1:
+                    ((CourtyardHost)LaunchGame(0)).SetupCapturePose(CourtyardRoomId.Gatehouse);
+                    waitFrames = 5;
+                    break;
+                case 2:
+                    ((CourtyardHost)activeHost!).SetupCapturePose(CourtyardRoomId.CarvedCloister);
+                    waitFrames = 5;
+                    break;
+                case 3:
+                    ((CourtyardHost)activeHost!).SetupCapturePose(CourtyardRoomId.MirrorTerrace);
+                    waitFrames = 5;
+                    break;
+                case 4:
+                    ((CourtyardHost)activeHost!).SetupCapturePose(CourtyardRoomId.BouncyCellar);
+                    waitFrames = 5;
+                    break;
+                case 5:
+                    ((CourtyardHost)activeHost!).SetupCapturePose(CourtyardRoomId.DustwickDuel);
+                    waitFrames = 5;
+                    break;
+                default:
+                    GetTree().Quit();
+                    break;
+            }
+            return;
+        }
+
+        string tFile = captureStep switch
         {
             0 => "g01_launcher.png",
             1 => "g02_villa_8rooms.png",
             2 => "g03_platformer_hushmire.png",
-            3 => "g04_poly_act1_dustwick.png",
-            4 => "g05_poly_act2_hushmire.png",
-            5 => "g06_poly_act3_frostbell.png",
+            3 => "g04_courtyard_dustwick.png",
             _ => $"g_{captureStep}.png"
         };
-        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(dir, file));
-        GD.Print($"Saved Godot 4.8 screenshot: {file}");
+        GetViewport().GetTexture().GetImage().SavePng(Path.Combine(dir, tFile));
+        GD.Print($"Saved Godot 4.8 screenshot: {tFile}");
 
         captureStep++;
         switch (captureStep)
         {
             case 1:
-                ((VillaHost)LaunchGame(0)).SetupCapturePose();
+                ((VillaHost)LaunchGame(1)).SetupCapturePose();
                 waitFrames = 5;
                 break;
             case 2:
-                ((PlatformerHost)LaunchGame(1)).SetupCapturePose();
+                ((PlatformerHost)LaunchGame(2)).SetupCapturePose();
                 waitFrames = 5;
                 break;
             case 3:
-                ((PolyHost)LaunchGame(2)).SetupCapturePose(PolyAct.Dustwick);
-                waitFrames = 5;
-                break;
-            case 4:
-                ((PolyHost)activeHost!).SetupCapturePose(PolyAct.Hushmire);
-                waitFrames = 5;
-                break;
-            case 5:
-                ((PolyHost)activeHost!).SetupCapturePose(PolyAct.Frostbell);
+                ((CourtyardHost)LaunchGame(0)).SetupCapturePose(CourtyardRoomId.DustwickDuel);
                 waitFrames = 5;
                 break;
             default:
@@ -180,8 +217,8 @@ public partial class Launcher : Node2D
         DrawRect(new Rect2(0, 0, vp.X, vp.Y), new Color(0.04f, 0.055f, 0.12f, 0.58f));
 
         // Title header
-        DrawString(font, new Vector2(64, 96), "LANTERN LANE TRILOGY", fontSize: 40, modulate: new Color(1f, 0.92f, 0.62f));
-        DrawString(font, new Vector2(66, 134), "Unified Godot 4.8 (.NET) Desktop Host  ·  Powered by geometry3Sharp", fontSize: 16, modulate: new Color(0.75f, 0.92f, 0.96f));
+        DrawString(font, new Vector2(64, 96), "LANTERN LANE", fontSize: 42, modulate: new Color(1f, 0.92f, 0.62f));
+        DrawString(font, new Vector2(66, 134), "Godot 4.8 (.NET) Desktop Edition  ·  Moonlit Courtyard Flagship & Companion Modes  ·  geometry3Sharp", fontSize: 16, modulate: new Color(0.75f, 0.92f, 0.96f));
 
         // 3 Game Cards
         for (int i = 0; i < 3; i++)
@@ -208,7 +245,7 @@ public partial class Launcher : Node2D
             DrawString(font, r.Position + new Vector2(20, 386), $"Press [{i + 1}] or Click to Launch →", fontSize: 13, modulate: sel ? Colors.White : c.Accent);
         }
 
-        DrawString(font, new Vector2(64, 668), "Controls:  [1/2/3] or Click to launch  ·  [Esc] inside any game returns here  ·  Gamepads supported in Villa & Platformer",
+        DrawString(font, new Vector2(64, 668), "Controls:  [1/2/3] or Click to launch  ·  [Esc] pauses / returns here  ·  [F3] toggles dev oracles in Courtyard",
             fontSize: 13, modulate: new Color(0.70f, 0.78f, 0.90f));
     }
 }
