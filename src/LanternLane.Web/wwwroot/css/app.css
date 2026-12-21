@@ -290,6 +290,16 @@ html, body {
 }
 .ll-equip-btn.equipped { border-color: #fbbf24; background: rgba(251,191,36,0.28); color: #fffbeb; }
 
+.ll-puzzle-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ll-puzzle-pill {
+    font-size: 10.5px; padding: 4px 8px; border-radius: 999px;
+    border: 1px solid #3c466e; background-color: #161b2e; color: var(--slate);
+}
+.ll-puzzle-pill.done {
+    border-color: #6ee7b7; background-color: rgba(16,185,129,0.20); color: #d1fae5; font-weight: 600;
+}
+.ll-puzzle-pill.done::after { content: " ✓"; color: #6ee7b7; font-weight: 800; }
+
 /* Interactive HTML Victory Modal */
 .ll-victory-overlay {
     display: none; position: absolute; inset: 0; z-index: 16;

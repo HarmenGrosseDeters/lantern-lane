@@ -490,6 +490,17 @@ window.LanternRenderer = (() => {
         }
         ctx.restore();
 
+        // Mirror-Lock stun ring (when Hushmire is caught in a reflected mirror beam!)
+        if (g.mirrorLocked && !isCaught) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(125,211,252,0.92)";
+            ctx.lineWidth = 2.6;
+            ctx.setLineDash([6, 4]);
+            ctx.beginPath(); ctx.arc(gx, gy + bob, r * 1.48, time * 2.4, time * 2.4 + Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.restore();
+        }
+
         // AcousticEcho expanding violet chime ring
         if (typeof g.echoAge === "number" && g.echoAge >= 0 && g.echoAge < 1.6) {
             const t = g.echoAge / 1.6;
@@ -1202,6 +1213,23 @@ window.LanternRenderer = (() => {
                 ctx.beginPath(); ctx.arc(sx, sy, 2.2 + wave * 2.4, 0, Math.PI * 2); ctx.fill();
             }
             ctx.globalAlpha = 1;
+        }
+
+        // Quick co-op "Hier!" ping beacons (4s pulsing lantern ring)
+        for (const pg of frame.pings || []) {
+            const [pgx, pgy] = toPx(pg.x, pg.y);
+            const t = Math.min(1, Math.max(0, pg.age / 4.0));
+            const pulse = (pg.age * 1.8) % 1;
+            const col = pg.role === "Tinkerer" ? "94,234,212" : "252,216,125";
+            ctx.save();
+            ctx.strokeStyle = `rgba(${col},${(1 - pulse) * (1 - t) * 0.92})`;
+            ctx.lineWidth = 2.8;
+            ctx.beginPath(); ctx.arc(pgx, pgy, (0.35 + pulse * 1.6) * scale, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = `rgba(${col},${(1 - t) * 0.95})`;
+            ctx.font = "bold 10.5px system-ui, sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(frame.lang === "de" ? "HIER!" : "HERE!", pgx, pgy - 16 - Math.sin(pg.age * 6) * 3);
+            ctx.textAlign = "left";
+            ctx.restore();
         }
 
         // Cozy atmospheric viewport edge vignettes (freezing cold cyan / spotted rose)
