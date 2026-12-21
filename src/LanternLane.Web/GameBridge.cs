@@ -135,7 +135,8 @@ public sealed class GameBridge
                 sim.SetGhostPoseForScenario(new Vector2d(17.0, 8.8), Vector2d.AxisX);
                 for (int i = 0; i < 65; i++)
                     sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
-                sim.SetPlayerPoseForScenario(0, new Vector2d(16.8, 7.6), new Vector2d(0.1, 0.99), true);
+                Vector2d gPos = sim.BuildSnapshot(includeNavTriangles: false).Ghost.Position;
+                sim.SetPlayerPoseForScenario(0, new Vector2d(gPos.x - 0.65, gPos.y - 0.2), new Vector2d(0.95, 0.3), true);
                 sim.SetPlayerPoseForScenario(1, new Vector2d(27.4, 14.6), new Vector2d(0.9, 0.2), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
