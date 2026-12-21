@@ -80,6 +80,8 @@ public sealed class HeroState
     public double GrappleTargetX;
     public double GrappleTargetY;
     public double GrappleTimer;
+    public int WallSlideDir;
+    public double WallJumpLockTimer;
     public bool NeedsRevive;
     public int Hearts = 3;
     public int MaxHearts = 3;

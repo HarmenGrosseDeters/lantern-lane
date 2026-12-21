@@ -1,4 +1,4 @@
-// Headless Playwright smoke test for LanternLane.Platformer.Web (Full 6-boss co-op edition).
+// Headless Playwright smoke test for LanternLane.Platformer.Web (Complete 7-boss scrolling co-op edition).
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -59,42 +59,63 @@ await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.LanternPlatformer?.getSnapshot?.(), { timeout: 30000 });
 await page.waitForTimeout(800);
 
-// 1. Dustwick courtyard (both heroes + chandeliers + moonlit rooftops!)
+// 1. Dustwick scrolling approach (sloped ramps + wall-jump chimney + BOSS → gate)
 const startSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '01_dustwick_courtyard.png') });
-
-// Move Lighter right + demo carve + shatter
 await page.keyboard.down('KeyD');
-await page.waitForTimeout(450);
+await page.waitForTimeout(650);
 await page.keyboard.up('KeyD');
+const runSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '01_dustwick_approach.png') });
+
+// 2. Skip to Dustwick arena + demo carve & shatter
+await page.locator('#btn-pf-skip').click();
+await page.waitForTimeout(500);
 await page.evaluate(() => window.LanternPlatformer.demoCarveAndShatter());
 await page.waitForTimeout(900);
 const dustSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '02_dustwick_carve_shatter.png') });
+await page.screenshot({ path: join(shotDir, '02_dustwick_arena.png') });
 
-// 2. Frostbell Clock Tower (frozen brass bells + ConvexHull2 shield!)
+// 3. Frostbell Clock Tower (ConvexHull2 shield + clocktower backdrop)
 await page.locator('[data-boss="frostbell"]').click();
-await page.waitForTimeout(900);
+await page.waitForTimeout(250);
+await page.locator('#btn-pf-skip').click();
+await page.waitForTimeout(800);
 const frostSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '03_frostbell_tower.png') });
+await page.screenshot({ path: join(shotDir, '03_frostbell_clocktower.png') });
 
-// 3. Hushmire Conservatory (MarchingQuads shadow-mist contours!)
+// 4. Hushmire Conservatory (MarchingQuads shadow-mist + conservatory backdrop)
 await page.locator('[data-boss="hushmire"]').click();
-await page.waitForTimeout(900);
+await page.waitForTimeout(250);
+await page.locator('#btn-pf-skip').click();
+await page.waitForTimeout(800);
 const hushSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
 await page.screenshot({ path: join(shotDir, '04_hushmire_conservatory.png') });
 
-// 4. Inkwell Tower Library (moving spellbook platforms + MarchingQuads ink!)
-await page.locator('[data-boss="inkwell"]').click();
+// 5. Emberwisp Boiler Cellar (valves + boiler backdrop)
+await page.locator('[data-boss="emberwisp"]').click();
+await page.waitForTimeout(250);
+await page.locator('#btn-pf-skip').click();
+await page.waitForTimeout(800);
+const emberSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '05_emberwisp_boiler.png') });
+
+// 6. The Collector Grand Belfry (finale boss combining ALL mechanics + PolygonFont2d sigil)
+await page.locator('[data-boss="collector"]').click();
+await page.waitForTimeout(250);
+await page.locator('#btn-pf-skip').click();
 await page.waitForTimeout(900);
-const inkSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '05_inkwell_library.png') });
+const colSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '06_collector_belfry.png') });
 
 await browser.close();
 server.close();
 
 if (problems.length) {
-    console.error('PLATFORMER FULL SMOKE FAILED:\n' + problems.join('\n'));
+    console.error('PLATFORMER COMPLETE SMOKE FAILED:\n' + problems.join('\n'));
+    process.exit(1);
+}
+if (!startSnap.scrolling || !startSnap.ramps?.length) {
+    console.error('Scrolling approach / ramps missing:', { scrolling: startSnap.scrolling, ramps: startSnap.ramps?.length });
     process.exit(1);
 }
 if (!dustSnap.checks.carveOk || dustSnap.checks.carves < 1) {
@@ -105,12 +126,33 @@ if (!dustSnap.checks.shatterOk || !dustSnap.checks.shattered || dustSnap.checks.
     console.error('Shatter check failed:', dustSnap.checks);
     process.exit(1);
 }
+const maxShardX = Math.max(...dustSnap.shards.map(s => s.x));
+if (maxShardX < 30.0) {
+    console.error('Shards clamped out of scrolling arena! maxShardX=' + maxShardX);
+    process.exit(1);
+}
+if (!dustSnap.checks.bpOk || (dustSnap.checks.sigilVerts || 0) < 8) {
+    console.error('Broadphase or PolygonFont2d sigil check failed:', dustSnap.checks);
+    process.exit(1);
+}
 if (frostSnap.checks.hullVerts < 3) {
     console.error('Frostbell ConvexHull2 shield missing:', frostSnap.checks);
     process.exit(1);
 }
-if (hushSnap.checks.metaballSegs < 4 || inkSnap.checks.metaballSegs < 4) {
-    console.error('MarchingQuads contour missing:', hushSnap.checks, inkSnap.checks);
+if (hushSnap.checks.metaballSegs < 4) {
+    console.error('Hushmire MarchingQuads contour missing:', hushSnap.checks);
     process.exit(1);
 }
-console.log(`PLATFORMER FULL SMOKE PASSED: dustwick(carves=${dustSnap.checks.carves}, shards=${dustSnap.checks.shardCount}), frostbell(hull=${frostSnap.checks.hullVerts}), hushmire(mq=${hushSnap.checks.metaballSegs}), inkwell(mq=${inkSnap.checks.metaballSegs}), bpOk=${dustSnap.checks.bpOk}, startX=${startSnap.lighter.x}->${dustSnap.lighter.x}`);
+if (colSnap.checks.hullVerts < 3 || colSnap.checks.metaballSegs < 4 || (colSnap.checks.sigilVerts || 0) < 8) {
+    console.error('Collector finale geometry missing:', colSnap.checks);
+    process.exit(1);
+}
+console.log(
+    `PLATFORMER COMPLETE SMOKE PASSED: ` +
+    `approach(x=${startSnap.lighter.x}->${runSnap.lighter.x}, ramps=${startSnap.ramps.length}), ` +
+    `dustwick(carves=${dustSnap.checks.carves}, shards=${dustSnap.checks.shardCount}, bpOk=${dustSnap.checks.bpOk}, sigil=${dustSnap.checks.sigilVerts}), ` +
+    `frostbell(hull=${frostSnap.checks.hullVerts}), ` +
+    `hushmire(mq=${hushSnap.checks.metaballSegs}), ` +
+    `emberwisp(valves=${emberSnap.valves?.length || 0}), ` +
+    `collector(hull=${colSnap.checks.hullVerts}, mq=${colSnap.checks.metaballSegs}, sigil=${colSnap.checks.sigilVerts})`
+);

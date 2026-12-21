@@ -1,0 +1,58 @@
+name: AOT Benchmark (Blazor WebAssembly)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  benchmark-aot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with geometry3Sharp submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26.x'
+
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+
+      - name: Publish non-AOT baselines
+        run: |
+          dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out/villa-noaot
+          dotnet publish src/LanternLane.Platformer.Web/LanternLane.Platformer.Web.csproj -c Release -o out/pf-noaot
+
+      - name: Publish AOT builds
+        run: |
+          dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -p:RunAOTCompilation=true -o out/villa-aot
+          dotnet publish src/LanternLane.Platformer.Web/LanternLane.Platformer.Web.csproj -c Release -p:RunAOTCompilation=true -o out/pf-aot
+
+      - name: Compare bundle sizes & run Playwright smoke timing
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps chromium)
+          {
+            echo "## Blazor WASM AOT vs non-AOT Benchmark"
+            echo ""
+            echo "### Bundle Sizes (\`wwwroot/\` / \`_framework/\`)"
+            echo "| Build | wwwroot | _framework |"
+            echo "| --- | --- | --- |"
+            echo "| Villa (non-AOT) | $(du -sh out/villa-noaot/wwwroot | cut -f1) | $(du -sh out/villa-noaot/wwwroot/_framework | cut -f1) |"
+            echo "| Villa (AOT) | $(du -sh out/villa-aot/wwwroot | cut -f1) | $(du -sh out/villa-aot/wwwroot/_framework | cut -f1) |"
+            echo "| Platformer (non-AOT) | $(du -sh out/pf-noaot/wwwroot | cut -f1) | $(du -sh out/pf-noaot/wwwroot/_framework | cut -f1) |"
+            echo "| Platformer (AOT) | $(du -sh out/pf-aot/wwwroot | cut -f1) | $(du -sh out/pf-aot/wwwroot/_framework | cut -f1) |"
+            echo ""
+            echo "### Playwright Timing (Villa)"
+            echo '```'
+            NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/villa-noaot/wwwroot "$RUNNER_TEMP/s1" | grep -E "frame timing|PASSED"
+            NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/villa-aot/wwwroot "$RUNNER_TEMP/s2" | grep -E "frame timing|PASSED"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

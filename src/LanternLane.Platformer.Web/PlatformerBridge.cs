@@ -7,19 +7,20 @@ using Microsoft.JSInterop;
 namespace LanternLane.Platformer.Web;
 
 /// <summary>
-/// Full-edition JSInterop bridge supporting both co-op heroes (Lighter &amp; Tinkerer),
-/// all 6 shared ghost bosses, solo Buddy AI swap, DE/EN toggle, 120 Hz input latching,
-/// live geometry3Sharp runtime self-checks, and Web Audio SFX events.
+/// Complete-edition JSInterop bridge supporting scrolling approach levels (48x14) or instant boss rush,
+/// all 7 bosses (6 shared ghosts + The Bell-Tower Collector), both co-op heroes with 3-frame art &amp;
+/// flowing Bezier capes, Cozy/Hero difficulty, speedrun timer, DE/EN toggle, 120 Hz input latching,
+/// PolygonFont2d boss sigils, and live geometry3Sharp self-checks.
 /// </summary>
 public sealed class PlatformerBridge
 {
     private readonly PlatformerSimulation sim = new(seed: 14, worldScale: 1.0);
     private string currentBossId = "dustwick";
+    private bool scrollingMode = true;
     private string lang = "de";
     private double accumulator;
     private bool showDebug = true;
 
-    // Latched one-shot flags for both players (safe on 120 Hz iPad ProMotion!)
     private bool p0Jump, p0Dash, p0Pulse, p0Seal;
     private bool p1Jump, p1Dash, p1Pulse, p1Grapple, p1Trap, p1Music, p1Seal;
 
@@ -30,21 +31,43 @@ public sealed class PlatformerBridge
 
     public PlatformerBridge()
     {
-        sim.LoadBoss("dustwick", enableCoop: true);
+        sim.LoadBoss("dustwick", enableCoop: true, scrollingApproach: scrollingMode);
     }
 
     [JSInvokable]
     public void LoadBoss(string bossId)
     {
         currentBossId = bossId;
-        sim.LoadBoss(bossId, enableCoop: true);
+        sim.LoadBoss(bossId, enableCoop: true, scrollingApproach: scrollingMode);
+        ClearLatches();
+    }
+
+    [JSInvokable]
+    public void SetScrollingMode(bool enabled)
+    {
+        scrollingMode = enabled;
+        sim.LoadBoss(currentBossId, enableCoop: true, scrollingApproach: scrollingMode);
+        ClearLatches();
+    }
+
+    [JSInvokable]
+    public void SkipToBoss()
+    {
+        sim.SkipToBossArena();
+    }
+
+    [JSInvokable]
+    public void SetDifficulty(string diff)
+    {
+        sim.SetDifficulty(diff);
+        sim.LoadBoss(currentBossId, enableCoop: true, scrollingApproach: scrollingMode);
         ClearLatches();
     }
 
     [JSInvokable]
     public void ResetRun()
     {
-        sim.LoadBoss(currentBossId, enableCoop: true);
+        sim.LoadBoss(currentBossId, enableCoop: true, scrollingApproach: scrollingMode);
         ClearLatches();
     }
 
@@ -75,10 +98,11 @@ public sealed class PlatformerBridge
     [JSInvokable]
     public void DemoCarveAndShatter()
     {
+        double ox = sim.ArenaOffsetX;
         if (sim.CurrentBossSpec.HasCarveBarrier)
-            sim.CarveBarrierAt(new Vector2d(8.45, 3.2), 1.55);
+            sim.CarveBarrierAt(new Vector2d(ox + 8.45, 3.2), 1.55);
         if (sim.CurrentBossSpec.HasGlassPane)
-            sim.ShatterWindowAt(new Vector2d(13.8, 9.9));
+            sim.ShatterWindowAt(new Vector2d(ox + 13.8, 9.9));
         sim.EmitSfx("shatter");
     }
 
@@ -131,13 +155,10 @@ public sealed class PlatformerBridge
 
         var shards = sim.Shards.Select(sh => new
         {
-            x = R3(sh.Position.x),
-            y = R3(sh.Position.y),
-            a = R3(sh.Angle),
+            x = R3(sh.Position.x), y = R3(sh.Position.y), a = R3(sh.Angle),
             v = sh.LocalVerts.Select(v => new[] { R3(v.x), R3(v.y) }).ToArray()
         }).ToArray();
 
-        // Sample Bezier grapple rope curve when Tinkerer is grappling!
         double[][]? grappleRope = null;
         if (sim.Tinkerer.Grappling)
         {
@@ -148,10 +169,25 @@ public sealed class PlatformerBridge
                 .Select(v => new[] { R3(v.x), R3(v.y) }).ToArray();
         }
 
+        var lighterCape = VectorSigil.SampleFlowingCape(
+            new Vector2d(sim.Hero.X - sim.Hero.Facing * 0.18, sim.Hero.Y + 0.25),
+            sim.Hero.Facing, sim.Hero.Vx, sim.Hero.Vy, sim.Time, 1.05, 6)
+            .Select(v => new[] { R3(v.x), R3(v.y) }).ToArray();
+
+        var tinkererScarf = VectorSigil.SampleFlowingCape(
+            new Vector2d(sim.Tinkerer.X - sim.Tinkerer.Facing * 0.16, sim.Tinkerer.Y + 0.28),
+            sim.Tinkerer.Facing, sim.Tinkerer.Vx, sim.Tinkerer.Vy, sim.Time + 0.8, 0.72, 5)
+            .Select(v => new[] { R3(v.x), R3(v.y) }).ToArray();
+
         var snapshot = new
         {
-            worldW = sim.WorldWidth,
+            worldW = sim.LevelWidth,
             worldH = sim.WorldHeight,
+            arenaOffsetX = R3(sim.ArenaOffsetX),
+            scrolling = sim.ScrollingMode,
+            bossEngaged = sim.BossEngaged,
+            difficulty = sim.Difficulty,
+            speedrun = R3(sim.SpeedrunSeconds),
             tick = sim.Tick,
             lang,
             status = sim.Status.ToString(),
@@ -175,24 +211,21 @@ public sealed class PlatformerBridge
                 trapName = isDe ? spec.TrapDe : spec.TrapEn,
                 accent = spec.AccentHex,
                 floorTex = spec.FloorTex,
+                backdrop = spec.BackdropImg,
                 skyTop = spec.SkyTopHex,
                 skyBottom = spec.SkyBottomHex,
                 slippery = spec.SlipperyFloor,
                 hasBarrier = spec.HasCarveBarrier,
                 hasPane = spec.HasGlassPane
             },
-            lighter = HeroDto(sim.Hero),
-            tinkerer = HeroDto(sim.Tinkerer),
+            lighter = HeroDto(sim.Hero, lighterCape),
+            tinkerer = HeroDto(sim.Tinkerer, tinkererScarf),
             grappleRope,
             boss = new
             {
                 id = sim.Boss.Id,
-                x = R3(sim.Boss.X),
-                y = R3(sim.Boss.Y),
-                r = R3(sim.Boss.Radius),
-                hp = sim.Boss.Hp,
-                maxHp = sim.Boss.MaxHp,
-                phase = (int)sim.Boss.Phase,
+                x = R3(sim.Boss.X), y = R3(sim.Boss.Y), r = R3(sim.Boss.Radius),
+                hp = sim.Boss.Hp, maxHp = sim.Boss.MaxHp, phase = (int)sim.Boss.Phase,
                 hitFlash = sim.Boss.HitFlashTimer > 0.0,
                 shield = sim.Boss.ShieldActive,
                 staggered = sim.Boss.StaggerTimer > 0.0,
@@ -204,13 +237,18 @@ public sealed class PlatformerBridge
                 trail = sim.BossTrail.Select(v => new[] { R3(v.x), R3(v.y) }).ToArray(),
                 decoys = sim.BossDecoys.Where(d => d.Active).Select(d => new { x = R3(d.X), y = R3(d.Y), r = R3(d.Radius) }).ToArray(),
                 shieldHull = sim.ShieldHull.Select(v => new[] { R3(v.x), R3(v.y) }).ToArray(),
-                metaballs = sim.MetaballContours.Select(seg => new[] { R3(seg.A.x), R3(seg.A.y), R3(seg.B.x), R3(seg.B.y) }).ToArray()
+                metaballs = sim.MetaballContours.Select(seg => new[] { R3(seg.A.x), R3(seg.A.y), R3(seg.B.x), R3(seg.B.y) }).ToArray(),
+                sigil = sim.BossSigilVerts.Select(v => new[] { R3(v.x), R3(v.y) }).ToArray()
             },
             platforms = sim.Platforms.Select(pl => new
             {
                 kind = pl.Kind,
                 minX = R3(pl.Bounds.MinX), minY = R3(pl.Bounds.MinY),
                 maxX = R3(pl.Bounds.MaxX), maxY = R3(pl.Bounds.MaxY)
+            }).ToArray(),
+            ramps = sim.SlopeRamps.Select(rm => new
+            {
+                ax = R3(rm.A.x), ay = R3(rm.A.y), bx = R3(rm.B.x), by = R3(rm.B.y)
             }).ToArray(),
             movingBooks = sim.MovingBooks.Select(mb => new
             {
@@ -258,6 +296,7 @@ public sealed class PlatformerBridge
                 metaballSegs = sim.MetaballContours.Count,
                 hullVerts = sim.ShieldHull.Count,
                 seals = sim.SealCount,
+                sigilVerts = sim.BossSigilVerts.Length,
                 violation = chk.FirstViolation,
                 hash = $"0x{sim.ComputeCanonicalStateHash():X16}"
             }
@@ -266,15 +305,17 @@ public sealed class PlatformerBridge
         return JsonSerializer.Serialize(snapshot, JsonOpts);
     }
 
-    private static object HeroDto(HeroState h) => new
+    private static object HeroDto(HeroState h, double[][] cape) => new
     {
         x = R3(h.X), y = R3(h.Y), vx = R3(h.Vx), vy = R3(h.Vy),
         hw = R3(h.HalfW), hh = R3(h.HalfH),
         facing = h.Facing, onGround = h.OnGround,
         dashing = h.DashTimer > 0.0, invuln = h.InvulnTimer > 0.0,
         gliding = h.CapeGliding, parrying = h.Parrying,
-        grappling = h.Grappling, needsRevive = h.NeedsRevive,
-        hearts = h.Hearts, maxHearts = h.MaxHearts, resets = h.CheckpointResets
+        grappling = h.Grappling, wallSlide = h.WallSlideDir,
+        needsRevive = h.NeedsRevive,
+        hearts = h.Hearts, maxHearts = h.MaxHearts, resets = h.CheckpointResets,
+        cape
     };
 
     private static double[][] PolyPts(Polygon2d poly)

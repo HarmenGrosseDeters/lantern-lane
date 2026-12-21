@@ -150,4 +150,57 @@ public class FullEditionTests
         Assert.Equal(4.0, arc[^1].x, 6);
         Assert.True(arc[4].y > 1.0);
     }
+
+    [Fact]
+    public void CollectorFinaleBoss_AndScrollingLevelWorkWithSlopesAndWallJump()
+    {
+        var sim = new PlatformerSimulation(seed: 14);
+        sim.SetDifficulty("hero");
+        sim.LoadBoss("collector", enableCoop: true, scrollingApproach: true);
+        Assert.Equal(2, sim.Hero.MaxHearts);
+        Assert.Equal(48.0, sim.LevelWidth);
+        Assert.False(sim.BossEngaged);
+        Assert.True(sim.BossSigilVerts.Length >= 8);
+        Assert.NotEmpty(sim.SlopeRamps);
+
+        // Verify DistLine2Segment2 slope ramp query
+        Assert.True(SlopePhysics.TryGetSurfaceY(sim.SlopeRamps[0], 6.75, out double surfY, out Vector2d nrm));
+        Assert.InRange(surfY, 2.0, 3.0);
+        Assert.True(nrm.y > 0.7);
+
+        // Step scrolling level -> speedrun timer advances
+        for (int i = 0; i < 60; i++)
+            sim.StepCoop(new PlatformerInput(1, false, false, false, false), default);
+        Assert.True(sim.SpeedrunSeconds > 0.9);
+        Assert.True(sim.Hero.X > 4.0);
+
+        // Wall-jump off vertical approach chimney pillar (X = 15.2..16.0, Y = 1.4..7.0)
+        sim.Hero.X = 14.80; sim.Hero.Y = 4.0; sim.Hero.OnGround = false; sim.Hero.CoyoteTimer = 0.0; sim.Hero.Vy = -3.0;
+        sim.StepCoop(new PlatformerInput(1, false, false, false, false), default);
+        Assert.Equal(1, sim.Hero.WallSlideDir);
+        sim.StepCoop(new PlatformerInput(1, true, JumpPressed: true, false, false), default);
+        Assert.True(sim.Hero.Vy > 10.0 && sim.Hero.Vx < 0.0, $"Wall-jump should launch up and away from wall (Vx={sim.Hero.Vx}, Vy={sim.Hero.Vy}).");
+
+        // Skip cleanly into boss arena engages Collector finale boss
+        sim.SkipToBossArena();
+        Assert.True(sim.BossEngaged);
+        Assert.True(sim.Hero.X >= sim.ArenaOffsetX);
+
+        // Shatter inside scrolling arena must NOT clamp shards back to BaseWidth - 1 (27.0)
+        sim.ShatterWindowAt(new Vector2d(sim.StainedGlassPane.CenterX, sim.StainedGlassPane.CenterY));
+        for (int i = 0; i < 20; i++)
+            sim.StepCoop(default, default);
+        Assert.True(sim.Shards.Count >= 12);
+        Assert.All(sim.Shards, sh => Assert.True(sh.Position.x > 29.0, $"Shard clamped out of scrolling arena: x={sh.Position.x}"));
+
+        // Flowing cape Bezier ribbon produces finite points
+        var cape = VectorSigil.SampleFlowingCape(new Vector2d(sim.Hero.X, sim.Hero.Y), 1, 5.0, 0.0, 1.0, 1.0);
+        Assert.Equal(7, cape.Length);
+        Assert.True(double.IsFinite(cape[^1].x) && double.IsFinite(cape[^1].y));
+
+        // Cozy difficulty restores 4 hearts
+        sim.SetDifficulty("cozy");
+        sim.LoadBoss("dustwick", enableCoop: true, scrollingApproach: false);
+        Assert.Equal(4, sim.Hero.MaxHearts);
+    }
 }
