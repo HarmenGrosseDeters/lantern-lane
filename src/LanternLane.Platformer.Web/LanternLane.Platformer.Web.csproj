@@ -20,7 +20,22 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" />
     <ProjectReference Include="..\LanternLane.Platformer.Core\LanternLane.Platformer.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\ghost_*.png" />
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\trap_*.png" />
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\prop_musicbox.png" />
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\prop_battery.png" />
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\prop_book_*.png" />
+    <SharedArt Include="..\LanternLane.Web\wwwroot\img\floor_*.jpg" />
+  </ItemGroup>
+
+  <Target Name="SyncSharedArt" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsInputs">
+    <MakeDir Directories="wwwroot\img\shared" />
+    <Copy SourceFiles="@(SharedArt)" DestinationFolder="wwwroot\img\shared" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

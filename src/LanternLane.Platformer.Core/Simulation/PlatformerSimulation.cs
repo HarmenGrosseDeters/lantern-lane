@@ -12,7 +12,7 @@ namespace LanternLane.Platformer.Core.Simulation;
 /// - Live runtime self-checks (carve area conservation, watertight shatter, broadphase vs brute force)
 /// - Exact power-of-two (2^k) scale invariance and canonical FNV-1a 64-bit state hashing
 /// </summary>
-public sealed class PlatformerSimulation
+public sealed partial class PlatformerSimulation
 {
     public const double FixedDt = 1.0 / 60.0;
     public const double BaseWidth = 28.0;

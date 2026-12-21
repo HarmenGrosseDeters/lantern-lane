@@ -24,3 +24,6 @@ Thumbs.db
 # Local captures / temp output
 screenshots/
 *.log
+
+# Shared art copied at build time from LanternLane.Web
+src/LanternLane.Platformer.Web/wwwroot/img/shared/

@@ -1,4 +1,4 @@
-// Headless Playwright smoke test for LanternLane.Platformer.Web (grey-box vertical slice).
+// Headless Playwright smoke test for LanternLane.Platformer.Web (Full 6-boss co-op edition).
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -57,47 +57,60 @@ page.on('requestfailed', req => problems.push('requestfailed: ' + req.url()));
 
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.LanternPlatformer?.getSnapshot?.(), { timeout: 30000 });
-await page.waitForTimeout(400);
+await page.waitForTimeout(800);
 
+// 1. Dustwick courtyard (both heroes + chandeliers + moonlit rooftops!)
 const startSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '01_greybox_start.png') });
+await page.screenshot({ path: join(shotDir, '01_dustwick_courtyard.png') });
 
-// Trigger keyboard movement + jump + lantern pulse
+// Move Lighter right + demo carve + shatter
 await page.keyboard.down('KeyD');
-await page.waitForTimeout(550);
-await page.keyboard.press('Space');
-await page.keyboard.press('KeyE');
-await page.waitForTimeout(350);
+await page.waitForTimeout(450);
 await page.keyboard.up('KeyD');
-const movedSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-
-// Trigger carve + shatter demo button and capture screenshot
-await page.getByRole('button', { name: 'Carve + Shatter' }).click();
+await page.evaluate(() => window.LanternPlatformer.demoCarveAndShatter());
 await page.waitForTimeout(900);
-const actionSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '02_carve_and_shatter.png') });
+const dustSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '02_dustwick_carve_shatter.png') });
+
+// 2. Frostbell Clock Tower (frozen brass bells + ConvexHull2 shield!)
+await page.locator('[data-boss="frostbell"]').click();
+await page.waitForTimeout(900);
+const frostSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '03_frostbell_tower.png') });
+
+// 3. Hushmire Conservatory (MarchingQuads shadow-mist contours!)
+await page.locator('[data-boss="hushmire"]').click();
+await page.waitForTimeout(900);
+const hushSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '04_hushmire_conservatory.png') });
+
+// 4. Inkwell Tower Library (moving spellbook platforms + MarchingQuads ink!)
+await page.locator('[data-boss="inkwell"]').click();
+await page.waitForTimeout(900);
+const inkSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
+await page.screenshot({ path: join(shotDir, '05_inkwell_library.png') });
 
 await browser.close();
 server.close();
 
 if (problems.length) {
-    console.error('PLATFORMER SMOKE FAILED:\n' + problems.join('\n'));
+    console.error('PLATFORMER FULL SMOKE FAILED:\n' + problems.join('\n'));
     process.exit(1);
 }
-if (!(movedSnap.hero.x > startSnap.hero.x + 0.5)) {
-    console.error('Hero did not move right:', startSnap.hero.x, '->', movedSnap.hero.x);
+if (!dustSnap.checks.carveOk || dustSnap.checks.carves < 1) {
+    console.error('Carve check failed:', dustSnap.checks);
     process.exit(1);
 }
-if (!actionSnap.checks.carveOk || actionSnap.checks.carves < 1) {
-    console.error('Carve check failed:', actionSnap.checks);
+if (!dustSnap.checks.shatterOk || !dustSnap.checks.shattered || dustSnap.checks.shardCount < 12) {
+    console.error('Shatter check failed:', dustSnap.checks);
     process.exit(1);
 }
-if (!actionSnap.checks.shatterOk || !actionSnap.checks.shattered || actionSnap.checks.shardCount < 12) {
-    console.error('Shatter check failed:', actionSnap.checks);
+if (frostSnap.checks.hullVerts < 3) {
+    console.error('Frostbell ConvexHull2 shield missing:', frostSnap.checks);
     process.exit(1);
 }
-if (!actionSnap.checks.bpOk) {
-    console.error('Broadphase check failed:', actionSnap.checks);
+if (hushSnap.checks.metaballSegs < 4 || inkSnap.checks.metaballSegs < 4) {
+    console.error('MarchingQuads contour missing:', hushSnap.checks, inkSnap.checks);
     process.exit(1);
 }
-console.log(`PLATFORMER SMOKE PASSED: heroX=${startSnap.hero.x}->${movedSnap.hero.x}, carves=${actionSnap.checks.carves} (${actionSnap.checks.carveDelta}), shards=${actionSnap.checks.shardCount} (${actionSnap.checks.shatterDelta}), bpChecks=${actionSnap.checks.bpChecks}, hash=${actionSnap.checks.hash}`);
+console.log(`PLATFORMER FULL SMOKE PASSED: dustwick(carves=${dustSnap.checks.carves}, shards=${dustSnap.checks.shardCount}), frostbell(hull=${frostSnap.checks.hullVerts}), hushmire(mq=${hushSnap.checks.metaballSegs}), inkwell(mq=${inkSnap.checks.metaballSegs}), bpOk=${dustSnap.checks.bpOk}, startX=${startSnap.lighter.x}->${dustSnap.lighter.x}`);

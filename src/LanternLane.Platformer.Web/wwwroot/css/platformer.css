@@ -15,76 +15,105 @@ html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--
 
 .pf-shell { display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
 .pf-hud {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 12px; background: var(--panel); border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
 }
-.pf-brand { display: flex; align-items: center; gap: 8px; }
-.pf-dot { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(#fff7d6, #f59e0b); box-shadow: 0 0 10px rgba(251,191,36,0.75); }
-.pf-sub { font-size: 12px; color: var(--slate); }
+.pf-brand { display: flex; align-items: center; gap: 7px; }
+.pf-dot { width: 11px; height: 11px; border-radius: 50%; background: radial-gradient(#fff7d6, #f59e0b); box-shadow: 0 0 10px rgba(251,191,36,0.75); }
+.pf-sub { font-size: 11.5px; color: var(--slate); }
 
-.pf-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pf-stats { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pf-chip {
-    font-size: 12px; padding: 4px 10px; border-radius: 999px;
-    background: #1c233d; border: 1px solid #35406b; color: var(--cream);
+    font-size: 11.5px; padding: 3px 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px;
+    background: #1c233d; border: 1px solid #35406b; color: var(--cream); white-space: nowrap;
 }
-.pf-boss { border-color: rgba(251,191,36,0.55); color: #fde68a; font-weight: 700; }
+.pf-l { border-color: rgba(251,191,36,0.55); color: #fde68a; }
+.pf-t { border-color: rgba(94,234,212,0.55); color: #99f6e4; }
+.pf-boss { border-color: rgba(251,191,36,0.65); color: #fef3c7; font-weight: 700; }
+.pf-boss-mini { width: 18px; height: 18px; object-fit: contain; }
+.pf-event { max-width: 290px; overflow: hidden; text-overflow: ellipsis; }
 
-.pf-actions { display: flex; gap: 6px; }
+.pf-actions { display: flex; gap: 5px; flex-wrap: wrap; }
 .pf-btn {
-    padding: 6px 12px; border-radius: 8px; border: 1px solid #3a4573;
-    background: #1f2745; color: var(--cream); font-size: 12px; font-weight: 700; cursor: pointer;
-    touch-action: manipulation;
+    padding: 5px 10px; border-radius: 8px; border: 1px solid #3a4573;
+    background: #1f2745; color: var(--cream); font-size: 11.5px; font-weight: 700; cursor: pointer;
+    touch-action: manipulation; white-space: nowrap;
 }
 .pf-btn:hover { background: #29335b; }
+.pf-btn.active { border-color: #6ee7b7; background: rgba(16,185,129,0.22); color: #d1fae5; }
+.pf-btn-role.active-l { border-color: #fbbf24; background: rgba(251,191,36,0.18); color: #fef3c7; }
+.pf-btn-role.active-t { border-color: #5eead4; background: rgba(45,212,191,0.18); color: #ccfbf1; }
 .pf-btn-gold { background: linear-gradient(180deg, #f59e0b, #b45309); border-color: #fde68a; color: #161006; }
 
 .pf-stage { position: relative; min-height: 0; background: var(--bg); }
 #pf-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 
 .pf-checks {
-    position: absolute; top: 10px; left: 10px; padding: 7px 11px; border-radius: 10px;
-    background: rgba(12, 16, 30, 0.82); border: 1px solid rgba(94,234,212,0.35);
-    font-size: 11px; line-height: 1.5; color: #cbd5e1; pointer-events: none;
+    position: absolute; top: 10px; left: 10px; padding: 6px 10px; border-radius: 10px;
+    background: rgba(12, 16, 30, 0.80); border: 1px solid rgba(94,234,212,0.34);
+    font-size: 10.5px; line-height: 1.48; color: #cbd5e1; pointer-events: none;
 }
 .pf-checks.hidden { display: none; }
 .pf-checks strong { color: #6ee7b7; }
 .pf-checks strong.bad { color: var(--rose); }
-.pf-checks code { color: #fde68a; font-size: 10.5px; }
+.pf-checks code { color: #fde68a; font-size: 10px; }
+
+.pf-help {
+    position: absolute; top: 12px; right: 12px; z-index: 12; width: min(560px, calc(100% - 24px));
+    padding: 14px 16px; border-radius: 14px; background: rgba(14, 19, 36, 0.95);
+    border: 1.5px solid #48568a; box-shadow: 0 18px 46px rgba(0,0,0,0.65); font-size: 12px;
+}
+.pf-help-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.pf-help-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pf-help-grid p { margin: 4px 0; color: #cbd5e1; line-height: 1.4; }
+.pf-help-grid code { color: #fde68a; background: rgba(255,255,255,0.06); padding: 1px 4px; border-radius: 4px; }
+.pf-help-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 
 .pf-victory {
-    display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
-    background: rgba(8, 11, 22, 0.55); backdrop-filter: blur(2px);
+    display: none; position: absolute; inset: 0; z-index: 16; align-items: center; justify-content: center;
+    background: rgba(8, 11, 22, 0.56); backdrop-filter: blur(2px);
 }
 .pf-victory.open { display: flex; }
 .pf-victory-card {
-    padding: 24px 32px; border-radius: 16px; text-align: center;
+    padding: 22px 30px; border-radius: 18px; text-align: center; min-width: 280px;
     background: linear-gradient(180deg, #162436, #101829); border: 2px solid #6ee7b7;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+    box-shadow: 0 20px 50px rgba(0,0,0,0.68);
 }
+.pf-victory-portrait { width: 88px; height: 88px; object-fit: contain; margin: 6px auto 2px; filter: drop-shadow(0 0 16px rgba(110,231,183,0.55)); }
 .pf-kicker { font-size: 11px; letter-spacing: 0.14em; color: var(--gold); font-weight: 700; }
-.pf-victory-card h2 { margin: 6px 0; font-family: Georgia, serif; font-size: 28px; color: #a7f3d0; }
-.pf-victory-card p { margin: 0 0 16px; color: #e2e8f0; font-size: 13px; }
+.pf-victory-card h2 { margin: 4px 0; font-family: Georgia, serif; font-size: 26px; color: #a7f3d0; }
+.pf-victory-card p { margin: 0 0 16px; color: #e2e8f0; font-size: 12.5px; }
+.pf-victory-btns { display: flex; gap: 8px; justify-content: center; }
 
 .pf-touch {
-    position: absolute; inset-inline: 14px; bottom: 14px;
+    position: absolute; inset-inline: 12px; bottom: 12px;
     display: none; justify-content: space-between; align-items: flex-end; pointer-events: none;
 }
 @media (pointer: coarse), (max-width: 900px) {
     .pf-touch { display: flex; }
+    .pf-help-grid { grid-template-columns: 1fr; }
 }
-.pf-touch-group { display: flex; gap: 10px; pointer-events: auto; }
+.pf-touch-group { display: flex; gap: 7px; pointer-events: auto; }
 .pf-tbtn {
-    min-width: 58px; height: 54px; border-radius: 14px; font-weight: 800; font-size: 13px;
+    min-width: 48px; height: 48px; border-radius: 13px; font-weight: 800; font-size: 12px;
     border: 2px solid rgba(255,243,214,0.45); background: rgba(20, 26, 48, 0.78); color: var(--cream);
     touch-action: none; user-select: none;
 }
 .pf-tbtn-amber { border-color: #fbbf24; color: #fef3c7; }
 .pf-tbtn-teal { border-color: #5eead4; color: #ccfbf1; }
-.pf-tbtn-cream { min-width: 68px; border-color: #fde68a; background: rgba(251,191,36,0.22); }
+.pf-tbtn-purple { border-color: #c084fc; color: #f3e8ff; }
+.pf-tbtn-cream { min-width: 58px; border-color: #fde68a; background: rgba(251,191,36,0.22); }
 
 .pf-footer {
-    padding: 6px 14px; font-size: 11px; color: var(--slate);
-    background: var(--panel); border-top: 1px solid var(--line); text-align: center;
+    display: flex; align-items: center; gap: 6px; padding: 6px 12px; overflow-x: auto;
+    background: var(--panel); border-top: 1px solid var(--line);
 }
-.pf-footer code { color: #fde68a; }
+.pf-bar-lbl { font-size: 11px; color: var(--slate); font-weight: 700; margin-right: 4px; }
+.pf-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid #35406b; background: #1a213b; color: #cbd5e1; white-space: nowrap;
+}
+.pf-pill.active { border-color: #fbbf24; background: rgba(251,191,36,0.18); color: #fef3c7; }
+.pf-pill-img { width: 18px; height: 18px; object-fit: contain; }
