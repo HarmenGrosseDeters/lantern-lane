@@ -12,7 +12,7 @@ namespace LanternLane.Platformer.Core.Simulation;
 /// - Live runtime self-checks (carve area conservation, watertight shatter, broadphase vs brute force)
 /// - Exact power-of-two (2^k) scale invariance and canonical FNV-1a 64-bit state hashing
 /// </summary>
-public sealed class PlatformerSimulation
+public sealed partial class PlatformerSimulation
 {
     public const double FixedDt = 1.0 / 60.0;
     public const double BaseWidth = 28.0;
@@ -70,6 +70,8 @@ public sealed class PlatformerSimulation
     public void Reset()
     {
         double s = WorldScale;
+        ArenaOffsetX = 0.0;
+        LevelWidth = BaseWidth * s;
         Tick = 0;
         Time = 0.0;
         Status = PlatformerStatus.Playing;
@@ -631,14 +633,15 @@ public sealed class PlatformerSimulation
             sh.Position = new Vector2d(sh.Position.x + sh.Velocity.x * FixedDt, sh.Position.y + sh.Velocity.y * FixedDt);
             sh.Angle += sh.AngularVelocity * FixedDt;
 
+            double maxShardX = LevelWidth - 1.0 * s;
             if (sh.Position.x < 1.0 * s)
             {
                 sh.Position = new Vector2d(1.0 * s, sh.Position.y);
                 sh.Velocity = new Vector2d(Math.Abs(sh.Velocity.x) * 0.45, sh.Velocity.y);
             }
-            else if (sh.Position.x > 27.0 * s)
+            else if (sh.Position.x > maxShardX)
             {
-                sh.Position = new Vector2d(27.0 * s, sh.Position.y);
+                sh.Position = new Vector2d(maxShardX, sh.Position.y);
                 sh.Velocity = new Vector2d(-Math.Abs(sh.Velocity.x) * 0.45, sh.Velocity.y);
             }
 

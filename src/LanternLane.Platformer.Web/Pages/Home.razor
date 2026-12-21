@@ -7,19 +7,40 @@
         <div class="pf-brand">
             <span class="pf-dot" aria-hidden="true"></span>
             <strong>Lantern Lane</strong>
-            <span class="pf-sub">Platformer Slice · Grey-box</span>
+            <span class="pf-sub" id="hud-arena">@T("Platformer", "Jump 'n' Run")</span>
         </div>
 
         <div class="pf-stats">
-            <span class="pf-chip" id="hud-hearts">♥♥♥</span>
-            <span class="pf-chip pf-boss" id="hud-boss">Dustwick P1 · 12/12</span>
-            <span class="pf-chip" id="hud-event">Ready</span>
+            <span class="pf-chip pf-l" id="hud-lhearts" title="Lighter (L)">L ♥♥♥♥</span>
+            <span class="pf-chip pf-t" id="hud-thearts" title="Tinkerer (T)">T ♥♥♥♥</span>
+            <span class="pf-chip pf-boss" id="hud-boss">
+                <img id="hud-boss-img" class="pf-boss-mini" src="img/shared/ghost_dustwick.png" alt="" />
+                <span id="hud-boss-txt">Staubwicht P1 · 12/12</span>
+            </span>
+            <span class="pf-chip pf-timer" id="hud-timer" title="@T("Speedrun timer", "Speedrun-Timer")">00:00.0</span>
+            <span class="pf-chip pf-event" id="hud-event">@T("Ready!", "Bereit!")</span>
         </div>
 
         <div class="pf-actions">
-            <button type="button" class="pf-btn" @onclick="OnDemoSlice">Carve + Shatter</button>
-            <button type="button" class="pf-btn" @onclick="OnToggleDebug">Checks</button>
-            <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">Restart</button>
+            <button type="button" class="pf-btn pf-btn-role @(activeSolo == 0 ? "active-l" : "active-t")" @onclick="OnSwapRole" title="@T("Swap active hero (1/2)", "Aktive Figur wechseln (1/2)")">
+                @(activeSolo == 0 ? "L" : "T")
+            </button>
+            <button type="button" class="pf-btn @(buddyFollow ? "active" : "")" @onclick="OnToggleBuddy">@T("Buddy", "Partner")</button>
+            <button type="button" class="pf-btn @(difficulty == "hero" ? "active-hero" : "")" id="btn-pf-diff" @onclick="OnToggleDifficulty">
+                @(difficulty == "hero" ? T("Hero", "Held") : T("Cozy", "Leicht"))
+            </button>
+            <button type="button" class="pf-btn" id="btn-pf-mode" @onclick="OnToggleScrolling" title="@T("Switch between full scrolling level and Boss Rush", "Zwischen langem Level und Boss-Rush wechseln")">
+                @(scrolling ? T("Stage", "Level") : T("Rush", "Boss"))
+            </button>
+            @if (scrolling)
+            {
+                <button type="button" class="pf-btn" id="btn-pf-skip" @onclick="OnSkipToBoss" title="@T("Jump straight to the boss arena", "Direkt zur Boss-Arena springen")">→ Boss</button>
+            }
+            <button type="button" class="pf-btn" @onclick="OnToggleLang">@(lang == "de" ? "DE" : "EN")</button>
+            <button type="button" class="pf-btn" id="btn-pf-mute" @onclick="OnToggleMute">@(muted ? "🔇" : "🔊")</button>
+            <button type="button" class="pf-btn" @onclick="OnToggleHelp">@T("Help", "Hilfe")</button>
+            <button type="button" class="pf-btn" @onclick="OnToggleDebug">@T("Checks", "Checks")</button>
+            <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">@T("Restart", "Neu")</button>
         </div>
     </header>
 
@@ -30,15 +51,53 @@
             <div>Carve ΔA: <strong id="chk-carve">0 (ok)</strong></div>
             <div>Shatter ΔA: <strong id="chk-shatter">intact</strong></div>
             <div>Broadphase == BF: <strong id="chk-bp">ok</strong></div>
+            <div>MQ: <strong id="chk-mq">0</strong> · Hull: <strong id="chk-hull">0</strong> · Sigil: <strong id="chk-sigil">0</strong> · Seals: <strong id="chk-seals">0</strong></div>
             <div>Hash: <code id="chk-hash">0x0</code></div>
         </div>
 
+        @if (showHelp)
+        {
+            <div class="pf-help">
+                <div class="pf-help-head">
+                    <strong>@T("Co-op Controls (Keyboard, Gamepad 0/1 & Touch)", "Koop-Steuerung (Tastatur, Gamepad 0/1 & Touch)")</strong>
+                    <button type="button" class="pf-btn" @onclick="OnToggleHelp">×</button>
+                </div>
+                <div class="pf-help-grid">
+                    <div>
+                        <strong style="color:#fde68a">L · @T("Lighter (Girl)", "Leuchter (Mädchen)")</strong>
+                        <p><code>A/D</code> @T("Move", "Laufen") · <code>W/Space</code> @T("Jump / Hold = Glide / Wall-Jump", "Sprung / Halten = Gleiten / Wandsprung")</p>
+                        <p><code>Left Shift</code> @T("Dash (carves barrier)", "Dash (gräbt Barriere!)")</p>
+                        <p><code>E / F / Click</code> @T("Light Pulse / UV / Melt ice", "Lichtblitz / UV / Eis schmelzen")</p>
+                        <p><code>Q</code> @T("Mirror Parry (reflects orbs!)", "Spiegel-Parade (wirft Kugeln zurück!)")</p>
+                        <p><code>B</code> @T("Salt-Light Seal finisher", "Salz-Licht-Siegel (3× Schaden!)")</p>
+                    </div>
+                    <div>
+                        <strong style="color:#5eead4">T · @T("Tinkerer (Boy)", "Tüftler (Junge)")</strong>
+                        <p><code>←/→</code> @T("Move", "Laufen") · <code>↑</code> @T("Jump / Wall-Jump", "Sprung / Wandsprung")</p>
+                        <p><code>K / Right Shift</code> @T("Dash + Salt Shield Wall", "Dash + Salz-Schildwand")</p>
+                        <p><code>Enter</code> @T("Salt Slingshot", "Salz-Schleuder")</p>
+                        <p><code>O</code> @T("Grapple chandelier / ring bell", "Greifhaken / Glocke läuten")</p>
+                        <p><code>T</code> @T("Toss Trap", "Falle werfen") · <code>M</code> @T("Music Box lure", "Spieluhr locken")</p>
+                    </div>
+                </div>
+                <div class="pf-help-actions">
+                    <span class="pf-sub">@T("Gamepads: Stick Move · A Jump · B Dash · X Pulse/Salt · Y Parry/Hook · LB Trap · RB Music · Start Restart", "Gamepads: Stick Laufen · A Sprung · B Dash · X Schuss · Y Parade/Haken · LB Falle · RB Musik · Start Neu")</span>
+                    <button type="button" class="pf-btn" @onclick="OnDemoSlice">@T("Demo: Carve + Shatter", "Demo: Graben + Glasbruch")</button>
+                </div>
+            </div>
+        }
+
         <div class="pf-victory" id="pf-victory" role="dialog" aria-modal="true">
             <div class="pf-victory-card">
-                <div class="pf-kicker">BOSS DEFEATED</div>
-                <h2>Dustwick Caught!</h2>
+                <div class="pf-kicker">@T("BOSS DEFEATED", "BOSS BESIEGT")</div>
+                <img id="pf-victory-img" class="pf-victory-portrait" src="img/shared/ghost_dustwick.png" alt="" />
+                <h2 id="pf-victory-title">Dustwick!</h2>
                 <p id="pf-victory-stats"></p>
-                <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">Play Again</button>
+                <p class="pf-best" id="pf-victory-best"></p>
+                <div class="pf-victory-btns">
+                    <button type="button" class="pf-btn pf-btn-gold" @onclick="OnRestart">@T("Play Again", "Nochmal")</button>
+                    <button type="button" class="pf-btn" @onclick="OnNextBoss">@T("Next Boss →", "Nächster Boss →")</button>
+                </div>
             </div>
         </div>
 
@@ -48,7 +107,9 @@
                 <button type="button" class="pf-tbtn" data-pf-hold="right">▶</button>
             </div>
             <div class="pf-touch-group">
-                <button type="button" class="pf-tbtn pf-tbtn-amber" data-pf-act="pulse">Pulse</button>
+                <button type="button" class="pf-tbtn pf-tbtn-purple" data-pf-act="seal">✦</button>
+                <button type="button" class="pf-tbtn pf-tbtn-teal" data-pf-act="special">@(activeSolo == 0 ? "UV" : "Hook")</button>
+                <button type="button" class="pf-tbtn pf-tbtn-amber" data-pf-act="pulse">@(activeSolo == 0 ? "Pulse" : "Salt")</button>
                 <button type="button" class="pf-tbtn pf-tbtn-teal" data-pf-act="dash">Dash</button>
                 <button type="button" class="pf-tbtn pf-tbtn-cream" data-pf-hold="jump">Jump</button>
             </div>
@@ -56,13 +117,47 @@
     </main>
 
     <footer class="pf-footer">
-        <span><code>A/D</code> or <code>←/→</code> Move · <code>W/↑/Space</code> Jump (variable + coyote) · <code>Shift/K</code> Dash (carves!) · <code>E/J/Click</code> Lantern Pulse · <code>Tab</code> Checks · <code>R</code> Restart</span>
+        <span class="pf-bar-lbl">@T("Levels:", "Level:")</span>
+        @foreach (var b in bosses)
+        {
+            <button type="button" class="pf-pill @(activeBoss == b.Id ? "active" : "")" data-boss="@b.Id" @onclick="() => OnSelectBoss(b.Id)">
+                <img src="@BossImg(b.Id)" class="pf-pill-img" alt="" />
+                @(lang == "de" ? b.NameDe : b.NameEn)
+            </button>
+        }
+        <span class="pf-pads" id="pf-pads"></span>
     </footer>
 </div>
 
 @code {
+    private sealed record BossBtn(string Id, string NameEn, string NameDe);
+    private static readonly BossBtn[] bosses =
+    {
+        new("dustwick", "Dustwick", "Staubwicht"),
+        new("frostbell", "Frostbell", "Frostglock"),
+        new("clatterkin", "Clatterkin", "Klapperknirps"),
+        new("hushmire", "Hushmire", "Stillmoor"),
+        new("inkwell", "Inkwell", "Tintenfeder"),
+        new("emberwisp", "Emberwisp", "Glutfunke"),
+        new("collector", "The Collector", "Der Sammler")
+    };
+
+    private static string BossImg(string id) => id == "collector"
+        ? "img/ghost_collector.png?v=3"
+        : $"img/shared/ghost_{id}.png";
+
     private readonly PlatformerBridge bridge = new();
     private DotNetObjectReference<PlatformerBridge>? bridgeRef;
+    private string activeBoss = "dustwick";
+    private string lang = "de";
+    private string difficulty = "cozy";
+    private bool scrolling = true;
+    private int activeSolo;
+    private bool buddyFollow = true;
+    private bool muted;
+    private bool showHelp;
+
+    private string T(string en, string de) => lang == "de" ? de : en;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -71,6 +166,57 @@
         await JS.InvokeVoidAsync("LanternPlatformer.start", bridgeRef);
     }
 
+    private Task OnSelectBoss(string id)
+    {
+        activeBoss = id;
+        showHelp = false;
+        return JS.InvokeVoidAsync("LanternPlatformer.loadBoss", id).AsTask();
+    }
+
+    private Task OnNextBoss()
+    {
+        int idx = Array.FindIndex(bosses, b => b.Id == activeBoss);
+        return OnSelectBoss(bosses[(idx + 1) % bosses.Length].Id);
+    }
+
+    private Task OnToggleDifficulty()
+    {
+        difficulty = difficulty == "cozy" ? "hero" : "cozy";
+        return JS.InvokeVoidAsync("LanternPlatformer.setDifficulty", difficulty).AsTask();
+    }
+
+    private Task OnToggleScrolling()
+    {
+        scrolling = !scrolling;
+        return JS.InvokeVoidAsync("LanternPlatformer.setScrollingMode", scrolling).AsTask();
+    }
+
+    private Task OnSkipToBoss() => JS.InvokeVoidAsync("LanternPlatformer.skipToBoss").AsTask();
+
+    private Task OnSwapRole()
+    {
+        activeSolo = activeSolo == 0 ? 1 : 0;
+        return JS.InvokeVoidAsync("LanternPlatformer.setActiveSolo", activeSolo).AsTask();
+    }
+
+    private Task OnToggleBuddy()
+    {
+        buddyFollow = !buddyFollow;
+        return JS.InvokeVoidAsync("LanternPlatformer.toggleBuddy").AsTask();
+    }
+
+    private Task OnToggleLang()
+    {
+        lang = lang == "de" ? "en" : "de";
+        return JS.InvokeVoidAsync("LanternPlatformer.setLang", lang).AsTask();
+    }
+
+    private async Task OnToggleMute()
+    {
+        muted = await JS.InvokeAsync<bool>("PlatformerAudio.setMuted", !muted);
+    }
+
+    private void OnToggleHelp() => showHelp = !showHelp;
     private Task OnRestart() => JS.InvokeVoidAsync("LanternPlatformer.restart").AsTask();
     private Task OnToggleDebug() => JS.InvokeVoidAsync("LanternPlatformer.toggleDebug").AsTask();
     private Task OnDemoSlice() => JS.InvokeVoidAsync("LanternPlatformer.demoCarveAndShatter").AsTask();
