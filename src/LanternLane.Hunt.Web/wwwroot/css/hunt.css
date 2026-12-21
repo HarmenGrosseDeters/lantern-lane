@@ -1,0 +1,38 @@
+html, body, #app, #hunt-stage {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #05070e;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#hunt-stage {
+    position: fixed;
+    inset: 0;
+}
+
+#hunt-stage canvas {
+    display: block;
+    width: 100% !important;
+    height: 100% !important;
+    touch-action: none;
+}
+
+#hunt-debug {
+    position: fixed;
+    top: 10px;
+    left: 10px;
+    z-index: 10;
+    padding: 8px 10px;
+    background: rgba(5, 8, 16, 0.82);
+    border: 1px solid rgba(160, 196, 232, 0.35);
+    border-radius: 6px;
+    color: #e8f1fb;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre;
+    pointer-events: none;
+}
