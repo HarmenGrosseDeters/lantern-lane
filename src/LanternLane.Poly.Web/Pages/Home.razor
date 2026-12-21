@@ -7,19 +7,21 @@
         <div class="pv-brand">
             <span class="pv-dot"></span>
             <strong>Lantern Lane</strong>
-            <span class="pv-tag">Variant 2 · WebGL2 Polygons</span>
+            <span class="pv-tag">V2 · Polygons P2</span>
         </div>
         <div class="pv-stats">
             <span class="pv-chip" id="pv-boss">Dustwick P1 · 12/12</span>
             <span class="pv-chip" id="pv-mesh">0 tris · 0.00 ms</span>
-            <span class="pv-chip" id="pv-event">Ready</span>
+            <span class="pv-chip pv-chip-ev" id="pv-event">Ready</span>
         </div>
         <div class="pv-actions">
             <a class="pv-btn" style="text-decoration:none" href="../platformer/" title="Open Version 1 (painted sprites)">← V1</a>
-            <button type="button" class="pv-btn" @onclick="OnDemoCut">Cut + Shatter</button>
+            <button type="button" class="pv-btn" @onclick="OnDemoCut">Cut+Shatter</button>
+            <button type="button" class="pv-btn" @onclick="OnToggleBlobs" title="Key V">Merge/Split</button>
+            <button type="button" class="pv-btn" @onclick="OnCastSeal" title="Key E">Cast Seal</button>
             <button type="button" class="pv-btn" @onclick="OnBenchS1">Bench S1</button>
-            <button type="button" class="pv-btn" id="btn-s2" @onclick="OnToggleS2">Bench S2 (5k tris)</button>
-            <button type="button" class="pv-btn" @onclick="OnToggleWire">Wireframe</button>
+            <button type="button" class="pv-btn" id="btn-s2" @onclick="OnToggleS2">S2 5k</button>
+            <button type="button" class="pv-btn" @onclick="OnToggleWire">Wire</button>
             <button type="button" class="pv-btn pv-btn-gold" @onclick="OnReset">Reset</button>
         </div>
     </header>
@@ -30,6 +32,7 @@
         <div class="pv-oracle" id="pv-oracle">
             <div>Cut ΔA: <strong id="or-cut">0 (ok)</strong></div>
             <div>Shatter ΔA: <strong id="or-shatter">intact</strong></div>
+            <div>Blobs: <strong id="or-blobs">2</strong> · Seals: <strong id="or-seals">0</strong> · Beam: <strong id="or-beam">blocked</strong></div>
             <div>Flipped: <strong id="or-flip">0</strong> · Blob drift: <strong id="or-blob">0%</strong></div>
             <div>Broadphase == BF: <strong id="or-bp">0 (ok)</strong> · Finite: <strong id="or-fin">ok</strong></div>
             <div>Hash: <code id="or-hash">0x0</code></div>
@@ -41,6 +44,8 @@
                 <button type="button" class="pv-tb" data-pv-h="r">▶</button>
             </div>
             <div class="pv-tg">
+                <button type="button" class="pv-tb" data-pv-a="v">Blob</button>
+                <button type="button" class="pv-tb" data-pv-a="e">Seal</button>
                 <button type="button" class="pv-tb" data-pv-a="c">Cut</button>
                 <button type="button" class="pv-tb" data-pv-a="f">Pulse</button>
                 <button type="button" class="pv-tb" data-pv-a="d">Dash</button>
@@ -62,6 +67,8 @@
     }
 
     private Task OnDemoCut() => JS.InvokeVoidAsync("LanternPolyGL.demoCut").AsTask();
+    private Task OnToggleBlobs() => JS.InvokeVoidAsync("LanternPolyGL.toggleBlobs").AsTask();
+    private Task OnCastSeal() => JS.InvokeVoidAsync("LanternPolyGL.castSeal").AsTask();
     private Task OnBenchS1() => JS.InvokeVoidAsync("LanternPolyGL.benchS1").AsTask();
     private Task OnToggleS2() => JS.InvokeVoidAsync("LanternPolyGL.toggleS2").AsTask();
     private Task OnToggleWire() => JS.InvokeVoidAsync("LanternPolyGL.toggleWire").AsTask();

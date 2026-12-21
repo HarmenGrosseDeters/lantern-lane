@@ -21,6 +21,8 @@ public sealed class PolyBridge
         sim.CarveAt(new g3.Vector2d(9.6, 3.6), 1.45);
         sim.ShatterGlassAt(new g3.Vector2d(15.2, 10.2));
     }
+    [JSInvokable] public void ToggleBlobs() => sim.ToggleBlobMergeSplit();
+    [JSInvokable] public void CastSeal() => sim.CastSaltSealAtBoss();
 
     /// <summary>Runs a quick S1 timing check (carve + shatter + packed vertex upload) right in the browser / iPad.</summary>
     [JSInvokable]
@@ -52,9 +54,19 @@ public sealed class PolyBridge
         sw.Stop();
         stepMs = sw.Elapsed.TotalMilliseconds;
 
+        double invS = 1.0 / sim.WorldScale;
         float[] verts = sim.BuildPackedTriangles();
         float[] edges = sim.BuildPackedEdges();
         var o = sim.BuildOracleReport();
+        var m = sim.ArenaMirror;
+        var beamSegs = sim.LastBeam.Segments.Select(pl =>
+        {
+            var pts = new double[pl.VertexCount][];
+            for (int i = 0; i < pl.VertexCount; i++)
+                pts[i] = new[] { Math.Round(pl[i].x * invS, 3), Math.Round(pl[i].y * invS, 3) };
+            return pts;
+        }).ToArray();
+
         return JsonSerializer.Serialize(new
         {
             w = PolyPlatformerSimulation.BaseWidth,
@@ -67,9 +79,28 @@ public sealed class PolyBridge
             stepMs = Math.Round(stepMs, 3),
             triCount = verts.Length / 18,
             vertCount = verts.Length / 6,
+            blobCount = sim.Blobs.Count,
+            blobOpDrift = Math.Round(sim.LastBlobOpDriftPct, 4),
+            sealsCast = sim.SealsCast,
+            mirror = new
+            {
+                ax = Math.Round(m.A.x * invS, 3),
+                ay = Math.Round(m.A.y * invS, 3),
+                bx = Math.Round(m.B.x * invS, 3),
+                by = Math.Round(m.B.y * invS, 3),
+                nx = Math.Round(m.Normal.x, 3),
+                ny = Math.Round(m.Normal.y, 3)
+            },
+            beam = new
+            {
+                segs = beamSegs,
+                blocked = sim.LastBeam.BlockedByEctoplasm,
+                hitMirror = sim.LastBeam.HitMirror,
+                hitBoss = sim.LastBeam.HitBoss
+            },
             verts,
             edges,
-            bolts = sim.Bolts.Select(b => new[] { Math.Round(b.X, 2), Math.Round(b.Y, 2) }).ToArray(),
+            bolts = sim.Bolts.Select(b => new[] { Math.Round(b.X * invS, 2), Math.Round(b.Y * invS, 2) }).ToArray(),
             oracle = new
             {
                 cuts = o.CutsPerformed,
@@ -80,6 +111,7 @@ public sealed class PolyBridge
                 shatterErr = o.ShatterRelErr.ToString("E1"),
                 shatterOk = o.ShatterOk,
                 flipped = o.TotalFlippedTriangles,
+                blobCount = o.SoftBlobCount,
                 blobDrift = o.MaxBlobAreaDriftPct,
                 blobsOk = o.BlobsOk,
                 bpChecks = o.BroadphaseChecks,

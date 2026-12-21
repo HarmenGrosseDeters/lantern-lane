@@ -38,17 +38,39 @@ page.on('requestfailed', r => problems.push('requestfailed: ' + r.url()));
 await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.LanternPolyGL?.getSnapshot?.(), { timeout: 30000 });
 await page.waitForTimeout(800);
-await page.screenshot({ path: join(shotDir, 'p01_poly_start.png') });
+const startSnap = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
+await page.screenshot({ path: join(shotDir, 'p01_poly_blocked_beam.png') });
 
-// Cut ectoplasm + shatter glass + show wireframe triangle proof!
-await page.evaluate(() => window.LanternPolyGL.demoCut());
-await page.waitForTimeout(700);
-const cutSnap = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
-await page.screenshot({ path: join(shotDir, 'p02_poly_cut_shatter.png') });
+// Verify intact wall blocks the Mirror Beam initially
+if (!startSnap.beam?.blocked || startSnap.blobCount !== 2) {
+    console.error('POLY P2 START ASSERTION FAILED:', { beam: startSnap.beam, blobCount: startSnap.blobCount });
+    process.exit(1);
+}
 
-await page.evaluate(() => window.LanternPolyGL.toggleWire());
-await page.waitForTimeout(300);
-await page.screenshot({ path: join(shotDir, 'p03_poly_wireframe.png') });
+// Carve ectoplasm + shatter glass + cast Salt-Light Seal around Dustwick!
+await page.evaluate(() => { window.LanternPolyGL.demoCut(); window.LanternPolyGL.castSeal(); });
+await page.waitForTimeout(600);
+const beamSnap = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
+await page.screenshot({ path: join(shotDir, 'p02_poly_carved_beam_seal.png') });
+
+// Merge 2 soft blobs -> 1 via Clipper2.Union, show wireframe triangle proof!
+await page.evaluate(() => { window.LanternPolyGL.toggleBlobs(); window.LanternPolyGL.toggleWire(); });
+await page.waitForTimeout(350);
+const mergedSnap = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
+await page.screenshot({ path: join(shotDir, 'p03_poly_merged_blob_wire.png') });
+const wideTris = [];
+for (let i = 0; i < mergedSnap.verts.length; i += 18) {
+    const xs = [mergedSnap.verts[i], mergedSnap.verts[i+6], mergedSnap.verts[i+12]];
+    const span = Math.max(...xs) - Math.min(...xs);
+    const mat = Math.round(mergedSnap.verts[i+4]);
+    if (span > 8 && mat !== 0) wideTris.push({ mat, span: +span.toFixed(2), xs: xs.map(x => +x.toFixed(2)) });
+}
+if (wideTris.length) console.log('WIDE NON-STONE TRIS:', wideTris);
+
+// Split merged blob -> 2 via Clipper2.Difference
+await page.evaluate(() => window.LanternPolyGL.toggleBlobs());
+await page.waitForTimeout(250);
+const splitSnap = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
 
 // Run in-browser S1 non-AOT benchmark canary
 await page.evaluate(() => window.LanternPolyGL.benchS1());
@@ -59,8 +81,14 @@ await browser.close();
 server.close();
 
 if (problems.length) { console.error('POLY SMOKE FAILED:\n' + problems.join('\n')); process.exit(1); }
-const o = cutSnap.oracle;
+const o = splitSnap.oracle;
 if (!o.cutsOk || o.cuts < 1 || !o.shatterOk || o.shards < 12 || o.flipped !== 0 || !o.finite) {
     console.error('POLY ORACLE FAILED:', o); process.exit(1);
 }
-console.log(`POLY SMOKE PASSED: tris=${cutSnap.triCount}, cuts=${o.cuts} (ΔA=${o.cutErr}), shards=${o.shards} (ΔA=${o.shatterErr}), flipped=${o.flipped}, blobDrift=${o.blobDrift}%, finite=${o.finite}, bench="${benchTxt}"`);
+if (beamSnap.beam?.blocked || !beamSnap.beam?.hitMirror || beamSnap.sealsCast < 1) {
+    console.error('POLY P2 BEAM/SEAL FAILED:', { beam: beamSnap.beam, sealsCast: beamSnap.sealsCast }); process.exit(1);
+}
+if (mergedSnap.blobCount !== 1 || splitSnap.blobCount !== 2) {
+    console.error('POLY P2 BLOB MERGE/SPLIT FAILED:', { merged: mergedSnap.blobCount, split: splitSnap.blobCount }); process.exit(1);
+}
+console.log(`POLY P2 SMOKE PASSED: tris=${splitSnap.triCount}, cuts=${o.cuts} (ΔA=${o.cutErr}), shards=${o.shards} (ΔA=${o.shatterErr}), beamSegs=${beamSnap.beam.segs.length} (hitMirror=${beamSnap.beam.hitMirror}, hitBoss=${beamSnap.beam.hitBoss}), seals=${beamSnap.sealsCast}, blobs=${startSnap.blobCount}->${mergedSnap.blobCount}->${splitSnap.blobCount}, flipped=${o.flipped}, blobDrift=${o.blobDrift}%, finite=${o.finite}, bench="${benchTxt}"`);

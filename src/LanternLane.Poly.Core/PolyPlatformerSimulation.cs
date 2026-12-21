@@ -52,8 +52,16 @@ public sealed class PolyPlatformerSimulation
     public List<Vector2d> ShardVels { get; } = new();
     public PolyMesh2d HeroMesh { get; private set; } = null!;
     public PolyMesh2d BossMesh { get; private set; } = null!;
-    public DeformEngine.SoftBlobBody SoftBlob { get; private set; } = null!;
+    public List<DeformEngine.SoftBlobBody> Blobs { get; } = new();
+    public DeformEngine.SoftBlobBody SoftBlob => Blobs[0];
     public DeformEngine.SoftBlobBody LanternRing { get; private set; } = null!;
+    public List<PolyMesh2d> SealMeshes { get; } = new();
+    public List<double> SealTimers { get; } = new();
+    public ClippedBeamResult LastBeam { get; private set; } = new(new List<PolyLine2d>(), false, false, false);
+    public (Vector2d A, Vector2d B, Vector2d Normal) ArenaMirror { get; private set; }
+    public double LastBlobOpDriftPct { get; private set; }
+    public int LastBlobOpCount { get; private set; }
+    public int SealsCast { get; private set; }
     public List<(double X, double Y, double Vx, double Vy, double Life, bool Player)> Bolts { get; } = new();
 
     public bool GlassShattered { get; private set; }
@@ -83,8 +91,10 @@ public sealed class PolyPlatformerSimulation
         CutsPerformed = 0; LastCutRelErr = 0.0; AllCutsOk = true;
         GlassShattered = false; ShatterRelErr = 0.0; ShatterOk = true;
         BroadphaseChecks = 0; BroadphaseOk = true; FirstViolation = null;
+        LastBlobOpDriftPct = 0.0; LastBlobOpCount = 0; SealsCast = 0;
 
         Terrain.Clear(); EctoplasmWall.Clear(); GlassShards.Clear(); ShardVels.Clear(); Bolts.Clear();
+        Blobs.Clear(); SealMeshes.Clear(); SealTimers.Clear();
 
         // World-space textured terrain (every material seamlessly tiled by worldPos / tileSize!)
         Terrain.Add(CutAndUvEngine.BuildWorldRect(1, PolyMaterial.Stone, 0 * s, 0 * s, 28 * s, 1.5 * s, 3.0 * s));
@@ -100,9 +110,17 @@ public sealed class PolyPlatformerSimulation
         // Shatterable leaded stained-glass pane (CDT watertight shards!)
         GlassIntact = CutAndUvEngine.BuildWorldRect(11, PolyMaterial.Glass, 13.0 * s, 8.2 * s, 17.4 * s, 12.2 * s, 2.8 * s, destructible: true);
 
-        // Tier B soft ectoplasm blob bouncing on the courtyard floor!
-        var blobMesh = CutAndUvEngine.BuildRegularPolygon(12, PolyMaterial.Ectoplasm, new Vector2d(6.8 * s, 2.8 * s), 0.95 * s, 12, 2.2 * s, worldSpaceUv: true);
-        SoftBlob = new DeformEngine.SoftBlobBody(blobMesh, s);
+        // Two Tier B soft ectoplasm blobs clearly visible side-by-side (Merge via Clipper2.Union & Split via Difference!)
+        var blobA = CutAndUvEngine.BuildRegularPolygon(12, PolyMaterial.Ectoplasm, new Vector2d(5.45 * s, 2.7 * s), 0.75 * s, 12, 2.2 * s, worldSpaceUv: true);
+        var blobB = CutAndUvEngine.BuildRegularPolygon(13, PolyMaterial.Ectoplasm, new Vector2d(7.10 * s, 2.7 * s), 0.72 * s, 12, 2.2 * s, worldSpaceUv: true);
+        Blobs.Add(new DeformEngine.SoftBlobBody(blobA, s));
+        Blobs.Add(new DeformEngine.SoftBlobBody(blobB, s));
+
+        // Angled brass mirror sitting above the floor to reflect the +X lantern beam straight toward Dustwick!
+        var mCenter = new Vector2d(16.6 * s, 3.6 * s);
+        var mNormal = new Vector2d(-0.30697, 0.95172); // Bisector of (-1,0) and normalize(21.6-16.6, 7.2-3.6)
+        var mTan = new Vector2d(-mNormal.y, mNormal.x);
+        ArenaMirror = (mCenter - mTan * (1.25 * s), mCenter + mTan * (1.25 * s), mNormal);
 
         // Hero Lighter (UV-skinned painted mesh with Tier A squash/stretch!)
         HeroMesh = CutAndUvEngine.BuildSkinnedGrid(20, PolyMaterial.SkinLighter, 1.55 * s, 2.35 * s, 6, 8);
@@ -115,8 +133,9 @@ public sealed class PolyPlatformerSimulation
         var ringMesh = CutAndUvEngine.BuildRegularPolygon(22, PolyMaterial.SolidGold, new Vector2d(BossX, BossY), 1.55 * s, 10, 1.0 * s, worldSpaceUv: true);
         LanternRing = new DeformEngine.SoftBlobBody(ringMesh, s);
 
+        UpdateMirrorBeam();
         ApplyCharacterDeforms();
-        LastEvent = "Variant 2 — Carve (Dash/C), Shatter (G), Pulse (F)!";
+        LastEvent = "Phase 2 — Carve to free the Mirror Beam, Merge/Split Blobs, Cast Seal!";
     }
 
     public void CarveAt(Vector2d center, double radius)
@@ -137,7 +156,72 @@ public sealed class PolyPlatformerSimulation
             LastCutRelErr = res.Oracle.RelativeAreaError;
             if (!res.Oracle.Ok) { AllCutsOk = false; FirstViolation ??= res.Oracle.Failure; }
             LastEvent = $"Carved! ΔA={res.Oracle.RelativeAreaError:E1}, rim edges flagged!";
+            UpdateMirrorBeam();
         }
+    }
+
+    /// <summary>Merges 2+ soft blobs via Clipper2.Union, or splits a single blob via Clipper2.Difference.</summary>
+    public void ToggleBlobMergeSplit()
+    {
+        if (Blobs.Count >= 2)
+        {
+            var res = BlobMergeSplit.MergeBlobs(Blobs, WorldScale, nextId);
+            nextId += Math.Max(4, res.Blobs.Count + 2);
+            if (!res.Ok) { FirstViolation ??= res.Failure; return; }
+            Blobs.Clear();
+            Blobs.AddRange(res.Blobs);
+            LastBlobOpDriftPct = res.AreaDriftPct;
+            LastBlobOpCount = res.ComponentCount;
+            LastEvent = $"Blobs merged (Union) → {Blobs.Count} mesh, ΔA={res.AreaDriftPct:F2}%";
+        }
+        else if (Blobs.Count == 1)
+        {
+            var bounds = Blobs[0].Mesh.ComputeBounds();
+            var res = BlobMergeSplit.SplitBlobVertical(Blobs[0], bounds.Center.x, 0.08 * WorldScale, WorldScale, nextId);
+            nextId += Math.Max(4, res.Blobs.Count + 2);
+            if (!res.Ok) { FirstViolation ??= res.Failure; return; }
+            Blobs.Clear();
+            Blobs.AddRange(res.Blobs);
+            LastBlobOpDriftPct = res.AreaDriftPct;
+            LastBlobOpCount = res.ComponentCount;
+            LastEvent = $"Blob split (Diff) → {Blobs.Count} meshes, ΔA={res.AreaDriftPct:E1}%";
+        }
+    }
+
+    /// <summary>Casts a glowing hexagonal Salt-Light Seal around Dustwick via Arrangement2d + GraphCells2d.</summary>
+    public void CastSaltSealAtBoss()
+    {
+        if (Victory) return;
+        double s = WorldScale;
+        var segs = SaltSealEngine.MakeHexLoop(new Vector2d(BossX, BossY), 2.1 * s, jitter: 0.0, seed: Tick + 1);
+        var meshes = SaltSealEngine.BuildSealMeshes(
+            segs, new AxisAlignedBox2d(0, 0, WorldWidth, WorldHeight),
+            minArea: 0.5 * s * s, snapTol: 1e-4 * s, idSeed: nextId);
+        nextId += Math.Max(2, meshes.Count + 1);
+        foreach (var m in meshes)
+        {
+            SealMeshes.Add(m);
+            SealTimers.Add(1.1);
+        }
+        SealsCast++;
+        BossHp = Math.Max(0, BossHp - 3);
+        if (BossHp <= 6) BossPhase = 2;
+        if (BossHp == 0) { Victory = true; LastEvent = "Dustwick sealed & defeated!"; }
+        else LastEvent = $"Salt Seal cast (#{SealsCast}) via Arrangement2d! -3 HP";
+    }
+
+    private void UpdateMirrorBeam()
+    {
+        double s = WorldScale;
+        LastBeam = MirrorBeamClipper.TraceAndClip(
+            new Vector2d(5.2 * s, 3.6 * s),
+            new Vector2d(1.0, 0.0),
+            22.0 * s,
+            EctoplasmWall,
+            ArenaMirror,
+            new Vector2d(BossX, BossY),
+            1.45 * s,
+            s);
     }
 
     public void ShatterGlassAt(Vector2d impact)
@@ -237,14 +321,35 @@ public sealed class PolyPlatformerSimulation
         squashX += (1.0 - squashX) * 0.22;
         squashY += (1.0 - squashY) * 0.22;
 
-        // Step Tier B soft blob & bounce
-        SoftBlob.Step(FixedDt, 1.5 * s, 0.9 * s, 27.1 * s, 18.0);
-        if (Tick % 120 == 25) SoftBlob.Impulse(new Vector2d((HeroX > SoftBlob.Mesh.ComputeBounds().Center.x ? 1.0 : -1.0) * 0.04 * s, 0.11 * s));
+        // Step Tier B soft blobs & gentle cohesive bounce
+        for (int bi = 0; bi < Blobs.Count; bi++)
+        {
+            var blob = Blobs[bi];
+            blob.Step(FixedDt, 1.5 * s, 0.9 * s, 27.1 * s, 18.0);
+            if (Tick % 120 == 25)
+            {
+                double cx = blob.Mesh.ComputeBounds().Center.x;
+                double targetX = Blobs.Count > 1 ? 6.45 * s : HeroX;
+                blob.Impulse(new Vector2d((targetX > cx ? 1.0 : -1.0) * 0.03 * s, 0.09 * s));
+            }
+        }
+
+        // Tick down active Salt-Light Seal lifetimes
+        for (int si = SealTimers.Count - 1; si >= 0; si--)
+        {
+            SealTimers[si] -= FixedDt;
+            if (SealTimers[si] <= 0.0)
+            {
+                SealTimers.RemoveAt(si);
+                SealMeshes.RemoveAt(si);
+            }
+        }
 
         // Update Boss Dustwick orbit + Tier B lantern ring gently anchored around him
         BossX = (21.6 + Math.Sin(Time * 1.1) * 2.8) * s;
         BossY = (7.2 + Math.Cos(Time * 1.6) * 1.4) * s;
         StepLanternRing();
+        UpdateMirrorBeam();
 
         // Step bolts & check shatter/boss hits + broadphase-vs-bruteforce oracle
         StepBoltsAndOracles();
@@ -342,14 +447,16 @@ public sealed class PolyPlatformerSimulation
         foreach (var m in EctoplasmWall) Inspect(m);
         if (!GlassShattered) Inspect(GlassIntact);
         foreach (var m in GlassShards) Inspect(m);
-        Inspect(SoftBlob.Mesh);
+        foreach (var b in Blobs) Inspect(b.Mesh);
+        foreach (var sm in SealMeshes) Inspect(sm);
         Inspect(LanternRing.Mesh);
-        double maxDrift = Math.Max(SoftBlob.AreaDriftPct, LanternRing.AreaDriftPct);
+        double maxDrift = LanternRing.AreaDriftPct;
+        foreach (var b in Blobs) maxDrift = Math.Max(maxDrift, b.AreaDriftPct);
         bool blobsOk = maxDrift <= 20.0; // Generous live spring tolerance during big floor bounces
         return new OracleReport(
             CutsPerformed, LastCutRelErr, AllCutsOk,
             GlassShattered, GlassShards.Count, ShatterRelErr, ShatterOk,
-            flipped, 2, Math.Round(maxDrift, 2), blobsOk,
+            flipped, Blobs.Count, Math.Round(maxDrift, 2), blobsOk,
             BroadphaseChecks, BroadphaseOk, finite,
             $"0x{ComputeCanonicalHash():X16}", FirstViolation);
     }
@@ -386,7 +493,8 @@ public sealed class PolyPlatformerSimulation
         foreach (var m in EctoplasmWall) Emit(m);
         if (!GlassShattered) Emit(GlassIntact);
         foreach (var m in GlassShards) Emit(m);
-        Emit(SoftBlob.Mesh);
+        foreach (var b in Blobs) Emit(b.Mesh);
+        foreach (var sm in SealMeshes) Emit(sm);
         Emit(LanternRing.Mesh);
         Emit(BossMesh, invertU: HeroX < BossX);
         Emit(HeroMesh, invertU: HeroFacing < 0);
@@ -398,7 +506,7 @@ public sealed class PolyPlatformerSimulation
     {
         packedEdges.Clear();
         double invS = 1.0 / WorldScale;
-        void EmitEdges(PolyMesh2d m)
+        void EmitEdges(PolyMesh2d m, float forceFlag = -1.0f)
         {
             for (int i = 0; i < m.BoundaryEdges.Length; i++)
             {
@@ -406,15 +514,16 @@ public sealed class PolyPlatformerSimulation
                 var a = m.Positions[e.A]; var b = m.Positions[e.B];
                 packedEdges.Add((float)(a.x * invS)); packedEdges.Add((float)(a.y * invS));
                 packedEdges.Add((float)(b.x * invS)); packedEdges.Add((float)(b.y * invS));
-                packedEdges.Add(e.IsCutEdge ? 1.0f : 0.0f);
+                packedEdges.Add(forceFlag >= 0.0f ? forceFlag : (e.IsCutEdge ? 1.0f : 0.0f));
             }
         }
         foreach (var m in Terrain) EmitEdges(m);
         foreach (var m in EctoplasmWall) EmitEdges(m);
         if (!GlassShattered) EmitEdges(GlassIntact);
         foreach (var m in GlassShards) EmitEdges(m);
-        EmitEdges(SoftBlob.Mesh);
-        EmitEdges(LanternRing.Mesh);
+        foreach (var b in Blobs) EmitEdges(b.Mesh);
+        foreach (var sm in SealMeshes) EmitEdges(sm, 2.0f);
+        EmitEdges(LanternRing.Mesh, 2.0f);
         return packedEdges.ToArray();
     }
 
@@ -426,6 +535,7 @@ public sealed class PolyPlatformerSimulation
         Mix(Tick); Mix(HeroX * invS); Mix(HeroY * invS); Mix(HeroVx * invS); Mix(HeroVy * invS);
         Mix(BossX * invS); Mix(BossY * invS); Mix(BossHp);
         Mix(CutsPerformed); Mix(GlassShards.Count);
+        Mix(Blobs.Count); Mix(SealsCast); Mix(LastBeam.BlockedByEctoplasm ? 1 : 0);
         return h;
     }
 

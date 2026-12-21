@@ -44,7 +44,7 @@ window.LanternPolyGL = (() => {
         out vec4 fragColor;
         void main() {
             if (uSolidGold > 0.5) {
-                fragColor = vec4(1.0, 0.82, 0.24, 0.24);
+                fragColor = vec4(1.0, 0.86, 0.30, 0.28);
                 return;
             }
             vec4 c = texture(uTex, vUv);
@@ -222,17 +222,98 @@ window.LanternPolyGL = (() => {
             }
             ctx.stroke();
 
-            // Glowing newly-cut rim edges!
+            // Glowing newly-cut rim edges (flag === 1)!
             ctx.lineWidth = 4.5; ctx.strokeStyle = "rgba(94,234,212,0.45)";
             ctx.beginPath();
             for (let i = 0; i < e.length; i += 5) {
-                if (e[i + 4] < 0.5) continue;
+                if (e[i + 4] < 0.5 || e[i + 4] > 1.5) continue;
                 const [ax, ay] = toPx(e[i], e[i + 1]); const [bx, by] = toPx(e[i + 2], e[i + 3]);
                 ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
             }
             ctx.stroke();
             ctx.lineWidth = 2.0; ctx.strokeStyle = "#fef08a";
             ctx.stroke();
+
+            // Glowing golden magic edges (flag === 2: Salt-Light Seal & Dustwick lantern ring)!
+            ctx.lineWidth = 6.5; ctx.strokeStyle = "rgba(251,191,36,0.40)";
+            ctx.beginPath();
+            for (let i = 0; i < e.length; i += 5) {
+                if (e[i + 4] < 1.5) continue;
+                const [ax, ay] = toPx(e[i], e[i + 1]); const [bx, by] = toPx(e[i + 2], e[i + 3]);
+                ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+            }
+            ctx.stroke();
+            ctx.lineWidth = 2.2; ctx.strokeStyle = "#fde68a";
+            ctx.stroke();
+
+            // Lantern beam emitter orb at (5.2, 3.6)
+            const [ex, ey] = toPx(5.2, 3.6);
+            const eg = ctx.createRadialGradient(ex, ey, 2, ex, ey, 16);
+            eg.addColorStop(0, "rgba(254, 249, 195, 0.95)");
+            eg.addColorStop(0.45, "rgba(251, 191, 36, 0.55)");
+            eg.addColorStop(1, "rgba(251, 191, 36, 0)");
+            ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(ex, ey, 16, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#fef9c3"; ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(ex, ey, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+            // Clipped golden Mirror Beam (Clipper2Polygons.ClipPolyLines output!)
+            if (f.beam && Array.isArray(f.beam.segs)) {
+                const drawSegs = (lw, col) => {
+                    ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.lineCap = "round"; ctx.lineJoin = "round";
+                    ctx.beginPath();
+                    for (const pl of f.beam.segs) {
+                        if (!pl || pl.length < 2) continue;
+                        const [sx, sy] = toPx(pl[0][0], pl[0][1]);
+                        ctx.moveTo(sx, sy);
+                        for (let i = 1; i < pl.length; i++) {
+                            const [px, py] = toPx(pl[i][0], pl[i][1]);
+                            ctx.lineTo(px, py);
+                        }
+                    }
+                    ctx.stroke();
+                };
+                const glowAlpha = f.beam.hitBoss ? 0.52 : 0.34;
+                drawSegs(f.beam.hitBoss ? 14 : 10, `rgba(251,191,36,${glowAlpha})`);
+                drawSegs(4.8, "rgba(253,224,71,0.78)");
+                drawSegs(2.0, "#fef9c3");
+                // Spark flare at end of first segment (wall impact or mirror bounce)
+                if (f.beam.segs.length > 0) {
+                    const lastPl = f.beam.segs[f.beam.segs.length - 1];
+                    const endPt = lastPl[lastPl.length - 1];
+                    const [fx, fy] = toPx(endPt[0], endPt[1]);
+                    ctx.fillStyle = f.beam.blocked ? "#5eead4" : "#fef08a";
+                    ctx.beginPath(); ctx.arc(fx, fy, f.beam.blocked ? 5.5 : 7, 0, Math.PI * 2); ctx.fill();
+                }
+            }
+
+            // Angled brass mirror stand with distinct reflective front face (+normal)
+            if (f.mirror) {
+                const m = f.mirror;
+                const [ax, ay] = toPx(m.ax, m.ay);
+                const [bx, by] = toPx(m.bx, m.by);
+                const mx = (m.ax + m.bx) * 0.5, my = (m.ay + m.by) * 0.5;
+                const [mcx, mcy] = toPx(mx, my);
+                const [, floorY] = toPx(mx, 1.5);
+                // Pedestal leg to stone floor
+                ctx.strokeStyle = "#78350f"; ctx.lineWidth = 4.5;
+                ctx.beginPath(); ctx.moveTo(mcx, mcy + 2); ctx.lineTo(mcx, floorY); ctx.stroke();
+                ctx.fillStyle = "#b45309"; ctx.fillRect(mcx - 14, floorY - 5, 28, 5);
+                // Dark wooden backing offset slightly opposite normal
+                const bkx = -m.nx * 0.08, bky = -m.ny * 0.08;
+                const [abx, aby] = toPx(m.ax + bkx, m.ay + bky);
+                const [bbx, bby] = toPx(m.bx + bkx, m.by + bky);
+                ctx.strokeStyle = "#451a03"; ctx.lineWidth = 7; ctx.lineCap = "round";
+                ctx.beginPath(); ctx.moveTo(abx, aby); ctx.lineTo(bbx, bby); ctx.stroke();
+                // Reflective front glass face (+normal side)
+                ctx.strokeStyle = "#67e8f9"; ctx.lineWidth = 3.5;
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+                ctx.strokeStyle = "#ecfeff"; ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+                // Tiny chevron showing reflective side (+normal)
+                const [nxp, nyp] = toPx(mx + m.nx * 0.35, my + m.ny * 0.35);
+                ctx.strokeStyle = "rgba(103,232,249,0.75)"; ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.moveTo(mcx, mcy); ctx.lineTo(nxp, nyp); ctx.stroke();
+            }
 
             for (const b of f.bolts) {
                 const [px, py] = toPx(b[0], b[1]);
@@ -251,6 +332,10 @@ window.LanternPolyGL = (() => {
         set("pv-event", f.lastEvent);
         set("or-cut", `${o.cuts} (ΔA=${o.cutErr} ${o.cutsOk ? "ok" : "FAIL"})`, !o.cutsOk);
         set("or-shatter", o.shattered ? `${o.shards} tris (ΔA=${o.shatterErr} ${o.shatterOk ? "ok" : "FAIL"})` : "intact", o.shattered && !o.shatterOk);
+        set("or-blobs", String(f.blobCount ?? o.blobCount ?? 2), false);
+        set("or-seals", String(f.sealsCast ?? 0), false);
+        const beamState = f.beam ? (f.beam.blocked ? "blocked" : (f.beam.hitBoss ? "HIT BOSS" : (f.beam.hitMirror ? "reflect" : "open"))) : "?";
+        set("or-beam", beamState, f.beam?.blocked ?? false);
         set("or-flip", String(o.flipped), o.flipped > 0);
         set("or-blob", `${o.blobDrift}%`, !o.blobsOk);
         set("or-bp", `${o.bpChecks} (${o.bpOk ? "ok" : "FAIL"})`, !o.bpOk);
@@ -282,6 +367,8 @@ window.LanternPolyGL = (() => {
         if (e.code === "KeyF") queued.f = true;
         if (e.code === "KeyC") queued.c = true;
         if (e.code === "KeyG") queued.g = true;
+        if (e.code === "KeyV") toggleBlobs();
+        if (e.code === "KeyE") castSeal();
     }
     function onUp(e) {
         if (e.code === "KeyA" || e.code === "ArrowLeft") held.l = false;
@@ -298,7 +385,12 @@ window.LanternPolyGL = (() => {
         });
         document.querySelectorAll("[data-pv-a]").forEach(el => {
             const k = el.getAttribute("data-pv-a");
-            el.onpointerdown = (e) => { e.preventDefault(); queued[k] = true; };
+            el.onpointerdown = (e) => {
+                e.preventDefault();
+                if (k === "v") toggleBlobs();
+                else if (k === "e") castSeal();
+                else queued[k] = true;
+            };
         });
     }
 
@@ -314,6 +406,8 @@ window.LanternPolyGL = (() => {
         window.removeEventListener("keydown", onDown); window.removeEventListener("keyup", onUp);
     }
     function demoCut() { if (bridge) bridge.invokeMethodAsync("DemoCutAndShatter"); }
+    function toggleBlobs() { if (bridge) bridge.invokeMethodAsync("ToggleBlobs"); }
+    function castSeal() { if (bridge) bridge.invokeMethodAsync("CastSeal"); }
     function reset() { if (bridge) bridge.invokeMethodAsync("Reset"); }
     function toggleWire() { showWire = !showWire; }
     function toggleS2() { benchS2 = !benchS2; s2Frames = 0; s2LastReset = performance.now(); }
@@ -323,5 +417,5 @@ window.LanternPolyGL = (() => {
         const el = document.getElementById("or-bench");
         if (el) el.textContent = `S1 WASM: ${r.avgMs} ms/tick (${r.tris} tris)`;
     }
-    return { start, stop, demoCut, reset, toggleWire, toggleS2, benchS1, getSnapshot: () => latestFrame };
+    return { start, stop, demoCut, toggleBlobs, castSeal, reset, toggleWire, toggleS2, benchS1, getSnapshot: () => latestFrame };
 })();

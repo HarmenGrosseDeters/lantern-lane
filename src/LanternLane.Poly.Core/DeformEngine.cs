@@ -83,6 +83,8 @@ public static class DeformEngine
         public void Step(double dt, double floorY, double minX, double maxX, double gravity, int iterations = 6)
         {
             double s = WorldScale;
+            var backupPos = (Vector2d[])Mesh.Positions.Clone();
+            var backupPrev = (Vector2d[])PrevPos.Clone();
             double damp = 0.985;
             for (int i = 0; i < Mesh.Positions.Length; i++)
             {
@@ -132,6 +134,13 @@ public static class DeformEngine
                     if (p.x > maxX) p.x = maxX;
                     Mesh.Positions[i] = p;
                 }
+            }
+
+            // Flip oracle rollback guard: keep mesh strictly non-inverted on big floor impacts!
+            if (Mesh.CountFlippedTriangles() > 0)
+            {
+                Array.Copy(backupPos, Mesh.Positions, backupPos.Length);
+                Array.Copy(backupPrev, PrevPos, backupPrev.Length);
             }
 
             double finalArea = Math.Abs(Mesh.SignedArea());
