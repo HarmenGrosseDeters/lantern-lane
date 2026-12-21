@@ -804,6 +804,17 @@ window.LanternRenderer = (() => {
             ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
         }
 
+        // Soft golden click-to-walk target indicator
+        if (frame.mouseGoal && frame.runStatus === "Playing") {
+            const [gx, gy] = toPx(frame.mouseGoal.x, frame.mouseGoal.y);
+            const pulse = 0.5 + 0.5 * Math.sin(animT * 6.5);
+            ctx.strokeStyle = `rgba(252,216,125,${0.48 + pulse * 0.35})`;
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(gx, gy, (0.28 + pulse * 0.14) * scale, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = "rgba(252,216,125,0.75)";
+            ctx.beginPath(); ctx.arc(gx, gy, 3, 0, Math.PI * 2); ctx.fill();
+        }
+
         // Dust motes, ghost, players
         for (const m of dustMotes) {
             const mx = ((m.x + m.vx * animT) % staticData.width + staticData.width) % staticData.width;
