@@ -139,11 +139,11 @@ public partial class VillaHost : Node2D
     {
         if (snap == null) return;
         var vp = GetViewportRect().Size;
-        float hudTop = 48f, padBottom = 18f;
-        worldScale = (float)Math.Min((vp.X - 32f) / snap.Width, (vp.Y - hudTop - padBottom - 8f) / snap.Height);
+        float hudTop = 48f, padBottom = 18f, rightReserve = showNotebook ? 268f : 16f;
+        worldScale = (float)Math.Min((vp.X - 16f - rightReserve) / snap.Width, (vp.Y - hudTop - padBottom - 8f) / snap.Height);
         float wPx = (float)snap.Width * worldScale;
         float hPx = (float)snap.Height * worldScale;
-        worldOrigin = new Vector2((vp.X - wPx) * 0.5f, hudTop + (vp.Y - hudTop - padBottom - hPx) * 0.5f);
+        worldOrigin = new Vector2(16f + (vp.X - 16f - rightReserve - wPx) * 0.5f, hudTop + (vp.Y - hudTop - padBottom - hPx) * 0.5f);
 
         p0Light.Position = ToPx(snap.Players[0].Position);
         p0Light.Color = snap.Players[0].LampMode == LampMode.UvLamp ? new Color(0.66f, 0.36f, 1.0f) : new Color(1.0f, 0.85f, 0.52f);
@@ -211,7 +211,6 @@ public partial class VillaHost : Node2D
             else
                 DrawRect(rect, new Color(0.18f, 0.17f, 0.23f));
             DrawRect(rect, new Color(0.08f, 0.07f, 0.12f, 0.30f));
-            DrawString(font, rect.Position + new Vector2(8, 17), room.DisplayName.ToUpperInvariant(), fontSize: 11, modulate: new Color(1f, 0.94f, 0.78f, 0.58f));
         }
 
         // Hallway ornate rug (Safe Zone)
@@ -277,10 +276,11 @@ public partial class VillaHost : Node2D
             DrawRect(r, new Color(0.75f, 0.65f, 0.95f, 0.55f), false, 1.5f);
         }
 
-        // Furniture (real Nano Banana sprites!)
+        // Furniture (real Nano Banana sprites + soft contact shadows!)
         foreach (var f in snap.Furniture)
         {
             var r = ToRect(f.Bounds);
+            DrawRect(new Rect2(r.Position + new Vector2(4, 5), r.Size), new Color(0.02f, 0.02f, 0.05f, 0.36f));
             string key = $"{f.Kind} {f.Id}".ToLowerInvariant();
             string? file = key switch
             {
@@ -297,6 +297,7 @@ public partial class VillaHost : Node2D
                 var k when k.Contains("bench") => "furn_bench.png",
                 var k when k.Contains("table") => "furn_table.png",
                 var k when k.Contains("barrel") => "furn_barrels.png",
+                var k when k.Contains("crate") => "furn_crate.png",
                 var k when k.Contains("trunk") || k.Contains("chest") => "furn_trunk.png",
                 var k when k.Contains("globe") => "furn_globe.png",
                 var k when k.Contains("fern") || k.Contains("plant") || k.Contains("pillar") => "furn_fern.png",
@@ -307,10 +308,11 @@ public partial class VillaHost : Node2D
             else DrawRect(r, new Color(0.32f, 0.23f, 0.18f, 0.95f));
         }
 
-        // Pushable crates
+        // Pushable crates + contact shadow
         foreach (var c in snap.Crates)
         {
             var r = ToRect(c.Bounds);
+            DrawRect(new Rect2(r.Position + new Vector2(3, 4), r.Size), new Color(0.02f, 0.02f, 0.05f, 0.36f));
             var tex = ArtCache.Get("furn_crate.png");
             if (tex != null) DrawTextureRect(tex, r, false);
             else DrawRect(r, new Color(0.56f, 0.39f, 0.20f));
@@ -375,13 +377,25 @@ public partial class VillaHost : Node2D
                 p.Battery < 0.25 ? new Color(1f, 0.35f, 0.45f) : new Color(0.42f, 0.96f, 0.78f), 2.5f);
         }
 
-        // Ghost (Nano Banana sprite!)
+        // Ghost (Nano Banana sprite + soft floor shadow!)
         var gpPx = ToPx(snap.Ghost.Position);
+        DrawCircle(gpPx + new Vector2(0, 22), 16f, new Color(0.02f, 0.02f, 0.06f, 0.35f));
         var gTex = ArtCache.Get($"ghost_{snap.Ghost.Id}.png") ?? ArtCache.Get("ghost_dustwick.png");
         if (gTex != null)
-            DrawTextureRect(gTex, new Rect2(gpPx - new Vector2(24, 28), new Vector2(48, 54)), false, new Color(1, 1, 1, 0.92f));
+            DrawTextureRect(gTex, new Rect2(gpPx - new Vector2(22, 26), new Vector2(44, 50)), false, new Color(1, 1, 1, 0.94f));
         else
             DrawCircle(gpPx, 17f, new Color(0.55f, 0.95f, 0.90f, 0.85f));
+
+        // Crisp room-name corner chips drawn on top so zero headers clip behind sprites/walls!
+        foreach (var room in snap.Rooms)
+        {
+            var rect = ToRect(room.Bounds);
+            string label = room.DisplayName.ToUpperInvariant();
+            float cw = Math.Min(rect.Size.X - 10f, label.Length * 7.2f + 12f);
+            var chip = new Rect2(rect.Position + new Vector2(6, 6), new Vector2(cw, 17f));
+            DrawRect(chip, new Color(0.04f, 0.05f, 0.11f, 0.72f));
+            DrawString(font, chip.Position + new Vector2(6, 12.5f), label, fontSize: 10, modulate: new Color(1f, 0.94f, 0.78f, 0.92f));
+        }
 
         // Top HUD bar
         DrawRect(new Rect2(0, 0, vp.X, 46), new Color(0.065f, 0.085f, 0.16f, 0.96f));

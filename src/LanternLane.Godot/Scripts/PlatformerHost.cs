@@ -185,18 +185,35 @@ public partial class PlatformerHost : Node2D
             DrawRect(new Rect2(px - 6, 86, 38, 10), new Color(trimCol.R, trimCol.G, trimCol.B, 0.24f));
         }
 
-        // 3. Textured biome-matched Platforms & Floors
+        // 3. Grounded carved stone support pillars + ornate mossy stone ledges!
         var floorTex = ArtCache.Get(spec.FloorTex);
+        var ledgeTex = ArtCache.Get("fg_stone_ledge.png");
+        var pillarTex = ArtCache.Get("fg_stone_pillar.png");
+        float groundY = ToPx(0, 1.5).Y;
         foreach (var p in sim.Platforms)
         {
             var r = ToRect(p.Bounds);
-            if (floorTex != null)
-                DrawTextureRect(floorTex, r, true, new Color(0.84f, 0.85f, 0.92f));
-            else
-                DrawRect(r, new Color(0.22f, 0.22f, 0.30f));
-            // Crisp architectural bevel matching boss biome accent
-            DrawRect(new Rect2(r.Position, new Vector2(r.Size.X, 4f)), new Color(accent.R, accent.G, accent.B, 0.65f));
-            DrawRect(r, new Color(0.06f, 0.07f, 0.14f, 0.92f), false, 2f);
+            bool isMainFloor = p.Bounds.Height >= 1.2 && p.Bounds.Width > 16.0;
+            if (!isMainFloor && r.Position.Y < groundY - 24f && pillarTex != null)
+            {
+                float h = groundY - (r.Position.Y + r.Size.Y) + 8f;
+                if (h > 20f)
+                {
+                    DrawTextureRect(pillarTex, new Rect2(r.Position.X + 12f, r.Position.Y + r.Size.Y - 4f, 28f, h), false, new Color(0.64f, 0.72f, 0.82f, 0.88f));
+                    DrawTextureRect(pillarTex, new Rect2(r.End.X - 40f, r.Position.Y + r.Size.Y - 4f, 28f, h), false, new Color(0.64f, 0.72f, 0.82f, 0.88f));
+                }
+            }
+            if (!isMainFloor && ledgeTex != null && r.Size.X > r.Size.Y * 1.4f)
+            {
+                DrawTextureRect(ledgeTex, new Rect2(r.Position - new Vector2(10, 10), new Vector2(r.Size.X + 20, Math.Max(r.Size.Y + 42f, 58f))), false, Colors.White);
+            }
+            else if (floorTex != null)
+            {
+                DrawTextureRect(floorTex, r, true, new Color(0.76f, 0.80f, 0.90f));
+                DrawRect(new Rect2(r.Position, new Vector2(r.Size.X, 4f)), new Color(accent.R, accent.G, accent.B, 0.55f));
+                DrawRect(r, new Color(0.05f, 0.06f, 0.12f, 0.85f), false, 1.5f);
+            }
+            else DrawRect(r, new Color(0.20f, 0.22f, 0.30f));
         }
 
         // 4. Sloped ramps
@@ -239,14 +256,16 @@ public partial class PlatformerHost : Node2D
             }
         }
 
-        // 8. Stained glass pane or watertight CDT shards
-        if (!sim.WindowShattered && spec.HasGlassPane)
+        // 8. Gothic arched stained-glass window frame (no bare floating glass square!)
+        if (spec.HasGlassPane)
         {
             var r = ToRect(sim.StainedGlassPane);
-            var gt = ArtCache.Get("mat_glass.jpg");
-            if (gt != null) DrawTextureRect(gt, r, true, new Color(0.95f, 0.95f, 1f, 0.84f));
-            else DrawRect(r, new Color(0.50f, 0.78f, 0.98f, 0.65f));
-            DrawRect(r, new Color(0.98f, 0.94f, 0.70f), false, 2.5f);
+            var winTex = ArtCache.Get("prop_gothic_window.png");
+            if (winTex != null)
+                DrawTextureRect(winTex, new Rect2(r.Position - new Vector2(18, 56), r.Size + new Vector2(36, 62)), false,
+                    sim.WindowShattered ? new Color(0.32f, 0.38f, 0.48f, 0.50f) : Colors.White);
+            else if (!sim.WindowShattered)
+                DrawRect(r, new Color(0.50f, 0.78f, 0.98f, 0.65f));
         }
         foreach (var sh in sim.Shards)
         {

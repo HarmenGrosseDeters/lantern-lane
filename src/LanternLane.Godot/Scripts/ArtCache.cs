@@ -19,6 +19,7 @@ public static class ArtCache
 
         string[] roots =
         {
+            ProjectSettings.GlobalizePath("res://Assets"),
             ProjectSettings.GlobalizePath("res://../LanternLane.Web/wwwroot/img"),
             ProjectSettings.GlobalizePath("res://../LanternLane.Platformer.Web/wwwroot/img"),
             ProjectSettings.GlobalizePath("res://../LanternLane.Poly.Web/wwwroot/img")
