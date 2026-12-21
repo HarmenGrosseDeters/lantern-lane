@@ -90,9 +90,48 @@ window.LanternRenderer = (() => {
         barrels: "img/furn_barrels.png?v=9",
         bench: "img/furn_bench.png?v=9",
         workbench: "img/furn_workbench.png?v=9",
-        globe: "img/furn_globe.png?v=9"
+        globe: "img/furn_globe.png?v=9",
+        charLighter: "img/char_lighter.png?v=14",
+        charTinkerer: "img/char_tinkerer.png?v=14",
+        ghost_dustwick: "img/ghost_dustwick.png?v=14",
+        ghost_frostbell: "img/ghost_frostbell.png?v=14",
+        ghost_clatterkin: "img/ghost_clatterkin.png?v=14",
+        ghost_hushmire: "img/ghost_hushmire.png?v=14",
+        ghost_inkwell: "img/ghost_inkwell.png?v=14",
+        ghost_emberwisp: "img/ghost_emberwisp.png?v=14",
+        propMusicbox: "img/prop_musicbox.png?v=14",
+        propFusebox: "img/prop_fusebox.png?v=14",
+        propPainting: "img/prop_painting.png?v=14",
+        propBattery: "img/prop_battery.png?v=14",
+        propBookRuby: "img/prop_book_ruby.png?v=14",
+        propBookMoss: "img/prop_book_moss.png?v=14",
+        propBookAmber: "img/prop_book_amber.png?v=14",
+        trapBellNet: "img/trap_bellnet.png?v=14",
+        trapPrism: "img/trap_prism.png?v=14",
+        trapChimeJar: "img/trap_chimejar.png?v=14"
     };
     let artStarted = false;
+
+    function trapKeyForKind(kind) {
+        return kind === "PrismLight" ? "trapPrism"
+            : kind === "ChimeJar" ? "trapChimeJar"
+            : "trapBellNet";
+    }
+
+    function drawFittedSprite(ctx, key, cx, cy, maxW, maxH, rotRad = 0, flipX = false, offX = 0, offY = 0) {
+        if (!isArtReady(key)) return false;
+        const img = artImages[key];
+        const iw = img.naturalWidth || 1, ih = img.naturalHeight || 1;
+        const s = Math.min(maxW / iw, maxH / ih);
+        const dw = iw * s, dh = ih * s;
+        ctx.save();
+        ctx.translate(cx, cy);
+        if (rotRad) ctx.rotate(rotRad);
+        if (flipX) ctx.scale(-1, 1);
+        ctx.drawImage(img, -dw * 0.5 + offX, -dh * 0.5 + offY, dw, dh);
+        ctx.restore();
+        return true;
+    }
 
     function isArtReady(key) {
         if (artLoaded[key]) return true;
@@ -425,68 +464,80 @@ window.LanternRenderer = (() => {
         // Hushmire fades nearly invisible until hit by direct or mirror-reflected light!
         const baseAlpha = (g.id === "hushmire" && !g.lit && !isCaught) ? 0.28 : 1.0;
 
+        const spriteKey = "ghost_" + g.id;
         ctx.save(); ctx.translate(gx, gy + bob);
-        const grad = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.1);
-        const haloCol = isAlert ? "rgba(251,146,60,0.42)"
-            : isCaught ? "rgba(110,231,183,0.45)"
-            : g.id === "emberwisp" ? "rgba(251,146,60,0.34)"
-            : g.id === "frostbell" ? "rgba(103,232,249,0.36)"
-            : "rgba(165,243,252,0.28)";
+        const grad = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 2.2);
+        const haloCol = isAlert ? "rgba(251,146,60,0.46)"
+            : isCaught ? "rgba(110,231,183,0.52)"
+            : g.id === "emberwisp" ? "rgba(251,146,60,0.38)"
+            : g.id === "frostbell" ? "rgba(103,232,249,0.40)"
+            : g.id === "clatterkin" ? "rgba(253,224,71,0.30)"
+            : g.id === "inkwell" ? "rgba(129,140,248,0.30)"
+            : "rgba(165,243,252,0.30)";
         grad.addColorStop(0, haloCol);
         grad.addColorStop(1, "rgba(0,0,0,0)");
-        ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(0, 0, r * 2.2, 0, Math.PI * 2); ctx.fill();
 
-        const wave = Math.sin(time * 6.5) * r * 0.28;
-        ctx.fillStyle = body; ctx.globalAlpha = 0.85 * baseAlpha;
-        ctx.beginPath(); ctx.moveTo(sx * r * 0.72, sy * r * 0.72);
-        ctx.quadraticCurveTo(-ux * r * 1.15 + sx * wave, -uy * r * 1.15 + sy * wave, -ux * r * 1.7 + sx * wave, -uy * r * 1.7 + sy * wave);
-        ctx.quadraticCurveTo(-ux * r * 1.15 - sx * wave, -uy * r * 1.15 - sy * wave, -sx * r * 0.72, -sy * r * 0.72);
-        ctx.closePath(); ctx.fill();
+        if (isArtReady(spriteKey)) {
+            // Soft ground shadow (stays under floating bob)
+            ctx.fillStyle = "rgba(6,8,14,0.30)";
+            ctx.beginPath(); ctx.ellipse(0, r * 1.12 - bob * 0.5, r * 0.80, r * 0.28, 0, 0, Math.PI * 2); ctx.fill();
 
-        ctx.globalAlpha = baseAlpha;
-        ctx.fillStyle = body; ctx.strokeStyle = isCaught ? "#047857" : isAlert ? "#c2410c" : g.id === "frostbell" ? "#06b6d4" : g.id === "emberwisp" ? "#ea580c" : "#3b5663"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-        // Signature visual traits per ghost type
-        if (g.id === "frostbell") {
-            ctx.strokeStyle = "rgba(103,232,249,0.85)"; ctx.lineWidth = 1.6;
-            ctx.beginPath(); ctx.arc(0, 0, r * 1.32, 0, Math.PI * 2); ctx.stroke();
-            ctx.fillStyle = "#cffafe";
-            for (let k = 0; k < 3; k++) {
-                const a = time * 1.8 + k * 2.094;
-                const cx = Math.cos(a) * r * 1.32, cy = Math.sin(a) * r * 1.32;
-                ctx.beginPath(); ctx.arc(cx, cy, 2.3, 0, Math.PI * 2); ctx.fill();
-            }
-        } else if (g.id === "emberwisp") {
-            ctx.fillStyle = "#fb923c";
-            for (let k = 0; k < 4; k++) {
-                const ph = (time * 2.4 + k * 0.25) % 1;
-                const a = k * 1.57 + time * 1.4;
-                const d = r * (0.9 + ph * 0.9);
-                ctx.globalAlpha = (1 - ph) * 0.9;
-                ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d - ph * 5, 2.2 * (1 - ph * 0.4), 0, Math.PI * 2); ctx.fill();
-            }
             ctx.globalAlpha = baseAlpha;
-        } else if (g.id === "clatterkin") {
-            const by = -r * 1.18 + Math.sin(time * 9) * 2;
-            ctx.fillStyle = "#fbbf24"; ctx.strokeStyle = "#78350f"; ctx.lineWidth = 1.2;
-            ctx.beginPath(); ctx.arc(0, by, r * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        } else if (g.id === "inkwell") {
-            ctx.fillStyle = "rgba(99,102,241,0.55)";
-            for (let k = 1; k <= 2; k++) {
-                ctx.beginPath();
-                ctx.arc(-ux * r * (0.8 + k * 0.5) + sx * Math.sin(time * 5 + k) * 4, -uy * r * (0.8 + k * 0.5) + sy * Math.sin(time * 5 + k) * 4, r * 0.16, 0, Math.PI * 2);
-                ctx.fill();
-            }
-        }
+            const pulseScale = isAlert ? 1.07 + 0.04 * Math.sin(time * 12) : isCaught ? 0.96 + 0.03 * Math.sin(time * 6) : 1.0;
+            const sway = Math.sin(time * 2.4) * 0.05 + ux * 0.06;
+            const flipX = ux < -0.15;
+            const targetSize = r * 3.05 * pulseScale;
+            drawFittedSprite(ctx, spriteKey, 0, -r * 0.08, targetSize, targetSize, sway, flipX);
 
-        ctx.globalAlpha = g.id === "hushmire" && !g.lit && !isCaught ? 0.58 : 1.0;
-        for (const sign of [-1, 1]) {
-            const ex = ux * r * 0.28 + sx * r * 0.28 * sign;
-            const ey = uy * r * 0.28 + sy * r * 0.28 * sign;
-            ctx.fillStyle = "#16202e"; ctx.beginPath(); ctx.arc(ex, ey, r * 0.16, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = isAlert ? "#fb923c" : g.id === "frostbell" ? "#67e8f9" : g.id === "emberwisp" ? "#fdba74" : "#99f6e4";
-            ctx.beginPath(); ctx.arc(ex + ux * r * 0.04, ey + uy * r * 0.04, r * 0.07, 0, Math.PI * 2); ctx.fill();
+            // Subtle signature aura particles around the painted ghost
+            if (g.id === "frostbell") {
+                ctx.fillStyle = "#cffafe";
+                for (let k = 0; k < 4; k++) {
+                    const a = time * 1.8 + k * 1.571;
+                    ctx.globalAlpha = 0.72 * baseAlpha;
+                    ctx.beginPath(); ctx.arc(Math.cos(a) * r * 1.38, Math.sin(a) * r * 1.05, 2.2, 0, Math.PI * 2); ctx.fill();
+                }
+            } else if (g.id === "emberwisp") {
+                ctx.fillStyle = "#fb923c";
+                for (let k = 0; k < 4; k++) {
+                    const ph = (time * 2.2 + k * 0.25) % 1;
+                    const a = k * 1.57 + time * 1.3;
+                    const d = r * (0.85 + ph * 0.85);
+                    ctx.globalAlpha = (1 - ph) * 0.85;
+                    ctx.beginPath(); ctx.arc(Math.cos(a) * d, Math.sin(a) * d * 0.7 - ph * 8, 2.3 * (1 - ph * 0.35), 0, Math.PI * 2); ctx.fill();
+                }
+            } else if (g.id === "inkwell") {
+                ctx.fillStyle = "rgba(129,140,248,0.60)";
+                for (let k = 0; k < 2; k++) {
+                    ctx.globalAlpha = 0.65 * baseAlpha;
+                    ctx.beginPath();
+                    ctx.arc(-ux * r * (0.9 + k * 0.5) + sx * Math.sin(time * 4.5 + k) * 4, r * 0.35 + k * 3, 2.4, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+        } else {
+            // Procedural fallback while sprite loads
+            const wave = Math.sin(time * 6.5) * r * 0.28;
+            ctx.fillStyle = body; ctx.globalAlpha = 0.85 * baseAlpha;
+            ctx.beginPath(); ctx.moveTo(sx * r * 0.72, sy * r * 0.72);
+            ctx.quadraticCurveTo(-ux * r * 1.15 + sx * wave, -uy * r * 1.15 + sy * wave, -ux * r * 1.7 + sx * wave, -uy * r * 1.7 + sy * wave);
+            ctx.quadraticCurveTo(-ux * r * 1.15 - sx * wave, -uy * r * 1.15 - sy * wave, -sx * r * 0.72, -sy * r * 0.72);
+            ctx.closePath(); ctx.fill();
+
+            ctx.globalAlpha = baseAlpha;
+            ctx.fillStyle = body; ctx.strokeStyle = isCaught ? "#047857" : isAlert ? "#c2410c" : g.id === "frostbell" ? "#06b6d4" : g.id === "emberwisp" ? "#ea580c" : "#3b5663"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+            ctx.globalAlpha = g.id === "hushmire" && !g.lit && !isCaught ? 0.58 : 1.0;
+            for (const sign of [-1, 1]) {
+                const ex = ux * r * 0.28 + sx * r * 0.28 * sign;
+                const ey = uy * r * 0.28 + sy * r * 0.28 * sign;
+                ctx.fillStyle = "#16202e"; ctx.beginPath(); ctx.arc(ex, ey, r * 0.16, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = isAlert ? "#fb923c" : g.id === "frostbell" ? "#67e8f9" : g.id === "emberwisp" ? "#fdba74" : "#99f6e4";
+                ctx.beginPath(); ctx.arc(ex + ux * r * 0.04, ey + uy * r * 0.04, r * 0.07, 0, Math.PI * 2); ctx.fill();
+            }
         }
         ctx.restore();
 
@@ -496,7 +547,7 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = "rgba(125,211,252,0.92)";
             ctx.lineWidth = 2.6;
             ctx.setLineDash([6, 4]);
-            ctx.beginPath(); ctx.arc(gx, gy + bob, r * 1.48, time * 2.4, time * 2.4 + Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(gx, gy + bob, r * 1.56, time * 2.4, time * 2.4 + Math.PI * 2); ctx.stroke();
             ctx.setLineDash([]);
             ctx.restore();
         }
@@ -518,7 +569,7 @@ window.LanternRenderer = (() => {
         if (!isCaught && (isAlert || g.lured || g.state === "InvestigateNoise")) {
             const sym = isAlert ? "!" : g.lured ? "♪" : "?";
             const col = isAlert ? "#fb7185" : g.lured ? "#fde047" : "#7dd3fc";
-            const ty = gy + bob - r * 1.48 - Math.abs(Math.sin(time * 5.2)) * 4;
+            const ty = gy + bob - r * 1.82 - Math.abs(Math.sin(time * 5.2)) * 4;
             ctx.save();
             ctx.fillStyle = "rgba(12,16,30,0.88)"; ctx.strokeStyle = col; ctx.lineWidth = 1.8;
             ctx.beginPath(); ctx.arc(gx, ty, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
@@ -536,16 +587,17 @@ window.LanternRenderer = (() => {
         const ux = p.ax / alen, uy = -p.ay / alen;
         const sx = -uy, sy = ux;
         const isLighter = p.role === "Lighter";
+        const spriteKey = isLighter ? "charLighter" : "charTinkerer";
 
         ctx.save(); ctx.translate(px, py);
         if (p.isHidden) ctx.globalAlpha = 0.56;
         if (frame?.activeSoloPlayer === 1 && !isLighter) {
             ctx.strokeStyle = "rgba(94,234,212,0.55)"; ctx.lineWidth = 1.6;
             ctx.setLineDash([4, 3]);
-            ctx.beginPath(); ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, r * 1.56, 0, Math.PI * 2); ctx.stroke();
             ctx.setLineDash([]);
         }
-        ctx.fillStyle = "rgba(0,0,0,0.38)"; ctx.beginPath(); ctx.ellipse(3, 5, r * 1.05, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,0.38)"; ctx.beginPath(); ctx.ellipse(2, 5, r * 1.15, r * 0.96, 0, 0, Math.PI * 2); ctx.fill();
         if (p.emf >= 5 && !p.isHidden) {
             const ep = (time * 1.6) % 1;
             ctx.strokeStyle = `rgba(251,113,133,${(1 - ep) * 0.85})`; ctx.lineWidth = 2.6;
@@ -553,39 +605,64 @@ window.LanternRenderer = (() => {
         }
         if (p.seenByGhost) {
             ctx.strokeStyle = "rgba(251,113,133,0.92)"; ctx.lineWidth = 3.2;
-            ctx.beginPath(); ctx.arc(0, 0, r * (1.22 + 0.14 * Math.sin(time * 12)), 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(0, 0, r * (1.28 + 0.14 * Math.sin(time * 12)), 0, Math.PI * 2); ctx.stroke();
         }
         // Per-player circular battery arc
         const bat = Math.max(0, Math.min(1, p.battery ?? 1));
         ctx.strokeStyle = "rgba(15,23,42,0.55)"; ctx.lineWidth = 2.6;
-        ctx.beginPath(); ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.24, 0, Math.PI * 2); ctx.stroke();
         ctx.strokeStyle = bat <= 0.30 ? "#fb7185" : isLighter ? "#fde047" : "#5eead4";
         ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.arc(0, 0, r * 1.18, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * bat); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, 0, r * 1.24, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * bat); ctx.stroke();
 
-        ctx.fillStyle = isLighter ? "#d97706" : "#0f766e"; ctx.strokeStyle = "#fff8e7"; ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.88, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = isLighter ? (p.lampMode === "UvLamp" ? "#c084fc" : "#fcd34d") : "#5eead4";
-        ctx.beginPath(); ctx.arc(-ux * r * 0.08, -uy * r * 0.08, r * 0.54, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#14182a"; ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
-        ctx.fillText(isLighter ? "L" : "T", -ux * r * 0.08, -uy * r * 0.08 + 4); ctx.textAlign = "left";
+        if (isArtReady(spriteKey)) {
+            const ang = Math.atan2(uy, ux);
+            // Both sprites face +X (RIGHT); offset slightly forward so the held lantern sits near the cone origin.
+            const maxW = r * 3.35, maxH = r * 2.55;
+            drawFittedSprite(ctx, spriteKey, 0, 0, maxW, maxH, ang, false, r * 0.18, 0);
 
-        // Held lantern
-        const lx = ux * r * 1.05 + sx * r * 0.34, ly = uy * r * 1.05 + sy * r * 0.34;
-        ctx.fillStyle = !p.flashlightOn || p.isHidden ? "#5c5346" : p.lampMode === "UvLamp" ? "#e9d5ff" : "#fff3b0";
-        ctx.strokeStyle = p.lampMode === "UvLamp" ? "#7e22ce" : "#b45309"; ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.arc(lx, ly, r * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            // Soft lantern tip glow (matches active UV/warm flashlight state)
+            if (p.flashlightOn && !p.isHidden) {
+                const gx = ux * r * 1.18 + sx * (isLighter ? -r * 0.28 : r * 0.02);
+                const gy = uy * r * 1.18 + sy * (isLighter ? -r * 0.28 : r * 0.02);
+                const gCol = p.lampMode === "UvLamp" ? "rgba(192,132,252,A)" : isLighter ? "rgba(255,232,140,A)" : "rgba(167,243,208,A)";
+                drawWarmGlow(ctx, gx, gy, r * 0.72, gCol, 0.58);
+            }
 
-        // Carried trap color-coded badge next to Tinkerer token
+            // Crisp small L/T corner badge pip on the bottom-left of the battery arc
+            const bx = -r * 0.94, by = r * 0.92;
+            ctx.fillStyle = isLighter ? "#b45309" : "#0f766e";
+            ctx.strokeStyle = "#fff8e7"; ctx.lineWidth = 1.4;
+            ctx.beginPath(); ctx.arc(bx, by, Math.max(6.5, r * 0.34), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = "#fffbeb"; ctx.font = "bold 8.5px system-ui, sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(isLighter ? "L" : "T", bx, by + 3); ctx.textAlign = "left";
+        } else {
+            ctx.fillStyle = isLighter ? "#d97706" : "#0f766e"; ctx.strokeStyle = "#fff8e7"; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.88, Math.atan2(uy, ux), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = isLighter ? (p.lampMode === "UvLamp" ? "#c084fc" : "#fcd34d") : "#5eead4";
+            ctx.beginPath(); ctx.arc(-ux * r * 0.08, -uy * r * 0.08, r * 0.54, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = "#14182a"; ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
+            ctx.fillText(isLighter ? "L" : "T", -ux * r * 0.08, -uy * r * 0.08 + 4); ctx.textAlign = "left";
+
+            // Held lantern
+            const lx = ux * r * 1.05 + sx * r * 0.34, ly = uy * r * 1.05 + sy * r * 0.34;
+            ctx.fillStyle = !p.flashlightOn || p.isHidden ? "#5c5346" : p.lampMode === "UvLamp" ? "#e9d5ff" : "#fff3b0";
+            ctx.strokeStyle = p.lampMode === "UvLamp" ? "#7e22ce" : "#b45309"; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(lx, ly, r * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        }
+
+        // Carried trap mini-sprite badge next to Tinkerer
         if (!isLighter && frame?.trap?.state === "Carried" && !p.isHidden) {
             const tCol = frame.trap.kind === "PrismLight" ? "#c084fc"
                 : frame.trap.kind === "ChimeJar" ? "#67e8f9" : "#fbbf24";
-            const tx = -ux * r * 0.78 - sx * r * 0.78;
-            const ty = -uy * r * 0.78 - sy * r * 0.78;
-            ctx.fillStyle = "rgba(15,23,42,0.88)"; ctx.strokeStyle = tCol; ctx.lineWidth = 1.8;
-            ctx.beginPath(); ctx.arc(tx, ty, r * 0.34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = tCol;
-            ctx.beginPath(); ctx.arc(tx, ty, r * 0.14, 0, Math.PI * 2); ctx.fill();
+            const tKey = trapKeyForKind(frame.trap.kind);
+            const tx = r * 0.96, ty = r * 0.88;
+            ctx.fillStyle = "rgba(15,23,42,0.92)"; ctx.strokeStyle = tCol; ctx.lineWidth = 1.6;
+            ctx.beginPath(); ctx.arc(tx, ty, Math.max(8, r * 0.44), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            if (!drawFittedSprite(ctx, tKey, tx, ty, Math.max(13, r * 0.72), Math.max(13, r * 0.72))) {
+                ctx.fillStyle = tCol;
+                ctx.beginPath(); ctx.arc(tx, ty, r * 0.16, 0, Math.PI * 2); ctx.fill();
+            }
         }
 
         // Visible white pixel breath puffs in Freezing Cold Zones!
@@ -873,61 +950,86 @@ window.LanternRenderer = (() => {
         for (const b of frame.books || []) {
             const [bx, by] = toPx(b.x, b.y);
             const bcol = b.colorName === "Ruby" ? "#e11d48" : b.colorName === "Moss" ? "#10b981" : "#f59e0b";
+            const bKey = b.colorName === "Ruby" ? "propBookRuby" : b.colorName === "Moss" ? "propBookMoss" : "propBookAmber";
             if (!frame.puzzles?.secretPassageOpen) {
                 const gp = 0.5 + 0.5 * Math.sin(animT * 3.8 + bx * 0.1);
-                ctx.fillStyle = `rgba(253,230,138,${0.12 + gp * 0.14})`;
-                ctx.beginPath(); ctx.arc(bx, by, 13 + gp * 3, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = `rgba(253,230,138,${0.14 + gp * 0.16})`;
+                ctx.beginPath(); ctx.arc(bx, by, Math.max(15, 0.48 * scale) + gp * 3, 0, Math.PI * 2); ctx.fill();
             }
-            ctx.fillStyle = bcol; ctx.strokeStyle = b.pressedCorrectly ? "#fff" : "#1e1b24"; ctx.lineWidth = b.pressedCorrectly ? 2.5 : 1.5;
-            ctx.fillRect(bx - 7, by - 9, 14, 18); ctx.strokeRect(bx - 7, by - 9, 14, 18);
+            const bkSize = Math.max(24, 0.78 * scale);
+            if (b.pressedCorrectly) {
+                ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.4;
+                roundRectPath(ctx, bx - bkSize * 0.42, by - bkSize * 0.52, bkSize * 0.84, bkSize * 1.04, 4);
+                ctx.stroke();
+            }
+            if (!drawFittedSprite(ctx, bKey, bx, by, bkSize, bkSize)) {
+                ctx.fillStyle = bcol; ctx.strokeStyle = b.pressedCorrectly ? "#fff" : "#1e1b24"; ctx.lineWidth = b.pressedCorrectly ? 2.5 : 1.5;
+                ctx.fillRect(bx - 7, by - 9, 14, 18); ctx.strokeRect(bx - 7, by - 9, 14, 18);
+            }
             if (consRevealed && !frame.puzzles?.secretPassageOpen) {
                 const ord = targetOrder.indexOf(b.colorName);
                 if (ord >= 0 && ord < 3) {
-                    ctx.fillStyle = "#fff"; ctx.font = "bold 9px Georgia, serif"; ctx.textAlign = "center";
-                    ctx.fillText(roman[ord], bx, by + 3);
+                    ctx.fillStyle = "rgba(12,16,30,0.88)"; ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.2;
+                    ctx.beginPath(); ctx.arc(bx, by, 7.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+                    ctx.fillStyle = "#fffbeb"; ctx.font = "bold 9.5px Georgia, serif"; ctx.textAlign = "center";
+                    ctx.fillText(roman[ord], bx, by + 3.5);
                     ctx.textAlign = "left";
                 }
             }
         }
         if (staticData.fuseBoxPosition) {
             const [fx, fy] = toPx(staticData.fuseBoxPosition[0], staticData.fuseBoxPosition[1]);
+            const fbSize = Math.max(30, 0.98 * scale);
             if (!frame.puzzles.fuseRepaired) {
                 const fp = 0.5 + 0.5 * Math.sin(animT * 7.2);
-                ctx.fillStyle = `rgba(251,191,36,${0.14 + fp * 0.18})`;
-                ctx.beginPath(); ctx.arc(fx, fy, 16 + fp * 4, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = `rgba(251,191,36,${0.16 + fp * 0.18})`;
+                ctx.beginPath(); ctx.arc(fx, fy, fbSize * 0.62 + fp * 4, 0, Math.PI * 2); ctx.fill();
+            } else {
+                ctx.fillStyle = "rgba(16,185,129,0.22)";
+                ctx.beginPath(); ctx.arc(fx, fy, fbSize * 0.62, 0, Math.PI * 2); ctx.fill();
             }
-            ctx.fillStyle = frame.puzzles.fuseRepaired ? "#10b981" : "#f59e0b";
-            ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.lineWidth = 1.6; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
-            ctx.fillStyle = "#1f2937"; ctx.fillRect(fx - 2, fy - 6, 4, 12);
+            if (!drawFittedSprite(ctx, "propFusebox", fx, fy, fbSize, fbSize)) {
+                ctx.fillStyle = frame.puzzles.fuseRepaired ? "#10b981" : "#f59e0b";
+                ctx.fillRect(fx - 10, fy - 10, 20, 20); ctx.strokeStyle = "#fef3c7"; ctx.lineWidth = 1.6; ctx.strokeRect(fx - 10, fy - 10, 20, 20);
+                ctx.fillStyle = "#1f2937"; ctx.fillRect(fx - 2, fy - 6, 4, 12);
+            }
             if (!frame.puzzles.fuseRepaired) {
                 ctx.fillStyle = Math.sin(animT * 18) > 0.25 ? "#fef08a" : "#fde047";
-                ctx.font = "bold 11px system-ui, sans-serif"; ctx.textAlign = "center";
-                ctx.fillText("⚡", fx, fy - 13); ctx.textAlign = "left";
+                ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("⚡", fx, fy - fbSize * 0.54); ctx.textAlign = "left";
+            } else {
+                ctx.fillStyle = "#6ee7b7";
+                ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("✓", fx, fy - fbSize * 0.52); ctx.textAlign = "left";
             }
             const fTxt = frame.puzzles.fuseRepaired
                 ? (frame.lang === "de" ? "AN" : "ON")
                 : (frame.lang === "de" ? "SICH." : "FUSE");
             ctx.font = "bold 8.5px system-ui, sans-serif";
             const ftw = ctx.measureText(fTxt).width;
-            ctx.fillStyle = "rgba(10,16,28,0.82)";
-            roundRectPath(ctx, fx - ftw * 0.5 - 4, fy + 13, ftw + 8, 12, 3);
+            ctx.fillStyle = "rgba(10,16,28,0.86)";
+            roundRectPath(ctx, fx - ftw * 0.5 - 4, fy + fbSize * 0.44, ftw + 8, 12, 3);
             ctx.fill();
             ctx.fillStyle = frame.puzzles.fuseRepaired ? "#a7f3d0" : "#fde68a"; ctx.textAlign = "center";
-            ctx.fillText(fTxt, fx, fy + 22); ctx.textAlign = "left";
+            ctx.fillText(fTxt, fx, fy + fbSize * 0.44 + 9); ctx.textAlign = "left";
         }
         if (staticData.paintingPosition) {
             const [px, py] = toPx(staticData.paintingPosition[0], staticData.paintingPosition[1]);
+            const ptSize = Math.max(40, 1.38 * scale);
             if (!frame.puzzles?.paintingStraightened) {
                 const pp = 0.5 + 0.5 * Math.sin(animT * 3.4);
-                ctx.fillStyle = `rgba(252,216,125,${0.12 + pp * 0.14})`;
-                ctx.beginPath(); ctx.arc(px, py, 20 + pp * 4, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = `rgba(252,216,125,${0.14 + pp * 0.16})`;
+                ctx.beginPath(); ctx.arc(px, py, ptSize * 0.52 + pp * 4, 0, Math.PI * 2); ctx.fill();
             }
-            ctx.save(); ctx.translate(px, py); ctx.rotate((frame.paintingTiltDeg || 0) * Math.PI / 180);
-            ctx.fillStyle = "#5c3b28"; ctx.strokeStyle = "#e6b85c"; ctx.lineWidth = 2;
-            ctx.fillRect(-16, -8, 32, 16); ctx.strokeRect(-16, -8, 32, 16); ctx.restore();
+            const tiltRad = (frame.paintingTiltDeg || 0) * Math.PI / 180;
+            if (!drawFittedSprite(ctx, "propPainting", px, py, ptSize, ptSize * 0.85, tiltRad)) {
+                ctx.save(); ctx.translate(px, py); ctx.rotate(tiltRad);
+                ctx.fillStyle = "#5c3b28"; ctx.strokeStyle = "#e6b85c"; ctx.lineWidth = 2;
+                ctx.fillRect(-16, -8, 32, 16); ctx.strokeRect(-16, -8, 32, 16); ctx.restore();
+            }
             if (!frame.puzzles?.paintingStraightened) {
-                ctx.fillStyle = "#fde68a"; ctx.font = "bold 10px system-ui, sans-serif"; ctx.textAlign = "center";
-                ctx.fillText("↻ !", px, py + 20); ctx.textAlign = "left";
+                ctx.fillStyle = "#fde68a"; ctx.font = "bold 10.5px system-ui, sans-serif"; ctx.textAlign = "center";
+                ctx.fillText("↻ !", px, py + ptSize * 0.52); ctx.textAlign = "left";
             }
         }
         for (const bat of frame.batteries || []) {
@@ -935,24 +1037,32 @@ window.LanternRenderer = (() => {
             const [bx, by0] = toPx(bat.x, bat.y);
             const bob = Math.sin(animT * 4.2 + bx) * 2.4;
             const by = by0 + bob;
-            ctx.fillStyle = "rgba(52,211,153,0.22)";
-            ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
-            ctx.fillStyle = "#34d399"; ctx.fillRect(bx - 6, by - 4, 12, 8);
-            ctx.fillStyle = "#fde68a"; ctx.fillRect(bx + 6, by - 2, 3, 4);
+            const batSize = Math.max(22, 0.72 * scale);
+            ctx.fillStyle = "rgba(52,211,153,0.24)";
+            ctx.beginPath(); ctx.arc(bx, by, batSize * 0.56, 0, Math.PI * 2); ctx.fill();
+            if (!drawFittedSprite(ctx, "propBattery", bx, by, batSize, batSize)) {
+                ctx.fillStyle = "#34d399"; ctx.fillRect(bx - 6, by - 4, 12, 8);
+                ctx.fillStyle = "#fde68a"; ctx.fillRect(bx + 6, by - 2, 3, 4);
+            }
         }
         if (frame.musicBox && !frame.musicBox.carried) {
             const [mx, my] = toPx(frame.musicBox.x, frame.musicBox.y);
-            ctx.fillStyle = "#b45309"; ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.8;
-            ctx.fillRect(mx - 8, my - 7, 16, 14); ctx.strokeRect(mx - 8, my - 7, 16, 14);
+            const mbSize = Math.max(28, 0.90 * scale);
             if (frame.musicBox.active) {
-                ctx.strokeStyle = "#fef08a"; ctx.lineWidth = 2;
-                const kx = mx + Math.cos(animT * 5) * 4, ky = my + Math.sin(animT * 5) * 2;
-                ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(kx, ky); ctx.stroke();
-                ctx.fillStyle = "#fde047"; ctx.font = "bold 11px system-ui, sans-serif";
+                const mp = 0.5 + 0.5 * Math.sin(animT * 6.0);
+                ctx.fillStyle = `rgba(253,224,71,${0.18 + mp * 0.16})`;
+                ctx.beginPath(); ctx.arc(mx, my, mbSize * 0.62 + mp * 4, 0, Math.PI * 2); ctx.fill();
+            }
+            if (!drawFittedSprite(ctx, "propMusicbox", mx, my, mbSize, mbSize)) {
+                ctx.fillStyle = "#b45309"; ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.8;
+                ctx.fillRect(mx - 8, my - 7, 16, 14); ctx.strokeRect(mx - 8, my - 7, 16, 14);
+            }
+            if (frame.musicBox.active) {
+                ctx.fillStyle = "#fde047"; ctx.font = "bold 12px system-ui, sans-serif";
                 for (let n = 0; n < 2; n++) {
                     const ph = (animT * 0.9 + n * 0.5) % 1;
                     ctx.globalAlpha = 1 - ph;
-                    ctx.fillText(n === 0 ? "♪" : "♫", mx - 6 + n * 10 + Math.sin(ph * 6) * 4, my - 10 - ph * 18);
+                    ctx.fillText(n === 0 ? "♪" : "♫", mx - 7 + n * 12 + Math.sin(ph * 6) * 4, my - mbSize * 0.45 - ph * 18);
                 }
                 ctx.globalAlpha = 1;
             }
@@ -1154,17 +1264,25 @@ window.LanternRenderer = (() => {
             }
         }
 
-        // 16. Trap (distinct color/shape per TrapKind!)
+        // 16. Trap (painted BellNet / PrismLight / ChimeJar sprites inside dashed trigger radius!)
         if (frame.trap.state !== "Carried") {
             const [tx, ty] = toPx(frame.trap.x, frame.trap.y);
             const tr = frame.trap.radius * scale;
             const col = frame.trap.state === "Triggered" ? "#6ee7b7"
                 : frame.trap.kind === "PrismLight" ? "#c084fc"
                 : frame.trap.kind === "ChimeJar" ? "#67e8f9" : "#fbbf24";
+            const tKey = trapKeyForKind(frame.trap.kind);
+            const glowCol = frame.trap.state === "Triggered" ? "rgba(110,231,183,A)"
+                : frame.trap.kind === "PrismLight" ? "rgba(192,132,252,A)"
+                : frame.trap.kind === "ChimeJar" ? "rgba(103,232,249,A)" : "rgba(251,191,36,A)";
+            drawWarmGlow(ctx, tx, ty, tr * 0.95, glowCol, frame.trap.state === "Triggered" ? 0.34 : 0.18);
             ctx.save(); ctx.translate(tx, ty); ctx.rotate(animT * 0.45);
             ctx.setLineDash([8, 5]); ctx.strokeStyle = col; ctx.lineWidth = 2.5;
             ctx.beginPath(); ctx.arc(0, 0, tr, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-            ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+            const spriteSize = Math.max(36, Math.min(tr * 1.48, 1.8 * scale));
+            if (!drawFittedSprite(ctx, tKey, tx, ty, spriteSize, spriteSize, animT * 0.18)) {
+                ctx.fillStyle = col; ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
+            }
         }
 
         // Soft golden click-to-walk target indicator

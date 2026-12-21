@@ -169,8 +169,8 @@
                         <div class="ll-wstep"><strong>3. @T("Trap!", "Fangen!")</strong><span>@T("Lure the ghost with the Music Box & catch it!", "Mit der Spieluhr in die Falle locken!")</span></div>
                     </div>
                     <div class="ll-welcome-roles">
-                        <span class="ll-lighter">● <strong>@T("L · Lighter:", "L · Leuchter:")</strong> @T("UV, Mirrors & Hide", "UV, Spiegel & Verstecke")</span>
-                        <span class="ll-tinkerer">● <strong>@T("T · Tinkerer:", "T · Tüftler:")</strong> @T("Salt, Traps & Music Box", "Salz, Falle & Spieluhr")</span>
+                        <span class="ll-lighter ll-role-chip"><img src="img/char_lighter.png?v=14" class="ll-role-avatar" alt="" /><strong>@T("L · Lighter:", "L · Leuchter:")</strong> @T("UV, Mirrors & Hide", "UV, Spiegel & Verstecke")</span>
+                        <span class="ll-tinkerer ll-role-chip"><img src="img/char_tinkerer.png?v=14" class="ll-role-avatar" alt="" /><strong>@T("T · Tinkerer:", "T · Tüftler:")</strong> @T("Salt, Traps & Music Box", "Salz, Falle & Spieluhr")</span>
                     </div>
                     <div class="ll-welcome-diff" role="group" aria-label="@T("Difficulty", "Schwierigkeit")">
                         <button type="button" class="ll-chip ll-chip-btn @(difficulty == "cozy" ? "active" : "")" @onclick='() => SetDifficulty("cozy")'>
@@ -213,8 +213,13 @@
                         @foreach (var g in ghostDefs)
                         {
                             <div class="ll-ghost-card" data-ghost="@g.Id">
-                                <div class="ll-ghost-name">@g.Name</div>
-                                <div class="ll-ghost-desc">@g.Personality</div>
+                                <div class="ll-ghost-head">
+                                    <img src="@($"img/ghost_{g.Id}.png?v=14")" class="ll-ghost-avatar" alt="" />
+                                    <div>
+                                        <div class="ll-ghost-name">@g.Name</div>
+                                        <div class="ll-ghost-desc">@g.Personality</div>
+                                    </div>
+                                </div>
                                 <div class="ll-ghost-clues">
                                     @foreach (var c in g.Clues)
                                     {
@@ -222,7 +227,7 @@
                                     }
                                 </div>
                                 <div class="ll-ghost-foot">
-                                    <span class="ll-ghost-trap">@T("Trap:", "Falle:") @g.TrapName</span>
+                                    <span class="ll-ghost-trap"><img src="@TrapImg(g.TrapId)" class="ll-trap-icon" alt="" />@g.TrapName</span>
                                     <button type="button" class="ll-equip-btn" data-equip-trap="@g.TrapId" @onclick="() => SelectTrap(g.TrapId)">
                                         @T("Equip trap", "Falle wählen")
                                     </button>
@@ -240,7 +245,7 @@
                     <div class="ll-clue-row" id="nb-traps">
                         @foreach (var t in trapDefs)
                         {
-                            <button class="ll-clue-chip" data-trap="@t.Id" @onclick="() => SelectTrap(t.Id)">@t.Name</button>
+                            <button class="ll-clue-chip ll-trap-chip" data-trap="@t.Id" @onclick="() => SelectTrap(t.Id)"><img src="@TrapImg(t.Id)" class="ll-trap-icon" alt="" />@t.Name</button>
                         }
                     </div>
                 </div>
@@ -310,6 +315,7 @@
         <div class="ll-victory-overlay" id="victory-modal" role="dialog" aria-modal="true" aria-labelledby="victory-title">
             <div class="ll-victory-card">
                 <div class="ll-victory-stars" aria-hidden="true">✦ ✧ ✦</div>
+                <img id="victory-ghost-img" class="ll-victory-portrait" alt="" />
                 <h2 class="ll-victory-title" id="victory-title">@T("Ghost Caught!", "Geist gefangen!")</h2>
                 <p class="ll-victory-sub" id="victory-sub"></p>
                 <div class="ll-victory-stats">
@@ -340,6 +346,13 @@
 @code {
     private sealed record DefItem(string Id, string Name);
     private sealed record GhostDefItem(string Id, string Name, string Personality, string TrapId, string TrapName, List<DefItem> Clues);
+
+    private static string TrapImg(string id) => id switch
+    {
+        "PrismLight" => "img/trap_prism.png?v=14",
+        "ChimeJar" => "img/trap_chimejar.png?v=14",
+        _ => "img/trap_bellnet.png?v=14"
+    };
 
     private readonly GameBridge bridge = new();
     private DotNetObjectReference<GameBridge>? bridgeRef;
