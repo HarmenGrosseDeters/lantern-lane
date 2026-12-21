@@ -29,12 +29,18 @@ jobs:
       - name: Run Core Tests (Release)
         run: dotnet test tests/LanternLane.Core.Tests/LanternLane.Core.Tests.csproj -c Release --no-build --verbosity normal --logger "trx;LogFileName=test-results.trx"
 
+      - name: Run Platformer Core Tests (Release)
+        run: dotnet test tests/LanternLane.Platformer.Core.Tests/LanternLane.Platformer.Core.Tests.csproj -c Release --no-build --verbosity normal --logger "trx;LogFileName=platformer-test-results.trx"
+
       - name: Publish Browser Build (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out/web
+
+      - name: Publish Platformer Browser Build (Blazor WebAssembly)
+        run: dotnet publish src/LanternLane.Platformer.Web/LanternLane.Platformer.Web.csproj -c Release -o out/platformer
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: test-results
-          path: tests/LanternLane.Core.Tests/TestResults/*.trx
+          path: tests/**/TestResults/*.trx

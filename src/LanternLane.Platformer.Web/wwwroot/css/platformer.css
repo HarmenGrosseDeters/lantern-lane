@@ -1,0 +1,90 @@
+:root {
+    --bg: #0b0e1a;
+    --panel: #14192d;
+    --line: #2d365c;
+    --cream: #fff3d6;
+    --gold: #fbbf24;
+    --teal: #5eead4;
+    --rose: #fb7185;
+    --slate: #94a3b8;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--cream); font-family: system-ui, -apple-system, sans-serif; overflow: hidden; }
+.pf-loading { display: grid; place-items: center; height: 100%; color: var(--gold); font-weight: 600; }
+
+.pf-shell { display: grid; grid-template-rows: auto 1fr auto; height: 100dvh; }
+.pf-hud {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+}
+.pf-brand { display: flex; align-items: center; gap: 8px; }
+.pf-dot { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(#fff7d6, #f59e0b); box-shadow: 0 0 10px rgba(251,191,36,0.75); }
+.pf-sub { font-size: 12px; color: var(--slate); }
+
+.pf-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pf-chip {
+    font-size: 12px; padding: 4px 10px; border-radius: 999px;
+    background: #1c233d; border: 1px solid #35406b; color: var(--cream);
+}
+.pf-boss { border-color: rgba(251,191,36,0.55); color: #fde68a; font-weight: 700; }
+
+.pf-actions { display: flex; gap: 6px; }
+.pf-btn {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid #3a4573;
+    background: #1f2745; color: var(--cream); font-size: 12px; font-weight: 700; cursor: pointer;
+    touch-action: manipulation;
+}
+.pf-btn:hover { background: #29335b; }
+.pf-btn-gold { background: linear-gradient(180deg, #f59e0b, #b45309); border-color: #fde68a; color: #161006; }
+
+.pf-stage { position: relative; min-height: 0; background: var(--bg); }
+#pf-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+
+.pf-checks {
+    position: absolute; top: 10px; left: 10px; padding: 7px 11px; border-radius: 10px;
+    background: rgba(12, 16, 30, 0.82); border: 1px solid rgba(94,234,212,0.35);
+    font-size: 11px; line-height: 1.5; color: #cbd5e1; pointer-events: none;
+}
+.pf-checks.hidden { display: none; }
+.pf-checks strong { color: #6ee7b7; }
+.pf-checks strong.bad { color: var(--rose); }
+.pf-checks code { color: #fde68a; font-size: 10.5px; }
+
+.pf-victory {
+    display: none; position: absolute; inset: 0; align-items: center; justify-content: center;
+    background: rgba(8, 11, 22, 0.55); backdrop-filter: blur(2px);
+}
+.pf-victory.open { display: flex; }
+.pf-victory-card {
+    padding: 24px 32px; border-radius: 16px; text-align: center;
+    background: linear-gradient(180deg, #162436, #101829); border: 2px solid #6ee7b7;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+}
+.pf-kicker { font-size: 11px; letter-spacing: 0.14em; color: var(--gold); font-weight: 700; }
+.pf-victory-card h2 { margin: 6px 0; font-family: Georgia, serif; font-size: 28px; color: #a7f3d0; }
+.pf-victory-card p { margin: 0 0 16px; color: #e2e8f0; font-size: 13px; }
+
+.pf-touch {
+    position: absolute; inset-inline: 14px; bottom: 14px;
+    display: none; justify-content: space-between; align-items: flex-end; pointer-events: none;
+}
+@media (pointer: coarse), (max-width: 900px) {
+    .pf-touch { display: flex; }
+}
+.pf-touch-group { display: flex; gap: 10px; pointer-events: auto; }
+.pf-tbtn {
+    min-width: 58px; height: 54px; border-radius: 14px; font-weight: 800; font-size: 13px;
+    border: 2px solid rgba(255,243,214,0.45); background: rgba(20, 26, 48, 0.78); color: var(--cream);
+    touch-action: none; user-select: none;
+}
+.pf-tbtn-amber { border-color: #fbbf24; color: #fef3c7; }
+.pf-tbtn-teal { border-color: #5eead4; color: #ccfbf1; }
+.pf-tbtn-cream { min-width: 68px; border-color: #fde68a; background: rgba(251,191,36,0.22); }
+
+.pf-footer {
+    padding: 6px 14px; font-size: 11px; color: var(--slate);
+    background: var(--panel); border-top: 1px solid var(--line); text-align: center;
+}
+.pf-footer code { color: #fde68a; }
