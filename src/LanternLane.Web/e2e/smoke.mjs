@@ -172,7 +172,7 @@ try {
         problems.push(`expected 18 clue pills (6 ghosts x 3) in Notebook, got ${cluePillCount}`);
     if (equipBtnCount !== 6)
         problems.push(`expected 6 equip trap buttons in Notebook, got ${equipBtnCount}`);
-    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png') });
+    await page.screenshot({ path: join(shotDir, 'notebook_emf_cold_de.png'), animations: 'disabled' });
     await page.keyboard.press('KeyN');
 
     // 6. Verify Touch joystick ACTUALLY MOVES Player 0, action buttons clear .pressed, modal hides touch layer, and DE -> EN works.
