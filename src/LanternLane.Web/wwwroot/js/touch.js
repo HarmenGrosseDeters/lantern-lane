@@ -7,7 +7,7 @@ window.LanternTouch = (() => {
         mode: "p0", // "p0" | "p1" | "coop"
         p0mx: 0, p0my: 0, p0ax: 0, p0ay: 0, p0Sneak: false, p0Run: false,
         p1mx: 0, p1my: 0, p1ax: 0, p1ay: 0, p1Run: false,
-        queue: { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false }
+        queue: { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false, p1drop: false }
     };
 
     let installed = false;
@@ -21,6 +21,7 @@ window.LanternTouch = (() => {
     const activeHolds = new Map();  // key -> { btn, hold }
     let canvasDragKey = null;
     let canvasDragClient = null;    // { x, y }
+    let canvasDragStart = null;     // { x, y, at }
 
     function getInitialLang() {
         try {
@@ -159,6 +160,7 @@ window.LanternTouch = (() => {
             window.LanternAudio?.unlock();
             canvasDragKey = key;
             canvasDragClient = { x: clientX, y: clientY };
+            canvasDragStart = { x: clientX, y: clientY, at: performance.now() };
         }
     }
 
@@ -191,8 +193,17 @@ window.LanternTouch = (() => {
             activeHolds.delete(key);
         }
         if (canvasDragKey === key) {
+            if (canvasDragStart && canvasDragClient && state.mode !== "coop") {
+                const moved = Math.hypot(canvasDragClient.x - canvasDragStart.x, canvasDragClient.y - canvasDragStart.y);
+                const elapsed = performance.now() - canvasDragStart.at;
+                if (moved < 14 && elapsed < 320) {
+                    const pIdx = state.mode === "p1" ? 1 : 0;
+                    window.LanternLaneApp?.handleCanvasTap?.(canvasDragClient.x, canvasDragClient.y, pIdx);
+                }
+            }
             canvasDragKey = null;
             canvasDragClient = null;
+            canvasDragStart = null;
         }
     }
 
@@ -318,9 +329,9 @@ window.LanternTouch = (() => {
             p0mx, p0my, p0ax, p0ay, p0Sneak: state.p0Sneak, p0Run: state.p0Run,
             p1mx, p1my, p1ax, p1ay, p1Run: state.p1Run,
             p0i: q.p0i, p0l: q.p0l, p0uv: q.p0uv,
-            p1i: q.p1i, p1l: q.p1l, p1salt: q.p1salt, p1trap: q.p1trap, p1music: q.p1music
+            p1i: q.p1i, p1l: q.p1l, p1salt: q.p1salt, p1trap: q.p1trap, p1music: q.p1music, p1drop: q.p1drop
         };
-        state.queue = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false };
+        state.queue = { p0i: false, p0l: false, p0uv: false, p1i: false, p1l: false, p1salt: false, p1trap: false, p1music: false, p1drop: false };
         return out;
     }
 

@@ -28,12 +28,12 @@ public sealed class GameBridge
 
     // One-shot latches prevent dropped taps/keypresses on 120 Hz displays (e.g. iPad Pro ProMotion).
     private bool pendingP0Interact, pendingP0Light, pendingP0Uv;
-    private bool pendingP1Interact, pendingP1Light, pendingP1Salt, pendingP1CycleTrap, pendingP1Music;
+    private bool pendingP1Interact, pendingP1Light, pendingP1Salt, pendingP1CycleTrap, pendingP1Music, pendingP1Trap;
 
     private void ClearPendingInputs()
     {
         pendingP0Interact = pendingP0Light = pendingP0Uv = false;
-        pendingP1Interact = pendingP1Light = pendingP1Salt = pendingP1CycleTrap = pendingP1Music = false;
+        pendingP1Interact = pendingP1Light = pendingP1Salt = pendingP1CycleTrap = pendingP1Music = pendingP1Trap = false;
     }
 
     public GameBridge()
@@ -188,7 +188,7 @@ public sealed class GameBridge
     public string StepFrame(
         double deltaSeconds,
         double p0mx, double p0my, double p0ax, double p0ay, bool p0Interact, bool p0Light, bool p0Uv, bool p0Sneak, bool p0Run,
-        double p1mx, double p1my, double p1ax, double p1ay, bool p1Interact, bool p1Light, bool p1Salt, bool p1CycleTrap, bool p1Music, bool p1Run)
+        double p1mx, double p1my, double p1ax, double p1ay, bool p1Interact, bool p1Light, bool p1Salt, bool p1CycleTrap, bool p1Music, bool p1Run, bool p1Trap = false)
     {
         // Latch one-shot inputs until a fixed 60 Hz simulation step consumes them.
         pendingP0Interact |= p0Interact;
@@ -199,6 +199,7 @@ public sealed class GameBridge
         pendingP1Salt |= p1Salt;
         pendingP1CycleTrap |= p1CycleTrap;
         pendingP1Music |= p1Music;
+        pendingP1Trap |= p1Trap;
 
         double clamped = Math.Clamp(deltaSeconds, 0.0, 0.05);
         accumulator += clamped;
@@ -211,7 +212,7 @@ public sealed class GameBridge
             var p1 = new PlayerInput(
                 new Vector2d(p1mx, p1my), new Vector2d(p1ax, p1ay),
                 pendingP1Interact, pendingP1Light, false, false, p1Run,
-                pendingP1Salt, pendingP1CycleTrap, pendingP1Music);
+                pendingP1Salt, pendingP1CycleTrap, pendingP1Music, pendingP1Trap);
 
             ClearPendingInputs();
             sim.Step(FixedDt, p0, p1);

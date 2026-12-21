@@ -491,7 +491,7 @@ window.LanternRenderer = (() => {
         ctx.restore();
     }
 
-    function drawPlayer(ctx, p, toPx, scale, time, runStatus) {
+    function drawPlayer(ctx, p, toPx, scale, time, runStatus, frame) {
         const [px, py] = toPx(p.x, p.y);
         const r = 0.39 * scale;
         const alen = Math.max(1e-5, Math.hypot(p.ax, -p.ay));
@@ -501,6 +501,12 @@ window.LanternRenderer = (() => {
 
         ctx.save(); ctx.translate(px, py);
         if (p.isHidden) ctx.globalAlpha = 0.56;
+        if (frame?.activeSoloPlayer === 1 && !isLighter) {
+            ctx.strokeStyle = "rgba(94,234,212,0.55)"; ctx.lineWidth = 1.6;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.arc(0, 0, r * 1.48, 0, Math.PI * 2); ctx.stroke();
+            ctx.setLineDash([]);
+        }
         ctx.fillStyle = "rgba(0,0,0,0.38)"; ctx.beginPath(); ctx.ellipse(3, 5, r * 1.05, r * 0.9, 0, 0, Math.PI * 2); ctx.fill();
         if (p.seenByGhost) {
             ctx.strokeStyle = "rgba(251,113,133,0.92)"; ctx.lineWidth = 3.2;
@@ -527,6 +533,18 @@ window.LanternRenderer = (() => {
         ctx.strokeStyle = p.lampMode === "UvLamp" ? "#7e22ce" : "#b45309"; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(lx, ly, r * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
+        // Carried trap color-coded badge next to Tinkerer token
+        if (!isLighter && frame?.trap?.state === "Carried" && !p.isHidden) {
+            const tCol = frame.trap.kind === "PrismLight" ? "#c084fc"
+                : frame.trap.kind === "ChimeJar" ? "#67e8f9" : "#fbbf24";
+            const tx = -ux * r * 0.78 - sx * r * 0.78;
+            const ty = -uy * r * 0.78 - sy * r * 0.78;
+            ctx.fillStyle = "rgba(15,23,42,0.88)"; ctx.strokeStyle = tCol; ctx.lineWidth = 1.8;
+            ctx.beginPath(); ctx.arc(tx, ty, r * 0.34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+            ctx.fillStyle = tCol;
+            ctx.beginPath(); ctx.arc(tx, ty, r * 0.14, 0, Math.PI * 2); ctx.fill();
+        }
+
         // Visible white pixel breath puffs in Freezing Cold Zones!
         if (p.breath && !p.isHidden) {
             for (let b = 0; b < 3; b++) {
@@ -540,12 +558,15 @@ window.LanternRenderer = (() => {
         ctx.restore();
 
         if (p.prompt && runStatus === "Playing") {
+            const txt = frame?.stripKeyHints
+                ? p.prompt.replace(/^\[[^\]]+\]\s*/, "")
+                : p.prompt;
             ctx.font = "bold 10.5px system-ui, sans-serif";
-            const tw = ctx.measureText(p.prompt).width;
+            const tw = ctx.measureText(txt).width;
             const bx = px - tw * 0.5 - 7, by = py - r - 26;
             ctx.fillStyle = "rgba(18,22,38,0.92)"; ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.2;
             roundRectPath(ctx, bx, by, tw + 14, 19, 6); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = "#fef08a"; ctx.fillText(p.prompt, bx + 7, by + 13);
+            ctx.fillStyle = "#fef08a"; ctx.fillText(txt, bx + 7, by + 13);
         }
     }
 
@@ -1037,6 +1058,17 @@ window.LanternRenderer = (() => {
             ctx.beginPath(); ctx.arc(gx, gy, 3, 0, Math.PI * 2); ctx.fill();
         }
 
+        // Soft highlight ring when hovering a clickable interactable on desktop
+        if (frame.hoverTarget && frame.runStatus === "Playing") {
+            const [hx, hy] = toPx(frame.hoverTarget.x, frame.hoverTarget.y);
+            ctx.save();
+            ctx.strokeStyle = "rgba(110, 231, 183, 0.78)";
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath(); ctx.arc(hx, hy, 0.62 * scale, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+
         // Dust motes, ghost, players
         for (const m of dustMotes) {
             const mx = ((m.x + m.vx * animT) % staticData.width + staticData.width) % staticData.width;
@@ -1046,7 +1078,7 @@ window.LanternRenderer = (() => {
             ctx.beginPath(); ctx.arc(sx, sy, m.size * scale, 0, Math.PI * 2); ctx.fill();
         }
         drawGhost(ctx, frame.ghost, toPx, scale, animT);
-        for (const p of frame.players) drawPlayer(ctx, p, toPx, scale, animT, frame.runStatus);
+        for (const p of frame.players) drawPlayer(ctx, p, toPx, scale, animT, frame.runStatus, frame);
 
         // Celebratory sparkles around the caught ghost (HTML Victory Modal renders the interactive banner!)
         if (frame.runStatus === "Caught") {

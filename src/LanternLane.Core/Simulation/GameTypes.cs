@@ -44,7 +44,8 @@ public readonly record struct PlayerInput(
     bool RunHeld = false,
     bool DropSaltPressed = false,
     bool CycleTrapPressed = false,
-    bool ToggleMusicBoxPressed = false)
+    bool ToggleMusicBoxPressed = false,
+    bool TrapPressed = false)
 {
     public static PlayerInput Empty => new(Vector2d.Zero, Vector2d.Zero, false, false);
 }
