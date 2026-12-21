@@ -39,12 +39,49 @@ await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.LanternPolyGL?.getSnapshot?.(), { timeout: 30000 });
 await page.waitForTimeout(700);
 
+const takeShot = async (filepath) => {
+    await page.evaluate(() => {
+        if (window.__smokeOrigRaf) return;
+        window.__smokeOrigRaf = window.requestAnimationFrame.bind(window);
+        window.__smokeOrigCaf = window.cancelAnimationFrame.bind(window);
+        const queued = new Map();
+        let nextId = 1;
+        window.__smokeRafQueue = queued;
+        window.requestAnimationFrame = (cb) => {
+            const id = nextId++;
+            queued.set(id, cb);
+            return -id;
+        };
+        window.cancelAnimationFrame = (id) => {
+            if (id < 0) queued.delete(-id);
+            else window.__smokeOrigCaf(id);
+        };
+    });
+    await page.waitForTimeout(80);
+    try {
+        await page.screenshot({ path: filepath, animations: 'disabled', timeout: 60000 });
+    } finally {
+        await page.evaluate(() => {
+            const origRaf = window.__smokeOrigRaf;
+            const origCaf = window.__smokeOrigCaf;
+            const queued = window.__smokeRafQueue;
+            if (!origRaf) return;
+            window.requestAnimationFrame = origRaf;
+            window.cancelAnimationFrame = origCaf;
+            window.__smokeOrigRaf = null;
+            window.__smokeOrigCaf = null;
+            window.__smokeRafQueue = null;
+            for (const cb of queued.values()) origRaf(cb);
+        });
+    }
+};
+
 // --- Act I: Dustwick (Carve + Shatter + Salt Seal + Blob Union + MVC Cage Wireframe) ---
 const a1Start = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
 await page.evaluate(() => { window.LanternPolyGL.demoCut(); window.LanternPolyGL.castSeal(); window.LanternPolyGL.toggleBlobs(); window.LanternPolyGL.toggleWire(); });
 await page.waitForTimeout(550);
 const a1 = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
-await page.screenshot({ path: join(shotDir, 'p01_act1_dustwick_light_cage.png') });
+await takeShot(join(shotDir, 'p01_act1_dustwick_light_cage.png'));
 await page.evaluate(() => window.LanternPolyGL.toggleBlobs());
 await page.waitForTimeout(220);
 const a1Split = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
@@ -55,7 +92,7 @@ await page.waitForTimeout(650);
 await page.evaluate(() => { window.LanternPolyGL.demoCut(); });
 await page.waitForTimeout(550);
 const a2 = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
-await page.screenshot({ path: join(shotDir, 'p02_act2_hushmire_double_bounce_mist.png') });
+await takeShot(join(shotDir, 'p02_act2_hushmire_double_bounce_mist.png'));
 
 // --- Act III: Frostbell (Freehand hand-drawn Salt Seal around boss + Belfry stained-glass shatter!) ---
 await page.evaluate(() => { window.LanternPolyGL.loadAct(2); });
@@ -76,7 +113,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(500);
 const a3 = await page.evaluate(() => window.LanternPolyGL.getSnapshot());
-await page.screenshot({ path: join(shotDir, 'p03_act3_frostbell_freehand_seal.png') });
+await takeShot(join(shotDir, 'p03_act3_frostbell_freehand_seal.png'));
 
 // Quick S1 non-AOT benchmark canary
 await page.evaluate(() => window.LanternPolyGL.benchS1());
