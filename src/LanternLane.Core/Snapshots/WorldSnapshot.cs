@@ -70,7 +70,8 @@ public sealed record NotebookSnapshot(
     IReadOnlySet<ClueType> DiscoveredClues,
     IReadOnlySet<ClueType> CheckedClues,
     IReadOnlyList<string> CandidateGhostIds,
-    TrapKind SelectedTrap);
+    TrapKind SelectedTrap,
+    IReadOnlySet<ClueType>? RuledOutClues = null);
 
 /// <summary>
 /// Read-only frame snapshot consumed by both the Blazor WebAssembly and Godot 4.8 renderers.

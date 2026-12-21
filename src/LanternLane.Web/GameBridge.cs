@@ -91,6 +91,14 @@ public sealed class GameBridge
     }
 
     [JSInvokable]
+    public void SetDifficulty(string mode)
+    {
+        sim.SetDifficulty(string.Equals(mode, "detective", StringComparison.OrdinalIgnoreCase)
+            ? DifficultyMode.Detective
+            : DifficultyMode.Cozy);
+    }
+
+    [JSInvokable]
     public void LoadScenario(string name)
     {
         accumulator = 0;
@@ -246,6 +254,7 @@ public sealed class GameBridge
             barredDoorIds = s.BarredDoorIds,
             frozenDoorIds = s.FrozenDoorIds ?? (IReadOnlySet<string>)new HashSet<string>(),
             buddyFollow = sim.BuddyFollowEnabled,
+            difficulty = sim.Difficulty == DifficultyMode.Detective ? "detective" : "cozy",
             paintingTiltDeg = s.PaintingTiltDeg,
             eventMessage = s.RecentEvents.Count > 0 ? s.RecentEvents[^1].Message : "",
             eventKind = newEventKind,
@@ -290,6 +299,7 @@ public sealed class GameBridge
             {
                 discovered = s.Notebook.DiscoveredClues.Select(c => c.ToString()),
                 @checked = s.Notebook.CheckedClues.Select(c => c.ToString()),
+                ruledOut = (s.Notebook.RuledOutClues ?? (IReadOnlySet<ClueType>)new HashSet<ClueType>()).Select(c => c.ToString()),
                 candidates = s.Notebook.CandidateGhostIds,
                 selectedTrap = s.Notebook.SelectedTrap.ToString(),
                 selectedTrapName = GhostCatalog.TrapDisplayName(s.Notebook.SelectedTrap, sim.Language)

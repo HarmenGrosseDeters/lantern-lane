@@ -123,4 +123,12 @@ public static class GhostCatalog
     {
         return All.Where(g => checkedClues.All(g.HasClue)).ToList();
     }
+
+    /// <summary>
+    /// Filters the 6 ghost types to those containing EVERY checked clue and NONE of the ruled-out clues.
+    /// </summary>
+    public static List<GhostArchetype> FilterByClues(IReadOnlySet<ClueType> checkedClues, IReadOnlySet<ClueType> ruledOutClues)
+    {
+        return All.Where(g => checkedClues.All(g.HasClue) && ruledOutClues.All(c => !g.HasClue(c))).ToList();
+    }
 }

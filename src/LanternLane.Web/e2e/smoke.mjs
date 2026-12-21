@@ -128,13 +128,17 @@ try {
     if (afterRestart.runStatus !== 'Playing')
         problems.push(`Neue Jagd! did not reset to Playing (got ${afterRestart.runStatus})`);
 
-    // 3c. Verify NavMesh debug toggle now lives inside Hilfe modal.
+    // 3c. Verify NavMesh debug toggle, Difficulty, and split audio toggles live inside Hilfe modal.
     await page.getByRole('button', { name: 'Hilfe', exact: true }).click();
     await page.waitForTimeout(200);
     const navText = (await page.textContent('#hud-nav'))?.trim() || '';
     console.log(`nav inside Hilfe: "${navText}"`);
     if (!navText)
         problems.push('#hud-nav missing inside Hilfe modal');
+    for (const sel of ['#btn-diff-cozy', '#btn-diff-det', '#btn-music-mute', '#btn-sfx-mute']) {
+        if (!(await page.locator(sel).isVisible()))
+            problems.push(`missing expected control ${sel} inside Hilfe modal`);
+    }
     await page.getByRole('button', { name: 'Hilfe', exact: true }).click();
     await page.waitForTimeout(200);
 

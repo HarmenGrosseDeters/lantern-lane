@@ -11,6 +11,12 @@ namespace LanternLane.Core.Simulation;
 /// CDT navmesh with live door-bar &amp; crate-push rebuilds, DenseGrid2f wall-damped EMF/cold trail field,
 /// wall-damped noise polygons, 6 original ghosts, Clue Notebook deduction, 3 traps, and 3 logic puzzles.
 /// </summary>
+public enum DifficultyMode
+{
+    Cozy,
+    Detective
+}
+
 public sealed class GameSimulation
 {
     public const double PlayerRadius = 0.36;
@@ -128,6 +134,18 @@ public sealed class GameSimulation
     public bool BuddyFollowEnabled => buddyFollowEnabled;
     public int BuddyFollowLeaderId => buddyFollowLeaderId;
 
+    private readonly HashSet<ClueType> ruledOutClues = new();
+    private readonly HashSet<ClueType> announcedClues = new();
+    public IReadOnlySet<ClueType> RuledOutClues => ruledOutClues;
+
+    private DifficultyMode difficulty = DifficultyMode.Cozy;
+    public DifficultyMode Difficulty => difficulty;
+
+    public void SetDifficulty(DifficultyMode mode)
+    {
+        difficulty = mode;
+    }
+
     private const double GhostSightHalfAngleRad = 82.5 * Math.PI / 180.0; // 165° forward cone
     private const double GhostProximitySightRadius = 1.8;
 
@@ -193,6 +211,8 @@ public sealed class GameSimulation
         targetBookOrder.Clear();
         discoveredClues.Clear();
         checkedClues.Clear();
+        ruledOutClues.Clear();
+        announcedClues.Clear();
         flour.Reset();
         trailField.Reset();
 
@@ -274,11 +294,23 @@ public sealed class GameSimulation
             Battery = 1.0
         };
 
-        ghostPos = floor.GhostSpawn;
+        if (shuffleGhost && floor.PatrolWaypoints.Count > 1)
+        {
+            List<int> safeStarts = Enumerable.Range(0, floor.PatrolWaypoints.Count)
+                .Where(idx => !floor.SafeZone.Contains(floor.PatrolWaypoints[idx]))
+                .ToList();
+            int startIdx = safeStarts.Count > 0 ? safeStarts[rng.Next(safeStarts.Count)] : rng.Next(floor.PatrolWaypoints.Count);
+            ghostPos = floor.PatrolWaypoints[startIdx];
+            patrolIndex = (startIdx + 1) % floor.PatrolWaypoints.Count;
+        }
+        else
+        {
+            ghostPos = floor.GhostSpawn;
+            patrolIndex = 1 % Math.Max(1, floor.PatrolWaypoints.Count);
+        }
         ghostForward = Vector2d.AxisX;
         ghostState = GhostState.Patrol;
         ghostLit = false;
-        patrolIndex = 1 % Math.Max(1, floor.PatrolWaypoints.Count);
         ghostRepathTimer = 0.0;
 
         selectedTrap = TrapKind.BellNet;
@@ -400,10 +432,23 @@ public sealed class GameSimulation
         SelectTrap(GhostCatalog.AllTraps[next]);
     }
 
+    /// <summary>
+    /// Cycles a clue chip through 3 deduction states: unknown -> confirmed (checked) -> ruled out -> unknown.
+    /// </summary>
     public void ToggleNotebookClue(ClueType clue)
     {
-        if (!checkedClues.Add(clue))
-            checkedClues.Remove(clue);
+        if (checkedClues.Remove(clue))
+        {
+            ruledOutClues.Add(clue);
+        }
+        else if (ruledOutClues.Remove(clue))
+        {
+            // Back to unknown
+        }
+        else
+        {
+            checkedClues.Add(clue);
+        }
     }
 
     public void SetMusicBox(bool active, Vector2d pos)
@@ -473,6 +518,8 @@ public sealed class GameSimulation
             players[i].Battery = Math.Min(1.0, players[i].Battery + 0.35);
 
         ClueType ruledOut = GhostCatalog.AllClues.First(c => !ghostArchetype.HasClue(c));
+        checkedClues.Remove(ruledOut);
+        ruledOutClues.Add(ruledOut);
         string clueName = GhostCatalog.ClueDisplayName(ruledOut, language);
         PushEvent("puzzle", T(
             $"Diary note + supplies! (+1 Salt, +35% Bat). NOT: {clueName}.",
@@ -675,7 +722,8 @@ public sealed class GameSimulation
 
         if (anySeen)
         {
-            scareMeter = Math.Min(1.0, scareMeter + ScareFillPerSecond * dt);
+            double scareMult = difficulty == DifficultyMode.Detective ? 1.45 : 1.0;
+            scareMeter = Math.Min(1.0, scareMeter + ScareFillPerSecond * scareMult * dt);
             if (scareMeter >= 1.0)
                 TriggerScareReset();
         }
@@ -712,8 +760,16 @@ public sealed class GameSimulation
 
     private void DiscoverClue(ClueType clue, string message)
     {
+        if (difficulty == DifficultyMode.Detective)
+        {
+            if (announcedClues.Add(clue))
+                PushEvent("clue", message, ghostPos);
+            return;
+        }
+
         if (discoveredClues.Add(clue))
         {
+            ruledOutClues.Remove(clue);
             checkedClues.Add(clue);
             PushEvent("clue", message, ghostPos);
         }
@@ -1064,6 +1120,7 @@ public sealed class GameSimulation
 
         double speed = ghostArchetype.BaseSpeed;
         if (seenPlayer != null) speed = GhostChaseSpeed;
+        if (difficulty == DifficultyMode.Detective) speed *= 1.18;
         if (saltSlowTimer > 0) speed *= 0.35;
 
         if (ghostArchetype.LightShy && ghostLit && seenPlayer == null)
@@ -1429,7 +1486,7 @@ public sealed class GameSimulation
         var batSnaps = floor.Batteries.Select(b => new BatterySnapshot(
             b.Id, b.Position, collectedBatteries.Contains(b.Id))).ToList();
 
-        var candidates = GhostCatalog.FilterByClues(checkedClues).Select(g => g.Id).ToList();
+        var candidates = GhostCatalog.FilterByClues(checkedClues, ruledOutClues).Select(g => g.Id).ToList();
 
         var coldCells = ghostArchetype.HasClue(ClueType.FreezingBreath)
             ? trailField.CollectColdCells(0.32)
@@ -1453,7 +1510,7 @@ public sealed class GameSimulation
             floor.MusicBoxSpawn.HasValue ? new MusicBoxSnapshot(musicBoxPos, musicBoxActive, musicBoxCarried, musicBoxNoise) : null,
             floor.PoweredLights, coldCells,
             new PuzzleSnapshot(fuseRepaired, paintingStraightened, secretPassageOpen, uvLockRevealed, targetBookOrder.ToList(), enteredBookOrder.ToList()),
-            new NotebookSnapshot(new HashSet<ClueType>(discoveredClues), new HashSet<ClueType>(checkedClues), candidates, selectedTrap),
+            new NotebookSnapshot(new HashSet<ClueType>(discoveredClues), new HashSet<ClueType>(checkedClues), candidates, selectedTrap, new HashSet<ClueType>(ruledOutClues)),
             playerSnaps, ghostSnap,
             new TrapSnapshot(selectedTrap, GhostCatalog.TrapDisplayName(selectedTrap, language), trapState, trapPos, TrapTriggerRadius),
             tris, recentEvents.ToList(),

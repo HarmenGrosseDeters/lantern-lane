@@ -175,7 +175,9 @@ window.LanternLaneApp = (() => {
         set("hud-bat", `${minBat}%`);
         set("hud-salt", String(frame.saltCharges));
         set("hud-nav", `v${frame.navMeshVersion} · ${frame.navMeshTriangleCount}t`);
-        set("hud-clues", `${frame.notebook.discovered.length}/3`);
+        set("hud-clues", frame.difficulty === "detective"
+            ? `${frame.notebook.checked.length}/3`
+            : `${frame.notebook.discovered.length}/3`);
         const pct = Math.round(frame.scareMeter * 100);
         set("hud-scare-pct", `${pct}%`);
         const fill = document.getElementById("hud-scare-fill");
@@ -184,14 +186,16 @@ window.LanternLaneApp = (() => {
         const navBtn = document.getElementById("btn-nav");
         if (navBtn) navBtn.classList.toggle("active", !!frame.showNavDebug);
 
-        // Sync Notebook card highlights if open
+        // Sync Notebook card highlights if open (3-state: unknown -> checked -> ruled-out)
         const disc = new Set(frame.notebook.discovered);
         const chkd = new Set(frame.notebook.checked);
+        const ruled = new Set(frame.notebook.ruledOut || []);
         const cands = new Set(frame.notebook.candidates);
         document.querySelectorAll("[data-clue]").forEach(el => {
             const id = el.getAttribute("data-clue");
             el.classList.toggle("discovered", disc.has(id));
             el.classList.toggle("checked", chkd.has(id));
+            el.classList.toggle("ruled-out", ruled.has(id));
         });
         document.querySelectorAll("[data-ghost]").forEach(el => {
             const id = el.getAttribute("data-ghost");
@@ -205,6 +209,7 @@ window.LanternLaneApp = (() => {
             const id = el.getAttribute("data-card-clue");
             el.classList.toggle("discovered", disc.has(id));
             el.classList.toggle("checked", chkd.has(id));
+            el.classList.toggle("ruled-out", ruled.has(id));
         });
         document.querySelectorAll("[data-equip-trap]").forEach(el => {
             el.classList.toggle("equipped", el.getAttribute("data-equip-trap") === frame.notebook.selectedTrap);
@@ -321,6 +326,7 @@ window.LanternLaneApp = (() => {
         toggleClue: (c) => dotNetRef && dotNetRef.invokeMethodAsync("ToggleClue", c),
         selectTrap: (t) => dotNetRef && dotNetRef.invokeMethodAsync("SelectTrap", t),
         setBuddyFollow: (en, leader) => dotNetRef && dotNetRef.invokeMethodAsync("SetBuddyFollow", !!en, leader ? 1 : 0),
+        setDifficulty: (mode) => dotNetRef && dotNetRef.invokeMethodAsync("SetDifficulty", mode),
         isWelcomeSeen: () => {
             try { return localStorage.getItem("ll_welcomed") === "1"; } catch { return true; }
         },
@@ -331,6 +337,8 @@ window.LanternLaneApp = (() => {
             mouseWorld = null;
             if (dotNetRef) dotNetRef.invokeMethodAsync("LoadScenario", name);
         },
-        setMuted: (m) => window.LanternAudio.setMuted(m)
+        setMuted: (m) => window.LanternAudio.setMuted(m),
+        setMusicMuted: (m) => window.LanternAudio.setMusicMuted?.(m),
+        setSfxMuted: (m) => window.LanternAudio.setSfxMuted?.(m)
     };
 })();
