@@ -44,6 +44,15 @@ jobs:
       - name: Publish Variant 2 Poly WebGL2 Build (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Poly.Web/LanternLane.Poly.Web.csproj -c Release -o out/poly
 
+      - name: Install wasm-tools workload (for Hunt AOT)
+        run: dotnet workload install wasm-tools
+
+      - name: Run Side-View Ghost Hunt Core Tests (Release)
+        run: dotnet test tests/LanternLane.Hunt.Core.Tests/LanternLane.Hunt.Core.Tests.csproj -c Release --verbosity normal --logger "trx;LogFileName=hunt-test-results.trx"
+
+      - name: Publish Side-View Ghost Hunt Build (Blazor WebAssembly AOT)
+        run: dotnet publish src/LanternLane.Hunt.Web/LanternLane.Hunt.Web.csproj -c Release -o out/hunt
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

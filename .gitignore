@@ -28,3 +28,4 @@ screenshots/
 # Shared art copied at build time from LanternLane.Web
 src/LanternLane.Platformer.Web/wwwroot/img/shared/
 src/LanternLane.Poly.Web/wwwroot/img/shared/
+src/LanternLane.Hunt.Web/wwwroot/img/shared/

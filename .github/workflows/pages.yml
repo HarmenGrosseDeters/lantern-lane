@@ -10,6 +10,8 @@ on:
       - 'src/LanternLane.Platformer.Web/**'
       - 'src/LanternLane.Poly.Core/**'
       - 'src/LanternLane.Poly.Web/**'
+      - 'src/LanternLane.Hunt.Core/**'
+      - 'src/LanternLane.Hunt.Web/**'
       - 'external/geometry3Sharp'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
@@ -35,6 +37,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Install wasm-tools workload (for Hunt AOT)
+        run: dotnet workload install wasm-tools
+
       - name: Setup Node.js 26 (latest LTS)
         uses: actions/setup-node@v7
         with:
@@ -49,7 +54,10 @@ jobs:
       - name: Publish Platformer V2 WebGL2 client (Blazor WebAssembly)
         run: dotnet publish src/LanternLane.Poly.Web/LanternLane.Poly.Web.csproj -c Release -o out-poly
 
-      - name: Browser smoke check (Playwright Chromium, all 3 apps)
+      - name: Publish Side-View Ghost Hunt client (Blazor WebAssembly AOT + PixiJS 8)
+        run: dotnet publish src/LanternLane.Hunt.Web/LanternLane.Hunt.Web.csproj -c Release -o out-hunt
+
+      - name: Browser smoke check (Playwright Chromium, all 4 apps)
         run: |
           node -v
           npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
@@ -57,6 +65,7 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Web/e2e/smoke.mjs out/wwwroot "$RUNNER_TEMP/shots"
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Platformer.Web/e2e/smoke.mjs out-platformer/wwwroot "$RUNNER_TEMP/shots-platformer"
           NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Poly.Web/e2e/poly_smoke.mjs out-poly/wwwroot "$RUNNER_TEMP/shots-poly"
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" node src/LanternLane.Hunt.Web/e2e/hunt_smoke.mjs out-hunt/wwwroot "$RUNNER_TEMP/shots-hunt"
 
       - name: Upload smoke screenshots
         if: always()
@@ -67,9 +76,10 @@ jobs:
             ${{ runner.temp }}/shots
             ${{ runner.temp }}/shots-platformer
             ${{ runner.temp }}/shots-poly
+            ${{ runner.temp }}/shots-hunt
           if-no-files-found: ignore
 
-      - name: Prepare GitHub Pages site (/, /platformer/, /poly/, 404 fallback, no Jekyll)
+      - name: Prepare GitHub Pages site (/, /platformer/, /poly/, /hunt/, 404 fallback, no Jekyll)
         run: |
           base="/${{ github.event.repository.name }}/"
           sed -i "s|<base href=\"./\" />|<base href=\"$base\" />|" out/wwwroot/index.html
@@ -88,8 +98,14 @@ jobs:
           grep -q "<base href=\"${base}poly/\" />" out/wwwroot/poly/index.html
           cp out/wwwroot/poly/index.html out/wwwroot/poly/404.html
 
+          mkdir -p out/wwwroot/hunt
+          cp -r out-hunt/wwwroot/* out/wwwroot/hunt/
+          sed -i "s|<base href=\"./\" />|<base href=\"${base}hunt/\" />|" out/wwwroot/hunt/index.html
+          grep -q "<base href=\"${base}hunt/\" />" out/wwwroot/hunt/index.html
+          cp out/wwwroot/hunt/index.html out/wwwroot/hunt/404.html
+
           touch out/wwwroot/.nojekyll
-          du -sh out/wwwroot out/wwwroot/platformer out/wwwroot/poly
+          du -sh out/wwwroot out/wwwroot/platformer out/wwwroot/poly out/wwwroot/hunt
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
