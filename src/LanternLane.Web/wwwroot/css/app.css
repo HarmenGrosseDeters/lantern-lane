@@ -267,6 +267,8 @@ html, body {
 .ll-ghost-card { padding: 8px 10px; border-radius: 8px; border: 1px solid #364066; background: #161b2e; transition: opacity 0.15s, border-color 0.15s; display: flex; flex-direction: column; gap: 4px; }
 .ll-ghost-card.eliminated { opacity: 0.30; filter: grayscale(0.7); }
 .ll-ghost-card.unique-match { border-color: #6ee7b7; background: rgba(16,185,129,0.14); box-shadow: 0 0 12px rgba(110,231,183,0.28); }
+.ll-ghost-head { display: flex; align-items: center; gap: 8px; }
+.ll-ghost-avatar { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; filter: drop-shadow(0 2px 5px rgba(0,0,0,0.55)); }
 .ll-ghost-name { font-family: Georgia, serif; font-weight: 700; color: var(--cream); font-size: 13px; }
 .ll-ghost-desc { font-size: 10.5px; color: var(--slate); }
 .ll-ghost-clues { display: flex; flex-wrap: wrap; gap: 3px; }
@@ -278,7 +280,11 @@ html, body {
 .ll-ghost-clue.checked { background: rgba(167,139,250,0.28); border-color: #a78bfa; color: #f5f3ff; font-weight: 600; }
 .ll-ghost-clue.ruled-out { background: rgba(251,113,133,0.14); border-color: rgba(251,113,133,0.65); color: #fecdd3; text-decoration: line-through; }
 .ll-ghost-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
-.ll-ghost-trap { font-size: 10.5px; color: var(--gold); font-weight: 600; }
+.ll-ghost-trap { font-size: 10.5px; color: var(--gold); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.ll-trap-icon { width: 16px; height: 16px; object-fit: contain; flex-shrink: 0; vertical-align: middle; }
+.ll-trap-chip { display: inline-flex; align-items: center; gap: 5px; }
+.ll-role-chip { display: inline-flex; align-items: center; gap: 5px; }
+.ll-role-avatar { width: 22px; height: 22px; object-fit: contain; border-radius: 50%; background: rgba(10,14,26,0.65); padding: 1px; border: 1px solid rgba(252,216,125,0.35); }
 .ll-equip-btn {
     padding: 3px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; cursor: pointer;
     border: 1px solid rgba(251,191,36,0.45); background: rgba(251,191,36,0.10); color: #fef3c7;
@@ -313,6 +319,8 @@ html, body {
     border: 2px solid #6ee7b7; box-shadow: 0 22px 60px rgba(0,0,0,0.68), 0 0 28px rgba(110,231,183,0.24);
 }
 .ll-victory-stars { font-size: 20px; color: #fde68a; letter-spacing: 0.35em; animation: pulse-lantern 1.6s ease-in-out infinite; }
+.ll-victory-portrait { width: 88px; height: 88px; object-fit: contain; margin: 4px auto 2px; display: block; filter: drop-shadow(0 0 18px rgba(110,231,183,0.55)); animation: victory-float 2.6s ease-in-out infinite; }
+@keyframes victory-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 .ll-victory-title { font-family: Georgia, serif; font-size: 28px; margin: 6px 0 4px; color: #a7f3d0; }
 .ll-victory-sub { margin: 0 0 14px; font-size: 14px; color: #e2e8f0; }
 .ll-victory-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }

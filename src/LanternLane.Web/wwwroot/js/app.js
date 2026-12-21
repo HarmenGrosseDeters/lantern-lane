@@ -515,6 +515,11 @@ window.LanternLaneApp = (() => {
             modal.classList.toggle("open", isCaught);
             if (isCaught) {
                 const isDe = frame.lang === "de";
+                const vImg = document.getElementById("victory-ghost-img");
+                if (vImg && frame.ghost?.id) {
+                    const nextSrc = `img/ghost_${frame.ghost.id}.png?v=14`;
+                    if (vImg.getAttribute("src") !== nextSrc) vImg.setAttribute("src", nextSrc);
+                }
                 set("victory-title", isDe ? `${frame.ghost.name} gefangen!` : `${frame.ghost.name} Caught!`);
                 set("victory-sub", isDe
                     ? `Sitzt sicher ${frame.trap.inPhrase || frame.trap.name}!`
