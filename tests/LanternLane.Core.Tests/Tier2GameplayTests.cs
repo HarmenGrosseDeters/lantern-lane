@@ -15,24 +15,24 @@ public class Tier2GameplayTests
     public void DirectionalGhostSight_SparesFlankingPlayer_SeesFrontAndCloseProximity()
     {
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 42, forcedGhostId: "dustwick");
-        Vector2d ghostPos = new(14.0, 9.0);
-        // Ghost faces +X in open Conservatory center (lured toward Music Box at +X so Step keeps it facing +X).
-        sim.SetMusicBox(true, new Vector2d(18.0, 9.0));
-        sim.SetGhostPoseForScenario(ghostPos, Vector2d.AxisX);
+        Vector2d ghostPos = new(17.0, 8.9);
+        // Ghost faces +Y in wide-open Conservatory center (5m clear between planters & benches).
+        sim.SetMusicBox(true, new Vector2d(17.0, 11.2));
+        sim.SetGhostPoseForScenario(ghostPos, Vector2d.AxisY);
 
-        // Player 0 behind ghost at 3.0m (> 1.8m proximity aura) must NOT be seen.
-        sim.SetPlayerPoseForScenario(0, new Vector2d(11.0, 9.0), Vector2d.AxisX, flashlightOn: false);
-        // Player 1 in front of ghost at 3.0m MUST be seen.
-        sim.SetPlayerPoseForScenario(1, new Vector2d(17.0, 9.0), -Vector2d.AxisX, flashlightOn: false);
+        // Player 0 behind ghost at 2.2m (> 1.8m proximity aura) must NOT be seen.
+        sim.SetPlayerPoseForScenario(0, new Vector2d(17.0, 6.7), Vector2d.AxisY, flashlightOn: false);
+        // Player 1 in front of ghost at 1.9m MUST be seen.
+        sim.SetPlayerPoseForScenario(1, new Vector2d(17.0, 10.8), -Vector2d.AxisY, flashlightOn: false);
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
 
         WorldSnapshot snap = sim.BuildSnapshot(includeNavTriangles: false);
-        Assert.False(snap.Players[0].SeenByGhost, "Player sneaking behind ghost at 3.0m should NOT be seen.");
-        Assert.True(snap.Players[1].SeenByGhost, "Player standing in front of ghost at 3.0m SHOULD be seen.");
+        Assert.False(snap.Players[0].SeenByGhost, "Player sneaking behind ghost at 2.2m should NOT be seen.");
+        Assert.True(snap.Players[1].SeenByGhost, "Player standing in front of ghost at 1.9m SHOULD be seen.");
 
         // Move Player 0 behind ghost within close proximity aura (1.2m < 1.8m): MUST be noticed.
-        sim.SetGhostPoseForScenario(ghostPos, Vector2d.AxisX);
-        sim.SetPlayerPoseForScenario(0, new Vector2d(12.8, 9.0), Vector2d.AxisX, flashlightOn: false);
+        sim.SetGhostPoseForScenario(ghostPos, Vector2d.AxisY);
+        sim.SetPlayerPoseForScenario(0, new Vector2d(17.0, 7.7), Vector2d.AxisY, flashlightOn: false);
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         Assert.True(sim.BuildSnapshot(includeNavTriangles: false).Players[0].SeenByGhost,
             "Player within 1.8m behind ghost should trigger proximity awareness.");
@@ -99,7 +99,11 @@ public class Tier2GameplayTests
         Assert.Contains(frozenId, sim.FrozenDoorIds);
 
         // Warm flashlight right at the frozen door melts it within 2.5s (4x rate -> <= 2.0s)!
-        sim.SetPlayerPoseForScenario(0, frozenDoor.InteractPoint - new Vector2d(0.0, 1.0), Vector2d.AxisY, flashlightOn: true, mode: LampMode.Flashlight);
+        sim.SetGhostPoseForScenario(new Vector2d(28.2, 14.5), Vector2d.AxisX);
+        bool vertDoor = (frozenDoor.Bounds.MaxY - frozenDoor.Bounds.MinY) > (frozenDoor.Bounds.MaxX - frozenDoor.Bounds.MinX);
+        Vector2d meltOffset = vertDoor ? new Vector2d(1.0, 0.0) : new Vector2d(0.0, -1.0);
+        Vector2d meltAim = vertDoor ? -Vector2d.AxisX : Vector2d.AxisY;
+        sim.SetPlayerPoseForScenario(0, frozenDoor.InteractPoint + meltOffset, meltAim, flashlightOn: true, mode: LampMode.Flashlight);
         for (int i = 0; i < 150; i++)
             sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         Assert.DoesNotContain(frozenId, sim.FrozenDoorIds);

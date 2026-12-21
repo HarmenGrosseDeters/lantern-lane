@@ -72,7 +72,25 @@ window.LanternRenderer = (() => {
         kitchen: "img/floor_kitchen.jpg",
         library: "img/floor_library.jpg",
         conservatory: "img/floor_conservatory.jpg",
-        rug: "img/rug_hallway.jpg"
+        rug: "img/rug_hallway.jpg",
+        rugEmerald: "img/rug_emerald.jpg",
+        sofa: "img/furn_sofa.png",
+        desk: "img/furn_desk.png",
+        table: "img/furn_table.png",
+        bookshelf: "img/furn_bookshelf.png",
+        kitchenIsland: "img/furn_kitchen_island.png",
+        stove: "img/furn_kitchen_stove.png",
+        boiler: "img/furn_boiler.png",
+        bed: "img/furn_bed.png",
+        crate: "img/furn_crate.png",
+        armchair: "img/furn_armchair.png",
+        wardrobe: "img/furn_wardrobe.png",
+        trunk: "img/furn_trunk.png",
+        fern: "img/furn_fern.png",
+        barrels: "img/furn_barrels.png",
+        bench: "img/furn_bench.png",
+        workbench: "img/furn_workbench.png",
+        globe: "img/furn_globe.png"
     };
     let artStarted = false;
 
@@ -233,17 +251,93 @@ window.LanternRenderer = (() => {
         ctx.restore();
     }
 
+    function drawSprite(ctx, key, x, y, w, h, rotRad = 0, padPx = 0) {
+        if (!artLoaded[key]) return false;
+        const img = artImages[key];
+        ctx.save();
+        ctx.translate(x + w * 0.5, y + h * 0.5);
+        if (rotRad) ctx.rotate(rotRad);
+        const dw = (rotRad && Math.abs(Math.sin(rotRad)) > 0.7 ? h : w) + padPx * 2;
+        const dh = (rotRad && Math.abs(Math.sin(rotRad)) > 0.7 ? w : h) + padPx * 2;
+        ctx.drawImage(img, -dw * 0.5, -dh * 0.5, dw, dh);
+        ctx.restore();
+        return true;
+    }
+
+    function drawWarmGlow(ctx, gx, gy, rad, color, alpha) {
+        const g = ctx.createRadialGradient(gx, gy, 1, gx, gy, rad);
+        g.addColorStop(0, color.replace("A", alpha.toFixed(3)));
+        g.addColorStop(1, color.replace("A", "0"));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(gx, gy, rad, 0, Math.PI * 2); ctx.fill();
+    }
+
     function drawFurniture(ctx, f, rectPx, time) {
         const [x, y, w, h] = rectPx(f.bounds);
         const cx = x + w * 0.5, cy = y + h * 0.5;
-        ctx.fillStyle = "rgba(6,8,14,0.40)"; roundRectPath(ctx, x + 4, y + 5, w, h, 4); ctx.fill();
+        ctx.fillStyle = "rgba(6,8,14,0.44)";
+        roundRectPath(ctx, x + 3, y + 4, w, h, 5);
+        ctx.fill();
 
+        const isVertical = h > w * 1.45;
+        const fl = 0.86 + 0.14 * Math.sin(time * 8.4 + cx * 0.1);
+
+        // Map furniture IDs/kinds to Nano Banana painted sprites
+        if (f.kind === "sofa") {
+            if (drawSprite(ctx, "sofa", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "armchair") {
+            const rot = f.id === "lib_armchair_w" ? Math.PI * 0.5
+                : f.id === "lib_armchair_e" ? -Math.PI * 0.5
+                : f.id === "parlor_armchair" ? -Math.PI * 0.5
+                : f.id === "study_armchair" ? Math.PI * 0.35 : 0;
+            if (drawSprite(ctx, "armchair", x, y, w, h, rot, 2)) return;
+        } else if (f.kind === "table") {
+            if (drawSprite(ctx, "table", x, y, w, h, 0, 2)) {
+                drawWarmGlow(ctx, cx, cy - h * 0.06, Math.min(w, h) * 0.65, "rgba(255,212,112,A)", 0.34 * fl);
+                return;
+            }
+        } else if (f.kind === "desk") {
+            if (drawSprite(ctx, "desk", x, y, w, h, 0, 2)) {
+                drawWarmGlow(ctx, x + w * 0.22, y + h * 0.34, Math.min(w, h) * 0.62, "rgba(110,231,183,A)", 0.30 * fl);
+                return;
+            }
+        } else if (f.kind === "counter") {
+            if (drawSprite(ctx, "kitchenIsland", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "stove") {
+            if (drawSprite(ctx, "stove", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "boiler") {
+            if (drawSprite(ctx, "boiler", x, y, w, h, 0, 3)) {
+                drawWarmGlow(ctx, x + w * 0.56, cy, Math.min(w, h) * 0.55, "rgba(251,146,60,A)", 0.42 * fl);
+                return;
+            }
+        } else if (f.kind === "bench") {
+            if (drawSprite(ctx, "bench", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "barrels") {
+            if (drawSprite(ctx, "barrels", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "workbench") {
+            if (drawSprite(ctx, "workbench", x, y, w, h, 0, 2)) {
+                drawWarmGlow(ctx, x + w * 0.68, y + h * 0.34, Math.min(w, h) * 0.56, "rgba(255,204,102,A)", 0.34 * fl);
+                return;
+            }
+        } else if (f.kind === "globe") {
+            if (drawSprite(ctx, "globe", x, y, w, h, 0, 2)) return;
+        } else if (f.kind === "trunk" || f.id === "attic_trunk" || f.id === "parlor_cabinet" || f.id === "kitchen_pantry") {
+            const key = f.id === "kitchen_pantry" ? "wardrobe" : "trunk";
+            if (drawSprite(ctx, key, x, y, w, h, isVertical ? 0 : 0, 2)) return;
+        } else if (f.kind === "crate" || f.id === "attic_post" || f.id === "base_pipe_col") {
+            if (drawSprite(ctx, "crate", x, y, w, h, 0, 1)) return;
+        } else if (f.kind === "planter" || (f.kind === "pillar" && f.id.startsWith("cons_"))) {
+            if (drawSprite(ctx, "fern", x, y, w, h, (cx + cy) * 0.01, 4)) return;
+        } else if (f.id === "study_bookshelf" || f.id === "study_bookshelf_s" || f.id.startsWith("lib_shelf")) {
+            if (drawSprite(ctx, "bookshelf", x, y, w, h, isVertical ? Math.PI * 0.5 : 0, 1)) return;
+        }
+
+        // Procedural fallbacks while sprites load
         if (f.id === "parlor_table") {
             ctx.fillStyle = "#6e3f2e"; ctx.strokeStyle = "#3c1f16"; ctx.lineWidth = 2;
             roundRectPath(ctx, x, y, w, h, 10); ctx.fill(); ctx.stroke();
             ctx.fillStyle = "rgba(248,240,224,0.88)"; ctx.beginPath(); ctx.ellipse(cx - w * 0.12, cy, w * 0.17, h * 0.28, 0, 0, Math.PI * 2); ctx.fill();
             ctx.fillStyle = "#d4a24d"; ctx.beginPath(); ctx.arc(cx + w * 0.24, cy - 3, Math.min(w, h) * 0.13, 0, Math.PI * 2); ctx.fill();
-            const fl = 0.88 + 0.12 * Math.sin(time * 9.2);
             ctx.fillStyle = `rgba(255,218,120,${0.9 * fl})`; ctx.beginPath(); ctx.arc(cx + w * 0.24, cy - 3, Math.min(w, h) * 0.075 * fl, 0, Math.PI * 2); ctx.fill();
         } else if (f.id === "kitchen_island") {
             ctx.fillStyle = "#d8d4c8"; ctx.strokeStyle = "#5c6066"; ctx.lineWidth = 2;
@@ -256,20 +350,23 @@ window.LanternRenderer = (() => {
             roundRectPath(ctx, x, y, w, h, 4); ctx.fill(); ctx.stroke();
             ctx.fillStyle = "#224c3e"; ctx.strokeStyle = "#c9a45c"; ctx.lineWidth = 1;
             roundRectPath(ctx, cx - w * 0.24, y + h * 0.18, w * 0.48, h * 0.64, 3); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = "#f4ebd3"; ctx.fillRect(cx - w * 0.14, y + h * 0.28, w * 0.28, h * 0.44);
-            ctx.fillStyle = "#34d399"; roundRectPath(ctx, x + w * 0.08, y + h * 0.22, w * 0.12, h * 0.24, 3); ctx.fill();
-        } else if (f.id === "study_bookshelf" || f.id.startsWith("lib_shelf")) {
+        } else if (f.id.startsWith("study_bookshelf") || f.id.startsWith("lib_shelf")) {
             ctx.fillStyle = "#4c3224"; ctx.strokeStyle = "#27170e"; ctx.lineWidth = 2;
             roundRectPath(ctx, x, y, w, h, 4); ctx.fill(); ctx.stroke();
             const cols = ["#9e3f47", "#3b6e75", "#c9973e", "#5b4e7d", "#4c7a52", "#b56a41"];
-            const n = Math.max(4, Math.floor(w / 10));
-            const bw = (w - 8) / n;
-            for (let i = 0; i < n; i++) { ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(x + 4 + i * bw, y + 6, bw - 1, h - 12); }
+            const n = Math.max(4, Math.floor(Math.max(w, h) / 10));
+            if (isVertical) {
+                const bh = (h - 8) / n;
+                for (let i = 0; i < n; i++) { ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(x + 6, y + 4 + i * bh, w - 12, bh - 1); }
+            } else {
+                const bw = (w - 8) / n;
+                for (let i = 0; i < n; i++) { ctx.fillStyle = cols[i % cols.length]; ctx.fillRect(x + 4 + i * bw, y + 6, bw - 1, h - 12); }
+            }
         } else if (f.kind === "pillar" && f.id.startsWith("cons_")) {
             ctx.fillStyle = "#6c736d"; ctx.strokeStyle = "#363c38"; ctx.lineWidth = 2;
             roundRectPath(ctx, x, y, w, h, 6); ctx.fill(); ctx.stroke();
             drawFern(ctx, cx, cy, Math.min(w, h) * 0.52, Math.sin(time * 0.8 + cx) * 0.04);
-        } else if (f.id === "hall_fern") {
+        } else if (f.kind === "planter") {
             ctx.fillStyle = "#8a5337"; ctx.beginPath(); ctx.arc(cx, cy, Math.min(w, h) * 0.36, 0, Math.PI * 2); ctx.fill();
             drawFern(ctx, cx, cy, Math.min(w, h) * 0.50, 0.4);
         } else if (f.id === "base_boiler") {
@@ -278,11 +375,6 @@ window.LanternRenderer = (() => {
             ctx.strokeStyle = "#d97742"; ctx.lineWidth = 3;
             ctx.beginPath(); ctx.arc(cx, cy, Math.min(w, h) * 0.30, 0, Math.PI * 2); ctx.stroke();
             ctx.fillStyle = "#fb923c"; ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
-        } else if (f.id === "lib_table") {
-            ctx.fillStyle = "#5a3235"; ctx.strokeStyle = "#2b1618"; ctx.lineWidth = 2;
-            roundRectPath(ctx, x, y, w, h, 6); ctx.fill(); ctx.stroke();
-            ctx.fillStyle = "#e8dfc7"; ctx.fillRect(x + 12, y + 10, 18, 12);
-            ctx.fillStyle = "#a78bfa"; ctx.fillRect(x + w - 30, y + 14, 16, 10);
         } else {
             ctx.fillStyle = f.blocksLight ? "#554238" : "#725842"; ctx.strokeStyle = "#2b1f19"; ctx.lineWidth = 2;
             roundRectPath(ctx, x, y, w, h, 5); ctx.fill(); ctx.stroke();
@@ -445,7 +537,7 @@ window.LanternRenderer = (() => {
 
         const ctx = canvas.getContext("2d");
         ctx.save(); ctx.scale(dpr, dpr);
-        const vw = rect.width, vh = rect.height, pad = 12;
+        const vw = rect.width, vh = rect.height, pad = 3;
         const scale = Math.min((vw - pad * 2) / staticData.width, (vh - pad * 2) / staticData.height);
         const ox = (vw - staticData.width * scale) * 0.5;
         const oy = (vh - staticData.height * scale) * 0.5;
@@ -483,6 +575,27 @@ window.LanternRenderer = (() => {
                 const s = cc.halfSize * 2.15 * scale;
                 ctx.fillStyle = `rgba(103, 232, 249, ${cc.intensity * 0.24})`;
                 ctx.fillRect(cx - s * 0.5, cy - s * 0.5, s, s);
+            }
+        }
+
+        // 3a. Decorative emerald Persian accent rugs in Parlor, Study & Library (non-blocking)
+        if (artLoaded.rugEmerald) {
+            const roomRugs = [
+                { room: "parlor",  rect: { minX: 3.4,  minY: 1.0,  maxX: 8.8,  maxY: 4.4 } },
+                { room: "study",   rect: { minX: 25.8, minY: 7.5,  maxX: 31.2, maxY: 10.9 } },
+                { room: "library", rect: { minX: 14.2, minY: 12.9, maxX: 19.8, maxY: 15.65 } }
+            ];
+            for (const rr of roomRugs) {
+                if (!staticData.rooms.some(r => r.id === rr.room)) continue;
+                const [ex, ey, ew, eh] = rectPx(rr.rect);
+                ctx.save();
+                ctx.shadowColor = "rgba(0,0,0,0.40)";
+                ctx.shadowBlur = 8;
+                ctx.globalAlpha = 0.90;
+                ctx.drawImage(artImages.rugEmerald, ex, ey, ew, eh);
+                ctx.restore();
+                ctx.fillStyle = "rgba(12, 16, 20, 0.14)";
+                ctx.fillRect(ex, ey, ew, eh);
             }
         }
 
@@ -545,19 +658,26 @@ window.LanternRenderer = (() => {
             ctx.setLineDash([]);
         }
 
-        // 6. Hiding spots
+        // 6. Hiding spots (with painted Wardrobe & Attic Bed sprites!)
         const wallLeftPx = toPx(0.52, 0)[0];
         const wallRightPx = toPx(staticData.width - 0.52, 0)[0];
         for (const h of staticData.hidingSpots) {
             const [x, y, w, hh] = rectPx(h.bounds);
-            ctx.fillStyle = "#1f474d"; roundRectPath(ctx, x, y, w, hh, 4); ctx.fill();
-            ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "#6ee7d7"; ctx.lineWidth = 2; roundRectPath(ctx, x, y, w, hh, 4); ctx.stroke(); ctx.restore();
+            const drewSprite = h.id === "hide_wardrobe"
+                ? drawSprite(ctx, "wardrobe", x, y, w, hh, 0, 1)
+                : h.id === "hide_attic_bed"
+                    ? drawSprite(ctx, "bed", x, y, w, hh, 0, 2)
+                    : false;
+            if (!drewSprite) {
+                ctx.fillStyle = "#1f474d"; roundRectPath(ctx, x, y, w, hh, 4); ctx.fill();
+            }
+            ctx.save(); ctx.setLineDash([5, 4]); ctx.strokeStyle = "rgba(110,231,183,0.82)"; ctx.lineWidth = 1.8; roundRectPath(ctx, x, y, w, hh, 4); ctx.stroke(); ctx.restore();
             ctx.font = "bold 9.5px system-ui, sans-serif";
             const tw = ctx.measureText(h.label).width;
             const halfLabel = tw * 0.5;
             const lx = Math.max(wallLeftPx + halfLabel + 4, Math.min(wallRightPx - halfLabel - 4, x + w * 0.5));
             const ly = y + hh - 4;
-            ctx.fillStyle = "rgba(10, 16, 28, 0.80)";
+            ctx.fillStyle = "rgba(10, 16, 28, 0.84)";
             roundRectPath(ctx, lx - halfLabel - 5, ly - 10, tw + 10, 13, 4);
             ctx.fill();
             ctx.fillStyle = "#d4faf4"; ctx.textAlign = "center";
@@ -596,9 +716,14 @@ window.LanternRenderer = (() => {
         for (const f of staticData.furniture) drawFurniture(ctx, f, rectPx, animT);
         for (const c of frame.crates || []) {
             const [x, y, w, h] = rectPx(c.bounds);
-            ctx.fillStyle = "#92623a"; ctx.strokeStyle = "#f2c179"; ctx.lineWidth = 2;
-            roundRectPath(ctx, x, y, w, h, 3); ctx.fill(); ctx.stroke();
-            ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + w - 3, y + h - 3); ctx.moveTo(x + 3, y + h - 3); ctx.lineTo(x + w - 3, y + 3); ctx.stroke();
+            if (drawSprite(ctx, "crate", x, y, w, h, 0, 1)) {
+                ctx.strokeStyle = "rgba(252,216,125,0.88)"; ctx.lineWidth = 2;
+                roundRectPath(ctx, x, y, w, h, 3); ctx.stroke();
+            } else {
+                ctx.fillStyle = "#92623a"; ctx.strokeStyle = "#f2c179"; ctx.lineWidth = 2;
+                roundRectPath(ctx, x, y, w, h, 3); ctx.fill(); ctx.stroke();
+                ctx.beginPath(); ctx.moveTo(x + 3, y + 3); ctx.lineTo(x + w - 3, y + h - 3); ctx.moveTo(x + 3, y + h - 3); ctx.lineTo(x + w - 3, y + 3); ctx.stroke();
+            }
         }
 
         // 10. Puzzles: UV Runes, Books, Fuse Box, Painting, Batteries, Music Box
@@ -666,7 +791,16 @@ window.LanternRenderer = (() => {
             g.addColorStop(0, `rgba(0,0,0,${alpha})`); g.addColorStop(1, "rgba(0,0,0,0)");
             lightCtx.fillStyle = g; lightCtx.beginPath(); lightCtx.arc(sx, sy, rad * scale, 0, Math.PI * 2); lightCtx.fill();
         };
-        cutRadial(17.5, 2.6, 5.2, 0.9);
+        const sz = staticData.safeZone;
+        cutRadial((sz.minX + sz.maxX) * 0.5, (sz.minY + sz.maxY) * 0.5, 6.2, 0.92);
+        // Subtle ambient light pools from painted candelabras, desk lamp, boiler & workbench oil lamp
+        for (const f of staticData.furniture) {
+            if (f.kind === "table" || f.kind === "desk" || f.kind === "boiler" || f.kind === "workbench") {
+                const fcX = (f.bounds.minX + f.bounds.maxX) * 0.5;
+                const fcY = (f.bounds.minY + f.bounds.maxY) * 0.5;
+                cutRadial(fcX, fcY, 2.5, f.kind === "boiler" ? 0.52 : 0.42);
+            }
+        }
         if (frame.puzzles.fuseRepaired) {
             for (const [lx, ly] of staticData.poweredLights || []) cutRadial(lx, ly, 4.4, 0.85);
         }
@@ -760,7 +894,13 @@ window.LanternRenderer = (() => {
         ctx.font = "bold 10.5px Georgia, serif";
         for (const r of staticData.rooms) {
             const [rx0, ry0] = rectPx(r.bounds);
-            ctx.fillStyle = "rgba(255,245,220,0.62)"; ctx.fillText(r.displayName.toUpperCase(), rx0 + 10, ry0 + 17);
+            const label = r.displayName.toUpperCase();
+            const lw = ctx.measureText(label).width;
+            ctx.fillStyle = "rgba(10, 14, 26, 0.72)";
+            roundRectPath(ctx, rx0 + 6, ry0 + 5, lw + 10, 15, 4);
+            ctx.fill();
+            ctx.fillStyle = "rgba(255,245,220,0.82)";
+            ctx.fillText(label, rx0 + 11, ry0 + 16);
         }
 
         // 15. Doors
@@ -849,7 +989,7 @@ window.LanternRenderer = (() => {
         screenToWorld: (canvas, staticData, clientX, clientY) => {
             if (!canvas || !staticData) return null;
             const rect = canvas.getBoundingClientRect();
-            const pad = 12;
+            const pad = 3;
             const scale = Math.min((rect.width - pad * 2) / staticData.width, (rect.height - pad * 2) / staticData.height);
             const ox = (rect.width - staticData.width * scale) * 0.5;
             const oy = (rect.height - staticData.height * scale) * 0.5;

@@ -44,7 +44,7 @@ public class Tier1RegressionTests
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 12, forcedGhostId: "clatterkin");
 
         // House puzzle rune_cons still solves, without granting UvRunes clue.
-        sim.SetPlayerPoseForScenario(0, new Vector2d(14.0, 10.6), Vector2d.AxisY, true, mode: LampMode.UvLamp);
+        sim.SetPlayerPoseForScenario(0, new Vector2d(17.0, 9.6), Vector2d.AxisY, true, mode: LampMode.UvLamp);
         sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
         Assert.Contains(sim.BuildSnapshot().UvRunes, r => r.Id == "rune_cons" && r.Revealed);
         Assert.DoesNotContain(ClueType.UvRunes, sim.DiscoveredClues);
@@ -137,16 +137,16 @@ public class Tier1RegressionTests
     public void LightShyGhost_FleesAwayFromTinkererWhenOnlyTinkererShinesLight()
     {
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 18, forcedGhostId: "hushmire");
-        Vector2d ghostStart = new(14.0, 9.0);
+        Vector2d ghostStart = new(17.0, 7.6);
         // Lighter is far left (lights OFF); Tinkerer stands right of ghost shining LEFT onto it.
         sim.SetPlayerPoseForScenario(0, new Vector2d(4.0, 2.0), Vector2d.AxisX, flashlightOn: false);
-        sim.SetPlayerPoseForScenario(1, new Vector2d(16.2, 9.0), -Vector2d.AxisX, flashlightOn: true);
+        sim.SetPlayerPoseForScenario(1, new Vector2d(19.2, 7.6), -Vector2d.AxisX, flashlightOn: true);
         sim.SetGhostPoseForScenario(ghostStart, Vector2d.AxisX);
 
         for (int i = 0; i < 30; i++)
             sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
 
-        // Must flee LEFT (away from Tinkerer at x=16.2), not RIGHT (away from Lighter at x=4.0)!
+        // Must flee LEFT (away from Tinkerer at x=19.2), not RIGHT (away from Lighter at x=4.0)!
         Assert.True(sim.GhostPosition.x < ghostStart.x - 0.1,
             $"Expected Hushmire to flee left from Tinkerer, got x={sim.GhostPosition.x:F2} (start={ghostStart.x:F2}).");
     }
