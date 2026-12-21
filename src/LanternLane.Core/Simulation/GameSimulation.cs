@@ -82,6 +82,8 @@ public sealed class GameSimulation
     private List<GeneralPolygon2d> ghostVisibility = new();
     private List<Vector2d> ghostPath = new();
     private int patrolIndex;
+    private Vector2d? patrolTarget;
+    private readonly Dictionary<string, double> roomLastVisited = new(StringComparer.Ordinal);
     private double ghostRepathTimer;
     private Vector2d ghostProgressAnchor;
     private double ghostStuckTimer;
@@ -226,6 +228,8 @@ public sealed class GameSimulation
         flour.Reset();
         trailField.Reset();
         LastEchoTime = -100.0;
+        roomLastVisited.Clear();
+        patrolTarget = null;
 
         // Pick ghost archetype deterministically (shuffle runs pick across all 6!).
         if (!string.IsNullOrEmpty(forcedGhostId))
@@ -1281,7 +1285,7 @@ public sealed class GameSimulation
             if (nPath != null && nPath.Count > 1) ghostPath = nPath;
             ghostRepathTimer = 0.45;
         }
-        else if (ghostPath.Count <= 1 && seenPlayer == null && noiseInvestigateTimer <= 0)
+        else if (ghostPath.Count == 0 && seenPlayer == null && noiseInvestigateTimer <= 0)
         {
             AdvancePatrolTarget();
         }
@@ -1322,6 +1326,11 @@ public sealed class GameSimulation
             remainingMove -= step;
         }
 
+        // Track room visits so patrol always prioritizes least-recently-visited reachable rooms.
+        RoomDef? curRoom = floor.Rooms.FirstOrDefault(r => r.Bounds.Contains(ghostPos));
+        if (curRoom != null)
+            roomLastVisited[curRoom.Id] = elapsedTime;
+
         // Stuck-detection safety net: pop unreachable waypoints or pick a fresh patrol target if progress stalls.
         if (ghostPath.Count > 0 && saltSlowTimer <= 0 && ghostState != GhostState.Trapped)
         {
@@ -1344,6 +1353,7 @@ public sealed class GameSimulation
                     noiseInvestigateTimer = 0.0;
                     ghostStuckTimer = 0.0;
                     ghostProgressAnchor = ghostPos;
+                    patrolTarget = null;
                     AdvancePatrolTarget();
                 }
             }
@@ -1360,41 +1370,107 @@ public sealed class GameSimulation
 
     private void AdvancePatrolTarget()
     {
-        if (floor.PatrolWaypoints.Count == 0) return;
-        for (int attempt = 0; attempt < floor.PatrolWaypoints.Count; attempt++)
+        bool[] reachable = navMesh.GetReachableMask(ghostPos);
+        string? curRoomId = floor.Rooms.FirstOrDefault(r => r.Bounds.Contains(ghostPos))?.Id;
+
+        var candidates = new List<(Vector2d Pos, string RoomId, int WpIndex, double Score)>();
+
+        void Consider(Vector2d wp, int wpIdx, bool isRoomFallback)
         {
-            int idx = (patrolIndex + attempt) % floor.PatrolWaypoints.Count;
-            Vector2d wp = floor.PatrolWaypoints[idx];
-            if (floor.SafeZone.Contains(wp) || wp.Distance(ghostPos) < 0.4) continue;
-            List<Vector2d>? path = navMesh.FindPath(ghostPos, wp, requireExactLocate: false);
+            if (floor.SafeZone.Contains(wp)) return;
+            if (!navMesh.TryLocate(wp, out int triId) || triId < 0 || triId >= reachable.Length || !reachable[triId])
+                return;
+            double dist = wp.Distance(ghostPos);
+            if (dist < 0.65) return;
+
+            string roomId = floor.Rooms.FirstOrDefault(r => r.Bounds.Contains(wp))?.Id ?? "";
+            double lastSeen = roomLastVisited.TryGetValue(roomId, out double ts) ? ts : -1.0;
+
+            // Strongly prefer least-recently-visited reachable rooms; avoid bouncing inside the current room
+            // or straight back to the same target when other reachable rooms exist.
+            double score = lastSeen;
+            if (roomId == curRoomId) score += 1000.0;
+            if (patrolTarget.HasValue && wp.Distance(patrolTarget.Value) < 0.35) score += 500.0;
+            if (isRoomFallback) score += 2.0;
+            // Small tie-breaker favoring forward patrol order for natural variety.
+            if (wpIdx >= 0 && floor.PatrolWaypoints.Count > 0)
+            {
+                int fwd = (wpIdx - patrolIndex + floor.PatrolWaypoints.Count) % floor.PatrolWaypoints.Count;
+                score += fwd * 0.01;
+            }
+            candidates.Add((wp, roomId, wpIdx, score));
+        }
+
+        for (int i = 0; i < floor.PatrolWaypoints.Count; i++)
+            Consider(floor.PatrolWaypoints[i], i, isRoomFallback: false);
+
+        // Include room centers as fallback targets in case a reachable room's waypoint is blocked by a crate.
+        foreach (var room in floor.Rooms)
+        {
+            if (!candidates.Any(c => c.RoomId == room.Id))
+                Consider(room.Bounds.Center, -1, isRoomFallback: true);
+        }
+
+        // If the ghost is trapped inside a single small room, allow picking any reachable triangle centroid > 0.6m away.
+        if (candidates.Count == 0)
+        {
+            Vector2d bestCentroid = ghostPos;
+            double bestDistSq = 0.0;
+            for (int t = 0; t < navMesh.TriangleCount; t++)
+            {
+                if (!reachable[t]) continue;
+                Vector2d c = navMesh.GetTriangleCentroid(t);
+                if (floor.SafeZone.Contains(c)) continue;
+                double dSq = c.DistanceSquared(ghostPos);
+                if (dSq > bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    bestCentroid = c;
+                }
+            }
+            if (bestDistSq > 0.25)
+                candidates.Add((bestCentroid, curRoomId ?? "", -1, 0.0));
+        }
+
+        candidates.Sort((a, b) => a.Score.CompareTo(b.Score));
+        foreach (var cand in candidates)
+        {
+            List<Vector2d>? path = navMesh.FindPath(ghostPos, cand.Pos, requireExactLocate: true);
+            if (path == null || path.Count < 2)
+                path = navMesh.FindPath(ghostPos, cand.Pos, requireExactLocate: false);
             if (path != null && path.Count > 1)
             {
                 ghostPath = path;
-                patrolIndex = (idx + 1) % floor.PatrolWaypoints.Count;
+                patrolTarget = cand.Pos;
+                if (cand.WpIndex >= 0 && floor.PatrolWaypoints.Count > 0)
+                    patrolIndex = (cand.WpIndex + 1) % floor.PatrolWaypoints.Count;
                 ghostRepathTimer = 2.0;
                 return;
             }
         }
+
         ghostPath.Clear();
+        patrolTarget = null;
         ghostRepathTimer = 0.5;
     }
 
     private void ComputeGhostPathToCurrentPatrol()
     {
-        if (floor.PatrolWaypoints.Count == 0)
+        if (patrolTarget.HasValue && !floor.SafeZone.Contains(patrolTarget.Value))
         {
-            ghostPath.Clear();
-            return;
+            bool[] reachable = navMesh.GetReachableMask(ghostPos);
+            if (navMesh.TryLocate(patrolTarget.Value, out int tid) && tid >= 0 && tid < reachable.Length && reachable[tid])
+            {
+                List<Vector2d>? reroute = navMesh.FindPath(ghostPos, patrolTarget.Value, requireExactLocate: true);
+                if (reroute != null && reroute.Count > 1)
+                {
+                    ghostPath = reroute;
+                    return;
+                }
+            }
         }
-        Vector2d wp = floor.PatrolWaypoints[patrolIndex % floor.PatrolWaypoints.Count];
-        if (floor.SafeZone.Contains(wp))
-        {
-            AdvancePatrolTarget();
-            return;
-        }
-        ghostPath = navMesh.FindPath(ghostPos, wp, requireExactLocate: false) ?? new List<Vector2d>();
-        if (ghostPath.Count == 0)
-            AdvancePatrolTarget();
+        patrolTarget = null;
+        AdvancePatrolTarget();
     }
 
     private List<Vector2d> GetSecretBeacons()

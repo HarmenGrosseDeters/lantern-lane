@@ -137,7 +137,7 @@ public sealed class GameBridge
                     sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 Vector2d gPos = sim.BuildSnapshot(includeNavTriangles: false).Ghost.Position;
                 sim.SetPlayerPoseForScenario(0, new Vector2d(gPos.x - 0.65, gPos.y - 0.2), new Vector2d(0.95, 0.3), true);
-                sim.SetPlayerPoseForScenario(1, new Vector2d(27.4, 14.6), new Vector2d(0.9, 0.2), true);
+                sim.SetPlayerPoseForScenario(1, new Vector2d(28.3, 14.6), new Vector2d(0.9, 0.2), true);
                 sim.Step(FixedDt, PlayerInput.Empty, PlayerInput.Empty);
                 break;
 

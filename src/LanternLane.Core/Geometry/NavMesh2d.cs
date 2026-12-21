@@ -164,6 +164,34 @@ public sealed class NavMesh2d
     }
 
     /// <summary>
+    /// Returns a per-triangle reachability mask computed by BFS over the CDT dual graph
+    /// starting from the triangle containing (or nearest to) <paramref name="start"/>.
+    /// </summary>
+    public bool[] GetReachableMask(Vector2d start)
+    {
+        var reachable = new bool[TriangleCount];
+        if (TriangleCount == 0)
+            return reachable;
+
+        int startTri = LocateOrNearestTriangle(start);
+        if (startTri < 0)
+            return reachable;
+
+        var queue = new Queue<int>();
+        queue.Enqueue(startTri);
+        reachable[startTri] = true;
+        while (queue.Count > 0)
+        {
+            int cur = queue.Dequeue();
+            Index3i nb = Mesh.Neighbours[cur];
+            if (nb.a >= 0 && !reachable[nb.a]) { reachable[nb.a] = true; queue.Enqueue(nb.a); }
+            if (nb.b >= 0 && !reachable[nb.b]) { reachable[nb.b] = true; queue.Enqueue(nb.b); }
+            if (nb.c >= 0 && !reachable[nb.c]) { reachable[nb.c] = true; queue.Enqueue(nb.c); }
+        }
+        return reachable;
+    }
+
+    /// <summary>
     /// Finds a shortest path between <paramref name="start"/> and <paramref name="goal"/> across the CDT
     /// triangle dual graph using DijkstraGraphDistance, smoothed with the simple funnel algorithm.
     /// Returns null when no path connects the triangles (e.g. a room is completely barred off).

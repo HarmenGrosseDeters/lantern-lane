@@ -137,10 +137,10 @@ public class Tier1RegressionTests
     public void LightShyGhost_FleesAwayFromTinkererWhenOnlyTinkererShinesLight()
     {
         var sim = new GameSimulation(VillaLayout.CreateFullVilla(), seed: 18, forcedGhostId: "hushmire");
-        Vector2d ghostStart = new(17.0, 8.9);
+        Vector2d ghostStart = new(16.6, 8.9);
         // Lighter is far left (lights OFF); Tinkerer stands right of ghost shining LEFT onto it.
         sim.SetPlayerPoseForScenario(0, new Vector2d(4.0, 2.0), Vector2d.AxisX, flashlightOn: false);
-        sim.SetPlayerPoseForScenario(1, new Vector2d(19.0, 8.9), -Vector2d.AxisX, flashlightOn: true);
+        sim.SetPlayerPoseForScenario(1, new Vector2d(18.3, 8.9), -Vector2d.AxisX, flashlightOn: true);
         sim.SetGhostPoseForScenario(ghostStart, Vector2d.AxisX);
 
         for (int i = 0; i < 30; i++)
