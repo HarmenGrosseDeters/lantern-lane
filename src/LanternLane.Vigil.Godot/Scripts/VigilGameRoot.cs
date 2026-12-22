@@ -25,6 +25,7 @@ public partial class VigilGameRoot : Node2D
     private VigilAudio audio = null!;
     private VigilHud hud = null!;
     private VigilInputLayer inputLayer = new();
+    private readonly VigilInputLatch inputLatch = new();
 
     private CanvasLayer fxLayer = null!;
     private ShaderMaterial vignetteMat = null!;
@@ -141,17 +142,14 @@ public partial class VigilGameRoot : Node2D
         if (inputLayer.RestartPressed)
             RestartRun(resetSave: Input.IsKeyPressed(Key.Shift));
 
+        // Above 60 fps some frames run no simulation step: the latch keeps their presses for the next one
+        inputLatch.Add(input);
+
         double fixedDt = sim.Config.FixedDt;
-        bool consumedEdge = false;
         while (accumulator >= fixedDt)
         {
             accumulator -= fixedDt;
-            var stepInput = consumedEdge
-                ? new VigilInput(input.Move, input.AimDir)
-                : input;
-            consumedEdge = true;
-
-            sim.Step(stepInput);
+            sim.Step(inputLatch.TakeForStep());
             vfx.Update(fixedDt, sim);
             DispatchFrameEvents();
         }
@@ -166,6 +164,7 @@ public partial class VigilGameRoot : Node2D
         if (resetSave && global::Godot.FileAccess.FileExists(SaveFilePath))
             DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(SaveFilePath));
 
+        inputLatch.Clear();
         vfx.Clear();
         shardPhysics.ClearAllShards();
         renderer.ResetGhostVisualPool();
