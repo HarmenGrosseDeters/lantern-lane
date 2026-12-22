@@ -2195,18 +2195,22 @@ public sealed class VillaV2Simulation
         if (Outcome == VillaRoundOutcome.Won) return "Ghost caught! Press R for a new round.";
         if (Outcome == VillaRoundOutcome.Lost) return "No lantern flames left. Press R to try again.";
         if (GhostPhase == VillaGhostPhase.TrappedTugOfWar)
-            return TugEngaged ? "Hold LMB on the ghost! Walk against its lunge." : "Trap snapped! Go to the trapped ghost and hold LMB!";
+            return TugEngaged
+                ? "CATCH (12 s)! Hold LMB on the ghost & walk AGAINST its lunge (A/D)!"
+                : "TRAP SNAPPED! Run to the trapped ghost and hold LMB on it!";
         if (GhostPhase == VillaGhostPhase.Hunting)
-            return "Ghost is hunting! Reach a lit lamp or slip into a back room!";
+            return "Ghost escaped & is hunting! Reach a lit lamp (E) or slip into a back room (W)!";
         if (SlidingSecretId >= 0) return "Sliding furniture aside... (1.5 s)";
-        if (SettingTrapSpotId >= 0) return "Setting trap... hold still (2 s).";
+        if (SettingTrapSpotId >= 0) return "Setting trap (2 s)... catches a ghost fleeing here from next spots.";
         if (Player1.Layer != 0)
-            return $"Back Room {GetBackRoom(Player1.Layer).Name}: walk across and press W at either door to loop out.";
+            return $"Back Room {GetBackRoom(Player1.Layer).Name}: cross & press W at a door to flank the ghost.";
         if (Spots.Any(s => s.HasTrap))
-            return "Flank the ghost (use secret passages / back rooms) and hold LMB to drive it into your trap!";
-        if (Player1.InstrumentHeld && ThermometerStep >= 2)
-            return "Ghost is close! Set a trap on an escape spot (E), or park partner (Q).";
-        return "Explore (W/S stairs & back doors, E doors/scratched furniture), hold RMB to locate ghost.";
+            return "3/3 Drive: Go to the OTHER side of the ghost & hold LMB to chase it into your trap!";
+        if (Player1.InstrumentHeld && ThermometerStep >= 3)
+            return "2/3 Trap: Ghost is right here! Go to a NEXT furniture spot & press E to trap its escape.";
+        if (Player1.InstrumentHeld && ThermometerStep == 2)
+            return "1/3 Locate: Getting cold! Follow the Ear Trumpet until the Thermometer ticks fastest.";
+        return "1/3 Locate: Hold RMB (Thermometer + Ear) to find the ghost — calm ghosts avoid traps.";
     }
 
     public ulong ComputeDeterminismHash()
