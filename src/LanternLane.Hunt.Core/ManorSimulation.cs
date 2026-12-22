@@ -486,6 +486,7 @@ public sealed class ManorSimulation
         Player2Active = false;
         PartnerWaiting = false;
         SetPartnerSpeech("Ich folge dir wieder!", 2.5);
+        SetFeedback("Spieler 2 macht Pause. Eine Pfeiltaste holt Spieler 2 zurück.", 4.0);
     }
 
     private static void InitChild(ManorChildState c, int roomId, double x, int facing)
@@ -612,7 +613,11 @@ public sealed class ManorSimulation
             PartnerWaiting = false;
             PartnerGoingToLever = false;
             if (Time > 1.0) // not again when a signed-on player 2 enters the next night
+            {
                 SetFeedback("Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
+                // The first key only signs on. It must not send the second child up a staircase at once.
+                p2In = p2In with { JumpPressed = false, UsePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
+            }
         }
 
         if (p1In.PartnerTogglePressed && !Player2Active)
@@ -1110,7 +1115,7 @@ public sealed class ManorSimulation
         if (Math.Abs(c.X - r.StarX) <= 1.3 && Math.Abs((c.Y + 1.1) - r.StarY) <= 1.15)
         {
             CollectedStars[c.RoomId] = true;
-            EmitAudioEvent(VillaV2Simulation.EventLampLit, c.RoomId, r.StarX, r.StarY);
+            EmitAudioEvent(VillaSoundEngine.EventStar, c.RoomId, r.StarX, r.StarY);
             int total = CollectedStars.Count(x => x);
             if (total >= Rooms.Length)
             {
@@ -2123,8 +2128,12 @@ public sealed class ManorSimulation
             "rain" => 2,
             _ => 3
         };
-        // Encode carpet vs wood/stone surface via ListenerLayer/PartnerLayer? No — keep layer=0 for ambience,
-        // and VillaSoundEngine picks carpet vs wood cleanly from worldX (Galerie/Schlafzimmer carpet, rest wood/stone).
+        static VillaFloor FloorOf(ManorRoomDef r) => r.Key switch
+        {
+            "foyer" or "gallery" => VillaFloor.Carpet,
+            "kitchen" or "conservatory" => VillaFloor.Stone,
+            _ => VillaFloor.Wood
+        };
         double sx = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wx : 0;
         double sy = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wy : 0;
         int ghostRoomSnapshot = GhostRoomId;
@@ -2162,7 +2171,11 @@ public sealed class ManorSimulation
             GhostY: ggy,
             TugLungeDir: TugLungeDir,
             IsMuffledFn: (_, _, ly, _, sx2, sy2) => Math.Abs(sy2 - ly) > 3.5 || (Math.Abs(sx2 - ggx) < 1.5 && IsMuffledBetween(p1RoomSnapshot, ghostRoomSnapshot)),
-            TickEvents: TickAudioEvents);
+            TickEvents: TickAudioEvents,
+            AmbienceClip: VillaSoundEngine.AmbienceClipFor(r1.Ambience),
+            ListenerFloor: FloorOf(r1),
+            PartnerFloor: FloorOf(Rooms[Player2.RoomId]),
+            GhostVoicePitch: CurrentNight.VoicePitch);
     }
 
     public ManorSensorView GetSensorView()

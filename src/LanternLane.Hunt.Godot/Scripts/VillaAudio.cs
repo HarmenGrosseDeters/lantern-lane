@@ -17,7 +17,8 @@ public sealed partial class VillaAudio : Node
     public VillaSoundEngine Engine { get; } = new();
     public VillaSoundMixer Mixer { get; } = new();
 
-    public int LoadedClips => Mixer.LoadedClipCount;
+    public int LoadedClips { get; private set; }
+    public int LoadedManorClips { get; private set; }
 
     private AudioStreamPlayer? player;
     private AudioStreamGeneratorPlayback? playback;
@@ -45,18 +46,22 @@ public sealed partial class VillaAudio : Node
         string exeDir = System.IO.Path.GetDirectoryName(OS.GetExecutablePath()) ?? "";
         string exeSounds = System.IO.Path.Combine(exeDir, "Sounds");
 
-        foreach (string name in VillaSoundEngine.GetAllReferencedClipFiles())
+        LoadedClips = VillaSoundEngine.GetAllReferencedClipFiles().Count(LoadClip);
+        LoadedManorClips = VillaSoundEngine.ManorClipFiles.Count(LoadClip);
+
+        bool LoadClip(string name)
         {
             string diskPath = System.IO.Path.Combine(exeSounds, name);
             if (System.IO.File.Exists(diskPath) && Mixer.LoadWavBytes(name, System.IO.File.ReadAllBytes(diskPath)))
-                continue;
+                return true;
 
             string resPath = $"res://Sounds/{name}";
             if (global::Godot.FileAccess.FileExists(resPath))
             {
                 byte[] bytes = global::Godot.FileAccess.GetFileAsBytes(resPath);
-                if (bytes.Length > 44) Mixer.LoadWavBytes(name, bytes);
+                if (bytes.Length > 44) return Mixer.LoadWavBytes(name, bytes);
             }
+            return false;
         }
     }
 

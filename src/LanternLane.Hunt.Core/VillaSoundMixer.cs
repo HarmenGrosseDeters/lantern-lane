@@ -21,6 +21,12 @@ public sealed class VillaSoundMixer
     // Continuous ambience & Ear Trumpet breathing cursors
     private string currentAmbClip = "";
     private double ambPos;
+    private double ambFade;
+    private string fadingAmbClip = "";
+    private double fadingAmbPos, fadingAmbGain;
+    private const double AmbienceFadePerSample = 1.0 / (0.9 * SampleRate);
+    private const float MakeupGain = 1.78f; // +5 dB: the whole mix was too quiet for a television or laptop
+    private const float Knee = 0.72f;       // above this the limiter bends the wave softly
     private double breathPos;
     private double breathGainSmooth;
 
@@ -163,20 +169,37 @@ public sealed class VillaSoundMixer
         }
 
         // 2. Mix quiet per-room ambience loop (drops -6 dB when ghost audible, -12 dB when Ear Trumpet active!)
-        if (!string.IsNullOrEmpty(engine.ActiveRoomAmbienceClip) && clips.TryGetValue(engine.ActiveRoomAmbienceClip, out var ambBuf) && ambBuf.Length > 0)
+        //    Going into another room fades from one loop to the other.
+        string wantAmb = engine.ActiveRoomAmbienceClip ?? "";
+        if (wantAmb != currentAmbClip)
         {
-            if (currentAmbClip != engine.ActiveRoomAmbienceClip)
+            (fadingAmbClip, fadingAmbPos, fadingAmbGain) = (currentAmbClip, ambPos, ambFade);
+            currentAmbClip = wantAmb;
+            ambPos = 0;
+            ambFade = 0;
+        }
+        if (fadingAmbGain > 1e-4 && clips.TryGetValue(fadingAmbClip, out var oldBuf) && oldBuf.Length > 0)
+        {
+            double g = master * roomVol * roomDuckLin * otherDuckLin * VillaSoundEngine.DbToLinear(engine.RoomAmbienceBaseDb) * 0.7071;
+            for (int f = 0; f < frameCount && fadingAmbGain > 0; f++)
             {
-                currentAmbClip = engine.ActiveRoomAmbienceClip;
-                ambPos = 0;
+                float s = (float)(oldBuf[(int)fadingAmbPos % oldBuf.Length] * g * fadingAmbGain);
+                interleavedStereo[f * 2] += s;
+                interleavedStereo[f * 2 + 1] += s;
+                fadingAmbPos += 1.0;
+                fadingAmbGain -= AmbienceFadePerSample;
             }
+        }
+        if (clips.TryGetValue(currentAmbClip, out var ambBuf) && ambBuf.Length > 0)
+        {
             double ambGain = master * roomVol * roomDuckLin * otherDuckLin * VillaSoundEngine.DbToLinear(engine.RoomAmbienceBaseDb);
             if (ambGain > 1e-5)
             {
                 for (int f = 0; f < frameCount; f++)
                 {
                     int idx = (int)ambPos % ambBuf.Length;
-                    float s = (float)(ambBuf[idx] * ambGain * 0.7071);
+                    float s = (float)(ambBuf[idx] * ambGain * ambFade * 0.7071);
+                    ambFade = Math.Min(1.0, ambFade + AmbienceFadePerSample);
                     interleavedStereo[f * 2] += s;
                     interleavedStereo[f * 2 + 1] += s;
                     ambPos += 1.0;
@@ -189,7 +212,7 @@ public sealed class VillaSoundMixer
         double targetBreath = engine.EarTrumpetActive ? 1.0 : 0.0;
         if (clips.TryGetValue("ghost_breath.wav", out var bBuf) && bBuf.Length > 0)
         {
-            double baseB = master * ghostVol * VillaSoundEngine.DbToLinear(-2.5 + engine.EarBreathDistanceDb * 0.55);
+            double baseB = master * ghostVol * VillaSoundEngine.DbToLinear(-6.0 + engine.EarBreathDistanceDb * 0.55);
             double panAngle = (Math.Clamp(engine.EarBreathPan, -1.0, 1.0) + 1.0) * Math.PI * 0.25;
             double bL = baseB * Math.Cos(panAngle);
             double bR = baseB * Math.Sin(panAngle);
@@ -222,7 +245,7 @@ public sealed class VillaSoundMixer
         double targetMusic = (!string.IsNullOrEmpty(wantMusic) && musicVol > 1e-4) ? 1.0 : 0.0;
         if (!string.IsNullOrEmpty(currentMusicClip) && clips.TryGetValue(currentMusicClip, out var mBuf) && mBuf.Length > 0)
         {
-            double mBase = master * musicVol * VillaSoundEngine.DbToLinear(-14.0);
+            double mBase = master * musicVol * VillaSoundEngine.DbToLinear(-7.0);
             for (int f = 0; f < frameCount; f++)
             {
                 musicGainSmooth += (targetMusic - musicGainSmooth) * 0.0012;
@@ -241,9 +264,8 @@ public sealed class VillaSoundMixer
         // Soft limiter so overlapping loud events are never sudden or harshly clipped
         for (int i = 0; i < frameCount * 2; i++)
         {
-            float v = interleavedStereo[i];
-            if (v > 0.88f || v < -0.88f)
-                interleavedStereo[i] = MathF.Tanh(v);
+            float v = interleavedStereo[i] * MakeupGain, a = MathF.Abs(v);
+            interleavedStereo[i] = a <= Knee ? v : MathF.CopySign(Knee + (1f - Knee) * MathF.Tanh((a - Knee) / (1f - Knee)), v);
         }
     }
 

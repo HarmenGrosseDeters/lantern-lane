@@ -140,6 +140,7 @@ public sealed partial class ManorGameRoot : Node2D
             else if (arg.StartsWith("--night=", StringComparison.Ordinal) && int.TryParse(arg[8..], out int n)) currentNightNumber = Math.Clamp(n, 1, 5);
             else if (arg.StartsWith("--capture-manor=", StringComparison.Ordinal)) captureDir = arg[16..];
             else if (arg.StartsWith("--record-manor=", StringComparison.Ordinal)) recordDir = arg[15..];
+            else if (arg.StartsWith("--record-seconds=", StringComparison.Ordinal) && int.TryParse(arg[17..], out int rs)) recordSeconds = Math.Clamp(rs, 15, 600);
         }
     }
 
@@ -218,8 +219,12 @@ public sealed partial class ManorGameRoot : Node2D
     private void UpdateMusicTrack()
     {
         // Block E #23: Soft music ONLY in the menu/exterior, during Tug-of-War catch, and at the ending/album!
+        // The Christmas song belongs to the last night; it waits until the fanfare of the catch is over.
+        bool allCaught = sim.Outcome == VillaRoundOutcome.Won && currentNightNumber >= sim.Layout.Nights.Length;
         string track = (inExterior || paused) ? "music_menu.wav"
-            : (sim.Outcome == VillaRoundOutcome.Won || showAlbum) ? "music_ending.wav"
+            : allCaught ? (outcomeAge > 2.6 || victoryOverlayDismissed ? "music_ending.wav" : "")
+            : sim.Outcome == VillaRoundOutcome.Won ? (outcomeAge > 3.2 ? "music_menu.wav" : "")
+            : showAlbum ? "music_menu.wav"
             : (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar) ? "music_catch.wav"
             : "";
         audio.Engine.ActiveMusicClip = track;
@@ -465,6 +470,8 @@ public sealed partial class ManorGameRoot : Node2D
     private bool VictoryPageOpen => sim.Outcome == VillaRoundOutcome.Won && !victoryOverlayDismissed && outcomeAge > 2.8;
     private bool LossPageOpen => sim.Outcome == VillaRoundOutcome.Lost && outcomeAge > 1.2;
     private double outcomeAge;
+    private int lastPageNumber;
+    private int OpenPageNumber => showGreetingLetter ? 1 : showHelp ? 2 : showAlbum ? 3 : showMap ? 4 : inExterior ? 0 : sim.GiftLetterRequested ? 5 : VictoryPageOpen ? 6 : LossPageOpen ? 7 : 0;
 
     private void OpenAlbum() { showAlbum = true; showMap = showHelp = false; overlayAge = 0; UpdateMusicTrack(); }
     private void OpenHelp() { showHelp = true; showMap = showAlbum = false; overlayAge = 0; helpSeen = true; }
@@ -633,6 +640,11 @@ public sealed partial class ManorGameRoot : Node2D
             if (!PageOpen) nightCardAge += delta;
             if (sim.Outcome != VillaRoundOutcome.InProgress) outcomeAge += delta;
         }
+        UpdateMusicTrack();
+        if (halt) audio.Engine.Hold();
+        int page = OpenPageNumber;
+        if (page != lastPageNumber && !showTitle) audio.Engine.PlayPageTurn();
+        lastPageNumber = page;
 
         if (inputLayer.HasMouseMoved)
         {

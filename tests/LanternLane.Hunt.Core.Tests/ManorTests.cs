@@ -664,4 +664,22 @@ public sealed class ManorTests
         }
         return Directory.GetCurrentDirectory();
     }
+
+    [Fact]
+    public void Player2_FirstKeyOnlySignsOn_AndDoesNotLeaveTheRoom()
+    {
+        var sim = new ManorSimulation(seed: 7, nightNumber: 1);
+        var stairs = sim.Links.First(l => l.Kind == "Stairs" && l.ConnectsRoom(sim.Player2.RoomId) && sim.CurrentNight.OpenRoomIds.Contains(l.OtherRoom(sim.Player2.RoomId)));
+        int room = sim.Player2.RoomId;
+        for (int i = 0; i < 90; i++) sim.StepFixed(default);
+        sim.Player2.X = stairs.EndpointX(room);
+
+        sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(UpPressed: true)));
+        Assert.True(sim.Player2Active);
+        Assert.Equal(room, sim.Player2.RoomId);
+
+        sim.LeavePlayer2();
+        Assert.False(sim.Player2Active);
+        Assert.Contains("Pause", sim.LastFeedbackDe);
+    }
 }

@@ -55,7 +55,7 @@ public sealed partial class ManorGameRoot
 
         if (showDebug)
             ManorUi.Text(c, new Vector2(18f, BaseH - 14f),
-                $"Nacht {sim.CurrentNight.NightNumber} | {fpsDisplay:F0} fps, schlechtestes Bild {frameMsWorst:F0} ms | Spiellogik {sim.LastStepMs:F2} ms | Bilder {art.LoadedCount}+{art.ExtraCount} | Klänge {audio.LoadedClips}",
+                $"Nacht {sim.CurrentNight.NightNumber} | {fpsDisplay:F0} fps, schlechtestes Bild {frameMsWorst:F0} ms | Spiellogik {sim.LastStepMs:F2} ms | Bilder {art.LoadedCount}+{art.ExtraCount} | Klänge {audio.LoadedClips}+{audio.LoadedManorClips}",
                 18, new Color(0.7f, 1f, 0.8f), outline: true);
     }
 

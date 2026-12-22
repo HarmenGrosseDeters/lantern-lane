@@ -150,6 +150,8 @@ public sealed class ManorNightDef
     public double SoundLoudnessMult { get; set; } = 1.0;
     /// <summary>How often this ghost has to be held before it gives up (later ghosts wriggle free first).</summary>
     public int HoldsNeeded { get; set; } = 1;
+    /// <summary>Every ghost has its own voice: above 1 is small and bright, below 1 is big and deep.</summary>
+    public double VoicePitch { get; set; } = 1.0;
 }
 
 public sealed class ManorLayoutData

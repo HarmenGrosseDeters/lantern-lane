@@ -62,7 +62,7 @@ public sealed partial class ManorGameRoot
             stepSum += sim.LastStepMs;
         }
 
-        string msg = $"SMOKE_OK manor rooms={sim.Rooms.Length} spots={sim.Spots.Length} links={sim.Links.Length} nights={sim.Layout.Nights.Length} nightsOk={(nightsOk ? 1 : 0)} loadedClips={audio.LoadedClips} maxVoices={VillaSoundEngine.MaxVoices} loadedArt={art.LoadedCount} exteriorArtLoaded={(exteriorRenderer.BackdropLoaded ? 1 : 0)} exteriorEntered={(exterior.EnteredVilla ? 1 : 0)} splitScreen={(splitOk ? 1 : 0)} saveOk={(saveOk ? 1 : 0)} avgStepMs={stepSum / 30.0:F3}";
+        string msg = $"SMOKE_OK manor rooms={sim.Rooms.Length} spots={sim.Spots.Length} links={sim.Links.Length} nights={sim.Layout.Nights.Length} nightsOk={(nightsOk ? 1 : 0)} loadedClips={audio.LoadedClips} manorClips={audio.LoadedManorClips} maxVoices={VillaSoundEngine.MaxVoices} loadedArt={art.LoadedCount} exteriorArtLoaded={(exteriorRenderer.BackdropLoaded ? 1 : 0)} exteriorEntered={(exterior.EnteredVilla ? 1 : 0)} splitScreen={(splitOk ? 1 : 0)} saveOk={(saveOk ? 1 : 0)} avgStepMs={stepSum / 30.0:F3}";
         Console.WriteLine(msg);
         if (!string.IsNullOrEmpty(smokeOutputPath))
             File.WriteAllText(smokeOutputPath, msg + System.Environment.NewLine);
@@ -200,9 +200,12 @@ public sealed partial class ManorGameRoot
     }
 
     // -------------------------------------------------------------------------
-    // Offline 2-Minute With-Sound Recording (--record-manor=<dir>)
-    // 120 seconds @ 20 fps (3 sim ticks per video frame) + exact 44100 Hz stereo WAV!
+    // Offline recording with sound (--record-manor=<dir> [--record-seconds=120])
+    // Pictures @ 20 fps (3 sim ticks per video frame) + exact 44100 Hz stereo WAV!
     // -------------------------------------------------------------------------
+
+    private int recordSeconds = 120;
+    private bool recordFinale;
 
     private void StepRecordMode()
     {
@@ -214,7 +217,7 @@ public sealed partial class ManorGameRoot
         {
             Directory.CreateDirectory(recordDir!);
             Directory.CreateDirectory(Path.Combine(recordDir!, "frames"));
-            recordTotalFrames = 120 * videoFps; // 2400 frames = exact 2:00!
+            recordTotalFrames = recordSeconds * videoFps;
 
             string wavPath = Path.Combine(recordDir!, "audio.wav");
             recordWavStream = new FileStream(wavPath, FileMode.Create, System.IO.FileAccess.Write);
@@ -226,7 +229,7 @@ public sealed partial class ManorGameRoot
             showMap = false;
             showAlbum = false;
             exterior.Reset(4012);
-            sim.Reset(4012, nightNumber: 1);
+            sim.Reset(4012, nightNumber: currentNightNumber);
             audio.ResetAudio(4012);
             audio.Engine.MasterVolume = 0.95;
             audio.Engine.GhostVolume = 1.0;
@@ -242,7 +245,8 @@ public sealed partial class ManorGameRoot
         int saveIdx = recordFrame - 1;
         if (saveIdx >= 1 && saveIdx <= recordTotalFrames)
         {
-            var img = GetViewport().GetTexture().GetImage();
+            using var tex = GetViewport().GetTexture();
+            using var img = tex.GetImage();
             img.Resize(1280, 720, Image.Interpolation.Bilinear);
             img.SaveJpg(Path.Combine(recordDir!, "frames", $"f_{saveIdx:D5}.jpg"), 0.86f);
         }
@@ -297,14 +301,22 @@ public sealed partial class ManorGameRoot
             return;
         }
 
-        // Act 5 (104..120 s): Geister-Album & Christmas Celebration finale!
         if (sim.Outcome == VillaRoundOutcome.Won)
         {
-            if (tSec >= 111.0 && !showAlbum)
+            // The end page stays a few seconds, then the next night begins; the last fifteen seconds show the party.
+            outcomeAge += 1.0 / 60.0;
+            if (outcomeAge > 7.5 && !recordFinale)
             {
-                for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 5);
-                sim.ApplySaveData(saveData);
-                showAlbum = true;
+                if (currentNightNumber < sim.Layout.Nights.Length && tSec < recordSeconds - 15.0) StartNight(currentNightNumber + 1, keepHints: false, goToExterior: false);
+                else
+                {
+                    recordFinale = true;
+                    for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 5);
+                    sim.ApplySaveData(saveData);
+                    currentNightNumber = sim.Layout.Nights.Length;
+                    victoryOverlayDismissed = true;
+                    sim.BeginCelebration();
+                }
             }
             sim.StepFixed(default, computeRenderVisibility: false);
             UpdateMusicTrack();
@@ -313,6 +325,7 @@ public sealed partial class ManorGameRoot
         }
 
         // Act 2 (12..34 s): Explore rooms, listen with Thermometer & Ear Trumpet, glance at Tab map (24..28 s)
+        nightCardAge += 1.0 / 60.0;
         showMap = tSec >= 24.0 && tSec < 28.0;
 
         VillaV2FrameInput input = default;
