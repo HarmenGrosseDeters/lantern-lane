@@ -12,9 +12,9 @@ public static class DuelBots
 
     public sealed record Result(bool Won, bool Lost, double Time, double Hp, int Hits, int Attacks, DuelSimulation Sim);
 
-    public static Result Play(Bot bot, uint seed, double limit = 120, Action<DuelSimulation, DuelInput>? watch = null)
+    public static Result Play(Bot bot, uint seed, double limit = 120, Action<DuelSimulation, DuelInput>? watch = null, Func<uint, DuelSimulation>? fight = null)
     {
-        var s = new DuelSimulation(null, seed);
+        var s = fight?.Invoke(seed) ?? new DuelSimulation(null, seed);
         var r = new Random((int)seed * 77 + 5);
         var m = new Dictionary<string, double>();
         while (!s.Won && !s.Lost && s.Time < limit)
@@ -69,6 +69,27 @@ public static class DuelBots
         bool held = d.Length < 2.4 && s.State != HunterState.DrawCut;
         return new(d.Length > 1.7 ? d.Normalized : Vector2d.Zero, g.Position, CutHeld: held);
     }
+
+    /// <summary>
+    /// Clings to the ghost and cuts through it. With <paramref name="walk"/> it steps aside from blows it has seen for 0.2 s, but never
+    /// dodges or parries.
+    /// </summary>
+    public static Bot Cling(bool walk) => (s, r, m) =>
+    {
+        var g = s.Ghosts.FirstOrDefault(o => o.Alive && o.Kind == GhostKind.Warden) ?? Target(s);
+        if (g == null) return Idle(s, r, m);
+        var threat = s.Ghosts.FirstOrDefault(o => o.Alive && o.Mood == GhostMood.Windup && o.Timer > 0.2);
+        if (walk && threat != null && (threat.Kind == GhostKind.Lurker || threat.Attack!.Shape is AttackShape.Slam or AttackShape.HookLeft or AttackShape.HookRight))
+        {
+            var side = Left(threat.AttackDir) * (threat.Attack!.Shape == AttackShape.HookLeft ? -1 : 1);
+            return new((side - threat.AttackDir * (threat.Kind == GhostKind.Lurker ? 0 : 1)).Normalized, g.Position);
+        }
+        var d = g.Position - s.Hunter;
+        var to = d * 8;
+        bool drawing = s.State == HunterState.DrawCut;
+        var across = d.Length > 0.3 ? d + Left(d.Normalized) * (drawing ? 0.9 : -0.9) : g.Facing.Perp * (drawing ? 1 : -1);
+        return new(to.Length > 1 ? to.Normalized : to, s.Hunter + across, CutHeld: d.Length < 1.4 && !(drawing && s.StateTime > 0.05));
+    };
 
     /// <summary>One answer to everything, and strikes and chops in between.</summary>
     public static Bot Always(Habit answer, bool chop = true) => (s, r, m) =>

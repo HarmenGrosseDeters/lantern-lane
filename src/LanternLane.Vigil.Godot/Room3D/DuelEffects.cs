@@ -77,9 +77,9 @@ public sealed partial class DuelEffects : Node3D
             // each step adds what the blade has swept so far; together they fade like one stroke
             if (s.Swept is { } swept && Triangulate(new GeneralPolygon2d(new Polygon2d(swept.Polygon))) is { } m) trails.Add((m, 0, 0.16, Steel, 0.80));
             foreach (var g in s.Ghosts)
-                if (g.Mood == GhostMood.Attack && g.Attack!.Shape != AttackShape.Leap &&
-                    Triangulate(new GeneralPolygon2d(new Polygon2d(DuelSimulation.Swing(g, g.Attack, g.Timer / g.Attack.Active).Polygon))) is { } gm)
-                    trails.Add((gm, 0, 0.20, Cold, 0.55));
+                if (g.Mood == GhostMood.Attack && g.Attack!.Shape != AttackShape.Leap)
+                    foreach (var part in s.Swing(g, g.Attack, g.Timer / g.Attack.Active))
+                        if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, Cold, 0.55));
             for (int i = 0; i < trails.Count; i++) trails[i] = trails[i] with { Age = trails[i].Age + dt };
             for (int i = 0; i < strokes.Count; i++) strokes[i] = strokes[i] with { Age = strokes[i].Age + dt };
         }
@@ -157,18 +157,20 @@ public sealed partial class DuelEffects : Node3D
             if (g.Mood != GhostMood.Windup || g.Attack == null) continue;
             double u = g.Timer / g.Attack.Windup;
             if (u < 0.35) continue;
-            double a = (u - 0.35) / 0.65 * 0.20;
+            double a = (u - 0.35) / 0.65 * 0.32;
             bool locked = g.Timer > g.Attack.Windup - GhostAttack.Lock;
-            var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : Cold, locked ? 0.26 : a);
+            var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : Cold, locked ? 0.45 : a);
             if (g.Attack.Shape == AttackShape.Leap)
             {
                 var side = g.AttackDir.Perp * 0.10;
                 Quad(light, g.Position + g.AttackDir * 0.6, g.Position + g.AttackDir * 4.6, side, 0.11, c);
                 continue;
             }
-            var area = new GeneralPolygon2d(new Polygon2d(DuelSimulation.Swing(g, g.Attack, 1).Polygon));
-            if (Triangulate(area) is { } m) Fill(light, m, 0.10, Fade(c, c.A * 0.45));
-            Band(area.Outer.Vertices.ToList(), 0.11, 0.02, c);
+            foreach (var area in s.Swing(g, g.Attack, 1))
+            {
+                if (Triangulate(area) is { } m) Fill(light, m, 0.10, Fade(c, c.A * 0.45));
+                Band(area.Outer.Vertices.ToList(), 0.11, 0.02, c);
+            }
         }
     }
 

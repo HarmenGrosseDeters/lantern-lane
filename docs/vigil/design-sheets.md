@@ -11,7 +11,7 @@ east, y to the north. Angles are counted from where the ghost looks, positive to
 
 | Tool of the hunter | Numbers | What it does |
 |---|---|---|
-| Strike | reach 1.80, arc 120°, wind-up 0.10, active 0.10, recovery 0.17, 7 damage | bounces off plate and stone |
+| Strike | reach 1.80, arc 120°, wind-up 0.10, active 0.10, recovery 0.17, 7 damage | bounces off plate |
 | Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force |
 | Dodge | 0.24, safe for the first 0.20, rest 0.30 | |
 | Parry | catches for 0.18 of 0.46 | |
@@ -26,16 +26,31 @@ A ghost that is held or stunned takes double damage. The hunter has 100 health, 
 2. **The outline tells the attack** before any mark on the floor does. Two attacks never start from the same pose.
 3. **Every attack has two answers**, and one of them is not the dodge.
 4. The direction is fixed 0.18 before the blow. Only one ghost attacks at a time, and 0.42 pass between two attacks.
-5. It learns: two equal answers out of the last three, and it uses the attack named under "against" and shows it with amber eyes.
-6. The player always gets a sign of what it can do *before* it does it for the first time.
+5. It learns: two equal answers (walking out of the way counts as dodging to that side) out of the last three, and it uses the attack named under "against" and shows it with amber eyes.
+6. **What is marked is what is hit**: the blow covers the marked ground, seen from where the ghost stands, and does not reach through stone
+   (`DuelSimulation.Swing`). Only the blow down does, because it breaks the stone.
+7. Nobody stands inside a ghost: closer than 0.34 plus 0.7 of its radius the hunter is pushed out. Only a dodge goes through.
+8. The player always gets a sign of what it can do *before* it does it for the first time.
 
 ### When is it done?
 
-Run with `DuelBots`, 60 fights each. The new ghost fights alone in its own room.
+Run with `DuelBots`, 60 fights each. The new ghost fights alone in its own room:
+
+```csharp
+var room = DuelRoom.FromJson(File.ReadAllText("docs/vigil/rooms.json"), "crypt");
+DuelBots.Play(bot, seed, fight: s => new DuelSimulation(room, s, new[] { DuelGhost.Warden(room.Warden, room.Hunter) })); // your ghost here
+```
+
+First steps for a new ghost: a value in `GhostKind`, a `Step...` method beside `StepWarden`, and, where the table under "against" names something
+that is not a dodge or a parry (keeping your distance, standing behind a pillar), a new value in `Habit` that is noted in `NoteAnswer` or
+`EndAttack`.
+
 
 | Player | May win |
 |---|---|
 | standing still, only striking, only chopping | 0 of 60 |
+| clinging to the ghost and cutting (`Cling(false)`) | at most 10 % |
+| clinging and walking aside, no dodge, no parry (`Cling(true)`) | at most 50 % |
 | the same answer every time | at most 40 % |
 | adapting | 65 to 90 % |
 | the one tactic the sheet names as the answer | at least 70 % |
@@ -56,16 +71,17 @@ He puts out the lights. A sheet, a bell-shaped iron plate, and a long pole with 
   turns whole plate towards you (2.3 rad per second), so walking round him alone is slow.
 - **Light:** he cannot cross the edge of a shadow. A slow edge pushes him (up to 6.5 per second), a fast one swallows him. Between an edge
   and a wall he is crushed: 10 damage and 1.9 stunned, at most every 6.
-- **Way out:** shut in for 1.6, he breaks the pillar that throws the shadow (wind-up 1.15). A salt line that closes to less than 135°
+- **Way out:** shut in for 1.6, he breaks the pillar that throws the shadow (wind-up 1.15). If he cannot reach it, he
+  forces his way through the edge after 6. A salt line that closes to less than 135°
   of open side for longer than 0.35 makes him run for the gap.
 
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
-| Sweep | pole back, level | 0.62 / 0.14 / 0.60 | 140°, reach 2.15 | 22 | |
-| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.15 | 22 | parry |
-| Hook left | leans left, pole across the front | 0.66 / 0.14 / 0.60 | 120° around +62°, reach 2.5 | 22 | dodging to his left |
-| Hook right | leans right, pole trails behind | 0.66 / 0.14 / 0.60 | 120° around -62°, reach 2.5 | 22 | dodging to his right |
-| Blow down | stretches up, pole behind the head | 0.78 / 0.12 / 0.85 | 0.9 wide, 3.2 long, breaks pillars | 30 | stepping back |
+| Sweep | pole back, level | 0.62 / 0.14 / 0.60 | 140°, reach 2.35 | 22 | |
+| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.35 | 28 | parry |
+| Hook left | leans left, pole across the front | 0.66 / 0.14 / 0.60 | 120° around +62°, reach 2.65 | 22 | dodging to his left |
+| Hook right | leans right, pole trails behind | 0.66 / 0.14 / 0.60 | 120° around -62°, reach 2.65 | 22 | dodging to his right |
+| Blow down | stretches up, pole behind the head | 0.78 / 0.12 / 0.85 | 0.9 wide, 3.4 long, breaks pillars | 30 | stepping back |
 
 ## 2 The lurker (built)
 

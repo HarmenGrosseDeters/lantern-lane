@@ -25,11 +25,11 @@ public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap }
 /// </summary>
 public sealed record GhostAttack(AttackShape Shape, double Windup, double Active, double Recovery, double Reach, double Arc, double Offset, double Damage)
 {
-    public static readonly GhostAttack Sweep = new(AttackShape.Sweep, 0.62, 0.14, 0.60, 2.15, 140, 0, 22);
-    public static readonly GhostAttack Slam = new(AttackShape.Slam, 0.78, 0.12, 0.85, 3.2, 0, 0, 30);
-    public static readonly GhostAttack HookLeft = new(AttackShape.HookLeft, 0.66, 0.14, 0.60, 2.5, 120, 62, 22);
-    public static readonly GhostAttack HookRight = new(AttackShape.HookRight, 0.66, 0.14, 0.60, 2.5, 120, -62, 22);
-    public static readonly GhostAttack LateSweep = new(AttackShape.LateSweep, 1.02, 0.14, 0.60, 2.15, 140, 0, 22);
+    public static readonly GhostAttack Sweep = new(AttackShape.Sweep, 0.62, 0.14, 0.60, 2.35, 140, 0, 22);
+    public static readonly GhostAttack Slam = new(AttackShape.Slam, 0.78, 0.12, 0.85, 3.4, 0, 0, 30);
+    public static readonly GhostAttack HookLeft = new(AttackShape.HookLeft, 0.66, 0.14, 0.60, 2.65, 120, 62, 22);
+    public static readonly GhostAttack HookRight = new(AttackShape.HookRight, 0.66, 0.14, 0.60, 2.65, 120, -62, 22);
+    public static readonly GhostAttack LateSweep = new(AttackShape.LateSweep, 1.02, 0.14, 0.60, 2.35, 140, 0, 28);
     public static readonly GhostAttack Leap = new(AttackShape.Leap, 0.72, 0.42, 0.10, 0.80, 0, 0, 20);
 
     /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
@@ -51,6 +51,8 @@ public sealed class DuelGhost
     public double Timer { get; set; }
     public GhostAttack? Attack { get; set; }
     public Vector2d AttackDir { get; set; }
+    /// <summary>Where it stood when the blow began. The blow covers the marked ground and does not travel with the body.</summary>
+    public Vector2d BlowFrom { get; set; }
     public bool HasHit { get; set; }
     public double Cooldown { get; set; }
 
@@ -63,6 +65,8 @@ public sealed class DuelGhost
 
     public bool InDark { get; set; }
     public double DarkTime { get; set; }
+    /// <summary>While above zero it forces its way through borders.</summary>
+    public double Forces { get; set; }
     public double PinTime { get; set; }
     public double PinRest { get; set; }
     public SaltSeal? Seal { get; set; }
@@ -78,6 +82,17 @@ public sealed class DuelGhost
     public bool RunsForGap { get; set; }
     public double GapTime { get; set; }
     public bool Smashing { get; set; }
+
+    public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1) => new()
+    {
+        Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = at, Heading = -Math.PI / 2,
+        Armour = WardenPlate(), Cooldown = 1.4, Knows = knows
+    };
+
+    public static DuelGhost Lurker(Vector2d at, Vector2d knows, int id = 2) => new()
+    {
+        Id = id, Kind = GhostKind.Lurker, Radius = 0.42, MaxHp = 46, Hp = 46, Position = at, Heading = 0, Cooldown = 2.0, Knows = knows, InDark = true
+    };
 
     public bool Alive => Mood != GhostMood.Gone;
     public bool Busy => Mood is GhostMood.Windup or GhostMood.Attack;

@@ -1,0 +1,38 @@
+Lantern Lane: Vigil, der Kampf im Chor
+======================================
+
+Starten
+  1. Den ganzen Ordner entpacken. Der Ordner "data_..." muss neben LanternLaneVigil.exe bleiben.
+  2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
+
+Windows warnt vor einem unbekannten Programm?
+  Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
+  Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
+
+Tasten
+  WASD oder Pfeile                    gehen
+  Maus                                zielen, die Laterne zeigt dorthin
+  Linke Maustaste                     Hieb
+  Rechte Maustaste halten und ziehen  Schnitt durch Eisen und Stein, genau entlang der Linie
+  Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
+  E                                   parieren
+  Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest
+  Q halten                            Laterne schließen
+  Esc                                 Pause (darin: R neu beginnen, Entf beenden)
+  F11                                 Vollbild
+
+Tipps
+  Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
+  Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
+  Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
+
+Es startet nicht, oder das Bild bleibt schwarz?
+  Das Protokoll liegt hier (in die Adresszeile des Explorers kopieren):
+    %APPDATA%\Godot\app_userdata
+  Darin im Ordner "Lantern Lane ... Vigil" unter "logs" die Datei godot.log.
+  Fehlt die Datei, dann in diesem Ordner eine Eingabeaufforderung öffnen und starten mit:
+    LanternLaneVigil.exe --verbose --log-file protokoll.txt
+  Bei Problemen mit der Grafik hilft vielleicht:
+    LanternLaneVigil.exe --rendering-driver opengl3_angle
+
+Stand: Dieses Paket wurde noch nicht auf einem Windows-Rechner gestartet.

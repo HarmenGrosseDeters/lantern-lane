@@ -62,7 +62,7 @@ def rooms():
 def arc(a,mid,deg,r,c,al=.35,r0=.3): a.add_patch(Wedge((0,0),r,mid-deg/2,mid+deg/2,width=r-r0,fc=c,ec=c,alpha=al))
 def body(a,r,c,n): a.add_patch(Circle((0,0),r,fc=c,ec=TXT,alpha=.9)); a.annotate("",(0,r+.35),(0,0),arrowprops=dict(arrowstyle="->",color=TXT)); T(a,0,-r-.3,n)
 def built():
-    A=[("Sweep\n0.62 s",90,140,2.15),("Late sweep\n1.02 s",90,140,2.15),("Hook left\n0.66 s",152,120,2.5),("Hook right\n0.66 s",28,120,2.5),("Blow down\n0.78 s",None,0,3.2)]
+    A=[("Sweep\n0.62 s",90,140,2.35),("Late sweep\n1.02 s",90,140,2.35),("Hook left\n0.66 s",152,120,2.65),("Hook right\n0.66 s",28,120,2.65),("Blow down\n0.78 s",None,0,3.4)]
     f,ax=plt.subplots(1,6,figsize=(15,3.4),dpi=110);f.patch.set_facecolor(BG)
     for a,(n,m,d,r) in zip(ax,A):
         a.set_xlim(-2.9,2.9);a.set_ylim(-1.5,4.4);a.set_aspect("equal");a.axis("off")

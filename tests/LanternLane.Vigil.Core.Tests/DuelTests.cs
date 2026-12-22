@@ -382,15 +382,17 @@ public class DuelTests
     }
 
     [Fact]
-    public void SameInput_SameFight()
+    public void SameInput_SameFight_AlsoSideBySide()
     {
-        string Log()
+        static string Log(uint seed)
         {
             var sb = new System.Text.StringBuilder();
-            DuelBots.Play(DuelBots.Adapting, 5, 40, (s, _) => { sb.Append(s.Hunter.x.ToString("R")).Append(s.Ghosts.Sum(g => g.Position.y + g.Hp).ToString("R")); });
+            DuelBots.Play(seed % 2 == 0 ? DuelBots.Salter : DuelBots.Adapting, seed, 40, (s, _) => { sb.Append(s.Hunter.x.ToString("R")).Append(s.Ghosts.Sum(g => g.Position.y + g.Hp).ToString("R")); });
             return sb.ToString();
         }
-        Assert.Equal(Log(), Log());
+        var seeds = Enumerable.Range(1, 6).Select(i => (uint)i).ToArray();
+        var alone = seeds.Select(Log).ToArray();
+        Assert.Equal(alone, seeds.AsParallel().AsOrdered().Select(Log).ToArray());
     }
 
     [Fact]
@@ -401,8 +403,11 @@ public class DuelTests
         Assert.Equal(0, Wins(DuelBots.Idle));
         Assert.Equal(0, Wins(DuelBots.Mash));
         Assert.Equal(0, Wins(DuelBots.Chop));
+        Assert.True(Wins(DuelBots.Cling(false)) <= n / 6);
         int adapting = Wins(DuelBots.Adapting);
         Assert.True(adapting >= n * 0.65, $"adapting wins {adapting} of {n}");
+        int cling = Wins(DuelBots.Cling(true));
+        Assert.True(cling <= adapting * 0.75, $"clinging and walking aside wins {cling}, adapting {adapting}");
         foreach (var h in new[] { Habit.DodgeLeft, Habit.DodgeRight, Habit.DodgeBack, Habit.Parry })
         {
             int w = Wins(DuelBots.Always(h));
@@ -468,5 +473,246 @@ public class DuelTests
         }
         Assert.Equal((GhostMood.Exposed, true), After(true));
         Assert.Equal((GhostMood.Hunt, false), After(false));
+    }
+
+    // ---------------------------------------------------------------- what the review of the first room found
+
+    [Fact]
+    public void NobodyStandsInsideAGhost_ButADodgeGoesThrough()
+    {
+        var (s, g) = Fight(new(9, 5), new(9, 6.5));
+        double nearest = 9;
+        Run(s, 2, () => new DuelInput((g.Position - s.Hunter).Normalized, g.Position), () => nearest = Math.Min(nearest, (s.Hunter - g.Position).Length));
+        Assert.InRange(nearest, DuelSimulation.HunterRadius + 0.7 * g.Radius - 0.08, 1.3);
+
+        var (t, h) = Fight(new(9, 5.4), new(9, 6.5));
+        h.Mood = GhostMood.Stunned;
+        h.Timer = -9;
+        for (int i = 0; i < 40; i++) t.Step(new DuelInput(new(0, 1), h.Position, Dodge: i == 0));
+        Assert.True(t.Hunter.y > h.Position.y);
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(0, 1)]
+    [InlineData(0, -1)]
+    public void DodgeOutOfAStrike_GoesWhereTheKeyPoints(double x, double y)
+    {
+        var (s, _) = Fight(new(9, 6.5), new(16, 11));
+        var held = new Vector2d(x, y);
+        for (int i = 0; i < 40; i++)
+        {
+            // first walking the other way, then the key changes together with the dodge
+            s.Step(new DuelInput(i < 13 ? -1 * held : held, new(9, 9), Strike: i == 0, Dodge: i == 13));
+            if (s.State != HunterState.Dodge) continue;
+            s.Step(new DuelInput(held, new(9, 9)));
+            Assert.True(s.HunterVelocity.Normalized.Dot(held) > 0.99, $"went {s.HunterVelocity}");
+            return;
+        }
+        Assert.Fail("no dodge");
+    }
+
+    [Fact]
+    public void Warden_AlwaysComesOutOfADeadCorner()
+    {
+        // the shadow ends between it and the stone, so it cannot come near enough to break the pillar
+        var (s, g) = Fight(new(1.5, 1.5), new(8.5, 7.0));
+        g.InDark = true;
+        g.Cooldown = 0;
+        double when = 0;
+        Run(s, 12, () => new DuelInput(Vector2d.Zero, new(9, 6.5)), () => { if (when == 0 && (s.Light.IsLit(g.Position) || s.Level.Obstacles.Any(o => !o.Active))) when = s.Time; });
+        Assert.InRange(when, 1.5, 9);
+    }
+
+    [Theory]
+    [InlineData(AttackShape.Sweep)]
+    [InlineData(AttackShape.Slam)]
+    [InlineData(AttackShape.HookLeft)]
+    public void TheMarkedGroundIsExactlyWhereTheBlowHits(AttackShape shape)
+    {
+        var a = new[] { GhostAttack.Sweep, GhostAttack.Slam, GhostAttack.HookLeft }.Single(q => q.Shape == shape);
+        int hits = 0, misses = 0;
+        for (double turn = 0; turn < 1.6; turn += 0.2)
+            for (double d = 1.2; d < 4.2; d += 0.1)
+            {
+                // the ghost aims straight ahead; for the last moment the hunter stands somewhere else
+                var (s, g) = Fight(new(9, 4.6), new(9, 3.2));
+                s.StartAttack(g, a);
+                while (g.Timer < a.Windup - GhostAttack.Lock + 0.03) s.Step(new DuelInput(Vector2d.Zero, g.Position));
+                s.Hunter = s.Level.ResolveCircleCollision(g.Position + new Vector2d(-Math.Sin(turn), Math.Cos(turn)) * d, DuelSimulation.HunterRadius);
+                bool marked = s.Swing(g, a, 1).Any(p => HitboxGeometry.CircleIntersectsPolygon(s.Hunter, DuelSimulation.HunterRadius * 0.85, p.Outer));
+                for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, g.Position));
+                Assert.True(marked == s.HitsTaken > 0, $"{shape} at {d:0.0} m, {turn:0.0} rad: marked {marked}, hit {s.HitsTaken}");
+                if (marked) hits++; else misses++;
+            }
+        Assert.True(hits > 10 && misses > 10);
+    }
+
+    [Theory]
+    [InlineData(AttackShape.Sweep, true)]
+    [InlineData(AttackShape.HookLeft, true)]
+    [InlineData(AttackShape.HookRight, true)]
+    [InlineData(AttackShape.HookLeft, false)]
+    public void ThePoleDoesNotReachThroughStone(AttackShape shape, bool pillarStands)
+    {
+        var a = new[] { GhostAttack.Sweep, GhostAttack.HookLeft, GhostAttack.HookRight }.Single(q => q.Shape == shape);
+        var (s, g) = Fight(PillarSW + new Vector2d(0, -1.2), PillarSW + new Vector2d(0, 1.36));
+        if (!pillarStands) { s.Level.Obstacles[0].Active = false; s.Level.RebuildAll(); }
+        s.StartAttack(g, a);
+        if (shape == AttackShape.HookLeft && !pillarStands) s.Hunter = PillarSW + new Vector2d(0.6, -0.6);
+        Run(s, 1.2, () => new DuelInput(Vector2d.Zero, PillarSW));
+        Assert.Equal(pillarStands ? 0 : 1, s.HitsTaken);
+    }
+
+    [Theory]
+    [InlineData(ObstacleKind.BrittlePillar, false)]
+    [InlineData(ObstacleKind.SolidWall, true)]
+    public void TheBlowDownBreaksPillars_ButNoWalls(ObstacleKind kind, bool stands)
+    {
+        var choir = DuelRoom.Choir();
+        var room = choir with { Pillars = choir.Pillars.Select(o => VigilLevelGeometry.CreateObstacle(o.Id, o.Name, kind, o.Polygon.Outer.Vertices.ToArray(), o.ExtrudeHeight)).ToList() };
+        var s = new DuelSimulation(room) { Hunter = PillarSW + new Vector2d(0, -1.4) };
+        s.Ghosts[0].Position = PillarSW + new Vector2d(0, 1.6);
+        s.StartAttack(s.Ghosts[0], GhostAttack.Slam);
+        Run(s, 1.2, () => new DuelInput(Vector2d.Zero, PillarSW));
+        Assert.Equal(stands, s.Level.Obstacles[0].Active);
+    }
+
+    [Fact]
+    public void Warden_ForcesItsWayOutOfTheShadowOfAWall()
+    {
+        var choir = DuelRoom.Choir();
+        var room = choir with { Pillars = choir.Pillars.Select(o => VigilLevelGeometry.CreateObstacle(o.Id, o.Name, ObstacleKind.SolidWall, o.Polygon.Outer.Vertices.ToArray(), o.ExtrudeHeight)).ToList() };
+        var s = new DuelSimulation(room, 1, new[] { DuelGhost.Warden(PillarSW + new Vector2d(0, 2.6), PillarSW) }) { Hunter = PillarSW + new Vector2d(0, -2) };
+        s.Ghosts[0].InDark = true;
+        double when = 0;
+        Run(s, 12, () => new DuelInput(Vector2d.Zero, PillarSW), () => { if (when == 0 && s.Light.IsLit(s.Ghosts[0].Position)) when = s.Time; });
+        Assert.InRange(when, 5, 9); // no pillar to break: held for a while, but not for ever
+    }
+
+    [Fact]
+    public void WhoeverHasFallen_DoesNotWinAfterwards()
+    {
+        var s = new DuelSimulation(null, 1, new[] { DuelGhost.Warden(new(9, 7.4), new(9, 6)) });
+        var g = s.Ghosts[0];
+        for (int i = 0; i < 60 * 60 && !s.Lost; i++) s.Step(DuelBots.Idle(s, new Random(1), new()));
+        Assert.True(s.Lost);
+        g.Mood = GhostMood.Gone;
+        Run(s, 1, () => new DuelInput(Vector2d.Zero, g.Position));
+        Assert.False(s.Won);
+        // alone in the room it is the only one to beat
+        var t = new DuelSimulation(null, 1, new[] { DuelGhost.Warden(new(9, 7.4), new(9, 6)) });
+        t.Ghosts[0].Mood = GhostMood.Gone;
+        t.Step(new DuelInput(Vector2d.Zero, new(9, 9)));
+        Assert.True(t.Won);
+    }
+
+    [Theory]
+    [InlineData("dodge")]
+    [InlineData("parry")]
+    [InlineData("strike")]
+    [InlineData("cut")]
+    public void PressesDuringTheShortStop_AreKept(string what)
+    {
+        var (s, g) = Fight(new(9, 6.5), new(9, 7.9));
+        s.StartAttack(g, GhostAttack.Sweep);
+        for (bool pressed = false; s.Pause <= 0;)
+        {
+            bool now = !pressed && g.Timer > 0.56;
+            s.Step(new DuelInput(Vector2d.Zero, g.Position, Parry: now));
+            pressed |= now;
+        }
+        Assert.Equal(0, s.HitsTaken);
+        // pressed and let go again before the fight goes on
+        s.Step(new DuelInput(Vector2d.Zero, g.Position, Dodge: what == "dodge", Parry: what == "parry", Strike: what == "strike", CutHeld: what == "cut"));
+        Assert.True(s.Pause > 0);
+        var seen = new HashSet<HunterState>();
+        Run(s, 0.4, () => new DuelInput(Vector2d.Zero, g.Position), () => seen.Add(s.State));
+        Assert.Contains(what switch { "dodge" => HunterState.Dodge, "parry" => HunterState.Parry, "strike" => HunterState.Strike, _ => HunterState.Cut }, seen);
+    }
+
+    [Fact]
+    public void TwoDodges_NeedARestBetweenThem()
+    {
+        var (s, _) = Fight(new(5, 1.2), new(16, 11));
+        var starts = new List<double>();
+        Run(s, 2, () => new DuelInput(new(1, 0), new(9, 1.2), Dodge: true), () => { if (s.Events.Any(e => e.Kind == DuelEventKind.Dodge)) starts.Add(s.Time); });
+        Assert.True(starts.Count >= 3);
+        for (int i = 1; i < starts.Count; i++) Assert.True(starts[i] - starts[i - 1] >= 0.5);
+    }
+
+    [Fact]
+    public void TheDirectionIsFixedBeforeTheBlow()
+    {
+        var (s, g) = Fight(new(9, 6.5), new(9, 8.3));
+        s.StartAttack(g, GhostAttack.Slam);
+        Vector2d at = default;
+        int fixedFor = 0;
+        while (g.Mood == GhostMood.Windup)
+        {
+            s.Step(new DuelInput(new(1, 0), g.Position));
+            if ((g.AttackDir - at).Length < 1e-9) fixedFor++; else fixedFor = 0;
+            at = g.AttackDir;
+        }
+        Assert.InRange(fixedFor * DuelSimulation.Dt, GhostAttack.Lock - 0.03, GhostAttack.Lock + 0.03);
+    }
+
+    [Fact]
+    public void AHeldGhost_CannotPushThroughTheSalt()
+    {
+        var (s, g) = Fight(new(10.4, 6.5), new(9, 6.5));
+        Ring(s, new(9, 6.5), 1.4, () => g.Position = new(9, 6.5));
+        Assert.NotNull(g.Seal);
+        s.Hunter = new(9, 2);
+        while (g.Seal != null)
+        {
+            var ring = g.Seal.Ring;
+            g.Velocity = new(4, 0);
+            s.Step(new DuelInput(Vector2d.Zero, g.Position));
+            Assert.True(ring.Contains(g.Position));
+        }
+    }
+
+    [Fact]
+    public void WalkingOutOfTheWay_IsRememberedToo()
+    {
+        var (s, g) = Fight(new(9, 6.0), new(9, 8.0));
+        for (int k = 0; k < 2; k++)
+        {
+            g.Position = new(9, 8);
+            s.Hunter = new(9, 6);
+            s.StartAttack(g, GhostAttack.Sweep);
+            while (g.Mood != GhostMood.Recover) s.Step(new DuelInput(new(0, -1), g.Position));
+            Assert.Equal(0, s.HitsTaken);
+        }
+        Assert.Equal(Habit.DodgeBack, s.Memory.Expect);
+    }
+
+    [Fact]
+    public void BrokenInput_DoesNothing()
+    {
+        var s = new DuelSimulation();
+        foreach (double bad in new[] { double.NaN, double.PositiveInfinity })
+            for (int i = 0; i < 40; i++) s.Step(new DuelInput(new(bad, 0), new(0, bad), Strike: i == 3, CutHeld: i is > 10 and < 20, Dodge: i == 30));
+        Assert.True(double.IsFinite(s.Hunter.x + s.Hunter.y + s.Aim.x + s.CutTo.y));
+    }
+
+    [Fact]
+    public void RoomsOfTheDesignSheets_CanBeFoughtIn()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "docs", "vigil", "rooms.json"))) dir = Path.GetDirectoryName(dir) ?? throw new FileNotFoundException("rooms.json");
+        string json = File.ReadAllText(Path.Combine(dir, "docs", "vigil", "rooms.json"));
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var names = doc.RootElement.EnumerateObject().Select(p => p.Name).ToList();
+        Assert.True(names.Count >= 5);
+        foreach (string name in names)
+        {
+            var room = DuelRoom.FromJson(json, name);
+            var r = DuelBots.Play(DuelBots.Adapting, 3, 30, null, seed => new DuelSimulation(room, seed, new[] { DuelGhost.Warden(room.Warden, room.Hunter) }));
+            Assert.True(r.Attacks > 1, $"{name}: no attack in {r.Time:0} s");
+            Assert.True(r.Sim.Level.OuterBoundary.Contains(r.Sim.Hunter));
+        }
     }
 }

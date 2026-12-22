@@ -67,6 +67,22 @@ public sealed class SaltSeal
 
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden)
 {
+    /// <summary>
+    /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".
+    /// </summary>
+    public static DuelRoom FromJson(string json, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var room = doc.RootElement.GetProperty(name);
+        static Vector2d Point(System.Text.Json.JsonElement e) => new(e[0].GetDouble(), e[1].GetDouble());
+        IEnumerable<LevelObstacle> Stones(string key, string title, ObstacleKind kind, int first) => room.GetProperty(key).EnumerateArray()
+            .Select((ring, i) => VigilLevelGeometry.CreateObstacle(first + i, title, kind, ring.EnumerateArray().Select(Point).ToArray(), 2.1));
+        var stones = Stones("pillars", "Pfeiler", ObstacleKind.BrittlePillar, 1).ToList();
+        stones.AddRange(Stones("walls", "Mauer", ObstacleKind.SolidWall, 1 + stones.Count).ToList());
+        return new DuelRoom(new Polygon2d(room.GetProperty("outer").EnumerateArray().Select(Point)), stones, Point(room.GetProperty("start")),
+            Point(room.GetProperty("ghosts")[0].GetProperty("at")));
+    }
+
     /// <summary>A chapel choir: 18 by 13 with cut corners and four pillars.</summary>
     public static DuelRoom Choir()
     {

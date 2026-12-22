@@ -58,17 +58,22 @@ public sealed partial class DuelSimulation
     private int nextPiece = 1;
     private uint dice;
 
-    public DuelSimulation(DuelRoom? room = null, uint seed = 1)
+    /// <summary>
+    /// Without <paramref name="ghosts"/> the verger waits in the room and the lurker comes later. With them only these are there, and the
+    /// fight is won when they are gone: this is how a new ghost is tried out alone.
+    /// </summary>
+    public DuelSimulation(DuelRoom? room = null, uint seed = 1, IEnumerable<DuelGhost>? ghosts = null)
     {
         var r = room ?? DuelRoom.Choir();
         dice = seed * 2654435761u + 12345u;
         Level = new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
         Hunter = r.Hunter;
-        Ghosts.Add(new DuelGhost
+        if (ghosts != null)
         {
-            Id = 1, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = r.Warden, Heading = -Math.PI / 2,
-            Armour = DuelGhost.WardenPlate(), Cooldown = 1.4, Knows = r.Hunter
-        });
+            Ghosts.AddRange(ghosts);
+            lurkerCame = true;
+        }
+        else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
         Light = LightField.Compute(Level, Eye, true);
     }
 
@@ -89,14 +94,19 @@ public sealed partial class DuelSimulation
 
     private void Tell(DuelEventKind kind, Vector2d at, double amount = 0) => events.Add(new DuelEvent(kind, at, amount));
 
-    public void Step(in DuelInput input)
+    public void Step(in DuelInput given)
     {
+        var input = given;
+        if (!double.IsFinite(input.Move.x + input.Move.y)) input = input with { Move = Vector2d.Zero };
+        if (!double.IsFinite(input.Aim.x + input.Aim.y)) input = input with { Aim = Hunter + Aim };
         events.Clear();
         if (Pause > 0)
         {
             // a short stop when something lands; presses are kept for the next step
             Pause -= Dt;
             Remember(input);
+            if (input.CutHeld && !cutWasHeld) (cutWanted, cutWantedAge) = (true, 0);
+            cutWasHeld = input.CutHeld;
             return;
         }
         Time += Dt;
@@ -110,7 +120,7 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
-        if (!Won && Ghosts.All(g => !g.Alive) && lurkerCame)
+        if (!Won && !Lost && Ghosts.All(g => !g.Alive) && lurkerCame)
         {
             Won = true;
             Tell(DuelEventKind.Won, Hunter);
@@ -143,7 +153,8 @@ public sealed partial class DuelSimulation
         Safe = Math.Max(0, Safe - Dt);
         dodgeRest = Math.Max(0, dodgeRest - Dt);
         wishAge += Dt;
-        if (wishAge > 0.14) wish = Wish.None;
+        // a drawn cut takes long: what is pressed during it waits until it can be broken off
+        if (wishAge > (State == HunterState.Cut ? 0.30 : 0.14)) wish = Wish.None;
         Remember(input);
         if (State == HunterState.Down) return;
 
@@ -183,14 +194,14 @@ public sealed partial class DuelSimulation
                 break;
             case HunterState.Strike:
                 speed = StateTime < StrikeWindup + StrikeActive ? 1.4 : 2.2;
-                StepStrike();
+                StepStrike(move, input.Aim);
                 break;
             case HunterState.Cut:
                 speed = 0.6;
                 double before = StateTime - Dt;
                 if (before < CutWindup && StateTime >= CutWindup) LandCut();
                 if (StateTime >= CutWindup + CutActive + CutRecovery) Enter(HunterState.Free);
-                else if (StateTime >= CutWindup + CutActive + 0.12 && wish == Wish.Dodge) Begin(move, false, input.Aim);
+                else if (StateTime >= CutWindup + CutActive + 0.12 && wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
                 break;
             case HunterState.Hurt:
                 HunterVelocity *= 0.86;
@@ -200,6 +211,7 @@ public sealed partial class DuelSimulation
         if (State is not (HunterState.Dodge or HunterState.Hurt))
             HunterVelocity += (move * speed - HunterVelocity) * 0.42;
         var was = Hunter;
+        if (State != HunterState.Dodge) KeepOffGhosts();
         Hunter = Level.ResolveCircleCollision(Hunter + HunterVelocity * Dt, HunterRadius);
         stepLength += (Hunter - was).Length;
         if (stepLength > 0.9 && State != HunterState.Dodge)
@@ -207,6 +219,22 @@ public sealed partial class DuelSimulation
             stepLength = 0;
             Tell(DuelEventKind.Step, Hunter);
             if (HunterVelocity.Length > 2.6) Hear(Hunter, 5.5);
+        }
+    }
+
+    /// <summary>Nobody stands inside a ghost: whoever comes too near is pushed out, and only a dodge goes through.</summary>
+    private void KeepOffGhosts()
+    {
+        foreach (var g in Ghosts)
+        {
+            if (!g.Alive || g.Mood == GhostMood.Attack && g.Attack!.Shape == AttackShape.Leap) continue;
+            var d = Hunter - g.Position;
+            double near = HunterRadius + 0.7 * g.Radius - d.Length;
+            if (near <= 0) continue;
+            var away = d.Length > 1e-6 ? d.Normalized : -Aim;
+            double into = HunterVelocity.Dot(away);
+            if (into < 0) HunterVelocity -= away * into;
+            Hunter += away * Math.Min(near, 7 * Dt);
         }
     }
 
@@ -281,7 +309,7 @@ public sealed partial class DuelSimulation
         }
     }
 
-    private void StepStrike()
+    private void StepStrike(Vector2d move, Vector2d aim)
     {
         var swept = Swept;
         if (swept != null)
@@ -305,7 +333,7 @@ public sealed partial class DuelSimulation
                 }
             }
         if (StateTime >= StrikeWindup + StrikeActive + StrikeRecovery) Enter(HunterState.Free);
-        else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Parry) Begin(HunterVelocity.Length > 0.6 ? HunterVelocity.Normalized : Vector2d.Zero, false, Hunter + Aim);
+        else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Parry) Begin(move, false, aim);
     }
 
     /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring.</summary>
