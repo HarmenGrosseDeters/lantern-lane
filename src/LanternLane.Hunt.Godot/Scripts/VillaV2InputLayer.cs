@@ -15,8 +15,8 @@ public sealed class VillaV2InputLayer
 {
     private readonly VillaV2ControlsConfig cfg;
 
-    private bool latchUp, latchDown, latchJump, latchUse, latchPartnerToggle;
-    private bool latchP2Up, latchP2Down, latchP2Jump, latchP2Hook, latchP2Use;
+    private bool latchUp, latchDown, latchJump, latchUse, latchTrap, latchPartnerToggle;
+    private bool latchP2Up, latchP2Down, latchP2Jump, latchP2Hook, latchP2Use, latchP2Trap;
     private bool p2Joined;
 
     public bool FullscreenRequested { get; set; }
@@ -42,8 +42,8 @@ public sealed class VillaV2InputLayer
 
     public void ClearLatches()
     {
-        latchUp = latchDown = latchJump = latchUse = latchPartnerToggle = false;
-        latchP2Up = latchP2Down = latchP2Jump = latchP2Hook = latchP2Use = false;
+        latchUp = latchDown = latchJump = latchUse = latchTrap = latchPartnerToggle = false;
+        latchP2Up = latchP2Down = latchP2Jump = latchP2Hook = latchP2Use = latchP2Trap = false;
     }
 
     public void HandleEvent(InputEvent ev)
@@ -77,6 +77,7 @@ public sealed class VillaV2InputLayer
             if (k == cfg.Down) { latchDown = true; MarkInputTimestamp(); }
             if (k == cfg.Jump) { latchJump = true; MarkInputTimestamp(); }
             if (k == cfg.Use) { latchUse = true; MarkInputTimestamp(); }
+            if (k == cfg.Trap) { latchTrap = true; MarkInputTimestamp(); }
             if (k == cfg.PartnerToggle) { latchPartnerToggle = true; MarkInputTimestamp(); }
 
             if (k == cfg.P2Left || k == cfg.P2Right || k == cfg.P2Up || k == cfg.P2Down)
@@ -102,6 +103,12 @@ public sealed class VillaV2InputLayer
             {
                 p2Joined = true;
                 latchP2Use = true;
+                MarkInputTimestamp();
+            }
+            if (k == cfg.P2Trap)
+            {
+                p2Joined = true;
+                latchP2Trap = true;
                 MarkInputTimestamp();
             }
         }
@@ -146,7 +153,8 @@ public sealed class VillaV2InputLayer
             BeamHeld: lmbHeld,
             InstrumentHeld: rmbHeld,
             UsePressed: latchUse,
-            PartnerTogglePressed: latchPartnerToggle);
+            PartnerTogglePressed: latchPartnerToggle,
+            TrapPressed: latchTrap);
 
         var p2 = new VillaV2PlayerInput(
             MoveX: Math.Clamp(p2Move, -1.0, 1.0),
@@ -157,7 +165,8 @@ public sealed class VillaV2InputLayer
             JumpPressed: latchP2Jump,
             JumpHeld: p2JumpHeld,
             UsePressed: latchP2Use,
-            HookPressed: latchP2Hook);
+            HookPressed: latchP2Hook,
+            TrapPressed: latchP2Trap);
 
         ClearLatches();
         return new VillaV2FrameInput(p1, p2, Player2Active: p2Joined);

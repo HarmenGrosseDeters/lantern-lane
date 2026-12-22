@@ -211,12 +211,43 @@ public sealed class VillaSoundMixer
             }
         }
 
-        // Soft limiter so overlapping loud events never harshly clip
+        // 4. Mix soft procedural music ONLY when ActiveMusicClip is set (Menu, Tug-of-War Catch, or Ending Finale!)
+        double musicVol = Math.Clamp(engine.MusicVolume, 0.0, 1.0);
+        string wantMusic = engine.ActiveMusicClip ?? "";
+        if (!string.IsNullOrEmpty(wantMusic) && wantMusic != currentMusicClip)
+        {
+            currentMusicClip = wantMusic;
+            musicPos = 0.0;
+        }
+        double targetMusic = (!string.IsNullOrEmpty(wantMusic) && musicVol > 1e-4) ? 1.0 : 0.0;
+        if (!string.IsNullOrEmpty(currentMusicClip) && clips.TryGetValue(currentMusicClip, out var mBuf) && mBuf.Length > 0)
+        {
+            double mBase = master * musicVol * VillaSoundEngine.DbToLinear(-14.0);
+            for (int f = 0; f < frameCount; f++)
+            {
+                musicGainSmooth += (targetMusic - musicGainSmooth) * 0.0012;
+                if (musicGainSmooth > 1e-4)
+                {
+                    int idx = (int)musicPos % mBuf.Length;
+                    float s = (float)(mBuf[idx] * mBase * musicGainSmooth * 0.7071);
+                    interleavedStereo[f * 2] += s;
+                    interleavedStereo[f * 2 + 1] += s;
+                    musicPos += 1.0;
+                    if (musicPos >= mBuf.Length) musicPos -= mBuf.Length;
+                }
+            }
+        }
+
+        // Soft limiter so overlapping loud events are never sudden or harshly clipped
         for (int i = 0; i < frameCount * 2; i++)
         {
             float v = interleavedStereo[i];
-            if (v > 0.92f || v < -0.92f)
+            if (v > 0.88f || v < -0.88f)
                 interleavedStereo[i] = MathF.Tanh(v);
         }
     }
+
+    private string currentMusicClip = "";
+    private double musicPos;
+    private double musicGainSmooth;
 }

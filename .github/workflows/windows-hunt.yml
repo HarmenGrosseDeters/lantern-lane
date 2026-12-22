@@ -102,34 +102,37 @@ jobs:
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\gruss.txt' (Join-Path $outDir 'gruss.txt') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds' (Join-Path $outDir 'Sounds') -Recurse -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Data\geschenk.txt' (Join-Path $outDir 'geschenk.txt') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds\SOUNDS.md' (Join-Path $outDir 'SOUNDS.md') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Art' (Join-Path $outDir 'Art') -Recurse -Force
 
           @(
-            'Lantern Lane — Die Spukvilla (4-Raum-Grundversion, Windows x64)',
-            'Entpacke den gesamten Ordner (data_*, Art/, Sounds/ und gruss.txt neben LanternLaneHunt.exe lassen) und starte LanternLaneHunt.exe per Doppelklick.',
-            'Du kannst gruss.txt vor dem Verschenken mit einer eigenen Nachricht bearbeiten!',
+            'Lantern Lane — Die Spukvilla (Vollversion: 9 Räume, 5 Nächte, Windows x64)',
+            'Entpacke den gesamten Ordner (data_*, Art/, Sounds/, gruss.txt und geschenk.txt neben LanternLaneHunt.exe lassen) und starte LanternLaneHunt.exe per Doppelklick.',
+            'Du kannst gruss.txt (Startbrief) und geschenk.txt (Schatz im Glockenturm) vor dem Verschenken mit eigenen Nachrichten bearbeiten!',
             '',
             'Steuerung (1 Spieler):',
             '  A / D          Laufen',
-            '  W / S          Treppen hoch/runter, durch Türen & Geheimgänge',
+            '  W / S          Treppen hoch/runter, Speiseaufzug hoch/runter, Falltür & Geheimgänge',
             '  Leertaste      Springen',
             '  Maus           Laterne ausrichten',
-            '  Linksklick     Enger Lichtstrahl (scheucht den Geist & hält ihn in der Falle fest!)',
-            '  Rechtsklick    Thermometer & Hörrohr vom Partner',
-            '  E              Tür auf/zu, Lampe anzünden, Falle stellen/aufheben, Geheimregal schieben',
+            '  Linksklick     Enger Lichtstrahl (scheucht den Geist & hält ihn am Lichtseil fest!)',
+            '  Rechtsklick    Thermometer & Hörrohr (Partner horcht sofort!)',
+            '  T              Falle stellen / wieder einsammeln',
+            '  E              Tür auf/zu, Lampe anzünden, Geheimregal/Schrank schieben, Falltür/Hebel/Geschenk',
             '  Q              Partner wartet hier oder folgt dir',
-            '  Tab            Alte Hauskarte (zeigt nie den Geist)',
+            '  Tab            Alte Hauskarte aller 9 Räume (zeigt nie den Geist)',
+            '  B              Geister-Album öffnen',
             '  H              Hilfe-Kärtchen ein/aus',
             '',
             'Steuerung (2 Spieler an einem PC — automatischer geteilter Bildschirm in verschiedenen Räumen!):',
-            '  Spieler 2      Pfeiltasten (jederzeit mitspielen!), Rechte Strg = Springen, Rechte Shift = Benutzen',
+            '  Spieler 2      Pfeiltasten (jederzeit mitspielen!), Enter = Haken/Hebel, Rechte Shift = Benutzen, N = Falle, Rechte Strg = Springen',
             '  Abmelden       Backspace oder Esc -> "Spieler 2 abmelden" (Computer-Partner übernimmt wieder)',
             '',
             'Weiteres:',
-            '  Esc            Pause-Menü (Lautstärke, Tastenübersicht, Vergleich Villa v2 / Hörtest F4)',
+            '  Esc            Pause-Menü (Nachtauswahl, Geister-Album, Lautstärke für Sounds/Hintergrund/Musik, Tastenübersicht)',
             '  F11            Vollbild / Fenster umschalten',
-            '  R              Runde neu starten'
+            '  R              Aktuelle Nacht neu starten'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
           Write-Host 'Exported top-level contents:'
@@ -166,11 +169,11 @@ jobs:
           if ($smokeText -notmatch 'SMOKE_OK manor') {
             throw "Smoke test output did not contain SMOKE_OK manor: $smokeText"
           }
-          if ($smokeText -notmatch 'loadedClips=55') {
-            throw "Exported build did not load all 55 WAV clips: $smokeText"
+          if ($smokeText -notmatch 'loadedClips=61') {
+            throw "Exported build did not load all 61 WAV clips: $smokeText"
           }
-          if ($smokeText -notmatch 'loadedArt=25' -or $smokeText -notmatch 'exteriorArtLoaded=1' -or $smokeText -notmatch 'exteriorEntered=1' -or $smokeText -notmatch 'splitScreen=1') {
-            throw "Exported build failed art/exterior/split-screen check: $smokeText"
+          if ($smokeText -notmatch 'loadedArt=34' -or $smokeText -notmatch 'rooms=9' -or $smokeText -notmatch 'exteriorArtLoaded=1' -or $smokeText -notmatch 'exteriorEntered=1' -or $smokeText -notmatch 'splitScreen=1') {
+            throw "Exported build failed full-version 9-room/art/exterior/split-screen check: $smokeText"
           }
 
       - name: Upload LanternLaneHunt-Windows-x64.zip

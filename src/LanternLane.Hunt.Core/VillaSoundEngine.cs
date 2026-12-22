@@ -42,7 +42,10 @@ public enum VillaSoundKind
     RoomAmbClock,
     RoomAmbWind,
     RoomAmbRain,
-    BackRoomCreak
+    BackRoomCreak,
+    CritterCat,
+    CritterMouse,
+    CritterOwl
 }
 
 /// <summary>
@@ -139,6 +142,10 @@ public sealed class VillaSoundEngine
     public const double RoomDuckOnGhostDb = -6.0;
     public const double EarTrumpetDuckOtherDb = -12.0;
 
+    public const int EventCritterCat = 1 << 24;
+    public const int EventCritterMouse = 1 << 25;
+    public const int EventCritterOwl = 1 << 26;
+
     private static readonly string[] GhostSighClips = ["ghost_sigh_1.wav", "ghost_sigh_2.wav", "ghost_sigh_3.wav"];
     private static readonly string[] GhostMoveClips = ["ghost_move_1.wav", "ghost_move_2.wav", "ghost_move_3.wav", "ghost_move_4.wav"];
     private static readonly string[] GhostAngryClips = ["ghost_angry_1.wav", "ghost_angry_2.wav", "ghost_angry_3.wav"];
@@ -165,11 +172,13 @@ public sealed class VillaSoundEngine
     public double OtherDuckDb { get; private set; }
     public string ActiveRoomAmbienceClip { get; private set; } = "amb_room1_clock.wav";
     public double RoomAmbienceBaseDb { get; private set; } = -22.0;
+    public string ActiveMusicClip { get; set; } = "";
 
     // Volume controls (0..1 linear, wired to pause menu sliders)
     public double MasterVolume { get; set; } = 1.0;
     public double GhostVolume { get; set; } = 1.0;
     public double RoomVolume { get; set; } = 1.0;
+    public double MusicVolume { get; set; } = 0.72;
 
     private readonly Dictionary<VillaSoundKind, int> lastVariantByKind = new();
     private ulong rng = 0x517CC1B727220A95UL;
@@ -275,6 +284,12 @@ public sealed class VillaSoundEngine
         list.Add("amb_room1_clock.wav");
         list.Add("amb_room2_wind.wav");
         list.Add("amb_room3_rain.wav");
+        list.Add("music_menu.wav");
+        list.Add("music_catch.wav");
+        list.Add("music_ending.wav");
+        list.Add("critter_cat.wav");
+        list.Add("critter_mouse.wav");
+        list.Add("critter_owl.wav");
         return list;
     }
 
@@ -641,6 +656,21 @@ public sealed class VillaSoundEngine
             case VillaV2Simulation.EventGhostCaught:
                 SpawnVoice(VillaSoundKind.TrapSnapBell, "trap_snap_bell.wav",
                     VillaSoundBus.Sfx, ev.X, ev.Y, ev.Layer, baseGainDb: 0.5, spatial: true, pitch: 1.18);
+                break;
+
+            case EventCritterCat:
+                SpawnVoice(VillaSoundKind.CritterCat, "critter_cat.wav",
+                    VillaSoundBus.Room, ev.X, ev.Y, ev.Layer, baseGainDb: -6.0, spatial: true);
+                break;
+
+            case EventCritterMouse:
+                SpawnVoice(VillaSoundKind.CritterMouse, "critter_mouse.wav",
+                    VillaSoundBus.Room, ev.X, ev.Y, ev.Layer, baseGainDb: -8.0, spatial: true);
+                break;
+
+            case EventCritterOwl:
+                SpawnVoice(VillaSoundKind.CritterOwl, "critter_owl.wav",
+                    VillaSoundBus.Room, ev.X, ev.Y, ev.Layer, baseGainDb: -5.5, spatial: true);
                 break;
         }
     }
