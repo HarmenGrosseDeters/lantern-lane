@@ -98,30 +98,31 @@ jobs:
             }
           }
 
-          Copy-Item 'src\LanternLane.Hunt.Godot\Data\controls.json' (Join-Path $outDir 'controls.json') -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
 
           @(
-            'Lantern Lane Hunt (Step 1b - Windows x64)',
+            'Lantern Lane — Villa Hunt (Grey Test, Windows x64)',
             'Extract the entire zip folder (keep data_* next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
             '',
             '1 Player:',
-            '  A / D       Walk',
-            '  Space       Jump',
-            '  Mouse       Aim active child',
-            '  Left Click  Hold narrow beam (Lighter) or shoot hook (Tinkerer)',
-            '  E           Light lamp / toggle door',
-            '  Q / Wheel   Swap child',
+            '  A / D          Walk (S drops down through stairs)',
+            '  Space          Jump',
+            '  Mouse          Aim lantern beam',
+            '  Hold Left MB   Narrow beam (reveals & frightens ghost within 15 units)',
+            '  Hold Right MB  Raise Thermometer (4 distance steps, no direction)',
+            '  E              Light lamp, set/pick up trap (2 s), or tell partner to pull chamber lever at gate',
+            '  Q              Partner waits here (blocks exit + Ear Trumpet) or comes along',
             '',
             '2 Players (same PC):',
-            '  P1 Lighter  A / D, Space, E, Mouse + Left Click',
-            '  P2 Tinkerer Arrow keys + Enter (press any arrow key to join)',
+            '  P1             A / D, Space, E, Mouse + LMB + RMB',
+            '  P2             Arrow keys (press any arrow to join), Enter = hook lever, Right Shift = use',
             '',
             'Other:',
-            '  F11         Toggle fullscreen',
-            '  Esc         Pause menu',
-            '  R           Restart (new seed)',
-            '  F3          Toggle FPS / latency readout',
-            '  controls.json next to LanternLaneHunt.exe lets you rebind keys.'
+            '  F11            Toggle fullscreen',
+            '  Esc            Pause menu',
+            '  R              Restart (new seed)',
+            '  F3             Toggle FPS / latency readout',
+            '  villa_controls.json next to LanternLaneHunt.exe lets you rebind keys.'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
           Write-Host 'Exported top-level contents:'
