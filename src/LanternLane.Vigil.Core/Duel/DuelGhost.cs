@@ -1,0 +1,128 @@
+using g3;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+public enum GhostKind { Warden, Lurker }
+
+public enum GhostMood
+{
+    /// <summary>Warden: going for the hunter. Lurker: waiting in or slipping between shadows.</summary>
+    Hunt,
+    Windup, Attack, Recover,
+    /// <summary>Held or hit so hard that it cannot act.</summary>
+    Stunned,
+    /// <summary>Lurker: the light has caught it.</summary>
+    Exposed,
+    /// <summary>Lost the hunter: goes to where it last saw or heard them.</summary>
+    Search,
+    Gone
+}
+
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap }
+
+/// <summary>
+/// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
+/// </summary>
+public sealed record GhostAttack(AttackShape Shape, double Windup, double Active, double Recovery, double Reach, double Arc, double Offset, double Damage)
+{
+    public static readonly GhostAttack Sweep = new(AttackShape.Sweep, 0.62, 0.14, 0.60, 2.15, 140, 0, 22);
+    public static readonly GhostAttack Slam = new(AttackShape.Slam, 0.78, 0.12, 0.85, 3.2, 0, 0, 30);
+    public static readonly GhostAttack HookLeft = new(AttackShape.HookLeft, 0.66, 0.14, 0.60, 2.5, 120, 62, 22);
+    public static readonly GhostAttack HookRight = new(AttackShape.HookRight, 0.66, 0.14, 0.60, 2.5, 120, -62, 22);
+    public static readonly GhostAttack LateSweep = new(AttackShape.LateSweep, 1.02, 0.14, 0.60, 2.15, 140, 0, 22);
+    public static readonly GhostAttack Leap = new(AttackShape.Leap, 0.72, 0.42, 0.10, 0.80, 0, 0, 20);
+
+    /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
+    public const double Lock = 0.18;
+    public const double SlamHalfWidth = 0.45;
+}
+
+public sealed class DuelGhost
+{
+    public required int Id { get; init; }
+    public required GhostKind Kind { get; init; }
+    public required double Radius { get; init; }
+    public required double MaxHp { get; init; }
+    public double Hp { get; set; }
+    public Vector2d Position { get; set; }
+    public Vector2d Velocity { get; set; }
+    public double Heading { get; set; }
+    public GhostMood Mood { get; set; } = GhostMood.Hunt;
+    public double Timer { get; set; }
+    public GhostAttack? Attack { get; set; }
+    public Vector2d AttackDir { get; set; }
+    public bool HasHit { get; set; }
+    public double Cooldown { get; set; }
+
+    /// <summary>What it expects of the hunter while it winds up. Shown by its eyes.</summary>
+    public Habit Expects { get; set; }
+
+    /// <summary>The plate in its own frame, x forward and y to its left. Null when it has lost everything.</summary>
+    public GeneralPolygon2d? Armour { get; set; }
+    public int ArmourVersion { get; set; }
+
+    public bool InDark { get; set; }
+    public double DarkTime { get; set; }
+    public double PinTime { get; set; }
+    public double PinRest { get; set; }
+    public SaltSeal? Seal { get; set; }
+    public double Slow { get; set; }
+    public double Flash { get; set; }
+
+    public Vector2d Knows { get; set; }
+    public double KnowsAge { get; set; }
+    public Vector2d Goal { get; set; }
+    public double GoalAge { get; set; } = 99;
+    public List<Vector2d> Path { get; } = new();
+    /// <summary>It has noticed the salt line closing and makes for the gap.</summary>
+    public bool RunsForGap { get; set; }
+    public double GapTime { get; set; }
+    public bool Smashing { get; set; }
+
+    public bool Alive => Mood != GhostMood.Gone;
+    public bool Busy => Mood is GhostMood.Windup or GhostMood.Attack;
+    public Vector2d Facing => new(Math.Cos(Heading), Math.Sin(Heading));
+
+    public Vector2d ToLocal(Vector2d p)
+    {
+        var d = p - Position;
+        var f = Facing;
+        return new Vector2d(d.Dot(f), d.y * f.x - d.x * f.y);
+    }
+
+    public Vector2d ToWorld(Vector2d q)
+    {
+        var f = Facing;
+        return Position + new Vector2d(f.x * q.x - f.y * q.y, f.y * q.x + f.x * q.y);
+    }
+
+    /// <summary>Share of the side that faces <paramref name="from"/> which is not covered by plate, 0 to 1.</summary>
+    public double Bare(Vector2d from, double headingOffset = 0)
+    {
+        if (Armour == null) return 1;
+        var l = ToLocal(from);
+        double mid = Math.Atan2(l.y, l.x) - headingOffset;
+        int bare = 0;
+        for (int i = -3; i <= 3; i++)
+        {
+            double a = mid + i * 0.21;
+            if (!Armour.Contains(new Vector2d(Math.Cos(a), Math.Sin(a)) * (Radius * 0.92))) bare++;
+        }
+        return bare / 7.0;
+    }
+
+    /// <summary>A plate all around, open at the back over 80 degrees.</summary>
+    public static GeneralPolygon2d WardenPlate()
+    {
+        var pts = new List<Vector2d> { new(-0.06, 0) };
+        const double open = 140 * Math.PI / 180;
+        for (int i = 0; i <= 14; i++)
+        {
+            double a = -open + 2 * open * i / 14, r = i % 2 == 0 ? 0.82 : 0.76;
+            pts.Add(new Vector2d(Math.Cos(a), Math.Sin(a)) * r);
+        }
+        var p = new Polygon2d(pts);
+        if (p.SignedArea < 0) p.Reverse();
+        return new GeneralPolygon2d(p);
+    }
+}

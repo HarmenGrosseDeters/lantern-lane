@@ -1,0 +1,432 @@
+using g3;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+/// <summary>
+/// The fight in one room, 60 steps a second, the same result for the same input. Three rules carry it: the blade cuts stone and
+/// plate exactly along the drawn stroke; the border of a pillar's shadow is a wall for the armoured warden and home for the lurker;
+/// a closed salt line holds a ghost, the harder the smaller it is.
+/// </summary>
+public sealed partial class DuelSimulation
+{
+    public const double Dt = 1.0 / 60.0;
+    public const double HunterRadius = 0.34;
+    /// <summary>The lantern is held this far in front of the hunter.</summary>
+    public const double LanternReach = 0.45;
+    public const double CutReach = 2.5, StrikeReach = 1.80, StrikeArc = 120;
+    public const double CutWindup = 0.14, CutActive = 0.07, CutRecovery = 0.42, LongestDraw = 1.1;
+    public const double StrikeWindup = 0.10, StrikeActive = 0.10, StrikeRecovery = 0.17;
+    public const double DodgeTime = 0.24, DodgeSafe = 0.20, DodgeRest = 0.30;
+    public const double ParryWindow = 0.18, ParryTotal = 0.46;
+    public const double FullHp = 100;
+
+    public VigilLevelGeometry Level { get; }
+    public LightField Light { get; private set; } = null!;
+    public List<DuelGhost> Ghosts { get; } = new();
+    public List<CutPiece> Pieces { get; } = new();
+    public HabitMemory Memory { get; } = new();
+    public IReadOnlyList<DuelEvent> Events => events;
+
+    public Vector2d Hunter { get; set; }
+    public Vector2d HunterVelocity { get; private set; }
+    public Vector2d Aim { get; private set; } = new(0, 1);
+    public HunterState State { get; private set; } = HunterState.Free;
+    public double StateTime { get; private set; }
+    public double Hp { get; private set; } = FullHp;
+    public double Safe { get; private set; }
+    public int SwingSide { get; private set; } = 1;
+    public bool ShutterClosed { get; private set; }
+    /// <summary>The stroke being drawn, relative to the hunter.</summary>
+    public Vector2d CutFrom { get; private set; }
+    public Vector2d CutTo { get; private set; }
+
+    public double Time { get; private set; }
+    public double Pause { get; private set; }
+    public bool Won { get; private set; }
+    public bool Lost => State == HunterState.Down;
+    public int Attacks { get; private set; }
+    public int HitsTaken { get; private set; }
+
+    private readonly List<DuelEvent> events = new();
+    private readonly HashSet<int> hitThisSwing = new();
+    private Vector2d dodgeDir;
+    private double dodgeRest;
+    private double stepLength;
+    private bool cutWasHeld;
+    private int nextPiece = 1;
+    private uint dice;
+
+    public DuelSimulation(DuelRoom? room = null, uint seed = 1)
+    {
+        var r = room ?? DuelRoom.Choir();
+        dice = seed * 2654435761u + 12345u;
+        Level = new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
+        Hunter = r.Hunter;
+        Ghosts.Add(new DuelGhost
+        {
+            Id = 1, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = r.Warden, Heading = -Math.PI / 2,
+            Armour = DuelGhost.WardenPlate(), Cooldown = 1.4, Knows = r.Hunter
+        });
+        Light = LightField.Compute(Level, Eye, true);
+    }
+
+    public Vector2d Eye
+    {
+        get
+        {
+            double reach = Math.Min(LanternReach, Math.Max(0, Level.RaycastWalls(Hunter, Aim, LanternReach + 0.1) - 0.08));
+            return Hunter + Aim * reach;
+        }
+    }
+
+    private double Roll()
+    {
+        dice = dice * 1664525u + 1013904223u;
+        return (dice >> 8) / 16777216.0;
+    }
+
+    private void Tell(DuelEventKind kind, Vector2d at, double amount = 0) => events.Add(new DuelEvent(kind, at, amount));
+
+    public void Step(in DuelInput input)
+    {
+        events.Clear();
+        if (Pause > 0)
+        {
+            // a short stop when something lands; presses are kept for the next step
+            Pause -= Dt;
+            Remember(input);
+            return;
+        }
+        Time += Dt;
+        StepHunter(input);
+        if (input.ShutterHeld != ShutterClosed)
+        {
+            ShutterClosed = input.ShutterHeld;
+            Tell(ShutterClosed ? DuelEventKind.ShutterClosed : DuelEventKind.ShutterOpened, Hunter);
+        }
+        Light = LightField.Compute(Level, Eye, !ShutterClosed);
+        StepSalt(input);
+        StepPieces();
+        StepGhosts();
+        if (!Won && Ghosts.All(g => !g.Alive) && lurkerCame)
+        {
+            Won = true;
+            Tell(DuelEventKind.Won, Hunter);
+        }
+    }
+
+    // ---------------------------------------------------------------- hunter
+
+    private enum Wish { None, Strike, Dodge, Parry }
+    private Wish wish;
+    private double wishAge;
+
+    private void Remember(in DuelInput input)
+    {
+        var w = input.Dodge ? Wish.Dodge : input.Parry ? Wish.Parry : input.Strike ? Wish.Strike : Wish.None;
+        if (w == Wish.None) return;
+        wish = w;
+        wishAge = 0;
+    }
+
+    private void Enter(HunterState s)
+    {
+        State = s;
+        StateTime = 0;
+    }
+
+    private void StepHunter(in DuelInput input)
+    {
+        StateTime += Dt;
+        Safe = Math.Max(0, Safe - Dt);
+        dodgeRest = Math.Max(0, dodgeRest - Dt);
+        wishAge += Dt;
+        if (wishAge > 0.14) wish = Wish.None;
+        Remember(input);
+        if (State == HunterState.Down) return;
+
+        var to = input.Aim - Hunter;
+        bool committed = State is HunterState.Strike or HunterState.Cut or HunterState.Dodge;
+        if (to.Length > 0.05 && !committed) Aim = to.Normalized;
+
+        var move = input.Move.Length > 1 ? input.Move.Normalized : input.Move;
+        double speed = 0;
+        bool released = cutWasHeld && !input.CutHeld;
+        bool pressed = !cutWasHeld && input.CutHeld;
+        cutWasHeld = input.CutHeld;
+
+        switch (State)
+        {
+            case HunterState.Free:
+                speed = saltDrawing ? 4.7 : 4.3;
+                Begin(move, pressed, input.Aim);
+                break;
+            case HunterState.DrawCut:
+                speed = 1.7;
+                CutTo = Reach(input.Aim - Hunter);
+                if (wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
+                else if (released || !input.CutHeld || StateTime > LongestDraw) LooseCut();
+                break;
+            case HunterState.Dodge:
+                HunterVelocity = dodgeDir * (9.6 * (1 - 0.35 * StateTime / DodgeTime));
+                if (StateTime >= DodgeTime) { Enter(HunterState.Free); dodgeRest = DodgeRest; }
+                break;
+            case HunterState.Parry:
+                speed = 0.8;
+                if (StateTime >= ParryTotal) Enter(HunterState.Free);
+                break;
+            case HunterState.Strike:
+                speed = StateTime < StrikeWindup + StrikeActive ? 1.4 : 2.2;
+                StepStrike();
+                break;
+            case HunterState.Cut:
+                speed = 0.6;
+                double before = StateTime - Dt;
+                if (before < CutWindup && StateTime >= CutWindup) LandCut();
+                if (StateTime >= CutWindup + CutActive + CutRecovery) Enter(HunterState.Free);
+                else if (StateTime >= CutWindup + CutActive + 0.12 && wish == Wish.Dodge) Begin(move, false, input.Aim);
+                break;
+            case HunterState.Hurt:
+                HunterVelocity *= 0.86;
+                if (StateTime >= 0.30) Enter(HunterState.Free);
+                break;
+        }
+        if (State is not (HunterState.Dodge or HunterState.Hurt))
+            HunterVelocity += (move * speed - HunterVelocity) * 0.42;
+        var was = Hunter;
+        Hunter = Level.ResolveCircleCollision(Hunter + HunterVelocity * Dt, HunterRadius);
+        stepLength += (Hunter - was).Length;
+        if (stepLength > 0.9 && State != HunterState.Dodge)
+        {
+            stepLength = 0;
+            Tell(DuelEventKind.Step, Hunter);
+            if (HunterVelocity.Length > 2.6) Hear(Hunter, 5.5);
+        }
+    }
+
+    private static Vector2d Reach(Vector2d v)
+    {
+        double l = v.Length;
+        return l < 1e-6 ? new Vector2d(0.35, 0) : v * (Math.Clamp(l, 0.35, CutReach) / l);
+    }
+
+    private void Begin(Vector2d move, bool cutPressed, Vector2d aim)
+    {
+        var w = wish;
+        if (w == Wish.Dodge && dodgeRest <= 0)
+        {
+            wish = Wish.None;
+            dodgeDir = move.Length > 0.2 ? move.Normalized : -Aim;
+            Safe = Math.Max(Safe, DodgeSafe);
+            Enter(HunterState.Dodge);
+            Tell(DuelEventKind.Dodge, Hunter);
+        }
+        else if (w == Wish.Parry)
+        {
+            wish = Wish.None;
+            Enter(HunterState.Parry);
+            Tell(DuelEventKind.Parry, Hunter);
+        }
+        else if (w == Wish.Strike)
+        {
+            wish = Wish.None;
+            SwingSide = -SwingSide;
+            hitThisSwing.Clear();
+            Enter(HunterState.Strike);
+            Tell(DuelEventKind.Swing, Hunter);
+            Hear(Hunter, 7);
+        }
+        else if (cutPressed)
+        {
+            CutFrom = CutTo = Reach(aim - Hunter);
+            Enter(HunterState.DrawCut);
+        }
+    }
+
+    private void LooseCut()
+    {
+        if ((CutTo - CutFrom).Length < 0.40)
+        {
+            // no stroke drawn: a straight chop away from the hunter
+            CutFrom = Aim * 0.35;
+            CutTo = Aim * CutReach;
+        }
+        Enter(HunterState.Cut);
+        Tell(DuelEventKind.CutSwing, Hunter);
+        Hear(Hunter, 8);
+    }
+
+    /// <summary>What the blade has swept so far in this strike, or null outside the active time.</summary>
+    public WeaponSmearPolygon? Swept
+    {
+        get
+        {
+            if (State != HunterState.Strike || StateTime < StrikeWindup || StateTime > StrikeWindup + StrikeActive + 1e-9) return null;
+            double t = Math.Clamp((StateTime - StrikeWindup) / StrikeActive, 0.15, 1);
+            double mid = Math.Atan2(Aim.y, Aim.x), half = StrikeArc * Math.PI / 360 * SwingSide;
+            return HitboxGeometry.BuildArcSmear(Hunter, mid - half, mid - half + 2 * half * t, 0.30, StrikeReach, 1 - t * 0.4);
+        }
+    }
+
+    private void StepStrike()
+    {
+        var swept = Swept;
+        if (swept != null)
+            foreach (var g in Ghosts)
+            {
+                if (!g.Alive || hitThisSwing.Contains(g.Id) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
+                hitThisSwing.Add(g.Id);
+                if (!IsSolid(g)) Tell(DuelEventKind.Nothing, g.Position);
+                else if (g.Bare(Hunter) >= 0.5)
+                {
+                    Hew(g, 7);
+                    g.Velocity += (g.Position - Hunter).Normalized * 1.5;
+                }
+                else
+                {
+                    Tell(DuelEventKind.Clang, g.Position + (Hunter - g.Position).Normalized * g.Radius);
+                    HunterVelocity = (Hunter - g.Position).Normalized * 3.5;
+                    StateTime = StrikeWindup + StrikeActive; // the blade bounces off
+                    Pause = 0.05;
+                    return;
+                }
+            }
+        if (StateTime >= StrikeWindup + StrikeActive + StrikeRecovery) Enter(HunterState.Free);
+        else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Parry) Begin(HunterVelocity.Length > 0.6 ? HunterVelocity.Normalized : Vector2d.Zero, false, Hunter + Aim);
+    }
+
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring.</summary>
+    public bool IsSolid(DuelGhost g) => g.Seal != null || Light.IsLit(g.Position);
+
+    private void LandCut()
+    {
+        Vector2d a = Hunter + CutFrom, b = Hunter + CutTo;
+        foreach (var g in Ghosts)
+        {
+            if (!g.Alive || !IsSolid(g)) continue;
+            Vector2d la = g.ToLocal(a), lb = g.ToLocal(b);
+            // how much of the stroke runs through the bare ghost?
+            const int n = 48;
+            int bare = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var p = la + (lb - la) * ((i + 0.5) / n);
+                if (p.Length < g.Radius && (g.Armour == null || !g.Armour.Contains(p))) bare++;
+            }
+            double length = (lb - la).Length * bare / n;
+            if (g.Armour != null)
+            {
+                var plate = g.Armour;
+                var cut = Blade.Cut(plate, la, lb, 0.16);
+                if (cut.Touched)
+                {
+                    g.Armour = cut.Stays;
+                    g.ArmourVersion++;
+                    Pause = 0.07;
+                    Tell(DuelEventKind.ArmourCut, g.Position);
+                    foreach (var f in cut.Falls)
+                    {
+                        var ring = new Polygon2d(f.Outer.Vertices.Select(g.ToWorld));
+                        var c = VigilLevelGeometry.ComputeCentroid(ring);
+                        Drop(ring, true, (c - g.Position).Normalized * 3.2, 0.5);
+                        Tell(DuelEventKind.ArmourFell, c, f.Area);
+                    }
+                }
+            }
+            if (length > 0.12)
+            {
+                Hew(g, 17 * Math.Min(1, length / (1.6 * g.Radius)));
+                Pause = 0.09;
+            }
+        }
+        for (int i = 0; i < Level.Obstacles.Count; i++)
+        {
+            var o = Level.Obstacles[i];
+            if (!o.Active || o.Kind != ObstacleKind.BrittlePillar) continue;
+            var cut = Blade.Cut(o.Polygon, a, b, 0.30);
+            if (!cut.Touched) continue;
+            Pause = 0.08;
+            Tell(DuelEventKind.StoneCut, o.Center);
+            var middle = cut.Stays != null ? VigilLevelGeometry.ComputeCentroid(cut.Stays.Outer) : Hunter;
+            if (cut.Stays != null)
+                Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, cut.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
+            else o.Active = false;
+            Level.RebuildAll();
+            foreach (var f in cut.Falls)
+            {
+                var c = VigilLevelGeometry.ComputeCentroid(f.Outer);
+                var off = (c - middle).Normalized;
+                Drop(f.Outer, false, off * (3.0 + 3.4 / (0.6 + f.Area)), 0);
+                Tell(DuelEventKind.StoneFell, c, f.Area);
+            }
+        }
+    }
+
+    private void Drop(Polygon2d ring, bool iron, Vector2d velocity, double bottom) =>
+        Pieces.Add(new CutPiece { Id = nextPiece++, Ring = ring, Iron = iron, Velocity = velocity, Bottom = bottom });
+
+    private void StepPieces()
+    {
+        foreach (var p in Pieces)
+        {
+            p.Age += Dt;
+            if (p.Age > 0.55) continue;
+            p.Shift += p.Velocity * Dt;
+            p.Velocity *= 0.955;
+            if (p.Iron) continue;
+            var now = p.Now;
+            foreach (var g in Ghosts)
+                if (g.Alive && !p.Hit.Contains(g.Id) && HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, now))
+                {
+                    // falling stone does not ask for light or armour
+                    p.Hit.Add(g.Id);
+                    double weight = Math.Min(1, Math.Abs(p.Ring.SignedArea) / 0.8);
+                    Tell(DuelEventKind.ChunkHit, g.Position, weight);
+                    Wound(g, 14 + 22 * weight);
+                    if (g.Alive) Stun(g, 0.8 + 1.0 * weight);
+                    Pause = 0.09;
+                }
+        }
+    }
+
+    /// <summary>A ghost that is held or stunned cannot give way to the blade.</summary>
+    public const double HeldFactor = 2.0;
+
+    private void Hew(DuelGhost g, double damage) => Wound(g, g.Seal != null || g.Mood == GhostMood.Stunned ? damage * HeldFactor : damage);
+
+    private void Wound(DuelGhost g, double damage)
+    {
+        g.Hp -= damage;
+        g.Flash = 0.14;
+        g.Cooldown = Math.Min(g.Cooldown, 0.2); // whoever is hit hits back
+        Tell(DuelEventKind.Wound, g.Position, damage);
+        if (g.Hp > 0) return;
+        g.Mood = GhostMood.Gone;
+        g.Attack = null;
+        g.Seal = null;
+        Pause = 0.12;
+        Tell(DuelEventKind.GhostGone, g.Position);
+    }
+
+    private static void Stun(DuelGhost g, double seconds)
+    {
+        g.Mood = GhostMood.Stunned;
+        g.Timer = -seconds;
+        g.Attack = null;
+        g.Smashing = false;
+    }
+
+    private void Hurt(DuelGhost by, double damage)
+    {
+        HitsTaken++;
+        Hp -= damage;
+        Safe = 0.75;
+        Pause = 0.10;
+        HunterVelocity = (Hunter - by.Position).Normalized * 6.5;
+        Tell(DuelEventKind.HunterHurt, Hunter, damage);
+        if (Hp > 0) { Enter(HunterState.Hurt); return; }
+        Enter(HunterState.Down);
+        Tell(DuelEventKind.HunterDown, Hunter);
+    }
+}
