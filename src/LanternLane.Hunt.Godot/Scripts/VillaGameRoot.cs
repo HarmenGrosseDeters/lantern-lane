@@ -157,12 +157,36 @@ public sealed partial class VillaGameRoot : Node2D
         vb.AddChild(MakePauseButton("Restart (R)", RestartRun));
         vb.AddChild(MakePauseButton("Switch to Villa v2", () => GetTree().ChangeSceneToFile("res://Scenes/VillaV2Main.tscn")));
         vb.AddChild(MakePauseButton("Fullscreen (F11)", ToggleFullscreen));
+
+        var volHdr = new Label { Text = "Volume", HorizontalAlignment = HorizontalAlignment.Center };
+        volHdr.AddThemeFontSizeOverride("font_size", 18);
+        vb.AddChild(volHdr);
+        vb.AddChild(MakeVolumeSlider("All", audio.Engine.MasterVolume, v => audio.Engine.MasterVolume = v));
+        vb.AddChild(MakeVolumeSlider("Ghost", audio.Engine.GhostVolume, v => audio.Engine.GhostVolume = v));
+        vb.AddChild(MakeVolumeSlider("Room", audio.Engine.RoomVolume, v => audio.Engine.RoomVolume = v));
+
         vb.AddChild(MakePauseButton("Quit", () => GetTree().Quit()));
+    }
+
+    private static HBoxContainer MakeVolumeSlider(string label, double initial, Action<double> onChanged)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        var lbl = new Label { Text = label, CustomMinimumSize = new Vector2(76, 0) };
+        lbl.AddThemeFontSizeOverride("font_size", 18);
+        var valLbl = new Label { Text = $"{Math.Round(initial * 100)}%", CustomMinimumSize = new Vector2(52, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        valLbl.AddThemeFontSizeOverride("font_size", 17);
+        var slider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = initial, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        slider.ValueChanged += v => { onChanged(v); valLbl.Text = $"{Math.Round(v * 100)}%"; };
+        row.AddChild(lbl);
+        row.AddChild(slider);
+        row.AddChild(valLbl);
+        return row;
     }
 
     private static Button MakePauseButton(string text, Action onClick)
     {
-        var b = new Button { Text = text, CustomMinimumSize = new Vector2(0, 46) };
+        var b = new Button { Text = text, CustomMinimumSize = new Vector2(0, 44) };
         b.AddThemeFontSizeOverride("font_size", 20);
         b.Pressed += onClick;
         return b;
@@ -179,6 +203,7 @@ public sealed partial class VillaGameRoot : Node2D
     {
         currentSeed = (currentSeed + 1) & 0x7FFF;
         sim.Reset(currentSeed);
+        audio.ResetAudio(currentSeed);
         inputLayer.ResetMatchState();
         accumulator = 0;
         interpAlpha = 1.0;
@@ -273,7 +298,7 @@ public sealed partial class VillaGameRoot : Node2D
             {
                 var frameInput = inputLayer.ConsumeFixedStepInput(mouseWorld.X, mouseWorld.Y);
                 sim.StepFixed(frameInput, computeRenderVisibility: false);
-                audio.PlayEvents(sim.EventMask, sim.LastSound);
+                audio.StepSimulationAudio(sim.BuildSoundFrameState());
                 accumulator -= fixedDt;
                 safety++;
             }

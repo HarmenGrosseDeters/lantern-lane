@@ -80,6 +80,7 @@ public sealed class VillaV2Simulation
     public const int EventTrapdoorOpen = 1 << 16;
     public const int EventSecretSlide = 1 << 17;
     public const int EventSecretTraverse = 1 << 18;
+    public const int EventHuntOver = 1 << 19;
 
     public VillaV2Settings Settings { get; }
     public VillaV2RoomData Room { get; }
@@ -185,6 +186,8 @@ public sealed class VillaV2Simulation
     public double Time { get; private set; }
     public double LastStepMs { get; private set; }
     public int EventMask { get; private set; }
+    public List<VillaAudioEvent> TickAudioEvents { get; } = new();
+    public bool GhostIsMovingCalm => GhostPhase == VillaGhostPhase.Calm && ghostPath.Count > 0 && ghostPathStep < ghostPath.Count;
     public Polygon2d CurrentVisibility { get; private set; } = new();
 
     private readonly List<Polygon2d> staticMainOccluders = new();
@@ -288,7 +291,7 @@ public sealed class VillaV2Simulation
         rngState = (ulong)(uint)(seed * 747796405 + 2891336453) ^ 0xA5A5A5A55A5A5A5AUL;
         if (rngState == 0) rngState = 1;
 
-        Tick = 0; Time = 0.0; EventMask = 0;
+        Tick = 0; Time = 0.0; EventMask = 0; TickAudioEvents.Clear(); ListeningTestFreezeGhost = false;
         Player2Active = false; PartnerWaiting = false; PartnerPullingLever = false;
         PartnerPuffTimer = 0; PartnerPuffCount = 0; PartnerPuffLayer = 0;
         GateBoltedOpen = false; ChamberTrapTaken = false;
@@ -375,12 +378,29 @@ public sealed class VillaV2Simulation
         RecomputeVisibility();
     }
 
+    /// <summary>When true (only during F4 Listening Test Part B), ghost stays at its spot and never hunts.</summary>
+    public bool ListeningTestFreezeGhost { get; set; }
+
     /// <summary>Helper for reachability tests: opens all doors, trapdoor, and secret passages.</summary>
     public void OpenAllShortcutsForTest()
     {
         foreach (var d in Doors) d.IsOpen = true;
         TrapdoorOpen = true;
         foreach (var p in SecretPassages) { p.Opened = true; p.SlideFraction = 1.0; }
+    }
+
+    /// <summary>Configures F4 Listening Test Part B: all doors open, no hunting, ghost stays stationary at one random spot.</summary>
+    public void SetupListeningTestPartB(int seed)
+    {
+        Reset(seed);
+        ListeningTestFreezeGhost = true;
+        foreach (var d in Doors) d.IsOpen = true;
+        ghostPath.Clear();
+        ghostPathStep = 0;
+        GhostX = Spots[CurrentSpotId].X;
+        GhostY = Spots[CurrentSpotId].Y + 1.15;
+        ghostSoundTimer = 1.2;
+        UpdateInstruments();
     }
 
     private static void ResetChild(VillaV2ChildState c, double x, double y, int facing)
@@ -419,6 +439,7 @@ public sealed class VillaV2Simulation
         Tick++;
         Time += dt;
         EventMask = 0;
+        TickAudioEvents.Clear();
 
         if (input.Player2Active) Player2Active = true;
         if (PartnerPuffTimer > 0) PartnerPuffTimer = Math.Max(0.0, PartnerPuffTimer - dt);
@@ -748,14 +769,14 @@ public sealed class VillaV2Simulation
                 {
                     c.X = sp.ExitX; c.Y = sp.ExitY; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
                     if (c == Player1) SecretTraverseCount++;
-                    EventMask |= EventSecretTraverse;
+                    EmitAudioEvent(EventSecretTraverse, sp.ExitX, sp.ExitY, 0);
                     return true;
                 }
                 if (Math.Abs(c.Y - sp.ExitY) < 0.8 && Math.Abs(c.X - sp.ExitX) <= 1.8)
                 {
                     c.X = sp.EntryX; c.Y = sp.EntryY; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
                     if (c == Player1) SecretTraverseCount++;
-                    EventMask |= EventSecretTraverse;
+                    EmitAudioEvent(EventSecretTraverse, sp.EntryX, sp.EntryY, 0);
                     return true;
                 }
             }
@@ -768,14 +789,14 @@ public sealed class VillaV2Simulation
                 {
                     c.Layer = br.Id; c.X = br.LeftBackX; c.Y = 0.0; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
                     if (c == Player1) BackRoomEnterCount++;
-                    EventMask |= EventBackDoor;
+                    EmitAudioEvent(EventBackDoor, br.LeftBackX, 0.0, br.Id, aux: 1);
                     return true;
                 }
                 if (Math.Abs(c.X - br.RightMainX) <= 1.8)
                 {
                     c.Layer = br.Id; c.X = br.RightBackX; c.Y = 0.0; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
                     if (c == Player1) BackRoomEnterCount++;
-                    EventMask |= EventBackDoor;
+                    EmitAudioEvent(EventBackDoor, br.RightBackX, 0.0, br.Id, aux: 1);
                     return true;
                 }
             }
@@ -786,13 +807,13 @@ public sealed class VillaV2Simulation
             if (Math.Abs(c.X - br.LeftBackX) <= 1.8)
             {
                 c.Layer = 0; c.X = br.LeftMainX; c.Y = br.MainFloorY; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
-                EventMask |= EventBackDoor;
+                EmitAudioEvent(EventBackDoor, br.LeftMainX, br.MainFloorY, 0, aux: 1);
                 return true;
             }
             if (Math.Abs(c.X - br.RightBackX) <= 1.8)
             {
                 c.Layer = 0; c.X = br.RightMainX; c.Y = br.MainFloorY; c.Vx = 0; c.Vy = 0; c.PortalCooldown = 0.30;
-                EventMask |= EventBackDoor;
+                EmitAudioEvent(EventBackDoor, br.RightMainX, br.MainFloorY, 0, aux: 1);
                 return true;
             }
         }
@@ -815,7 +836,7 @@ public sealed class VillaV2Simulation
             if (idx >= 0 && !BackRoomLampLit[idx] && Dist(ax, ay, br.LampX, br.LampY) <= Settings.LampInteractRange + 0.5)
             {
                 BackRoomLampLit[idx] = true;
-                EventMask |= EventLampLit;
+                EmitAudioEvent(EventLampLit, br.LampX, br.LampY, actor.Layer);
             }
             return;
         }
@@ -827,7 +848,7 @@ public sealed class VillaV2Simulation
         {
             GateBoltedOpen = true;
             PartnerPullingLever = false;
-            EventMask |= EventGateBolt;
+            EmitAudioEvent(EventGateBolt, ch.BoltX, ch.BoltY, 0);
             return;
         }
 
@@ -836,7 +857,7 @@ public sealed class VillaV2Simulation
         {
             ChamberTrapTaken = true;
             TrapsCarried = Math.Min(Settings.MaxTraps, TrapsCarried + 1);
-            EventMask |= EventTrapPickup;
+            EmitAudioEvent(EventTrapPickup, ch.TrapPickupX, ch.TrapPickupY, 0);
             return;
         }
 
@@ -857,7 +878,7 @@ public sealed class VillaV2Simulation
             if (Math.Abs(actor.Y - d.Y) < 1.5 && Math.Abs(ax - d.X) <= Settings.DoorInteractRange)
             {
                 d.IsOpen = !d.IsOpen;
-                EventMask |= EventDoorToggle;
+                EmitAudioEvent(EventDoorToggle, d.X, d.Y + 1.4, 0, aux: d.IsOpen ? 1 : 0);
                 return;
             }
         }
@@ -866,7 +887,7 @@ public sealed class VillaV2Simulation
         if (!TrapdoorOpen && Math.Abs(actor.Y - Room.Trapdoor.TopY) < 0.8 && Math.Abs(ax - Room.Trapdoor.X) <= 2.0)
         {
             TrapdoorOpen = true;
-            EventMask |= EventTrapdoorOpen;
+            EmitAudioEvent(EventTrapdoorOpen, Room.Trapdoor.X, Room.Trapdoor.TopY, 0);
             return;
         }
 
@@ -882,7 +903,7 @@ public sealed class VillaV2Simulation
                 {
                     SlidingSecretId = sp.Id;
                     SlidingSecretTimer = 0.0;
-                    EventMask |= EventSecretSlide;
+                    EmitAudioEvent(EventSecretSlide, atEntry ? sp.EntryX : sp.ExitX, atEntry ? sp.EntryY : sp.ExitY, 0, aux: 0);
                 }
                 return;
             }
@@ -902,7 +923,7 @@ public sealed class VillaV2Simulation
         if (bestLamp != null)
         {
             bestLamp.Lit = true;
-            EventMask |= EventLampLit;
+            EmitAudioEvent(EventLampLit, bestLamp.X, bestLamp.Y, 0);
             return;
         }
 
@@ -915,7 +936,7 @@ public sealed class VillaV2Simulation
                 nearSpot.HasTrap = false;
                 TrapsCarried = Math.Min(Settings.MaxTraps, TrapsCarried + 1);
                 SettingTrapSpotId = -1; SettingTrapTimer = 0;
-                EventMask |= EventTrapPickup;
+                EmitAudioEvent(EventTrapPickup, nearSpot.X, nearSpot.Y, 0);
                 return;
             }
             if (TrapsCarried > 0 && SettingTrapSpotId != nearSpot.Id)
@@ -951,7 +972,7 @@ public sealed class VillaV2Simulation
             sp.SlideFraction = 1.0;
             SlidingSecretId = -1;
             SlidingSecretTimer = 0;
-            EventMask |= EventSecretSlide;
+            EmitAudioEvent(EventSecretSlide, sp.EntryX, sp.EntryY, 0, aux: 1);
         }
     }
 
@@ -973,7 +994,7 @@ public sealed class VillaV2Simulation
             spot.HasTrap = true;
             TrapsCarried--;
             SettingTrapSpotId = -1; SettingTrapTimer = 0;
-            EventMask |= EventTrapSet;
+            EmitAudioEvent(EventTrapSet, spot.X, spot.Y, 0);
         }
     }
 
@@ -1022,7 +1043,7 @@ public sealed class VillaV2Simulation
                 HookTipX = ch.LeverX; HookTipY = ch.LeverY;
                 HookState = VillaHookState.HoldingLever;
                 hookHoldTimer = Settings.HookLeverHoldSec;
-                EventMask |= EventLeverPull;
+                EmitAudioEvent(EventLeverPull, ch.LeverX, ch.LeverY, 0);
                 return;
             }
             if (Dist(HookTipX, HookTipY, handX, handY) >= Settings.HookRange ||
@@ -1435,7 +1456,7 @@ public sealed class VillaV2Simulation
         if (c == Player2) PartnerPuffCount++;
         partnerStuckTimer = 0;
         partnerBestTargetDist = double.MaxValue;
-        EventMask |= EventPartnerPuff;
+        EmitAudioEvent(EventPartnerPuff, c.X, c.Y + 0.7, targetLayer);
     }
 
     // -------------------------------------------------------------------------
@@ -1480,7 +1501,7 @@ public sealed class VillaV2Simulation
                 d.SlamTimer = 1.0;
                 DoorSlamCount++;
                 EmitSoundCue(VillaSignKind.DoorSlam, d.X, d.Y + 1.5);
-                EventMask |= EventDoorSlam;
+                EmitAudioEvent(EventDoorSlam, d.X, d.Y + 1.5, 0);
             }
         }
     }
@@ -1493,8 +1514,15 @@ public sealed class VillaV2Simulation
         if (ghostSoundTimer <= 0)
         {
             EmitSoundCue(VillaSignKind.GhostSound, GhostX, GhostY);
-            EventMask |= EventGhostSound;
-            ghostSoundTimer = NextDouble(Settings.GhostSoundMinSec, Settings.GhostSoundMaxSec);
+            EmitAudioEvent(EventGhostSound, GhostX, GhostY, 0);
+            ghostSoundTimer = ListeningTestFreezeGhost ? 3.5 : NextDouble(Settings.GhostSoundMinSec, Settings.GhostSoundMaxSec);
+        }
+
+        if (ListeningTestFreezeGhost)
+        {
+            GhostX = Spots[CurrentSpotId].X;
+            GhostY = Spots[CurrentSpotId].Y + 1.15;
+            return;
         }
 
         ghostDisturbanceTimer -= dt;
@@ -1582,7 +1610,7 @@ public sealed class VillaV2Simulation
                         TugLungeDir = NextInt(2) == 0 ? -1 : 1;
                         tugLungeTimer = NextDouble(Settings.TugLungeIntervalMinSec, Settings.TugLungeIntervalMaxSec);
                         tugAnchorX = tx; tugAnchorY = ty;
-                        EventMask |= EventTrapSnap;
+                        EmitAudioEvent(EventTrapSnap, GhostX, GhostY, 0);
                         EmitSoundCue(VillaSignKind.GhostVisible, GhostX, GhostY);
                     }
                     else
@@ -1616,6 +1644,7 @@ public sealed class VillaV2Simulation
                     PostHuntBreakTimer = Settings.GhostPostHuntBreakSec;
                     CurrentSpotId = FindNearestSpotId(GhostX, GhostY);
                     ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.5, Settings.GhostStayMaxSec * 0.7);
+                    EmitAudioEvent(EventHuntOver, GhostX, GhostY, 0);
                     break;
                 }
 
@@ -1648,6 +1677,7 @@ public sealed class VillaV2Simulation
                         PostHuntBreakTimer = Settings.GhostPostHuntBreakSec;
                         CurrentSpotId = FindNearestSpotId(GhostX, GhostY);
                         ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.5, Settings.GhostStayMaxSec * 0.7);
+                        EmitAudioEvent(EventHuntOver, GhostX, GhostY, 0);
                     }
                 }
                 break;
@@ -1679,7 +1709,7 @@ public sealed class VillaV2Simulation
                         TugLungeState = 1;
                         TugLungeDir = NextInt(2) == 0 ? -1 : 1;
                         tugLungeTimer = Settings.TugLeanSec;
-                        EventMask |= EventTugLean;
+                        EmitAudioEvent(EventTugLean, GhostX, GhostY, 0, aux: TugLungeDir);
                     }
                 }
                 else if (TugLungeState == 1)
@@ -1717,7 +1747,7 @@ public sealed class VillaV2Simulation
                     {
                         GhostPhase = VillaGhostPhase.Caught;
                         Outcome = VillaRoundOutcome.Won;
-                        EventMask |= EventGhostCaught;
+                        EmitAudioEvent(EventGhostCaught, GhostX, GhostY, 0);
                     }
                 }
                 else
@@ -1746,7 +1776,7 @@ public sealed class VillaV2Simulation
     private void LoseFlame()
     {
         Flames = Math.Max(0, Flames - 1);
-        EventMask |= EventFlameLost;
+        EmitAudioEvent(EventFlameLost, Player1.X, Player1.Y, Player1.Layer);
         if (Flames <= 0) { GhostPhase = VillaGhostPhase.Lost; Outcome = VillaRoundOutcome.Lost; }
     }
 
@@ -1755,7 +1785,7 @@ public sealed class VillaV2Simulation
         FrightCount++;
         FrightCooldown = Settings.GhostFrightCooldownSec;
         GhostRevealFlashTimer = 1.2;
-        EventMask |= EventGhostFright;
+        EmitAudioEvent(EventGhostFright, GhostX, GhostY, 0);
         RecordSign();
 
         int anchorId = FindNearestSpotId(GhostX, GhostY);
@@ -1871,7 +1901,7 @@ public sealed class VillaV2Simulation
         {
             bestLit.Lit = false;
             EmitSoundCue(VillaSignKind.LampBlowout, bestLit.X, bestLit.Y);
-            EventMask |= EventLampBlowout;
+            EmitAudioEvent(EventLampBlowout, bestLit.X, bestLit.Y, 0);
         }
         else
         {
@@ -1879,8 +1909,81 @@ public sealed class VillaV2Simulation
             door.SlamTimer = 1.0;
             DoorSlamCount++;
             EmitSoundCue(VillaSignKind.DoorSlam, door.X, door.Y + 1.5);
-            EventMask |= EventDoorSlam;
+            EmitAudioEvent(EventDoorSlam, door.X, door.Y + 1.5, 0);
         }
+    }
+
+    private void EmitAudioEvent(int bit, double x, double y, int layer = 0, int aux = 0)
+    {
+        EventMask |= bit;
+        TickAudioEvents.Add(new VillaAudioEvent(bit, x, y, layer, aux));
+    }
+
+    /// <summary>
+    /// True if a sound source is on another floor, in another layer (back room), or behind a closed door.
+    /// Another floor and a closed door both return true so they sound identically muffled (~900 Hz low-pass).
+    /// </summary>
+    public bool IsMuffledBetween(int listenerLayer, double lx, double ly, int srcLayer, double sx, double sy)
+    {
+        if (listenerLayer != srcLayer) return true;
+        if (Math.Abs(sy - ly) >= 3.5) return true;
+        if (listenerLayer == 0)
+        {
+            double lo = Math.Min(lx, sx), hi = Math.Max(lx, sx);
+            foreach (var d in Doors)
+            {
+                if (d.IsOpen) continue;
+                if (Math.Abs(d.Y - ly) < 2.2 && d.X > lo && d.X < hi) return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Builds a read-only frame snapshot for VillaSoundEngine (never mutates gameplay or leaks to visuals).</summary>
+    public VillaSoundFrameState BuildSoundFrameState()
+    {
+        var effP1 = GetEffectiveMainPos(Player1);
+        int roomIdx = Math.Clamp((int)(effP1.X / Room.RoomWidth), 0, Room.RoomCount - 1);
+        double p1StairDir = Player1.OnStairId >= 0 ? Math.Sign(Player1.Y - PrevP1Y) : 0.0;
+        double p2StairDir = Player2.OnStairId >= 0 ? Math.Sign(Player2.Y - PrevP2Y) : 0.0;
+        bool p1Moving = Math.Abs(Player1.X - PrevP1X) > 0.015 || Math.Abs(Player1.Y - PrevP1Y) > 0.015;
+        bool p2Moving = Math.Abs(Player2.X - PrevP2X) > 0.015 || Math.Abs(Player2.Y - PrevP2Y) > 0.015;
+        double trapX = SettingTrapSpotId >= 0 ? Spots[SettingTrapSpotId].X : Player1.X;
+        double trapY = SettingTrapSpotId >= 0 ? Spots[SettingTrapSpotId].Y : Player1.Y;
+
+        return new VillaSoundFrameState(
+            Time: Time,
+            Dt: Settings.FixedDt,
+            ListenerLayer: Player1.Layer,
+            ListenerX: effP1.X,
+            ListenerY: effP1.Y,
+            ListenerRoomIndex: roomIdx,
+            ListenerMoving: p1Moving,
+            ListenerOnStair: Player1.OnStairId >= 0,
+            ListenerStairDir: p1StairDir,
+            ListenerGrounded: Player1.Grounded,
+            PartnerLayer: Player2.Layer,
+            PartnerX: Player2.X,
+            PartnerY: Player2.Y,
+            PartnerMoving: p2Moving,
+            PartnerOnStair: Player2.OnStairId >= 0,
+            PartnerStairDir: p2StairDir,
+            PartnerGrounded: Player2.Grounded,
+            Player2Active: Player2Active,
+            InstrumentHeld: Player1.InstrumentHeld,
+            ThermometerStep: ThermometerStep,
+            EarReady: EarReady,
+            IsSettingTrap: SettingTrapSpotId >= 0,
+            TrapSetProgress: SettingTrapSpotId >= 0 ? Math.Clamp(SettingTrapTimer / Math.Max(0.1, Settings.TrapSetSec), 0.0, 1.0) : 0.0,
+            SettingTrapX: trapX,
+            SettingTrapY: trapY,
+            GhostPhase: GhostPhase,
+            GhostIsMovingCalm: GhostIsMovingCalm,
+            GhostX: GhostX,
+            GhostY: GhostY,
+            TugLungeDir: TugLungeDir,
+            IsMuffledFn: IsMuffledBetween,
+            TickEvents: TickAudioEvents);
     }
 
     private void EmitSoundCue(VillaSignKind kind, double wx, double wy)

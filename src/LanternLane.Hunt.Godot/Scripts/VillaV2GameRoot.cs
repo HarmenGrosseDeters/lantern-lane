@@ -20,7 +20,8 @@ public sealed partial class VillaV2GameRoot : Node2D
     private VillaV2Simulation sim = null!;
     private VillaV2ControlsConfig controls = null!;
     private VillaV2InputLayer inputLayer = null!;
-    private VillaV2Audio audio = null!;
+    private VillaAudio audio = null!;
+    private readonly VillaListeningTest listeningTest = new();
 
     private double accumulator;
     private double interpAlpha = 1.0;
@@ -41,7 +42,7 @@ public sealed partial class VillaV2GameRoot : Node2D
     private long lastFrameTicks;
     private double fpsDisplay = 60.0;
 
-    // Minimal Esc pause menu
+    // Minimal Esc pause menu (includes All / Ghost / Room volume sliders & v1/v2 switch)
     private CanvasLayer pauseLayer = null!;
 
     // Headless verification modes
@@ -57,6 +58,11 @@ public sealed partial class VillaV2GameRoot : Node2D
     private int recordTick;
     private int recordSavedFrames;
     private int recordStride = 3; // 20 fps PNG sequence
+    private double recordMinSec;
+    private double recordPostCatchTimer;
+    private readonly List<short> recordStereoPcm = new();
+    private double recordSampleFrac;
+    private readonly float[] recordMixScratch = new float[512 * 2];
     private readonly List<string> captureLog = new();
     private bool exitPending;
 
@@ -75,11 +81,12 @@ public sealed partial class VillaV2GameRoot : Node2D
     {
         controls = VillaV2ControlsConfig.Load();
         inputLayer = new VillaV2InputLayer(controls);
-        audio = new VillaV2Audio();
+        audio = new VillaAudio();
         AddChild(audio);
 
         ParseArgs();
         sim = new VillaV2Simulation(seed: currentSeed);
+        audio.ResetAudio(currentSeed);
         InitLayout();
         BuildPauseMenu();
         ResetRecorderBot();
@@ -101,6 +108,7 @@ public sealed partial class VillaV2GameRoot : Node2D
             else if (arg.StartsWith("--capture-villa-v2=", StringComparison.Ordinal)) captureDir = arg[19..];
             else if (arg.StartsWith("--record-villa-v2=", StringComparison.Ordinal)) recordDir = arg[18..];
             else if (arg.StartsWith("--record-stride=", StringComparison.Ordinal) && int.TryParse(arg[16..], out int st)) recordStride = Math.Max(1, st);
+            else if (arg.StartsWith("--record-min-sec=", StringComparison.Ordinal) && double.TryParse(arg[17..], System.Globalization.CultureInfo.InvariantCulture, out double ms)) recordMinSec = Math.Max(0.0, ms);
         }
     }
 
@@ -142,7 +150,7 @@ public sealed partial class VillaV2GameRoot : Node2D
         var center = new CenterContainer { AnchorRight = 1f, AnchorBottom = 1f };
         pauseLayer.AddChild(center);
 
-        var card = new PanelContainer { CustomMinimumSize = new Vector2(380, 0) };
+        var card = new PanelContainer { CustomMinimumSize = new Vector2(420, 0) };
         card.AddThemeStyleboxOverride("panel", new StyleBoxFlat
         {
             BgColor = new Color(0.13f, 0.14f, 0.16f, 0.96f),
@@ -154,7 +162,7 @@ public sealed partial class VillaV2GameRoot : Node2D
         center.AddChild(card);
 
         var vb = new VBoxContainer();
-        vb.AddThemeConstantOverride("separation", 12);
+        vb.AddThemeConstantOverride("separation", 10);
         card.AddChild(vb);
 
         var title = new Label { Text = "VILLA HUNT v2", HorizontalAlignment = HorizontalAlignment.Center };
@@ -163,17 +171,49 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         vb.AddChild(MakePauseButton("Resume (Esc)", () => SetPaused(false)));
         vb.AddChild(MakePauseButton("Restart (R)", RestartRun));
+        vb.AddChild(MakePauseButton("Listening Test (F4)", StartListeningTest));
         vb.AddChild(MakePauseButton("Switch to Villa v1", () => GetTree().ChangeSceneToFile("res://Scenes/VillaMain.tscn")));
         vb.AddChild(MakePauseButton("Fullscreen (F11)", ToggleFullscreen));
+
+        // Volume sliders: All, Ghost, Room
+        var volHdr = new Label { Text = "Volume", HorizontalAlignment = HorizontalAlignment.Center };
+        volHdr.AddThemeFontSizeOverride("font_size", 18);
+        vb.AddChild(volHdr);
+        vb.AddChild(MakeVolumeSlider("All", audio.Engine.MasterVolume, v => audio.Engine.MasterVolume = v));
+        vb.AddChild(MakeVolumeSlider("Ghost", audio.Engine.GhostVolume, v => audio.Engine.GhostVolume = v));
+        vb.AddChild(MakeVolumeSlider("Room", audio.Engine.RoomVolume, v => audio.Engine.RoomVolume = v));
+
         vb.AddChild(MakePauseButton("Quit", () => GetTree().Quit()));
+    }
+
+    private static HBoxContainer MakeVolumeSlider(string label, double initial, Action<double> onChanged)
+    {
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 10);
+        var lbl = new Label { Text = label, CustomMinimumSize = new Vector2(76, 0) };
+        lbl.AddThemeFontSizeOverride("font_size", 18);
+        var valLbl = new Label { Text = $"{Math.Round(initial * 100)}%", CustomMinimumSize = new Vector2(52, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        valLbl.AddThemeFontSizeOverride("font_size", 17);
+        var slider = new HSlider { MinValue = 0.0, MaxValue = 1.0, Step = 0.05, Value = initial, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        slider.ValueChanged += v => { onChanged(v); valLbl.Text = $"{Math.Round(v * 100)}%"; };
+        row.AddChild(lbl);
+        row.AddChild(slider);
+        row.AddChild(valLbl);
+        return row;
     }
 
     private static Button MakePauseButton(string text, Action onClick)
     {
-        var b = new Button { Text = text, CustomMinimumSize = new Vector2(0, 46) };
+        var b = new Button { Text = text, CustomMinimumSize = new Vector2(0, 44) };
         b.AddThemeFontSizeOverride("font_size", 20);
         b.Pressed += onClick;
         return b;
+    }
+
+    private void StartListeningTest()
+    {
+        SetPaused(false);
+        listeningTest.Start(sim, audio);
     }
 
     private void SetPaused(bool value)
@@ -187,6 +227,7 @@ public sealed partial class VillaV2GameRoot : Node2D
     {
         currentSeed = (currentSeed + 1) & 0x7FFF;
         sim.Reset(currentSeed);
+        audio.ResetAudio(currentSeed);
         inputLayer.ResetMatchState();
         accumulator = 0;
         interpAlpha = 1.0;
@@ -206,6 +247,39 @@ public sealed partial class VillaV2GameRoot : Node2D
     public override void _Input(InputEvent @event)
     {
         if (smokeTest || perfCanary || captureDir != null || recordDir != null) return;
+
+        if (@event is InputEventKey ke && ke.Pressed && !ke.Echo && ke.Keycode == Key.F4)
+        {
+            if (listeningTest.IsActive)
+            {
+                listeningTest.Cancel();
+                sim.Reset(currentSeed);
+                audio.ResetAudio(currentSeed);
+            }
+            else
+            {
+                StartListeningTest();
+            }
+            return;
+        }
+
+        if (listeningTest.IsActive)
+        {
+            if (@event is InputEventKey lke)
+            {
+                listeningTest.HandleKey(lke, sim, audio);
+                if (!listeningTest.IsActive)
+                {
+                    sim.Reset(currentSeed);
+                    audio.ResetAudio(currentSeed);
+                    return;
+                }
+            }
+            if (listeningTest.CurrentStage == VillaListeningTest.Stage.PartBPlay)
+                inputLayer.HandleEvent(@event);
+            return;
+        }
+
         inputLayer.HandleEvent(@event);
 
         if (inputLayer.FullscreenRequested) { inputLayer.FullscreenRequested = false; ToggleFullscreen(); }
@@ -236,9 +310,10 @@ public sealed partial class VillaV2GameRoot : Node2D
                 sim.StepFixed(new VillaV2FrameInput(
                     new VillaV2PlayerInput(MoveX: 1.0, AimX: 12.0, AimY: 2.0, HasAim: true, BeamHeld: true, InstrumentHeld: true),
                     default));
+                audio.StepSimulationAudio(sim.BuildSoundFrameState());
                 stepSum += sim.LastStepMs;
             }
-            string msg = $"SMOKE_OK villa_v2 ticks={sim.Tick} spots={sim.Spots.Length} doors={sim.Doors.Length} backRooms={sim.Room.BackRooms.Length} secrets={sim.SecretPassages.Length} visVerts={sim.CurrentVisibility.VertexCount} avgStepMs={stepSum / 30.0:F3} controls={controls.SourcePath}";
+            string msg = $"SMOKE_OK villa_v2 ticks={sim.Tick} spots={sim.Spots.Length} doors={sim.Doors.Length} backRooms={sim.Room.BackRooms.Length} secrets={sim.SecretPassages.Length} visVerts={sim.CurrentVisibility.VertexCount} loadedClips={audio.LoadedClips} maxVoices={VillaSoundEngine.MaxVoices} avgStepMs={stepSum / 30.0:F3} controls={controls.SourcePath}";
             Console.WriteLine(msg);
             if (!string.IsNullOrEmpty(smokeOutputPath))
                 System.IO.File.WriteAllText(smokeOutputPath, msg + System.Environment.NewLine);
@@ -268,6 +343,25 @@ public sealed partial class VillaV2GameRoot : Node2D
             return;
         }
 
+        if (listeningTest.IsActive)
+        {
+            double clamped = Math.Clamp(delta, 0.0, 0.1);
+            accumulator += clamped;
+            double fixedDt = sim.Settings.FixedDt;
+            int safety = 0;
+            while (accumulator >= fixedDt && safety < 8)
+            {
+                var frameInput = listeningTest.CurrentStage == VillaListeningTest.Stage.PartBPlay
+                    ? inputLayer.ConsumeFixedStepInput(sim.Player1.X + 8.0, sim.Player1.Y + 1.0)
+                    : default;
+                listeningTest.StepFixed(fixedDt, sim, audio, frameInput);
+                accumulator -= fixedDt;
+                safety++;
+            }
+            QueueRedraw();
+            return;
+        }
+
         if (inputLayer.HasMouseMoved)
             mouseWorld = ToWorld(inputLayer.MouseScreenPos);
 
@@ -281,7 +375,7 @@ public sealed partial class VillaV2GameRoot : Node2D
             {
                 var frameInput = inputLayer.ConsumeFixedStepInput(mouseWorld.X, mouseWorld.Y);
                 sim.StepFixed(frameInput, computeRenderVisibility: false);
-                audio.PlayEvents(sim.EventMask, sim.LastSound);
+                audio.StepSimulationAudio(sim.BuildSoundFrameState());
                 accumulator -= fixedDt;
                 safety++;
             }
@@ -445,8 +539,16 @@ public sealed partial class VillaV2GameRoot : Node2D
         }
         else if (capturePhase == 10)
         {
-            SaveShot("v2_04_pause_v1_switch.png");
-            captureLog.Add("shot4: pause menu with Switch to Villa v1 visible");
+            SaveShot("v2_04_pause_sliders.png");
+            captureLog.Add("shot4: pause menu with All/Ghost/Room volume sliders + Switch to Villa v1");
+            SetPaused(false);
+            listeningTest.Start(sim, audio);
+        }
+        else if (capturePhase == 12)
+        {
+            SaveShot("v2_05_listening_test_f4.png");
+            captureLog.Add("shot5: F4 headphone listening test black screen");
+            listeningTest.Cancel();
             System.IO.File.WriteAllLines(System.IO.Path.Combine(captureDir!, "capture_log.txt"), captureLog);
             Console.WriteLine("CAPTURE_VILLA_V2_OK");
             exitPending = true;
@@ -461,7 +563,7 @@ public sealed partial class VillaV2GameRoot : Node2D
     }
 
     // -------------------------------------------------------------------------
-    // Full-round recorder (strictly instrument-only VillaV2SensorView!)
+    // Full-round recorder WITH SYNCHRONIZED STEREO AUDIO (VillaSoundMixer!)
     // -------------------------------------------------------------------------
 
     private void ResetRecorderBot()
@@ -481,25 +583,88 @@ public sealed partial class VillaV2GameRoot : Node2D
     private void StepRecordMode()
     {
         System.IO.Directory.CreateDirectory(recordDir!);
-        var p1 = ComputeRecorderBotInput();
-        sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: true);
+        int steps = Math.Max(1, recordStride);
+        for (int s = 0; s < steps; s++)
+        {
+            var p1 = ComputeRecorderBotInput();
+            sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: s == steps - 1);
+            audio.StepSimulationAudio(sim.BuildSoundFrameState());
+
+            double exactSamples = VillaSoundMixer.SampleRate * sim.Settings.FixedDt + recordSampleFrac;
+            int nFrames = (int)Math.Floor(exactSamples);
+            recordSampleFrac = exactSamples - nFrames;
+            if (nFrames > 0 && nFrames * 2 <= recordMixScratch.Length)
+            {
+                audio.MixFramesOffline(recordMixScratch.AsSpan(0, nFrames * 2), nFrames);
+                for (int i = 0; i < nFrames * 2; i++)
+                    recordStereoPcm.Add((short)Math.Clamp((int)Math.Round(recordMixScratch[i] * 32767f), -32768, 32767));
+            }
+
+            UpdateCamera(sim.Settings.FixedDt * 4.0);
+            recordTick++;
+
+            double totalRecordedSec = recordTick * sim.Settings.FixedDt;
+            if (sim.Outcome != VillaRoundOutcome.InProgress)
+            {
+                recordPostCatchTimer += sim.Settings.FixedDt;
+                if (recordPostCatchTimer >= 2.0)
+                {
+                    if (totalRecordedSec < recordMinSec)
+                    {
+                        currentSeed++;
+                        sim.Reset(currentSeed);
+                        audio.ResetAudio(currentSeed);
+                        ResetRecorderBot();
+                        camCenterX = ClampCamX(sim.Player1.X);
+                        recordPostCatchTimer = 0;
+                    }
+                    else
+                    {
+                        FinishRecording(totalRecordedSec);
+                        return;
+                    }
+                }
+            }
+            if (totalRecordedSec >= Math.Max(128.0, recordMinSec + 8.0))
+            {
+                FinishRecording(totalRecordedSec);
+                return;
+            }
+        }
+
         interpAlpha = 1.0;
-        UpdateCamera(sim.Settings.FixedDt * 4.0);
-        recordTick++;
+        var img = GetViewport().GetTexture().GetImage();
+        img.SavePng(System.IO.Path.Combine(recordDir!, $"frame_{recordSavedFrames:D5}.png"));
+        recordSavedFrames++;
+    }
 
-        if (recordTick % recordStride == 0)
-        {
-            var img = GetViewport().GetTexture().GetImage();
-            img.SavePng(System.IO.Path.Combine(recordDir!, $"frame_{recordSavedFrames:D5}.png"));
-            recordSavedFrames++;
-        }
+    private void FinishRecording(double totalRecordedSec)
+    {
+        WriteStereoWav(System.IO.Path.Combine(recordDir!, "audio.wav"), recordStereoPcm, VillaSoundMixer.SampleRate);
+        Console.WriteLine($"RECORD_VILLA_V2_OK seed={sim.Seed} outcome={sim.Outcome} totalSec={totalRecordedSec:F2}s frames={recordSavedFrames} audioSamples={recordStereoPcm.Count / 2} loadedClips={audio.LoadedClips} voicesStarted={audio.Engine.TotalStartedCount}");
+        exitPending = true;
+        GetTree().Quit(0);
+    }
 
-        if ((sim.Outcome != VillaRoundOutcome.InProgress && recordTick > 60 && recordTick % 60 == 0) || recordTick >= 240 * 60)
-        {
-            Console.WriteLine($"RECORD_VILLA_V2_OK seed={sim.Seed} outcome={sim.Outcome} simTime={sim.Time:F2}s frames={recordSavedFrames} flames={sim.Flames} frights={sim.FrightCount} snaps={sim.TrapSnapCount} secrets={sim.SecretTraverseCount} doorSlams={sim.DoorSlamCount}");
-            exitPending = true;
-            GetTree().Quit(0);
-        }
+    private static void WriteStereoWav(string path, List<short> interleaved, int sampleRate)
+    {
+        int dataBytes = interleaved.Count * 2;
+        using var fs = System.IO.File.Create(path);
+        using var bw = new System.IO.BinaryWriter(fs);
+        bw.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+        bw.Write(36 + dataBytes);
+        bw.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+        bw.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
+        bw.Write(16);
+        bw.Write((short)1); // PCM
+        bw.Write((short)2); // Stereo
+        bw.Write(sampleRate);
+        bw.Write(sampleRate * 4);
+        bw.Write((short)4);
+        bw.Write((short)16);
+        bw.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+        bw.Write(dataBytes);
+        foreach (short s in interleaved) bw.Write(s);
     }
 
     private VillaV2PlayerInput ComputeRecorderBotInput()
@@ -723,6 +888,12 @@ public sealed partial class VillaV2GameRoot : Node2D
 
     public override void _Draw()
     {
+        if (listeningTest.IsActive)
+        {
+            listeningTest.Draw(this, BaseW, BaseH);
+            return;
+        }
+
         double a = interpAlpha;
         double p1x = LerpLayer(sim.PrevP1Layer, sim.PrevP1X, sim.Player1.Layer, sim.Player1.X, a);
         double p1y = LerpLayer(sim.PrevP1Layer, sim.PrevP1Y, sim.Player1.Layer, sim.Player1.Y, a);
