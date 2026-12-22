@@ -426,17 +426,17 @@ public sealed class VillaExteriorRenderer
         var pill = new Rect2(p1Top.X - 42f, p1Top.Y - 28f, 84f, 26f);
         canvas.DrawRect(pill, new Color(0.08f, 0.11f, 0.16f, 0.86f), true);
         canvas.DrawRect(pill, new Color(0.56f, 0.82f, 0.96f, 0.85f), false, 1.8f);
-        canvas.DrawString(ThemeDB.FallbackFont, pill.Position + new Vector2(10f, 19f), thermo == 2 ? "CHILL" : "COOL",
+        canvas.DrawString(ThemeDB.FallbackFont, pill.Position + new Vector2(10f, 19f), thermo == 2 ? "KALT" : "KÜHL",
             HorizontalAlignment.Left, -1, 15, new Color(0.74f, 0.92f, 1.0f));
 
         if (ext.Player2.StillTimer >= 1.0)
         {
             Vector2 p2Top = ToScreen(p2x, p2y + 1.9);
             string dir = VillaExteriorState.WindowCenterX >= p2x ? "→" : "←";
-            var b = new Rect2(p2Top.X - 54f, p2Top.Y - 28f, 108f, 26f);
+            var b = new Rect2(p2Top.X - 60f, p2Top.Y - 28f, 120f, 26f);
             canvas.DrawRect(b, new Color(0.08f, 0.11f, 0.16f, 0.86f), true);
             canvas.DrawRect(b, new Color(0.92f, 0.82f, 0.50f, 0.85f), false, 1.8f);
-            canvas.DrawString(ThemeDB.FallbackFont, b.Position + new Vector2(10f, 19f), $"Inside {dir}",
+            canvas.DrawString(ThemeDB.FallbackFont, b.Position + new Vector2(10f, 19f), $"Drinnen {dir}",
                 HorizontalAlignment.Left, -1, 15, new Color(0.98f, 0.90f, 0.62f));
         }
     }
@@ -474,10 +474,10 @@ public sealed class VillaExteriorRenderer
             if (!ext.EnteringDoor)
             {
                 float by = dt - 36f - (float)Math.Sin(t * 3.5) * 4f;
-                var badge = new Rect2(dcx - 102f, by - 18f, 204f, 34f);
+                var badge = new Rect2(dcx - 118f, by - 18f, 236f, 34f);
                 canvas.DrawRect(badge, new Color(0.07f, 0.08f, 0.12f, 0.92f), true);
                 canvas.DrawRect(badge, new Color(0.96f, 0.84f, 0.48f, 0.94f), false, 2.0f);
-                canvas.DrawString(ThemeDB.FallbackFont, badge.Position + new Vector2(16f, 23f), "[E / W] Enter Villa",
+                canvas.DrawString(ThemeDB.FallbackFont, badge.Position + new Vector2(14f, 23f), "[E / W] Villa betreten",
                     HorizontalAlignment.Left, -1, 19, new Color(1.0f, 0.95f, 0.76f));
             }
         }
@@ -493,14 +493,14 @@ public sealed class VillaExteriorRenderer
     {
         canvas.DrawRect(new Rect2(0, 0, BaseW, 54f), new Color(0.03f, 0.04f, 0.07f, 0.62f), true);
         string msg = ext.EnteringDoor
-            ? "Stepping inside the forest villa..."
+            ? "Du betrittst die alte Spukvilla..."
             : ext.NearDoor
-                ? "Press E or W at the arched wooden door to enter the villa."
-                : "Walk up the forest path (A/D) to the villa's front door — sweep your lantern with the mouse.";
+                ? "Drücke E oder W an der Holztür, um die Villa zu betreten."
+                : "Geh den Waldweg (A/D) zur Haustür — schwenke die Laterne mit der Maus.";
         canvas.DrawString(ThemeDB.FallbackFont, new Vector2(28f, 35f), msg,
             HorizontalAlignment.Left, -1, 21, new Color(0.93f, 0.90f, 0.82f, 0.95f));
 
-        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(BaseW - 260f, 34f), "Esc: Menu   F4: Ears Test",
+        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(BaseW - 140f, 34f), "Esc: Menü",
             HorizontalAlignment.Left, -1, 16, new Color(0.70f, 0.76f, 0.84f, 0.82f));
 
         if (showDebug)

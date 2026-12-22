@@ -17,6 +17,8 @@
     <EmbeddedResource Include="Data\villa_room.json" />
     <EmbeddedResource Include="Data\villa_v2_settings.json" />
     <EmbeddedResource Include="Data\villa_v2_room.json" />
+    <EmbeddedResource Include="Data\manor_settings.json" />
+    <EmbeddedResource Include="Data\manor_layout.json" />
   </ItemGroup>
 
   <ItemGroup>
