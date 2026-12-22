@@ -56,6 +56,12 @@ jobs:
       - name: Build Step 1b Windows Hunt Godot Project (Release)
         run: dotnet build src/LanternLane.Hunt.Godot/LanternLane.Hunt.Godot.csproj -c Release
 
+      - name: Run Vigil Soulslite Core Tests (Release)
+        run: dotnet test tests/LanternLane.Vigil.Core.Tests/LanternLane.Vigil.Core.Tests.csproj -c Release --verbosity normal --logger "trx;LogFileName=vigil-test-results.trx"
+
+      - name: Build Standalone Vigil Godot 4.8 Project (Release)
+        run: dotnet build src/LanternLane.Vigil.Godot/LanternLane.Vigil.Godot.csproj -c Release
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

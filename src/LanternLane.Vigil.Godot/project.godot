@@ -1,0 +1,29 @@
+; Engine configuration file.
+; Standalone Godot 4.8 (.NET 10) Top-Down Polygon Soulslite Ghost-Hunter RPG: Lantern Lane — Vigil.
+
+config_version=5
+
+[application]
+
+config/name="Lantern Lane — Vigil"
+config/description="2D Top-Down Polygon Soulslite Ghost-Hunter RPG powered by geometry3Sharp and Godot 4.8 (.NET 10)."
+run/main_scene="res://Scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[dotnet]
+
+project/assembly_name="LanternLane.Vigil.Godot"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.035, 0.045, 0.075, 1)
+anti_aliasing/quality/msaa_2d=2
