@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>LanternLane.Hunt.Godot</RootNamespace>
-    <AssemblyName>LanternLaneHunt</AssemblyName>
+    <AssemblyName>LanternLane.Hunt.Godot</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LanternLane.Hunt.Core\LanternLane.Hunt.Core.csproj" />

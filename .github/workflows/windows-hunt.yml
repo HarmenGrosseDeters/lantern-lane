@@ -58,29 +58,51 @@ jobs:
           if (-not $consoleExe) { throw 'Could not find Godot console executable!' }
           "GODOT_EXE=$($consoleExe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
 
-      - name: Build LanternLane.Hunt.Godot (Release)
+      - name: Build LanternLane.Hunt.Godot solution (ExportRelease)
         shell: pwsh
-        run: dotnet build src/LanternLane.Hunt.Godot/LanternLane.Hunt.Godot.csproj -c Release
+        run: dotnet build src/LanternLane.Hunt.Godot/LanternLane.Hunt.Godot.sln -c ExportRelease
 
-      - name: Export Windows x64 executable
+      - name: Export Windows x64 executable and assert .NET data folder
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $outDir = Join-Path $PWD 'build\LanternLaneHunt-Windows-x64'
+          if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
           $outExe = Join-Path $outDir 'LanternLaneHunt.exe'
 
           & $env:GODOT_EXE --headless --path 'src\LanternLane.Hunt.Godot' --import --quit
-          & $env:GODOT_EXE --headless --path 'src\LanternLane.Hunt.Godot' --export-release 'Windows Desktop' $outExe
+
+          $exportLog = & $env:GODOT_EXE --headless --path 'src\LanternLane.Hunt.Godot' --export-release 'Windows Desktop' $outExe 2>&1
+          $exportExit = $LASTEXITCODE
+          $exportLog | ForEach-Object { Write-Host $_ }
+          if ($exportExit -ne 0) { throw "Godot export exited with code $exportExit" }
+
+          $errLines = $exportLog | Where-Object { $_ -match 'ERROR:' -and $_ -notmatch 'ALSA|audio' }
+          if ($errLines) {
+            throw "Godot export reported errors:`n$($errLines -join "`n")"
+          }
 
           if (-not (Test-Path $outExe)) {
             throw "Export failed: $outExe not found!"
           }
+
+          $dataDirs = Get-ChildItem -Path $outDir -Directory -Filter 'data_*'
+          if (-not $dataDirs) {
+            throw "Export missing .NET runtime/assemblies folder (data_*) next to LanternLaneHunt.exe!"
+          }
+          $dataDir = $dataDirs[0].FullName
+          foreach ($req in @('LanternLane.Hunt.Godot.dll', 'LanternLane.Hunt.Core.dll', 'geometry3Sharp.dll', 'hostfxr.dll')) {
+            if (-not (Test-Path (Join-Path $dataDir $req))) {
+              throw "Missing required .NET file in ${dataDir}: $req"
+            }
+          }
+
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\controls.json' (Join-Path $outDir 'controls.json') -Force
 
           @(
             'Lantern Lane Hunt (Step 1b - Windows x64)',
-            'Double-click LanternLaneHunt.exe to play.',
+            'Extract the entire zip folder (keep data_* next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
             '',
             '1 Player:',
             '  A / D       Walk',
@@ -102,9 +124,11 @@ jobs:
             '  controls.json next to LanternLaneHunt.exe lets you rebind keys.'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
-          Get-ChildItem $outDir -Recurse | Select-Object FullName, Length
+          Write-Host 'Exported top-level contents:'
+          Get-ChildItem $outDir | Select-Object Name, PSIsContainer, Length
+          Write-Host "Exported .NET data folder ($($dataDirs[0].Name)) file count: $((Get-ChildItem $dataDir -Recurse -File).Count)"
 
-      - name: Zip Windows build
+      - name: Zip Windows build and smoke-test unzipped executable
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -113,6 +137,27 @@ jobs:
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path "$src\*" -DestinationPath $zip -CompressionLevel Optimal
           Get-Item $zip | Select-Object FullName, Length
+
+          $unzipDir = Join-Path $env:RUNNER_TEMP 'lantern-hunt-smoke'
+          if (Test-Path $unzipDir) { Remove-Item $unzipDir -Recurse -Force }
+          Expand-Archive -Path $zip -DestinationPath $unzipDir -Force
+
+          $smokeFile = Join-Path $unzipDir 'smoke_result.txt'
+          $exe = Join-Path $unzipDir 'LanternLaneHunt.exe'
+          Write-Host "Smoke-testing exported Windows binary from clean unzip: $exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList @('--headless', '--', "--smoke-test=$smokeFile") -WorkingDirectory $unzipDir -Wait -PassThru
+          Write-Host "LanternLaneHunt.exe exit code: $($proc.ExitCode)"
+          if ($proc.ExitCode -ne 0) {
+            throw "Exported LanternLaneHunt.exe crashed or exited non-zero ($($proc.ExitCode))!"
+          }
+          if (-not (Test-Path $smokeFile)) {
+            throw "Exported LanternLaneHunt.exe did not write smoke_result.txt (C# runtime or scene failed to boot)!"
+          }
+          $smokeText = Get-Content $smokeFile -Raw
+          Write-Host "Smoke test output: $smokeText"
+          if ($smokeText -notmatch 'SMOKE_OK') {
+            throw "Smoke test output did not contain SMOKE_OK: $smokeText"
+          }
 
       - name: Upload LanternLaneHunt-Windows-x64.zip
         uses: actions/upload-artifact@v7
