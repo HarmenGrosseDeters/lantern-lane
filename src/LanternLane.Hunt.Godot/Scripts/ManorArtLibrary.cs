@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
 using Godot;
 
 namespace LanternLane.Hunt.Godot;
@@ -65,9 +67,52 @@ public sealed class ManorArtLibrary
         Load("furn_kitchen_stove", "props/furn_kitchen_stove.png");
         Load("fg_stone_pillar", "props/fg_stone_pillar.png");
 
-        foreach (string key in new[] { "door_frame", "door_leaf", "stairs_up", "stairs_down", "gate_bars", "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift" })
+        foreach (string key in new[] { "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift", "sign", "sign_dark", "boards" })
             Load(key, $"manor/{key}.png", extras);
+
+        // The room paintings with their doors, arches and stairs built in (tools/villa_art/compose_rooms.py).
+        foreach (string key in new[] { "foyer", "kitchen", "gallery", "library", "conservatory", "bedroom", "cellar", "clockloft", "belfry" })
+            Load("room_" + key, $"manor/room_{key}.jpg", extras);
+        LoadPortals();
+        foreach (string key in new[] { "sign", "sign_dark" })
+            if (Get(key) is { } board) ManorUi.Boards[key] = board;
     }
+
+    /// <summary>A door leaf or an opened secret, with its place in the 1920x1080 painting.</summary>
+    public sealed record Portal(Texture2D Tex, Rect2 Rect, string Hinge, bool Closed);
+
+    private readonly Dictionary<(int Link, int Room), Portal> portals = new();
+    private readonly Dictionary<(int Link, int Room), Vector2> signs = new();
+
+    public Portal? PortalOf(int link, int room) => portals.GetValueOrDefault((link, room));
+    public Vector2? SignOf(int link, int room) => signs.TryGetValue((link, room), out var p) ? p : null;
+
+    private void LoadPortals()
+    {
+        portals.Clear();
+        signs.Clear();
+        string? path = Candidates("manor/portals.json").FirstOrDefault(File.Exists);
+        string json = path != null ? File.ReadAllText(path) : global::Godot.FileAccess.GetFileAsString("res://Art/manor/portals.json");
+        if (string.IsNullOrEmpty(json)) return;
+        static (int, int) Key(string s) { var k = s.Split('_'); return (int.Parse(k[0]), int.Parse(k[1])); }
+        using var doc = JsonDocument.Parse(json);
+        foreach (var e in doc.RootElement.GetProperty("parts").EnumerateObject())
+        {
+            Load("p_" + e.Name, $"manor/p_{e.Name}.png", extras);
+            if (Get("p_" + e.Name) is not { } tex) continue;
+            float N(string n) => e.Value.GetProperty(n).GetSingle();
+            portals[Key(e.Name)] = new Portal(tex, new Rect2(N("x"), N("y"), N("w"), N("h")), e.Value.GetProperty("hinge").GetString() ?? "l", e.Value.GetProperty("closed").GetBoolean());
+        }
+        foreach (var e in doc.RootElement.GetProperty("signs").EnumerateObject())
+            signs[Key(e.Name)] = new Vector2(e.Value[0].GetSingle(), e.Value[1].GetSingle());
+    }
+
+    private static string[] Candidates(string relPath) =>
+    [
+        Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? "", "Art", relPath),
+        Path.Combine(AppContext.BaseDirectory, "Art", relPath),
+        ProjectSettings.GlobalizePath("res://Art/" + relPath),
+    ];
 
     public Texture2D? Get(string key) =>
         textures.TryGetValue(key, out var tex) || extras.TryGetValue(key, out tex) ? tex : null;
@@ -75,14 +120,7 @@ public sealed class ManorArtLibrary
     private void Load(string key, string relPath, Dictionary<string, Texture2D>? into = null)
     {
         into ??= textures;
-        string[] candidates =
-        [
-            Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? "", "Art", relPath),
-            Path.Combine(AppContext.BaseDirectory, "Art", relPath),
-            ProjectSettings.GlobalizePath("res://Art/" + relPath),
-        ];
-
-        foreach (string path in candidates)
+        foreach (string path in Candidates(relPath))
         {
             if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
             var img = new Image();

@@ -280,7 +280,7 @@ public sealed class VillaExteriorRenderer
         if (!ext.NearDoor) { ManorUi.Arrow(canvas, tip, Vector2.Down, 17f, new Color(1f, 0.86f, 0.48f, 0.9f)); return; }
         const string msg = "[E] Hineingehen";
         float w = ManorUi.RichWidth(msg, 24) + 36f;
-        ManorUi.Panel(canvas, new Rect2(tip.X - w * 0.5f, tip.Y - 25f, w, 50f), new Color(0.05f, 0.055f, 0.10f, 0.92f), ManorUi.Gold, 14, 2);
+        ManorUi.Board(canvas, new Rect2(tip.X - w * 0.5f - 12f, tip.Y - 28f, w + 24f, 56f), "sign_dark", Colors.White);
         ManorUi.Rich(canvas, tip, msg, 24, ManorUi.Cream, centered: true);
     }
 
