@@ -100,39 +100,36 @@ jobs:
 
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_v2_controls.json' (Join-Path $outDir 'villa_v2_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Data\gruss.txt' (Join-Path $outDir 'gruss.txt') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds' (Join-Path $outDir 'Sounds') -Recurse -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds\SOUNDS.md' (Join-Path $outDir 'SOUNDS.md') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Art' (Join-Path $outDir 'Art') -Recurse -Force
 
           @(
-            'Lantern Lane — Villa Hunt v2 (Forest Exterior Start + Spatial Audio, Windows x64)',
-            'Extract the entire zip folder (keep data_*, Art/, and Sounds/ next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
-            'You start at night on the mossy forest path in front of the villa — walk to the arched wooden door and press E or W to enter.',
-            'Use headphones for the best spatial audio and for the F4 Listening Test.',
-            'Press Esc -> "Switch to Villa v1" to compare with Villa Hunt v1 anytime.',
+            'Lantern Lane — Die Spukvilla (4-Raum-Grundversion, Windows x64)',
+            'Entpacke den gesamten Ordner (data_*, Art/, Sounds/ und gruss.txt neben LanternLaneHunt.exe lassen) und starte LanternLaneHunt.exe per Doppelklick.',
+            'Du kannst gruss.txt vor dem Verschenken mit einer eigenen Nachricht bearbeiten!',
             '',
-            '1 Player (v2):',
-            '  A / D          Walk (wood, carpet, stairs footsteps)',
-            '  W / S          Walk diagonal stairs up/down, enter front door / back rooms / secret passages (W), drop through trapdoor (S)',
-            '  Space          Jump (broken floorboard gap & trunk under high lamp)',
-            '  Mouse          Aim lantern beam',
-            '  Hold Left MB   Narrow beam (blocked by closed doors; reveals & frightens ghost within 15 units)',
-            '  Hold Right MB  Raise Thermometer (1/2/4/8 glass ticks/s) + Partner Ear Trumpet (-12 dB ducking & floor-pitched breathing)',
-            '  E              Enter villa front door, open/close doors, slide scratched wardrobe/bookcase (1.5 s), unlatch trapdoor, light lamp, set/pick up trap (2 s), gate',
-            '  Q              Partner waits here (blocks exit + Ear Trumpet) or comes along',
+            'Steuerung (1 Spieler):',
+            '  A / D          Laufen',
+            '  W / S          Treppen hoch/runter, durch Türen & Geheimgänge',
+            '  Leertaste      Springen',
+            '  Maus           Laterne ausrichten',
+            '  Linksklick     Enger Lichtstrahl (scheucht den Geist & hält ihn in der Falle fest!)',
+            '  Rechtsklick    Thermometer & Hörrohr vom Partner',
+            '  E              Tür auf/zu, Lampe anzünden, Falle stellen/aufheben, Geheimregal schieben',
+            '  Q              Partner wartet hier oder folgt dir',
+            '  Tab            Alte Hauskarte (zeigt nie den Geist)',
+            '  H              Hilfe-Kärtchen ein/aus',
             '',
-            '2 Players (same PC):',
-            '  P1             A / D, W / S, Space, E, Mouse + LMB + RMB',
-            '  P2             Arrow keys (press any arrow to join; Up/Down stairs & doors), Right Ctrl = jump, Enter = hook, Right Shift = use',
+            'Steuerung (2 Spieler an einem PC — automatischer geteilter Bildschirm in verschiedenen Räumen!):',
+            '  Spieler 2      Pfeiltasten (jederzeit mitspielen!), Rechte Strg = Springen, Rechte Shift = Benutzen',
+            '  Abmelden       Backspace oder Esc -> "Spieler 2 abmelden" (Computer-Partner übernimmt wieder)',
             '',
-            'Other:',
-            '  F4             Headphone Listening Test (Part A: 10 tries L/R + Near/Far; Part B: 5 rounds by ear -> F guess; saves listening_test_results.txt)',
-            '  Esc            Pause menu (Volume sliders: All / Ghost / Room, Listening Test, Switch to Villa v1 / v2)',
-            '  F11            Toggle fullscreen',
-            '  R              Restart (new seed)',
-            '  F3             Toggle FPS / latency readout',
-            '  villa_v2_controls.json and villa_controls.json next to LanternLaneHunt.exe let you rebind keys.',
-            '  SOUNDS.md lists all CC0 Kenney and generated sound assets.'
+            'Weiteres:',
+            '  Esc            Pause-Menü (Lautstärke, Tastenübersicht, Vergleich Villa v2 / Hörtest F4)',
+            '  F11            Vollbild / Fenster umschalten',
+            '  R              Runde neu starten'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
           Write-Host 'Exported top-level contents:'
@@ -166,14 +163,14 @@ jobs:
           }
           $smokeText = Get-Content $smokeFile -Raw
           Write-Host "Smoke test output: $smokeText"
-          if ($smokeText -notmatch 'SMOKE_OK') {
-            throw "Smoke test output did not contain SMOKE_OK: $smokeText"
+          if ($smokeText -notmatch 'SMOKE_OK manor') {
+            throw "Smoke test output did not contain SMOKE_OK manor: $smokeText"
           }
           if ($smokeText -notmatch 'loadedClips=55') {
             throw "Exported build did not load all 55 WAV clips: $smokeText"
           }
-          if ($smokeText -notmatch 'exteriorArtLoaded=1' -or $smokeText -notmatch 'exteriorEntered=1') {
-            throw "Exported build did not load exterior forest villa art or enter door: $smokeText"
+          if ($smokeText -notmatch 'loadedArt=25' -or $smokeText -notmatch 'exteriorArtLoaded=1' -or $smokeText -notmatch 'exteriorEntered=1' -or $smokeText -notmatch 'splitScreen=1') {
+            throw "Exported build failed art/exterior/split-screen check: $smokeText"
           }
 
       - name: Upload LanternLaneHunt-Windows-x64.zip

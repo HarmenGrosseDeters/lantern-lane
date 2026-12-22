@@ -5,9 +5,9 @@ config_version=5
 
 [application]
 
-config/name="Lantern Lane Villa Hunt v2"
-config/description="Villa Hunt v2 grey test (with Villa v1 switchable via Esc) powered by LanternLane.Hunt.Core and geometry3Sharp."
-run/main_scene="res://Scenes/VillaV2Main.tscn"
+config/name="Lantern Lane — Die Spukvilla"
+config/description="Lantern Lane: Illustrated Haunted Villa (4-room Night 1 foundation + Villa v2/v1 switchable via Esc) powered by LanternLane.Hunt.Core and geometry3Sharp."
+run/main_scene="res://Scenes/ManorMain.tscn"
 config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 [display]

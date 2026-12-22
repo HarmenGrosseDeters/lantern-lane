@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Godot;
+
+namespace LanternLane.Hunt.Godot;
+
+/// <summary>
+/// Loads all illustrated storybook rooms, animated hero sprites, ghost sprites, and furniture/props
+/// from Art/ next to the executable first (for clean Windows exports), falling back to res://Art/.
+/// </summary>
+public sealed class ManorArtLibrary
+{
+    private readonly Dictionary<string, Texture2D> textures = new(StringComparer.OrdinalIgnoreCase);
+
+    public int LoadedCount => textures.Count;
+
+    public void LoadAll()
+    {
+        textures.Clear();
+
+        Load("villa_exterior_night", "villa_exterior_night.jpg");
+
+        // 4-room Night 1 illustrated rooms
+        Load("bg_foyer", "rooms/bg_foyer.jpg");
+        Load("bg_kitchen", "rooms/bg_kitchen.jpg");
+        Load("bg_gallery", "rooms/bg_gallery.jpg");
+        Load("bg_library", "rooms/bg_library.jpg");
+
+        // Animated storybook hero & ghost sprites
+        Load("hero_lighter_idle", "sprites/hero_lighter_idle.png");
+        Load("hero_lighter_run", "sprites/hero_lighter_run.png");
+        Load("hero_lighter_action", "sprites/hero_lighter_action.png");
+        Load("hero_tinkerer_idle", "sprites/hero_tinkerer_idle.png");
+        Load("hero_tinkerer_run", "sprites/hero_tinkerer_run.png");
+        Load("hero_tinkerer_action", "sprites/hero_tinkerer_action.png");
+        Load("ghost_dustwick", "sprites/ghost_dustwick.png");
+
+        // Traps, lamps, props & furniture
+        Load("trap_bellnet", "props/trap_bellnet.png");
+        Load("prop_brass_sconce", "props/prop_brass_sconce.png");
+        Load("prop_chandelier", "props/prop_chandelier.png");
+        Load("prop_antique_mirror", "props/prop_antique_mirror.png");
+        Load("prop_painting", "props/prop_painting.png");
+        Load("furn_bookshelf", "props/furn_bookshelf.png");
+        Load("furn_wardrobe", "props/furn_wardrobe.png");
+        Load("furn_trunk", "props/furn_trunk.png");
+        Load("furn_armchair", "props/furn_armchair.png");
+        Load("furn_desk", "props/furn_desk.png");
+        Load("furn_table", "props/furn_table.png");
+        Load("furn_kitchen_stove", "props/furn_kitchen_stove.png");
+        Load("fg_stone_pillar", "props/fg_stone_pillar.png");
+    }
+
+    public Texture2D? Get(string key) =>
+        textures.TryGetValue(key, out var tex) ? tex : null;
+
+    private void Load(string key, string relPath)
+    {
+        string[] candidates =
+        [
+            Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? "", "Art", relPath),
+            Path.Combine(AppContext.BaseDirectory, "Art", relPath),
+            ProjectSettings.GlobalizePath("res://Art/" + relPath),
+        ];
+
+        foreach (string path in candidates)
+        {
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+            var img = new Image();
+            if (img.Load(path) == Error.Ok)
+            {
+                textures[key] = ImageTexture.CreateFromImage(img);
+                return;
+            }
+        }
+
+        string resPath = "res://Art/" + relPath;
+        if (ResourceLoader.Exists(resPath))
+        {
+            var res = GD.Load<Texture2D>(resPath);
+            if (res != null) textures[key] = res;
+        }
+    }
+}
