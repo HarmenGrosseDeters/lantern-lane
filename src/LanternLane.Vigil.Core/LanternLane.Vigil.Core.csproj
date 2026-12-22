@@ -13,6 +13,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\combat_config.json" />
     <EmbeddedResource Include="Data\polygon_shapes.json" />
+    <EmbeddedResource Include="Data\enemies.json" />
+    <EmbeddedResource Include="Data\Levels\*.json" />
   </ItemGroup>
 
   <ItemGroup>

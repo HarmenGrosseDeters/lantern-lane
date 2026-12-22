@@ -1,0 +1,264 @@
+{
+  "version": 1,
+  "id": "crypt_trial",
+  "title": "Das Beinhaus — Prüfungsgewölbe",
+  "initialBanner": "Das Beinhaus · Finde den Hebel und banne den Glockenhüter.",
+  "victoryOnBossBanish": false,
+  "outerBoundary": {
+    "type": "polygon",
+    "points": [
+      [2.0, 0.0],
+      [42.0, 0.0],
+      [44.0, 2.0],
+      [44.0, 26.0],
+      [42.0, 28.0],
+      [2.0, 28.0],
+      [0.0, 26.0],
+      [0.0, 2.0]
+    ]
+  },
+  "playerSpawn": [4.5, 7.0],
+  "walls": [
+    {
+      "id": 301,
+      "name": "Gebeinhalle-Nordwestwand",
+      "shape": { "type": "rect", "rect": [0.0, 13.2, 8.0, 14.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 302,
+      "name": "Gebeinhalle-Nordostwand",
+      "shape": { "type": "rect", "rect": [13.0, 13.2, 22.8, 14.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 303,
+      "name": "Spiegelkammer-Südwand",
+      "shape": { "type": "rect", "rect": [22.0, 13.2, 44.0, 14.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 304,
+      "name": "Knochengang-Ostwand-Süd",
+      "shape": { "type": "rect", "rect": [21.2, 14.4, 22.8, 18.5] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 305,
+      "name": "Knochengang-Ostwand-Nord",
+      "shape": { "type": "rect", "rect": [21.2, 23.5, 22.8, 28.0] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 306,
+      "name": "Grufttor-Mauer-Süd",
+      "shape": { "type": "rect", "rect": [21.2, 0.0, 22.8, 5.2] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 307,
+      "name": "Grufttor-Mauer-Nord",
+      "shape": { "type": "rect", "rect": [21.2, 9.2, 22.8, 13.6] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 308,
+      "name": "Spiegel-Pfeilerwand",
+      "shape": { "type": "rect", "rect": [30.5, 18.8, 32.5, 23.8] },
+      "extrudeHeight": 2.2,
+      "integrity": 999
+    }
+  ],
+  "gates": [
+    {
+      "id": 309,
+      "name": "Gruft-Gittertor",
+      "shape": { "type": "rect", "rect": [21.4, 5.2, 22.6, 9.2] },
+      "extrudeHeight": 2.3,
+      "integrity": 999
+    }
+  ],
+  "pillars": [
+    {
+      "id": 310,
+      "name": "Zerfallener Sarkophag",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [13.5, 4.2], "radius": 0.92 },
+      "extrudeHeight": 1.5,
+      "integrity": 1
+    },
+    {
+      "id": 311,
+      "name": "Knochen-Säule West",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [7.2, 20.6], "radius": 0.88 },
+      "extrudeHeight": 1.9,
+      "integrity": 1
+    },
+    {
+      "id": 312,
+      "name": "Knochen-Säule Ost",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [14.6, 20.6], "radius": 0.88 },
+      "extrudeHeight": 1.9,
+      "integrity": 1
+    },
+    {
+      "id": 313,
+      "name": "Beinhaus-Pfeiler",
+      "brittle": false,
+      "shape": { "type": "octagon", "center": [11.0, 24.4], "radius": 0.85 },
+      "extrudeHeight": 2.2,
+      "integrity": 999
+    },
+    {
+      "id": 314,
+      "name": "Glockengruft-Säule SW",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [28.6, 4.0], "radius": 0.85 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    },
+    {
+      "id": 315,
+      "name": "Glockengruft-Säule NW",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [28.6, 10.0], "radius": 0.85 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    }
+  ],
+  "levers": [
+    {
+      "id": 1,
+      "targetGateId": 309,
+      "position": [38.5, 17.5]
+    }
+  ],
+  "shrines": [
+    {
+      "id": 1,
+      "name": "Beinhaus-Laterne",
+      "position": [8.0, 7.0],
+      "interactRadius": 2.0
+    }
+  ],
+  "mirrors": [
+    {
+      "id": 9101,
+      "position": [29.0, 25.6],
+      "normal": [0.65, -0.76],
+      "halfWidth": 1.15,
+      "permanent": true
+    }
+  ],
+  "pickups": [
+    {
+      "id": 1,
+      "position": [16.8, 3.2],
+      "label": "Relikt: Splitter-Wappen",
+      "grantsRelic": "ShatterGuardCrest"
+    },
+    {
+      "id": 2,
+      "position": [4.5, 10.8],
+      "label": "Falle: Eisen-Ankerfalle",
+      "grantsTrap": "AnchorTrap"
+    },
+    {
+      "id": 3,
+      "position": [4.2, 24.4],
+      "label": "Falle: Spiegel-Prisma",
+      "grantsTrap": "MirrorPrism"
+    },
+    {
+      "id": 4,
+      "position": [18.4, 24.8],
+      "label": "Relikt: Salzschritt-Talisman",
+      "grantsRelic": "SaltStepCharm"
+    },
+    {
+      "id": 5,
+      "position": [40.2, 24.6],
+      "label": "Relikt: Echo-Linse",
+      "grantsRelic": "EchoLens"
+    },
+    {
+      "id": 6,
+      "position": [26.2, 17.4],
+      "label": "Falle: Glocken-Köder",
+      "grantsTrap": "BellLure"
+    }
+  ],
+  "enemies": [
+    {
+      "id": 1,
+      "enemyId": "crypt_stalker",
+      "name": "Gruft-Schleicher",
+      "position": [9.6, 18.6]
+    },
+    {
+      "id": 2,
+      "enemyId": "ossuary_warden",
+      "name": "Beinhaus-Hüter",
+      "position": [17.4, 21.0]
+    },
+    {
+      "id": 3,
+      "enemyId": "mirror_wraith",
+      "name": "Spiegel-Kantor",
+      "position": [36.8, 22.4]
+    },
+    {
+      "id": 4,
+      "enemyId": "crypt_bellkeeper",
+      "name": "Glockenhüter der Gruft",
+      "position": [33.5, 7.0]
+    }
+  ],
+  "zones": [
+    {
+      "id": "crypt_entry",
+      "title": "I · Gebeinhalle",
+      "bounds": [0.0, 0.0, 22.0, 14.0],
+      "ambientHint": "Ruhige Vorhalle — das Osttor öffnet ein Hebel in der Spiegelkammer."
+    },
+    {
+      "id": "bone_corridor",
+      "title": "II · Knochengang",
+      "bounds": [0.0, 14.0, 22.0, 28.0],
+      "ambientHint": "Brüchige Säulen zersplittern unter schweren Hieben."
+    },
+    {
+      "id": "mirror_vault",
+      "title": "III · Spiegelkammer",
+      "bounds": [22.0, 14.0, 44.0, 28.0],
+      "ambientHint": "Spiegel-Licht offenbart den Kantor — betätige den Hebel im Südosten!"
+    },
+    {
+      "id": "bell_crypt",
+      "title": "IV · Glockengruft",
+      "bounds": [22.0, 0.0, 44.0, 14.0],
+      "ambientHint": "Banne den Glockenhüter, um den Ausgang zu entsiegeln."
+    }
+  ],
+  "exits": [
+    {
+      "id": 1,
+      "name": "Ausgang zum Mondhof",
+      "position": [40.2, 7.0],
+      "radius": 1.8,
+      "targetLevelId": null,
+      "requiresBossDefeated": true,
+      "requiresAllEnemiesDefeated": false,
+      "completesGame": true
+    }
+  ]
+}

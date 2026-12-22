@@ -5,8 +5,8 @@ using LanternLane.Vigil.Core.Combat;
 namespace LanternLane.Vigil.Godot;
 
 /// <summary>
-/// Maps Keyboard+Mouse and Gamepad inputs into pure <see cref="VigilInput"/> ticks, including
-/// world-space mouse cursor aim and optional Alt+LMB freehand Salt Chalk circle drawing!
+/// Maps remappable Keyboard+Mouse and Gamepad inputs into pure <see cref="VigilInput"/> ticks,
+/// including world-space mouse cursor aim and optional Alt+LMB freehand Salt Chalk circle drawing.
 /// </summary>
 public sealed class VigilInputLayer
 {
@@ -19,10 +19,24 @@ public sealed class VigilInputLayer
     private readonly List<Vector2d> activeSaltStroke = new();
     private List<Vector2d>? completedSaltStroke;
 
+    public VigilSettings? Settings { get; set; }
     public IReadOnlyList<Vector2d> PreviewSaltStroke => drawingSalt ? activeSaltStroke : Array.Empty<Vector2d>();
     public bool DebugTogglePressed { get; private set; }
     public bool HelpTogglePressed { get; private set; }
     public bool RestartPressed { get; private set; }
+
+    public void ResetEdgeState()
+    {
+        prevKeys.Clear();
+        prevMouse.Clear();
+        prevJoy.Clear();
+        drawingSalt = false;
+        activeSaltStroke.Clear();
+        completedSaltStroke = null;
+        DebugTogglePressed = false;
+        HelpTogglePressed = false;
+        RestartPressed = false;
+    }
 
     public void HandleFreehandInput(InputEvent @event, Func<Vector2, Vector2d> screenToWorld)
     {
@@ -55,7 +69,20 @@ public sealed class VigilInputLayer
         var pads = Input.GetConnectedJoypads();
         int pad = pads.Count > 0 ? pads[0] : -1;
 
-        // Movement (WASD / Arrows / Gamepad Left Stick)
+        var keyUp = Bind("MoveUp", Key.W);
+        var keyDown = Bind("MoveDown", Key.S);
+        var keyLeft = Bind("MoveLeft", Key.A);
+        var keyRight = Bind("MoveRight", Key.D);
+        var keyLight = Bind("LightAttack", Key.J);
+        var keyHeavy = Bind("HeavyAttack", Key.K);
+        var keyParry = Bind("Parry", Key.L);
+        var keyDodge = Bind("Dodge", Key.Space);
+        var keyFlash = Bind("LanternFlash", Key.F);
+        var keyTrap = Bind("UseTrap", Key.Q);
+        var keyCycle = Bind("CycleTrap", Key.Tab);
+        var keyInteract = Bind("Interact", Key.E);
+
+        // Movement (remapped keys / Arrows / Gamepad Left Stick)
         double mx = 0, my = 0;
         if (pad >= 0)
         {
@@ -64,10 +91,10 @@ public sealed class VigilInputLayer
             if (MathF.Abs(ax) > DeadZone) mx += ax;
             if (MathF.Abs(ay) > DeadZone) my -= ay;
         }
-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) mx -= 1;
-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) mx += 1;
-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) my += 1;
-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) my -= 1;
+        if (Input.IsKeyPressed(keyLeft) || Input.IsKeyPressed(Key.Left)) mx -= 1;
+        if (Input.IsKeyPressed(keyRight) || Input.IsKeyPressed(Key.Right)) mx += 1;
+        if (Input.IsKeyPressed(keyUp) || Input.IsKeyPressed(Key.Up)) my += 1;
+        if (Input.IsKeyPressed(keyDown) || Input.IsKeyPressed(Key.Down)) my -= 1;
         var move = new Vector2d(mx, my);
         if (move.LengthSquared > 1.0) move.Normalize();
 
@@ -91,14 +118,14 @@ public sealed class VigilInputLayer
         bool lmbEdge = MouseEdge(MouseButton.Left) && !altHeld;
         bool rmbEdge = MouseEdge(MouseButton.Right);
 
-        bool lightPressed = (lmbEdge && !shiftHeld) || KeyEdge(Key.J) || JoyEdge(pad, JoyButton.X);
-        bool heavyPressed = (lmbEdge && shiftHeld) || KeyEdge(Key.K) || JoyEdge(pad, JoyButton.Y);
-        bool parryPressed = rmbEdge || KeyEdge(Key.L) || JoyEdge(pad, JoyButton.LeftShoulder);
-        bool dodgePressed = KeyEdge(Key.Space) || JoyEdge(pad, JoyButton.B);
-        bool flashPressed = KeyEdge(Key.F) || JoyEdge(pad, JoyButton.RightShoulder);
-        bool trapPressed = KeyEdge(Key.Q) || JoyEdge(pad, JoyButton.DpadUp);
-        bool cycleTrap = KeyEdge(Key.Tab) || JoyEdge(pad, JoyButton.DpadRight);
-        bool interact = KeyEdge(Key.E) || JoyEdge(pad, JoyButton.A);
+        bool lightPressed = (lmbEdge && !shiftHeld) || KeyEdge(keyLight) || JoyEdge(pad, JoyButton.X);
+        bool heavyPressed = (lmbEdge && shiftHeld) || KeyEdge(keyHeavy) || JoyEdge(pad, JoyButton.Y);
+        bool parryPressed = rmbEdge || KeyEdge(keyParry) || JoyEdge(pad, JoyButton.LeftShoulder);
+        bool dodgePressed = KeyEdge(keyDodge) || JoyEdge(pad, JoyButton.B);
+        bool flashPressed = KeyEdge(keyFlash) || JoyEdge(pad, JoyButton.RightShoulder);
+        bool trapPressed = KeyEdge(keyTrap) || JoyEdge(pad, JoyButton.DpadUp);
+        bool cycleTrap = KeyEdge(keyCycle) || JoyEdge(pad, JoyButton.DpadRight);
+        bool interact = KeyEdge(keyInteract) || JoyEdge(pad, JoyButton.A);
         bool toggleDiff = KeyEdge(Key.F2);
 
         int swapRelic = -1;
@@ -130,8 +157,11 @@ public sealed class VigilInputLayer
             FreehandSaltStroke: stroke);
     }
 
+    private Key Bind(string actionId, Key fallback) => Settings?.GetKey(actionId) ?? fallback;
+
     private bool KeyEdge(Key k)
     {
+        if (k == Key.None) return false;
         bool now = Input.IsKeyPressed(k);
         prevKeys.TryGetValue(k, out bool prev);
         prevKeys[k] = now;

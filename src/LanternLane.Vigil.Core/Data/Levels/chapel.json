@@ -1,0 +1,298 @@
+{
+  "version": 1,
+  "id": "chapel",
+  "title": "Die Alte Kapelle",
+  "initialBanner": "Die Alte Kapelle · Nutze Laterne & Parry gegen Geister.",
+  "victoryOnBossBanish": true,
+  "outerBoundary": {
+    "type": "rect",
+    "rect": [0.0, 0.0, 48.0, 34.0]
+  },
+  "playerSpawn": [4.4, 8.0],
+  "walls": [
+    {
+      "id": 100,
+      "name": "Nordwest-Mauer",
+      "shape": { "type": "rect", "rect": [0.0, 15.2, 6.5, 16.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 101,
+      "name": "Mittel-Trennwand",
+      "shape": { "type": "rect", "rect": [11.5, 15.2, 26.8, 16.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 102,
+      "name": "Kreuzgang-Südwand-West",
+      "shape": { "type": "rect", "rect": [26.0, 15.2, 34.5, 16.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 103,
+      "name": "Kreuzgang-Südwand-Ost",
+      "shape": { "type": "rect", "rect": [40.5, 15.2, 48.0, 16.8] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 104,
+      "name": "Schiff-Ostwand-Süd",
+      "shape": { "type": "rect", "rect": [25.2, 16.4, 26.8, 22.5] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 105,
+      "name": "Schiff-Ostwand-Nord",
+      "shape": { "type": "rect", "rect": [25.2, 27.5, 26.8, 34.0] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 106,
+      "name": "Vorhof-Ostwand-Süd",
+      "shape": { "type": "rect", "rect": [15.2, 0.0, 16.8, 6.5] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 107,
+      "name": "Vorhof-Ostwand-Nord",
+      "shape": { "type": "rect", "rect": [15.2, 10.5, 16.8, 15.6] },
+      "extrudeHeight": 2.6,
+      "integrity": 999
+    },
+    {
+      "id": 108,
+      "name": "Spiegel-Altarwand",
+      "shape": { "type": "rect", "rect": [34.8, 21.5, 37.2, 27.8] },
+      "extrudeHeight": 2.2,
+      "integrity": 999
+    }
+  ],
+  "gates": [
+    {
+      "id": 109,
+      "name": "Eisen-Abkürzungstor",
+      "shape": { "type": "rect", "rect": [15.4, 6.5, 16.6, 10.5] },
+      "extrudeHeight": 2.3,
+      "integrity": 999
+    }
+  ],
+  "pillars": [
+    {
+      "id": 200,
+      "name": "Brüchiger Grabstein",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [11.4, 4.2], "radius": 0.95 },
+      "extrudeHeight": 1.5,
+      "integrity": 1
+    },
+    {
+      "id": 201,
+      "name": "Kirchenschiff-Säule SW",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [7.5, 21.8], "radius": 0.92 },
+      "extrudeHeight": 1.9,
+      "integrity": 1
+    },
+    {
+      "id": 202,
+      "name": "Kirchenschiff-Säule SO",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [15.5, 21.8], "radius": 0.92 },
+      "extrudeHeight": 1.9,
+      "integrity": 1
+    },
+    {
+      "id": 203,
+      "name": "Kirchenschiff-Säule NO",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [15.5, 28.6], "radius": 0.92 },
+      "extrudeHeight": 1.9,
+      "integrity": 1
+    },
+    {
+      "id": 204,
+      "name": "Kirchenschiff-Säule NW",
+      "brittle": false,
+      "shape": { "type": "octagon", "center": [7.5, 28.6], "radius": 0.92 },
+      "extrudeHeight": 2.2,
+      "integrity": 999
+    },
+    {
+      "id": 210,
+      "name": "Sanktuarium-Säule SW",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [26.5, 4.4], "radius": 0.90 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    },
+    {
+      "id": 211,
+      "name": "Sanktuarium-Säule NW",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [26.5, 11.6], "radius": 0.90 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    },
+    {
+      "id": 212,
+      "name": "Sanktuarium-Säule SO",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [39.5, 4.4], "radius": 0.90 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    },
+    {
+      "id": 213,
+      "name": "Sanktuarium-Säule NO",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [39.5, 11.6], "radius": 0.90 },
+      "extrudeHeight": 2.0,
+      "integrity": 1
+    }
+  ],
+  "levers": [
+    {
+      "id": 1,
+      "targetGateId": 109,
+      "position": [18.6, 8.5]
+    }
+  ],
+  "shrines": [
+    {
+      "id": 1,
+      "name": "Vorhof-Laterne",
+      "position": [7.5, 8.0],
+      "interactRadius": 2.0
+    }
+  ],
+  "mirrors": [
+    {
+      "id": 9001,
+      "position": [32.5, 31.4],
+      "normal": [0.65, -0.76],
+      "halfWidth": 1.15,
+      "permanent": true
+    }
+  ],
+  "pickups": [
+    {
+      "id": 1,
+      "position": [13.2, 3.0],
+      "label": "Relikt: Salzschritt-Talisman",
+      "grantsRelic": "SaltStepCharm"
+    },
+    {
+      "id": 2,
+      "position": [3.8, 30.8],
+      "label": "Falle: Eisen-Ankerfalle",
+      "grantsTrap": "AnchorTrap"
+    },
+    {
+      "id": 3,
+      "position": [22.6, 31.0],
+      "label": "Relikt: Splitter-Wappen",
+      "grantsRelic": "ShatterGuardCrest"
+    },
+    {
+      "id": 4,
+      "position": [29.2, 30.8],
+      "label": "Falle: Spiegel-Prisma",
+      "grantsTrap": "MirrorPrism"
+    },
+    {
+      "id": 5,
+      "position": [44.8, 30.8],
+      "label": "Falle: Glocken-Köder",
+      "grantsTrap": "BellLure"
+    },
+    {
+      "id": 6,
+      "position": [44.8, 19.2],
+      "label": "Relikt: Echo-Linse",
+      "grantsRelic": "EchoLens"
+    },
+    {
+      "id": 7,
+      "position": [20.2, 13.4],
+      "label": "Relikt: Anker-Leiter",
+      "grantsRelic": "AnchorConduit"
+    }
+  ],
+  "enemies": [
+    {
+      "id": 1,
+      "enemyId": "lantern_stalker",
+      "name": "Laternen-Schleicher",
+      "position": [11.8, 25.4]
+    },
+    {
+      "id": 2,
+      "enemyId": "chain_warden",
+      "name": "Ketten-Wächter",
+      "position": [20.6, 25.0]
+    },
+    {
+      "id": 3,
+      "enemyId": "mirror_wraith",
+      "name": "Spiegel-Schemen I",
+      "position": [41.8, 28.2]
+    },
+    {
+      "id": 4,
+      "enemyId": "mirror_wraith",
+      "name": "Spiegel-Schemen II",
+      "position": [41.2, 20.6]
+    },
+    {
+      "id": 5,
+      "enemyId": "sexton_boss",
+      "name": "Der Küster von St. Grauen",
+      "position": [33.2, 8.0]
+    }
+  ],
+  "zones": [
+    {
+      "id": "courtyard",
+      "title": "I · Vorhof-Schrein",
+      "bounds": [0.0, 0.0, 16.0, 16.0],
+      "ambientHint": "Ruhiger Schrein — [E] Rasten, Schwerer Hieb zerschmettert brüchigen Stein."
+    },
+    {
+      "id": "nave",
+      "title": "II · Verfallenes Kirchenschiff",
+      "bounds": [0.0, 16.0, 26.0, 34.0],
+      "ambientHint": "Laternenlicht manifestiert Geister. Perfekter Parry bricht Rüstung."
+    },
+    {
+      "id": "cloister",
+      "title": "III · Spiegel-Kreuzgang",
+      "bounds": [26.0, 16.0, 48.0, 34.0],
+      "ambientHint": "Lenke Laternenlicht über Spiegel-Prismen um die Altarwand."
+    },
+    {
+      "id": "sanctuary",
+      "title": "IV · Glocken-Sanktuarium",
+      "bounds": [16.0, 0.0, 48.0, 16.0],
+      "ambientHint": "Der Küster von St. Grauen — Abkürzungshebel im Westen."
+    }
+  ],
+  "exits": [
+    {
+      "id": 1,
+      "name": "Tor zum Mondhof",
+      "position": [45.0, 8.0],
+      "radius": 1.6,
+      "targetLevelId": "crypt_trial",
+      "requiresBossDefeated": true,
+      "requiresAllEnemiesDefeated": false,
+      "completesGame": true
+    }
+  ]
+}

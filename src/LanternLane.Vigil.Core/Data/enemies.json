@@ -1,0 +1,511 @@
+{
+  "version": 1,
+  "enemies": [
+    {
+      "id": "lantern_stalker",
+      "displayName": "Laternen-Schleicher",
+      "archetype": "LanternStalker",
+      "isBoss": false,
+      "health": 70,
+      "posture": 55.0,
+      "speed": 4.6,
+      "radius": 0.56,
+      "senses": {
+        "aggroRange": 11.5
+      },
+      "armour": {
+        "hasShell": false,
+        "shellShape": null
+      },
+      "visual": {
+        "bodyShape": "ghost_stalker",
+        "deformer": "SoftBlob"
+      },
+      "attacks": [
+        {
+          "name": "Schatten-Sprung",
+          "phase": 1,
+          "windupSec": 0.42,
+          "parryFlashLeadSec": 0.18,
+          "hitSec": 0.16,
+          "recoverySec": 0.42,
+          "damage": 16,
+          "postureDamage": 20.0,
+          "range": 2.3,
+          "arcDeg": 85.0,
+          "lungeSpeed": 8.5,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": false,
+          "sequenceModulo": 2,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Klauenhieb",
+          "phase": 1,
+          "windupSec": 0.36,
+          "parryFlashLeadSec": 0.16,
+          "hitSec": 0.14,
+          "recoverySec": 0.36,
+          "damage": 14,
+          "postureDamage": 18.0,
+          "range": 2.0,
+          "arcDeg": 115.0,
+          "lungeSpeed": 2.8,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": false
+        }
+      ]
+    },
+    {
+      "id": "chain_warden",
+      "displayName": "Ketten-Wächter",
+      "archetype": "ChainWarden",
+      "isBoss": false,
+      "health": 135,
+      "posture": 90.0,
+      "speed": 3.2,
+      "radius": 0.78,
+      "senses": {
+        "aggroRange": 12.0
+      },
+      "armour": {
+        "hasShell": true,
+        "shellShape": "ghost_warden_shell"
+      },
+      "visual": {
+        "bodyShape": "ghost_warden",
+        "deformer": "MvcCage"
+      },
+      "attacks": [
+        {
+          "name": "Ketten-Ansturm",
+          "phase": 1,
+          "windupSec": 0.62,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.20,
+          "recoverySec": 0.65,
+          "damage": 26,
+          "postureDamage": 36.0,
+          "range": 3.2,
+          "arcDeg": 80.0,
+          "lungeSpeed": 10.5,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "minDistance": 3.2,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 0,
+          "matchMode": "Any"
+        },
+        {
+          "name": "Schwerer Schwinger",
+          "phase": 1,
+          "windupSec": 0.56,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.18,
+          "recoverySec": 0.54,
+          "damage": 22,
+          "postureDamage": 30.0,
+          "range": 2.9,
+          "arcDeg": 140.0,
+          "lungeSpeed": 2.4,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true
+        }
+      ]
+    },
+    {
+      "id": "mirror_wraith",
+      "displayName": "Spiegel-Schemen",
+      "archetype": "MirrorWraith",
+      "isBoss": false,
+      "health": 85,
+      "posture": 60.0,
+      "speed": 3.8,
+      "radius": 0.60,
+      "senses": {
+        "aggroRange": 13.5
+      },
+      "armour": {
+        "hasShell": false,
+        "shellShape": null
+      },
+      "visual": {
+        "bodyShape": "ghost_mirror",
+        "deformer": "MvcCage"
+      },
+      "attacks": [
+        {
+          "name": "Spiegel-Schnitt",
+          "phase": 1,
+          "windupSec": 0.44,
+          "parryFlashLeadSec": 0.18,
+          "hitSec": 0.15,
+          "recoverySec": 0.48,
+          "damage": 16,
+          "postureDamage": 20.0,
+          "range": 2.3,
+          "arcDeg": 120.0,
+          "lungeSpeed": 1.5,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": false,
+          "maxDistance": 2.6
+        },
+        {
+          "name": "Äther-Speer",
+          "phase": 1,
+          "windupSec": 0.58,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.15,
+          "recoverySec": 0.65,
+          "damage": 18,
+          "postureDamage": 22.0,
+          "range": 11.0,
+          "arcDeg": 25.0,
+          "lungeSpeed": 0.0,
+          "isThrust": true,
+          "firesProjectile": true,
+          "breaksBrittle": false
+        }
+      ]
+    },
+    {
+      "id": "sexton_boss",
+      "displayName": "Der Küster von St. Grauen",
+      "archetype": "SextonBoss",
+      "isBoss": true,
+      "health": 320,
+      "posture": 130.0,
+      "speed": 3.6,
+      "radius": 1.05,
+      "senses": {
+        "aggroRange": 15.5
+      },
+      "armour": {
+        "hasShell": true,
+        "shellShape": "ghost_sexton_shell"
+      },
+      "visual": {
+        "bodyShape": "ghost_sexton_boss",
+        "deformer": "MvcCage"
+      },
+      "attacks": [
+        {
+          "name": "Weihrauch-Schwung",
+          "phase": 1,
+          "windupSec": 0.58,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.20,
+          "recoverySec": 0.58,
+          "damage": 22,
+          "postureDamage": 28.0,
+          "range": 3.3,
+          "arcDeg": 155.0,
+          "lungeSpeed": 3.2,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 2,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Küster-Stoß",
+          "phase": 1,
+          "windupSec": 0.64,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.18,
+          "recoverySec": 0.60,
+          "damage": 25,
+          "postureDamage": 32.0,
+          "range": 3.5,
+          "arcDeg": 85.0,
+          "lungeSpeed": 9.2,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true
+        },
+        {
+          "name": "Weihrauch-Bogen",
+          "phase": 2,
+          "windupSec": 0.50,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.20,
+          "recoverySec": 0.45,
+          "damage": 26,
+          "postureDamage": 34.0,
+          "range": 3.6,
+          "arcDeg": 175.0,
+          "lungeSpeed": 4.0,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Glocken-Sturz",
+          "phase": 2,
+          "windupSec": 0.54,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.20,
+          "recoverySec": 0.55,
+          "damage": 28,
+          "postureDamage": 38.0,
+          "range": 3.8,
+          "arcDeg": 95.0,
+          "lungeSpeed": 11.5,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 1
+        },
+        {
+          "name": "Spiegel-Salve",
+          "phase": 2,
+          "windupSec": 0.56,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.16,
+          "recoverySec": 0.52,
+          "damage": 20,
+          "postureDamage": 24.0,
+          "range": 12.0,
+          "arcDeg": 30.0,
+          "lungeSpeed": 0.0,
+          "isThrust": true,
+          "firesProjectile": true,
+          "breaksBrittle": false
+        }
+      ]
+    },
+    {
+      "id": "crypt_stalker",
+      "displayName": "Gruft-Schleicher",
+      "archetype": "LanternStalker",
+      "isBoss": false,
+      "health": 60,
+      "posture": 48.0,
+      "speed": 4.8,
+      "radius": 0.54,
+      "senses": {
+        "aggroRange": 11.8
+      },
+      "armour": {
+        "hasShell": false,
+        "shellShape": null
+      },
+      "visual": {
+        "bodyShape": "ghost_stalker",
+        "deformer": "SoftBlob"
+      },
+      "attacks": [
+        {
+          "name": "Gruft-Satz",
+          "phase": 1,
+          "windupSec": 0.40,
+          "parryFlashLeadSec": 0.18,
+          "hitSec": 0.15,
+          "recoverySec": 0.40,
+          "damage": 15,
+          "postureDamage": 18.0,
+          "range": 2.3,
+          "arcDeg": 85.0,
+          "lungeSpeed": 8.2,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": false,
+          "sequenceModulo": 2,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Knochen-Kralle",
+          "phase": 1,
+          "windupSec": 0.35,
+          "parryFlashLeadSec": 0.16,
+          "hitSec": 0.14,
+          "recoverySec": 0.35,
+          "damage": 13,
+          "postureDamage": 16.0,
+          "range": 2.0,
+          "arcDeg": 110.0,
+          "lungeSpeed": 2.6,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": false
+        }
+      ]
+    },
+    {
+      "id": "ossuary_warden",
+      "displayName": "Beinhaus-Hüter",
+      "archetype": "ChainWarden",
+      "isBoss": false,
+      "health": 115,
+      "posture": 78.0,
+      "speed": 3.3,
+      "radius": 0.76,
+      "senses": {
+        "aggroRange": 11.5
+      },
+      "armour": {
+        "hasShell": true,
+        "shellShape": "ghost_warden_shell"
+      },
+      "visual": {
+        "bodyShape": "ghost_warden",
+        "deformer": "MvcCage"
+      },
+      "attacks": [
+        {
+          "name": "Sarg-Stoß",
+          "phase": 1,
+          "windupSec": 0.60,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.19,
+          "recoverySec": 0.62,
+          "damage": 24,
+          "postureDamage": 32.0,
+          "range": 3.1,
+          "arcDeg": 80.0,
+          "lungeSpeed": 9.8,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "minDistance": 3.0,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 0,
+          "matchMode": "Any"
+        },
+        {
+          "name": "Riegel-Hieb",
+          "phase": 1,
+          "windupSec": 0.54,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.18,
+          "recoverySec": 0.52,
+          "damage": 20,
+          "postureDamage": 28.0,
+          "range": 2.8,
+          "arcDeg": 135.0,
+          "lungeSpeed": 2.3,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true
+        }
+      ]
+    },
+    {
+      "id": "crypt_bellkeeper",
+      "displayName": "Glockenhüter der Gruft",
+      "archetype": "SextonBoss",
+      "isBoss": true,
+      "health": 210,
+      "posture": 100.0,
+      "speed": 3.5,
+      "radius": 1.0,
+      "senses": {
+        "aggroRange": 14.0
+      },
+      "armour": {
+        "hasShell": true,
+        "shellShape": "ghost_sexton_shell"
+      },
+      "visual": {
+        "bodyShape": "ghost_sexton_boss",
+        "deformer": "MvcCage"
+      },
+      "attacks": [
+        {
+          "name": "Klöppel-Bogen",
+          "phase": 1,
+          "windupSec": 0.56,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.20,
+          "recoverySec": 0.56,
+          "damage": 20,
+          "postureDamage": 26.0,
+          "range": 3.2,
+          "arcDeg": 150.0,
+          "lungeSpeed": 3.0,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 2,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Gruft-Ansturm",
+          "phase": 1,
+          "windupSec": 0.62,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.18,
+          "recoverySec": 0.58,
+          "damage": 23,
+          "postureDamage": 30.0,
+          "range": 3.4,
+          "arcDeg": 85.0,
+          "lungeSpeed": 8.8,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true
+        },
+        {
+          "name": "Totenglocken-Schwung",
+          "phase": 2,
+          "windupSec": 0.48,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.20,
+          "recoverySec": 0.46,
+          "damage": 24,
+          "postureDamage": 32.0,
+          "range": 3.5,
+          "arcDeg": 170.0,
+          "lungeSpeed": 3.8,
+          "isThrust": false,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 0
+        },
+        {
+          "name": "Schall-Sturz",
+          "phase": 2,
+          "windupSec": 0.52,
+          "parryFlashLeadSec": 0.22,
+          "hitSec": 0.20,
+          "recoverySec": 0.54,
+          "damage": 26,
+          "postureDamage": 34.0,
+          "range": 3.6,
+          "arcDeg": 95.0,
+          "lungeSpeed": 10.5,
+          "isThrust": true,
+          "firesProjectile": false,
+          "breaksBrittle": true,
+          "sequenceModulo": 3,
+          "sequenceRemainder": 1
+        },
+        {
+          "name": "Echo-Speer",
+          "phase": 2,
+          "windupSec": 0.54,
+          "parryFlashLeadSec": 0.20,
+          "hitSec": 0.16,
+          "recoverySec": 0.50,
+          "damage": 18,
+          "postureDamage": 22.0,
+          "range": 11.5,
+          "arcDeg": 30.0,
+          "lungeSpeed": 0.0,
+          "isThrust": true,
+          "firesProjectile": true,
+          "breaksBrittle": false
+        }
+      ]
+    }
+  ]
+}

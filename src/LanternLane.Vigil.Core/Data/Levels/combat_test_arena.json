@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "id": "combat_test_arena",
+  "title": "Kampf-Arena",
+  "initialBanner": "Duell-Arena (Parry-Training)",
+  "victoryOnBossBanish": true,
+  "outerBoundary": {
+    "type": "rect",
+    "rect": [0.0, 0.0, 22.0, 16.0]
+  },
+  "playerSpawn": [4.2, 8.0],
+  "walls": [],
+  "gates": [],
+  "pillars": [
+    {
+      "id": 301,
+      "name": "Arena-Säule West",
+      "brittle": true,
+      "shape": { "type": "octagon", "center": [8.0, 8.0], "radius": 1.0 },
+      "extrudeHeight": 1.8,
+      "integrity": 1
+    },
+    {
+      "id": 302,
+      "name": "Arena-Säule Ost",
+      "brittle": false,
+      "shape": { "type": "octagon", "center": [14.0, 8.0], "radius": 1.0 },
+      "extrudeHeight": 2.0,
+      "integrity": 999
+    }
+  ],
+  "levers": [],
+  "shrines": [
+    {
+      "id": 1,
+      "name": "Arena-Laterne",
+      "position": [2.4, 8.0],
+      "interactRadius": 2.0
+    }
+  ],
+  "mirrors": [],
+  "pickups": [],
+  "enemies": [
+    {
+      "id": 10,
+      "enemyId": "chain_warden",
+      "name": "Ketten-Wächter",
+      "position": [17.5, 8.0]
+    }
+  ],
+  "zones": [
+    {
+      "id": "arena",
+      "title": "Kampf-Arena",
+      "bounds": [0.0, 0.0, 22.0, 16.0],
+      "ambientHint": "Übungsarena"
+    }
+  ],
+  "exits": []
+}
