@@ -19,7 +19,7 @@ window/stretch/aspect="keep"
 
 [dotnet]
 
-project/assembly_name="LanternLaneHunt"
+project/assembly_name="LanternLane.Hunt.Godot"
 
 [rendering]
 

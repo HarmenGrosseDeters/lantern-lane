@@ -44,10 +44,12 @@ public sealed partial class HuntGameRoot : Node2D
     private CanvasLayer pauseLayer = null!;
     private PanelContainer pauseCard = null!;
 
-    // Optional headless verification modes (--capture-hunt / --record-hunt / --perf-canary)
+    // Optional headless verification modes (--capture-hunt / --record-hunt / --perf-canary / --smoke-test)
     private string? captureDir;
     private string? recordDir;
     private bool perfCanary;
+    private bool smokeTest;
+    private string? smokeOutputPath;
     private int perfFrames;
     private double perfSumMs;
     private double perfMaxMs;
@@ -75,7 +77,7 @@ public sealed partial class HuntGameRoot : Node2D
         BuildPauseMenu();
 
         lastFrameTicks = Stopwatch.GetTimestamp();
-        if (captureDir != null || recordDir != null || perfCanary)
+        if (captureDir != null || recordDir != null || perfCanary || smokeTest)
         {
             DisplayServer.WindowSetTitle("Lantern Lane Hunt (Verification)");
         }
@@ -91,6 +93,8 @@ public sealed partial class HuntGameRoot : Node2D
         {
             if (arg == "--debug") showDebug = true;
             else if (arg == "--perf-canary") perfCanary = true;
+            else if (arg == "--smoke-test") smokeTest = true;
+            else if (arg.StartsWith("--smoke-test=", StringComparison.Ordinal)) { smokeTest = true; smokeOutputPath = arg[13..]; }
             else if (arg.StartsWith("--seed=", StringComparison.Ordinal) && int.TryParse(arg[7..], out int s)) currentSeed = s;
             else if (arg.StartsWith("--capture-hunt=", StringComparison.Ordinal)) captureDir = arg[15..];
             else if (arg == "--capture-hunt") captureDir = System.IO.Path.GetFullPath("screenshots_hunt");
@@ -242,6 +246,26 @@ public sealed partial class HuntGameRoot : Node2D
             frameMsAvg = frameMsAvg * 0.92 + frameMs * 0.08;
             if (frameMs > frameMsWorst) frameMsWorst = frameMs;
             fpsDisplay = 1000.0 / Math.Max(0.1, frameMsAvg);
+        }
+
+        if (smokeTest)
+        {
+            double stepSum = 0;
+            for (int i = 0; i < 30; i++)
+            {
+                sim.StepFixed(new HuntFrameInput(
+                    new PlayerInput(MoveX: 1.0, AimX: 9.0, AimY: 2.5, HasAim: true, FocusHeld: true),
+                    default));
+                stepSum += sim.LastStepMs;
+            }
+            var hint = sim.GetReachableTarget(sim.Lamps[0].X, sim.Lamps[0].Y);
+            string msg = $"SMOKE_OK ticks={sim.Tick} visVerts={sim.CurrentVisibility.VertexCount} avgStepMs={stepSum / 30.0:F3} controls={controls.SourcePath} hint={hint.Kind}";
+            Console.WriteLine(msg);
+            if (!string.IsNullOrEmpty(smokeOutputPath))
+                System.IO.File.WriteAllText(smokeOutputPath, msg + System.Environment.NewLine);
+            captureExitPending = true;
+            GetTree().Quit(0);
+            return;
         }
 
         if (perfCanary)
