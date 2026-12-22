@@ -100,19 +100,21 @@ jobs:
 
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_v2_controls.json' (Join-Path $outDir 'villa_v2_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Sounds\SOUNDS.md' (Join-Path $outDir 'SOUNDS.md') -Force
 
           @(
-            'Lantern Lane — Villa Hunt v2 (Grey Test, Windows x64)',
+            'Lantern Lane — Villa Hunt v2 (Grey Test + Spatial Audio, Windows x64)',
             'Extract the entire zip folder (keep data_* next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
+            'Use headphones for the best spatial audio and for the F4 Listening Test.',
             'Press Esc -> "Switch to Villa v1" to compare with Villa Hunt v1 anytime.',
             '',
             '1 Player (v2):',
-            '  A / D          Walk',
+            '  A / D          Walk (wood, carpet, stairs footsteps)',
             '  W / S          Walk diagonal stairs up/down, enter back rooms & secret passages (W), drop through trapdoor (S)',
             '  Space          Jump (broken floorboard gap & trunk under high lamp)',
             '  Mouse          Aim lantern beam',
             '  Hold Left MB   Narrow beam (blocked by closed doors; reveals & frightens ghost within 15 units)',
-            '  Hold Right MB  Raise Thermometer (4 distance steps, no direction)',
+            '  Hold Right MB  Raise Thermometer (1/2/4/8 glass ticks/s) + Partner Ear Trumpet (-12 dB ducking & floor-pitched breathing)',
             '  E              Open/close doors, slide scratched wardrobe/bookcase (1.5 s), unlatch trapdoor, light lamp, set/pick up trap (2 s), gate',
             '  Q              Partner waits here (blocks exit + Ear Trumpet) or comes along',
             '',
@@ -121,11 +123,13 @@ jobs:
             '  P2             Arrow keys (press any arrow to join; Up/Down stairs & doors), Right Ctrl = jump, Enter = hook, Right Shift = use',
             '',
             'Other:',
+            '  F4             Headphone Listening Test (Part A: 10 tries L/R + Near/Far; Part B: 5 rounds by ear -> F guess; saves listening_test_results.txt)',
+            '  Esc            Pause menu (Volume sliders: All / Ghost / Room, Listening Test, Switch to Villa v1 / v2)',
             '  F11            Toggle fullscreen',
-            '  Esc            Pause menu (includes Switch to Villa v1 / v2)',
             '  R              Restart (new seed)',
             '  F3             Toggle FPS / latency readout',
-            '  villa_v2_controls.json and villa_controls.json next to LanternLaneHunt.exe let you rebind keys.'
+            '  villa_v2_controls.json and villa_controls.json next to LanternLaneHunt.exe let you rebind keys.',
+            '  SOUNDS.md lists all CC0 Kenney and generated sound assets.'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
           Write-Host 'Exported top-level contents:'
@@ -161,6 +165,9 @@ jobs:
           Write-Host "Smoke test output: $smokeText"
           if ($smokeText -notmatch 'SMOKE_OK') {
             throw "Smoke test output did not contain SMOKE_OK: $smokeText"
+          }
+          if ($smokeText -notmatch 'loadedClips=55') {
+            throw "Exported build did not load all 55 WAV clips from pck: $smokeText"
           }
 
       - name: Upload LanternLaneHunt-Windows-x64.zip

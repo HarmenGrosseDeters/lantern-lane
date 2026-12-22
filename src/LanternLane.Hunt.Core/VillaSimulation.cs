@@ -1555,6 +1555,67 @@ public sealed class VillaSimulation
         }
     }
 
+    /// <summary>Builds a read-only frame snapshot for VillaSoundEngine (zero gameplay or RNG change).</summary>
+    public VillaSoundFrameState BuildSoundFrameState()
+    {
+        var evs = new List<VillaAudioEvent>();
+        if ((EventMask & EventGhostSound) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventGhostSound, GhostX, GhostY));
+        if ((EventMask & EventLampLit) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventLampLit, Player1.X, Player1.Y + 1.5));
+        if ((EventMask & EventLampBlowout) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventLampBlowout, GhostX, GhostY));
+        if ((EventMask & EventDoorSlam) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventDoorSlam, DoorSlamX, GhostY));
+        if ((EventMask & EventTrapSet) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventTrapSet, Player1.X, Player1.Y));
+        if ((EventMask & EventTrapPickup) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventTrapPickup, Player1.X, Player1.Y));
+        if ((EventMask & EventGhostFright) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventGhostFright, GhostX, GhostY));
+        if ((EventMask & EventTrapSnap) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventTrapSnap, GhostX, GhostY));
+        if ((EventMask & EventFlameLost) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventFlameLost, Player1.X, Player1.Y));
+        if ((EventMask & EventGhostCaught) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventGhostCaught, GhostX, GhostY));
+        if ((EventMask & EventPartnerPuff) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventPartnerPuff, PartnerPuffX, PartnerPuffY));
+        if ((EventMask & EventLeverPull) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventLeverPull, Room.Chamber.LeverX, Room.Chamber.LeverY));
+        if ((EventMask & EventGateBolt) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventGateBolt, Room.Chamber.BoltX, Room.Chamber.BoltY));
+        if ((EventMask & EventTugLean) != 0) evs.Add(new VillaAudioEvent(VillaV2Simulation.EventTugLean, GhostX, GhostY, 0, TugLungeDir));
+
+        int roomIdx = Math.Clamp((int)(Player1.X / Room.RoomWidth), 0, Room.RoomCount - 1);
+        bool p1Moving = Math.Abs(Player1.X - PrevP1X) > 0.015;
+        bool p2Moving = Math.Abs(Player2.X - PrevP2X) > 0.015;
+        double trapX = SettingTrapSpotId >= 0 ? Spots[SettingTrapSpotId].X : Player1.X;
+        double trapY = SettingTrapSpotId >= 0 ? Spots[SettingTrapSpotId].Y : Player1.Y;
+        bool ghostMovingCalm = GhostPhase == VillaGhostPhase.Calm && ghostPath.Count > 0 && ghostPathStep < ghostPath.Count;
+
+        return new VillaSoundFrameState(
+            Time: Time,
+            Dt: Settings.FixedDt,
+            ListenerLayer: 0,
+            ListenerX: Player1.X,
+            ListenerY: Player1.Y,
+            ListenerRoomIndex: roomIdx,
+            ListenerMoving: p1Moving,
+            ListenerOnStair: false,
+            ListenerStairDir: 0.0,
+            ListenerGrounded: Player1.Grounded,
+            PartnerLayer: 0,
+            PartnerX: Player2.X,
+            PartnerY: Player2.Y,
+            PartnerMoving: p2Moving,
+            PartnerOnStair: false,
+            PartnerStairDir: 0.0,
+            PartnerGrounded: Player2.Grounded,
+            Player2Active: Player2Active,
+            InstrumentHeld: Player1.InstrumentHeld,
+            ThermometerStep: ThermometerStep,
+            EarReady: EarReady,
+            IsSettingTrap: SettingTrapSpotId >= 0,
+            TrapSetProgress: SettingTrapSpotId >= 0 ? Math.Clamp(SettingTrapTimer / Math.Max(0.1, Settings.TrapSetSec), 0.0, 1.0) : 0.0,
+            SettingTrapX: trapX,
+            SettingTrapY: trapY,
+            GhostPhase: GhostPhase,
+            GhostIsMovingCalm: ghostMovingCalm,
+            GhostX: GhostX,
+            GhostY: GhostY,
+            TugLungeDir: TugLungeDir,
+            IsMuffledFn: (_, _, ly, _, _, sy) => Math.Abs(sy - ly) >= 3.5,
+            TickEvents: evs);
+    }
+
     private void EmitSoundCue(VillaSignKind kind, double wx, double wy)
     {
         double pan = Math.Clamp((wx - Player1.X) / 28.0, -1.0, 1.0);
