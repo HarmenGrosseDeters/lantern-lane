@@ -138,11 +138,21 @@ public sealed class ManorRoomRenderer
             if (s.RoomId != roomId) continue;
             var spPos = ToScr(s.X, 0.0);
 
-            // Subtle disturbance shimmer if ghost recently touched this furniture spot!
+            // Diegetic haunted furniture shiver & rising cold mist wisps (true hint, never reveals ghost sprite!)
             if (s.TraceTimer > 0.01)
             {
-                float trA = (float)Math.Clamp(s.TraceTimer / 5.0, 0.0, 1.0);
-                DrawSoftRadial(canvas, ToScr(s.X, 1.4), 56f, new Color(0.56f, 0.88f, 1.0f, 0.24f * trA));
+                float trA = (float)Math.Clamp(s.TraceTimer / 2.4, 0.0, 1.0);
+                var trCenter = ToScr(s.X, 1.35);
+                DrawSoftRadial(canvas, trCenter, 72f, new Color(0.48f, 0.88f, 1.0f, 0.28f * trA));
+                for (int w = 0; w < 3; w++)
+                {
+                    float phase = (float)((t * 0.9 + w * 0.33) % 1.0);
+                    float wx = trCenter.X + (float)Math.Sin(t * 4.0 + w * 2.1) * 18f;
+                    float wy = trCenter.Y + 28f - phase * 76f;
+                    DrawSoftRadial(canvas, new Vector2(wx, wy), 16f + phase * 10f, new Color(0.76f, 0.94f, 1.0f, (1f - phase) * 0.42f * trA));
+                }
+                float ringR = 24f + (1f - trA) * 34f;
+                canvas.DrawArc(trCenter, ringR, 0, (float)(Math.PI * 2.0), 20, new Color(0.64f, 0.92f, 1.0f, 0.48f * trA), 2.2f);
             }
 
             // Armed trap sprite (trap_bellnet.png) with golden pulse!
@@ -158,7 +168,7 @@ public sealed class ManorRoomRenderer
             else if (nearestPromptSpot == s)
             {
                 string lbl = s.HasTrap ? $"[E] Falle nehmen ({s.NameDe})" : $"[E] Falle stellen ({s.NameDe})";
-                DrawPromptBadge(canvas, spPos + new Vector2(0, -214f), lbl, new Color(1.0f, 0.90f, 0.50f));
+                DrawPromptBadge(canvas, spPos + new Vector2(0, 26f), lbl, new Color(1.0f, 0.90f, 0.50f));
             }
             else if (!s.HasTrap)
             {
@@ -515,44 +525,69 @@ public sealed class ManorRoomRenderer
 
     private static void DrawThermometer(CanvasItem canvas, ManorSimulation sim, Vector2 p, double t)
     {
-        var bg = new Rect2(p.X - 14f, p.Y - 52f, 28f, 64f);
-        canvas.DrawRect(bg, new Color(0.07f, 0.09f, 0.14f, 0.92f), true);
-        canvas.DrawRect(bg, new Color(0.70f, 0.80f, 0.92f), false, 2f);
+        var bg = new Rect2(p.X - 16f, p.Y - 54f, 32f, 66f);
+        canvas.DrawRect(bg, new Color(0.07f, 0.09f, 0.14f, 0.94f), true);
+        var borderCol = sim.ThermometerStep >= 3 ? new Color(0.46f, 0.94f, 1.0f) : new Color(0.70f, 0.80f, 0.92f);
+        canvas.DrawRect(bg, borderCol, false, sim.ThermometerStep >= 3 ? 2.6f : 2.0f);
+
         // Trembling needle / cold bars (Block C #14!)
-        float tremble = (float)Math.Sin(t * 28.0) * (sim.ThermometerStep >= 2 ? 1.5f : 0.5f);
+        float tremble = (float)Math.Sin(t * 28.0) * (sim.ThermometerStep >= 2 ? 1.6f : 0.5f);
         for (int k = 0; k < 4; k++)
         {
             bool active = k <= sim.ThermometerStep;
-            var col = k == 3 ? new Color(0.42f, 0.88f, 1.0f) : k == 2 ? new Color(0.54f, 0.78f, 0.98f) : new Color(0.56f, 0.62f, 0.72f);
-            canvas.DrawRect(new Rect2(bg.Position.X + 4f + tremble * 0.4f, bg.End.Y - 14f - k * 13f, 20f, 10f), active ? col : new Color(0.16f, 0.18f, 0.22f), true);
+            var col = k == 3 ? new Color(0.42f, 0.92f, 1.0f) : k == 2 ? new Color(0.54f, 0.78f, 0.98f) : new Color(0.56f, 0.62f, 0.72f);
+            canvas.DrawRect(new Rect2(bg.Position.X + 5f + tremble * 0.4f, bg.End.Y - 14f - k * 13f, 22f, 10f), active ? col : new Color(0.16f, 0.18f, 0.22f), true);
         }
+
+        // Clear German temperature label below thermometer (no color-only information!)
+        string word = sim.ThermometerStep switch
+        {
+            >= 3 => "EISKALT!",
+            2 => "KALT",
+            1 => "KÜHL",
+            _ => "WARM"
+        };
+        var wordCol = sim.ThermometerStep >= 3 ? new Color(0.54f, 0.96f, 1.0f)
+                    : sim.ThermometerStep == 2 ? new Color(0.72f, 0.88f, 1.0f)
+                    : new Color(0.84f, 0.86f, 0.90f);
+        DrawPromptBadge(canvas, new Vector2(p.X, bg.End.Y + 17f), word, wordCol);
+
         // Visible cold breath cloud when Thermometer >= 2 (cold room!)
         if (sim.ThermometerStep >= 2)
         {
             float puff = (float)((t * 0.85) % 1.0);
-            DrawSoftRadial(canvas, p + new Vector2(36f + puff * 26f, 6f - puff * 16f), 14f + puff * 10f, new Color(0.84f, 0.95f, 1.0f, (1f - puff) * 0.42f));
+            DrawSoftRadial(canvas, p + new Vector2(36f + puff * 26f, 6f - puff * 16f), 14f + puff * 10f, new Color(0.84f, 0.95f, 1.0f, (1f - puff) * 0.46f));
         }
     }
 
     private static void DrawPartnerBubble(CanvasItem canvas, ManorSimulation sim, Vector2 p, double t)
     {
-        // Clear direction picture for Left / Right / Above / Below (Block C #14!)
+        // Full 8-way direction picture for Left / Right / Above / Below (never drops horizontal info on other floors!)
         if (sim.EarReady && sim.EarReading != EarDirection.None && (sim.Player1.InstrumentHeld || sim.PartnerWaiting))
         {
             string arrow = sim.EarReading switch
             {
                 EarDirection.Left => "← LINKS",
                 EarDirection.Right => "RECHTS →",
-                EarDirection.Up or EarDirection.UpLeft or EarDirection.UpRight => "↑ OBEN",
-                EarDirection.Down or EarDirection.DownLeft or EarDirection.DownRight => "↓ UNTEN",
-                EarDirection.Here => "● HIER!",
+                EarDirection.Up => "↑ OBEN",
+                EarDirection.UpLeft => "↖ OBEN LINKS",
+                EarDirection.UpRight => "↗ OBEN RECHTS",
+                EarDirection.Down => "↓ UNTEN",
+                EarDirection.DownLeft => "↙ UNTEN LINKS",
+                EarDirection.DownRight => "↘ UNTEN RECHTS",
+                EarDirection.Here => "● DIREKT HIER!",
                 _ => "..."
             };
-            DrawPromptBadge(canvas, p + new Vector2(0, -10f), arrow, new Color(0.70f, 0.94f, 1.0f));
+            var aCol = sim.EarReading == EarDirection.Here ? new Color(0.48f, 0.96f, 1.0f) : new Color(0.74f, 0.94f, 1.0f);
+            DrawPromptBadge(canvas, p + new Vector2(0, -10f), arrow, aCol);
+        }
+        else if (sim.Player1.InstrumentHeld && !sim.EarReady)
+        {
+            DrawPromptBadge(canvas, p + new Vector2(0, -10f), "♪ Horcht...", new Color(0.72f, 0.82f, 0.94f));
         }
 
         if (sim.PartnerSpeechTimer > 0.05 && !string.IsNullOrEmpty(sim.PartnerSpeechDe))
-            DrawPromptBadge(canvas, p + new Vector2(0, -44f), sim.PartnerSpeechDe, new Color(1.0f, 0.94f, 0.74f));
+            DrawPromptBadge(canvas, p + new Vector2(0, -48f), sim.PartnerSpeechDe, new Color(1.0f, 0.94f, 0.74f));
     }
 
     private static void DrawGoldenStar(CanvasItem canvas, Vector2 pos, double t)
