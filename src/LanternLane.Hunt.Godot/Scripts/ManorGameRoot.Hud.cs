@@ -101,7 +101,7 @@ public sealed partial class ManorGameRoot
         var lines = ManorUi.Wrap(text, size, 860f);
         float w = Math.Max(340f, lines.Max(l => ManorUi.RichWidth(l, size)) + 64f), h = lines.Count * 40f + 20f;
         var r = new Rect2((BaseW - w) * 0.5f, 14f, w, h);
-        ManorUi.Panel(c, r, new Color(0.055f, 0.055f, 0.10f, 0.92f * a), edge, 18, 3);
+        ManorUi.Board(c, r.GrowIndividual(18f, 3f, 18f, 3f), "sign_dark", Colors.White.Lerp(edge, 0.25f) with { A = a });
         for (int i = 0; i < lines.Count; i++)
             ManorUi.Rich(c, new Vector2(BaseW * 0.5f, r.Position.Y + 10f + (i + 0.5f) * 40f), lines[i], size, ManorUi.Cream, centered: true);
     }
@@ -124,7 +124,7 @@ public sealed partial class ManorGameRoot
         if (restartHold < 0.12) return;
         float f = (float)Math.Clamp(restartHold / 1.1, 0, 1);
         var m = new Vector2(BaseW * 0.5f, BaseH * 0.42f);
-        ManorUi.Panel(c, new Rect2(m.X - 210f, m.Y - 50f, 420f, 100f), new Color(0.05f, 0.055f, 0.10f, 0.94f), ManorUi.Gold, 18, 3);
+        ManorUi.Panel(c, new Rect2(m.X - 210f, m.Y - 50f, 420f, 100f), new Color(0.13f, 0.075f, 0.075f, 0.94f), ManorUi.Gold, 18, 3);
         ManorUi.Rich(c, m + new Vector2(0, -16f), "[R] halten: Nacht neu beginnen", 24, ManorUi.Cream, centered: true);
         c.DrawRect(new Rect2(m.X - 170f, m.Y + 18f, 340f, 12f), new Color(0.2f, 0.2f, 0.28f), true);
         c.DrawRect(new Rect2(m.X - 170f, m.Y + 18f, 340f * f, 12f), ManorUi.Gold, true);
@@ -152,7 +152,11 @@ public sealed partial class ManorGameRoot
             float half = dir == Vector2.Zero ? (float)Math.PI : 0.85f;
             c.DrawArc(m - dir * 30f, r, ang - half, ang + half, 22, new Color(col.R, col.G, col.B, a * (1f - k * 0.25f)), 6f, true);
         }
-        string what = snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => here ? "Ein Rascheln" : "Ein Seufzen" };
+        string what = snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => sim.LastSoundMood switch
+        {
+            GhostMood.Hum => "Er summt", GhostMood.Giggle => "Er kichert", GhostMood.Curious => "Hm?", GhostMood.Startled => "Er quiekt", GhostMood.Whisper => "Er flüstert",
+            GhostMood.Tease => "Nä-nä-nä!", GhostMood.Yawn => "Er gähnt", GhostMood.Sneeze => "Hatschi!", GhostMood.Knock => "Es klopft", _ => here ? "Ein Rascheln" : "Ein Seufzen"
+        } };
         string where = here ? "hier im Raum" : (vy, hx) switch
         {
             ( < 0, < 0) => "oben links", ( < 0, > 0) => "oben rechts", ( < 0, _) => "über euch",
@@ -286,9 +290,9 @@ public sealed partial class ManorGameRoot
             case 0:
                 Hero("hero_lighter_idle", 90f, 140f, false); Hero("hero_tinkerer_idle", 200f, 140f, false);
                 Ghost(300f, 150f, 84f, 0.30f);
-                ManorUi.Panel(c, new Rect2(o.X + 30f, o.Y + 14f, 118f, 44f), new Color(0.05f, 0.055f, 0.10f, 0.92f), ManorUi.Cold, 12, 3);
+                ManorUi.Panel(c, new Rect2(o.X + 30f, o.Y + 14f, 118f, 44f), new Color(0.13f, 0.075f, 0.075f, 0.92f), ManorUi.Cold, 12, 3);
                 ManorUi.Text(c, new Vector2(o.X + 89f, o.Y + 44f), "Eiskalt!", 22, ManorUi.Cold, true);
-                ManorUi.Panel(c, new Rect2(o.X + 168f, o.Y + 14f, 70f, 44f), new Color(0.05f, 0.055f, 0.10f, 0.92f), ManorUi.Gold, 12, 3);
+                ManorUi.Panel(c, new Rect2(o.X + 168f, o.Y + 14f, 70f, 44f), new Color(0.13f, 0.075f, 0.075f, 0.92f), ManorUi.Gold, 12, 3);
                 ManorUi.Arrow(c, new Vector2(o.X + 203f, o.Y + 36f), Vector2.Right, 15f, ManorUi.Gold);
                 break;
             case 1:

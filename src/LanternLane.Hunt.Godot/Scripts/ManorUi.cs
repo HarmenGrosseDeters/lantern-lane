@@ -145,6 +145,20 @@ public static class ManorUi
         c.DrawStyleBox(sb, r);
     }
 
+    /// <summary>The painted boards "sign" and "sign_dark"; set once the pictures are loaded.</summary>
+    public static readonly Dictionary<string, Texture2D> Boards = new();
+
+    /// <summary>A painted wooden board of any width: the ends keep their shape, only the middle stretches.</summary>
+    public static void Board(CanvasItem c, Rect2 r, string key, Color tint)
+    {
+        if (!Boards.TryGetValue(key, out var tex)) { Panel(c, r, new Color(0.34f, 0.22f, 0.13f, tint.A), new Color(0.10f, 0.06f, 0.04f, tint.A), 7, 3); return; }
+        float tw = tex.GetWidth(), th = tex.GetHeight(), k = r.Size.Y / th, end = 44f;
+        float mid = r.Size.X - 2f * end * k, src = Math.Min(tw - 2f * end, mid / k);
+        c.DrawTextureRectRegion(tex, new Rect2(r.Position, end * k, r.Size.Y), new Rect2(0, 0, end, th), tint);
+        c.DrawTextureRectRegion(tex, new Rect2(r.Position.X + end * k, r.Position.Y, mid, r.Size.Y), new Rect2(end, 0, src, th), tint);
+        c.DrawTextureRectRegion(tex, new Rect2(r.End.X - end * k, r.Position.Y, end * k, r.Size.Y), new Rect2(tw - end, 0, end, th), tint);
+    }
+
     public static float Quantize(float a) => (float)Math.Round(Math.Clamp(a, 0f, 1f) * 20f) / 20f;
 
     /// <summary>Old paper sheet with a dark edge, used by letters, map and album.</summary>

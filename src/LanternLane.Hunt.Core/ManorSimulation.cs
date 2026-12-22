@@ -269,6 +269,23 @@ public sealed class ManorSimulation
     private double ghostSoundTimer;
     private double ghostDisturbanceTimer;
     private double localTracePulseTimer;
+
+    // How the ghost answers to the children (all of it only while he is calm).
+    private double ghostPauseTimer, ghostAnswerCooldown, ghostListenedTimer, ghostRerouteCooldown, ghostLitTimer, ghostLightCooldown, ghostHotTimer, ghostHotCooldown;
+    private int ghostPausedLinkId = -1;
+    private bool ghostLuring;
+    private GhostMood lastMood;
+    private readonly HashSet<string> partnerRemarks = new();
+
+    /// <summary>While he peeks through a door: the room he looks into, or -1. The children see two eyes in the doorway.</summary>
+    public int GhostPeekRoomId { get; private set; } = -1;
+    public double GhostPeekX { get; private set; }
+    public int GhostPeekCount { get; private set; }
+    public GhostMood LastSoundMood { get; private set; }
+    public int GhostRerouteCount { get; private set; }
+    public int GhostAnswerCount { get; private set; }
+    public int GhostLightFleeCount { get; private set; }
+    public int GhostLureCount { get; private set; }
     private double critterSpawnTimer;
     private bool freeNoTrapWarningUsed;
     private int fleeTargetSpotId = -1;
@@ -429,6 +446,12 @@ public sealed class ManorSimulation
         ghostSoundTimer = NextDouble(1.8 * sndMult, 3.2 * sndMult);
         ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec * sndMult, Settings.GhostDisturbanceMaxSec * sndMult);
         localTracePulseTimer = 1.2;
+        ghostPauseTimer = ghostAnswerCooldown = ghostListenedTimer = ghostRerouteCooldown = ghostLitTimer = ghostLightCooldown = ghostHotTimer = ghostHotCooldown = 0.0;
+        ghostPausedLinkId = GhostPeekRoomId = -1;
+        ghostLuring = false;
+        lastMood = GhostMood.None;
+        partnerRemarks.Clear();
+        GhostPeekCount = GhostRerouteCount = GhostAnswerCount = GhostLightFleeCount = GhostLureCount = 0;
         freeNoTrapWarningUsed = false;
         ghostFootprintAccum = 0.0;
 
@@ -1379,7 +1402,7 @@ public sealed class ManorSimulation
         ghostSoundTimer -= dt;
         if (ghostSoundTimer <= 0 && GhostPhase == VillaGhostPhase.Calm)
         {
-            EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound);
+            EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound, PickMood());
             ghostSoundTimer = NextDouble(Settings.GhostSoundMinSec * sndMult, Settings.GhostSoundMaxSec * sndMult);
         }
 
@@ -1391,9 +1414,12 @@ public sealed class ManorSimulation
             ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec * sndMult, Settings.GhostDisturbanceMaxSec * sndMult);
         }
 
+        if (GhostPhase != VillaGhostPhase.Calm) { GhostPeekRoomId = -1; ghostPauseTimer = 0.0; ghostPausedLinkId = -1; }
+
         switch (GhostPhase)
         {
             case VillaGhostPhase.Calm:
+                StepGhostSenses(dt);
                 StepGhostCalm(dt);
                 break;
 
@@ -1418,11 +1444,13 @@ public sealed class ManorSimulation
             int dstId = ghostPath[ghostPathStep];
             var dst = Spots[dstId];
             if (dst.HasTrap || !IsRoomOpenThisNight(dst.RoomId)) { ghostPath.Clear(); ghostStayTimer = 2.0; return; }
+            if (WaitsOrTurnsBack(dst, dt)) return;
 
-            if (MoveGhostTowardSpot(dst, dt, Settings.GhostTravelSecPerSpot))
+            if (MoveGhostTowardSpot(dst, dt, Settings.GhostTravelSecPerSpot * (ChildIn(GhostRoomId) ? 1.3 : 1.0)))
             {
                 CurrentSpotId = dstId;
                 Spots[dstId].TraceTimer = 5.0; // True animated furniture trace!
+                EmitAudioEvent(VillaSoundEngine.EventGhostTouch, dst.RoomId, dst.X, 1.0, TouchOfSpot[dstId % TouchOfSpot.Length]);
                 if (CurrentNight.ColdTrailSec > 0.1)
                     Spots[dstId].ColdTimer = CurrentNight.ColdTrailSec;
                 ghostPathStep++;
@@ -1431,6 +1459,13 @@ public sealed class ManorSimulation
                     ghostPath.Clear();
                     double stayMult = Math.Max(0.4, CurrentNight.StayDurationMult);
                     ghostStayTimer = NextDouble(Settings.GhostStayMinSec * stayMult, Settings.GhostStayMaxSec * stayMult);
+                    if (ghostLuring)
+                    {
+                        ghostLuring = false;
+                        GhostLureCount++;
+                        EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound, GhostMood.Tease);
+                        Remark("lure", "Hörst du? Er will, dass wir ihn suchen!");
+                    }
                 }
             }
         }
@@ -1444,6 +1479,165 @@ public sealed class ManorSimulation
             if (ghostStayTimer <= 0)
                 PlanNextCalmGhostPath();
         }
+    }
+
+    // What stands at each hiding place, as an index into VillaSoundEngine.TouchKinds.
+    private static readonly int[] TouchOfSpot =
+        [0, 0, 8,  1, 2, 2,  6, 2, 0,  3, 3, 3,  5, 5, 5,  6, 0, 0,  7, 4, 9,  8, 0, 0];
+
+    // What each ghost likes to do when nobody bothers him.
+    private static readonly Dictionary<string, GhostMood[]> Habits = new()
+    {
+        ["dustwick"] = [GhostMood.Sneeze, GhostMood.Yawn, GhostMood.Hum],
+        ["clatterkin"] = [GhostMood.Knock, GhostMood.Giggle, GhostMood.Tease],
+        ["frostbell"] = [GhostMood.Hum, GhostMood.Whisper, GhostMood.Sigh],
+        ["emberwisp"] = [GhostMood.Tease, GhostMood.Giggle, GhostMood.Whisper],
+        ["hushmire"] = [GhostMood.Whisper, GhostMood.Yawn, GhostMood.Hum]
+    };
+
+    /// <summary>Far away he sighs, hums and yawns; next door he gets curious; with a child in the room he can hardly keep quiet.</summary>
+    private GhostMood PickMood()
+    {
+        bool same = Player1.RoomId == GhostRoomId;
+        bool nextDoor = !same && Links.Any(l => l.GhostCanUse && l.ConnectsRoom(GhostRoomId) && l.ConnectsRoom(Player1.RoomId));
+        var list = new List<GhostMood>(8);
+        if (same) list.AddRange([GhostMood.Whisper, GhostMood.Giggle, GhostMood.Giggle, GhostMood.Curious]);
+        else if (nextDoor) list.AddRange([GhostMood.Curious, GhostMood.Giggle, GhostMood.Tease, GhostMood.Knock, GhostMood.Hum]);
+        else list.AddRange([GhostMood.Sigh, GhostMood.Hum, GhostMood.Yawn, GhostMood.Knock]);
+        if (Habits.TryGetValue(CurrentNight.GhostKey, out var habit)) list.AddRange(habit);
+        list.RemoveAll(m => m == lastMood);
+        lastMood = list[NextInt(list.Count)];
+        return lastMood;
+    }
+
+    private bool ChildIn(int roomId) => Player1.RoomId == roomId || Player2.RoomId == roomId;
+
+    /// <summary>The partner says once per night what there is to learn from the ghost's behaviour; two players read it at the top.</summary>
+    private void Remark(string key, string textDe)
+    {
+        if (!partnerRemarks.Add(key)) return;
+        if (Player2Active) SetFeedback(textDe, 4.0); else SetPartnerSpeech(textDe, 4.0);
+    }
+
+    /// <summary>He notices what the children do while he hides: listening, a fresh light beside him, a child right in front of him.</summary>
+    private void StepGhostSenses(double dt)
+    {
+        ghostAnswerCooldown = Math.Max(0, ghostAnswerCooldown - dt);
+        ghostRerouteCooldown = Math.Max(0, ghostRerouteCooldown - dt);
+        ghostLightCooldown = Math.Max(0, ghostLightCooldown - dt);
+        ghostHotCooldown = Math.Max(0, ghostHotCooldown - dt);
+        bool hiding = !GhostIsMovingCalm;
+
+        // Who listens quietly gets an answer.
+        bool listening = Player1.InstrumentHeld && Math.Abs(Player1.Vx) < 0.5;
+        ghostListenedTimer = listening ? ghostListenedTimer + dt : 0.0;
+        if (hiding && ghostListenedTimer > 1.8 && ghostAnswerCooldown <= 0)
+        {
+            ghostAnswerCooldown = 11.0;
+            GhostAnswerCount++;
+            EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound, PickMood());
+            ghostSoundTimer = Math.Max(ghostSoundTimer, 2.5);
+        }
+
+        // He holds his breath when a child stands right in front of him, and squeaks.
+        bool hot = hiding && Player1.RoomId == GhostRoomId && Math.Abs(Player1.X - GhostX) < 2.4;
+        ghostHotTimer = hot ? ghostHotTimer + dt : 0.0;
+        if (ghostHotTimer > 0.7 && ghostHotCooldown <= 0)
+        {
+            ghostHotCooldown = 14.0;
+            EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Startled);
+            Spots[CurrentSpotId].TraceTimer = Math.Max(Spots[CurrentSpotId].TraceTimer, 2.0);
+        }
+
+        // A burning lamp beside his hiding place drives him away, if there is a dark place left. The lamp blower likes lamps.
+        bool lit = hiding && CurrentNight.LampBlowoutBias < 0.9 && LitByLamp(Spots[CurrentSpotId]);
+        ghostLitTimer = lit ? ghostLitTimer + dt : 0.0;
+        if (ghostLitTimer > 4.0 && ghostLightCooldown <= 0 && Spots.Any(s => IsRoomOpenThisNight(s.RoomId) && !s.HasTrap && !LitByLamp(s)))
+        {
+            ghostLightCooldown = 25.0;
+            ghostLitTimer = 0.0;
+            PlanNextCalmGhostPath(preferDark: true);
+            if (ghostPath.Count > 0)
+            {
+                GhostLightFleeCount++;
+                EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Startled);
+                Remark("light", "Er mag kein Licht! Jetzt schleicht er ins Dunkle.");
+            }
+        }
+    }
+
+    private bool LitByLamp(ManorSpotState s) => Lamps.Any(l => l.Lit && l.RoomId == s.RoomId && Math.Abs(l.X - s.X) <= Settings.LampSafeRadius * 0.7);
+
+    /// <summary>
+    /// On his way: he peeks through the door before he enters a room with children, rattles at a closed door, and turns back
+    /// when a child stands in his way or lights up the doorway. Returns true while he stands still.
+    /// </summary>
+    private bool WaitsOrTurnsBack(ManorSpotState dst, double dt)
+    {
+        bool changesRoom = GhostRoomId != dst.RoomId;
+        var link = changesRoom ? Links.FirstOrDefault(l => l.GhostCanUse && l.ConnectsRoom(GhostRoomId) && l.ConnectsRoom(dst.RoomId)) : null;
+        double aimX = link != null ? link.EndpointX(GhostRoomId) : dst.X;
+
+        // A child between him and where he wants to go.
+        foreach (var c in new[] { Player1, Player2 })
+        {
+            double ahead = (c.X - GhostX) * Math.Sign(aimX - GhostX);
+            if (c.RoomId == GhostRoomId && ahead > 0.3 && ahead < 3.6 && ahead < Math.Abs(aimX - GhostX) + 1.0) return TurnBack("Er traut sich nicht an uns vorbei!");
+        }
+        if (link == null) return false;
+
+        double there = link.EndpointX(dst.RoomId);
+        bool atDoor = Math.Abs(aimX - GhostX) <= 0.4;
+        if (!atDoor) return false;
+        if (ghostPausedLinkId != link.Id)
+        {
+            ghostPausedLinkId = link.Id;
+            if (ChildIn(dst.RoomId))
+            {
+                ghostPauseTimer = 1.9;
+                GhostPeekRoomId = dst.RoomId;
+                GhostPeekX = there;
+                GhostPeekCount++;
+                EmitAudioEvent(VillaSoundEngine.EventGhostVoice, dst.RoomId, there, 1.5, (int)(NextInt(2) == 0 ? GhostMood.Curious : GhostMood.Giggle));
+                Remark("peek", "Da guckt er um die Ecke!");
+            }
+            else if (link.Kind == "SideDoor" && !link.IsOpen)
+            {
+                ghostPauseTimer = 0.9;
+                link.SlamTimer = 0.9;
+                EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Knock);
+            }
+        }
+        if (ghostPauseTimer <= 0) { GhostPeekRoomId = -1; return false; }
+        ghostPauseTimer -= dt;
+        if (GhostPeekRoomId >= 0)
+        {
+            bool seen = Player1.RoomId == GhostPeekRoomId && Player1.BeamHeld && IsPointInNarrowBeam(Player1, there, 1.5, 0.9);
+            bool blocked = new[] { Player1, Player2 }.Any(c => c.RoomId == GhostPeekRoomId && Math.Abs(c.X - there) < 2.6);
+            if (seen || blocked) return TurnBack(seen ? "Dein Licht hat ihn verjagt! Er nimmt einen anderen Weg." : "Du stehst ihm im Weg! Er kehrt um.");
+        }
+        return true;
+    }
+
+    /// <summary>He squeaks, runs back to the nearest hiding place and tries another way.</summary>
+    private bool TurnBack(string remarkDe)
+    {
+        if (ghostRerouteCooldown > 0) return false;
+        int back = FindNearestSpotInRoom(GhostRoomId, GhostX);
+        if (Spots[back].HasTrap) return false; // behind him stands the trap: he has to go on
+        ghostRerouteCooldown = 7.0;
+        GhostRerouteCount++;
+        int refused = ghostPath[ghostPathStep];
+        ghostPauseTimer = 0.0;
+        ghostPausedLinkId = GhostPeekRoomId = -1;
+        ghostLuring = false;
+        EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Startled);
+        CurrentSpotId = back;
+        PlanNextCalmGhostPath(refusedSpotId: refused);
+        ghostPath.Insert(0, CurrentSpotId); // he walks back, he does not jump
+        ghostPathStep = 0;
+        Remark("turn", remarkDe);
+        return true;
     }
 
     private bool MoveGhostTowardSpot(ManorSpotState dst, double dt, double secPerSpot)
@@ -1467,6 +1661,7 @@ public sealed class ManorSimulation
                 GhostRoomId = dst.RoomId;
                 GhostX = link != null ? link.EndpointX(dst.RoomId) : dst.X;
                 GhostY = 1.15;
+                ghostPausedLinkId = -1;
                 ghostFootprintAccum = 0;
             }
             else
@@ -1513,8 +1708,10 @@ public sealed class ManorSimulation
         }
     }
 
-    private void PlanNextCalmGhostPath(bool preferOtherRoom = false)
+    private void PlanNextCalmGhostPath(bool preferOtherRoom = false, bool preferDark = false, int refusedSpotId = -1)
     {
+        ghostPath.Clear();
+        ghostPausedLinkId = GhostPeekRoomId = -1;
         var candidates = FavoriteSpotIds.Where(id => id != CurrentSpotId && !Spots[id].HasTrap && IsRoomOpenThisNight(Spots[id].RoomId)).ToList();
         if (candidates.Count == 0)
             candidates = Spots.Where(s => s.Id != CurrentSpotId && !s.HasTrap && IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToList();
@@ -1522,6 +1719,27 @@ public sealed class ManorSimulation
 
         if (preferOtherRoom && candidates.Any(id => Spots[id].RoomId != GhostRoomId))
             candidates = candidates.Where(id => Spots[id].RoomId != GhostRoomId).ToList();
+        void Prefer(Func<int, bool> wish)
+        {
+            var better = candidates.Where(wish).ToList();
+            if (better.Count > 0) candidates = better;
+        }
+        if (refusedSpotId >= 0) Prefer(id => id != refusedSpotId);
+        if (preferDark)
+        {
+            candidates = Spots.Where(s => s.Id != CurrentSpotId && !s.HasTrap && IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToList();
+            Prefer(id => !LitByLamp(Spots[id]));
+        }
+        else if (CurrentNight.LampBlowoutBias < 0.9) Prefer(id => !LitByLamp(Spots[id]));
+
+        // When nobody comes near him for a while he gets bored and hides next door to the children.
+        ghostLuring = false;
+        if (!preferOtherRoom && !preferDark && refusedSpotId < 0 && GhostRoomId != Player1.RoomId && NextInt(5) < 2)
+        {
+            var near = candidates.Where(id => Spots[id].RoomId != Player1.RoomId &&
+                Links.Any(l => l.GhostCanUse && l.ConnectsRoom(Spots[id].RoomId) && l.ConnectsRoom(Player1.RoomId))).ToList();
+            if (near.Count > 0) { candidates = near; ghostLuring = true; }
+        }
         int goal = candidates[NextInt(candidates.Count)];
         var prev = new int[Spots.Length];
         Array.Fill(prev, -1);
@@ -1535,12 +1753,12 @@ public sealed class ManorSimulation
             if (cur == goal) break;
             foreach (int nb in Spots[cur].Neighbors)
             {
-                if (prev[nb] != -1 || Spots[nb].HasTrap || !IsRoomOpenThisNight(Spots[nb].RoomId)) continue;
+                if (prev[nb] != -1 || nb == refusedSpotId || Spots[nb].HasTrap || !IsRoomOpenThisNight(Spots[nb].RoomId)) continue;
                 prev[nb] = cur;
                 q.Enqueue(nb);
             }
         }
-        if (prev[goal] == -1) { ghostStayTimer = 4.0; return; }
+        if (prev[goal] == -1) { ghostStayTimer = 4.0; ghostLuring = false; return; }
 
         ghostPath.Clear();
         int step = goal;
@@ -1714,6 +1932,7 @@ public sealed class ManorSimulation
                 GhostPhase = VillaGhostPhase.Calm;
                 PostHuntBreakTimer = Settings.GhostPostHuntBreakSec;
                 EmitAudioEvent(VillaV2Simulation.EventHuntOver, GhostRoomId, GhostX, GhostY);
+                EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Boo);
                 SetFeedback("Buh! Eine Flamme ist aus. Unter einer brennenden Lampe bist du sicher.", 4.5, warning: true);
             }
             return;
@@ -1900,10 +2119,10 @@ public sealed class ManorSimulation
             EmitGhostSoundSign(VillaSignKind.LampBlowout, VillaV2Simulation.EventLampBlowout);
             return;
         }
-        EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound);
+        EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound, PickMood());
     }
 
-    private void EmitGhostSoundSign(VillaSignKind kind, int eventBit)
+    private void EmitGhostSoundSign(VillaSignKind kind, int eventBit, GhostMood mood = GhostMood.None)
     {
         var (p1gx, p1gy) = ToGlobalPos(Player1.RoomId, Player1.X, Player1.Y);
         var (ggx, ggy) = ToGlobalPos(GhostRoomId, GhostX, GhostY);
@@ -1911,6 +2130,7 @@ public sealed class ManorSimulation
         double dist = Math.Sqrt(dx * dx + dy * dy);
         double pan = Math.Clamp(dx / 28.0, -1.0, 1.0);
         double loud = Math.Clamp((1.0 - dist / 65.0) * CurrentNight.SoundLoudnessMult, 0.20, 1.0);
+        LastSoundMood = mood;
         LastSound = new(kind, pan, loud, Time, GhostRoomId);
         LastSoundVertical = dy > 3.0 ? 1 : dy < -3.0 ? -1 : 0;
 
@@ -1918,7 +2138,12 @@ public sealed class ManorSimulation
         {
             VillaSignKind.DoorSlam => "Tür knallt",
             VillaSignKind.LampBlowout => "Lampe erlischt",
-            _ => Player1.RoomId == GhostRoomId ? "Leises Rascheln" : "Leises Seufzen"
+            _ => mood switch
+            {
+                GhostMood.Hum => "Summen", GhostMood.Giggle => "Kichern", GhostMood.Curious => "Fragendes Hm", GhostMood.Startled => "Leises Quieken",
+                GhostMood.Whisper => "Flüstern", GhostMood.Tease => "Nä-nä-nä", GhostMood.Yawn => "Gähnen", GhostMood.Sneeze => "Niesen", GhostMood.Knock => "Klopfen",
+                _ => Player1.RoomId == GhostRoomId ? "Leises Rascheln" : "Leises Seufzen"
+            }
         };
         string where;
         if (Player1.RoomId == GhostRoomId)
@@ -1932,7 +2157,7 @@ public sealed class ManorSimulation
 
         LastSoundLabelDe = $"♪ {verb} {where}";
         RecordSign();
-        EmitAudioEvent(eventBit, GhostRoomId, GhostX, GhostY);
+        EmitAudioEvent(eventBit, GhostRoomId, GhostX, GhostY, (int)mood);
     }
 
     private void RecordSign() => lastSignTime = Time;
@@ -2175,7 +2400,8 @@ public sealed class ManorSimulation
             AmbienceClip: VillaSoundEngine.AmbienceClipFor(r1.Ambience),
             ListenerFloor: FloorOf(r1),
             PartnerFloor: FloorOf(Rooms[Player2.RoomId]),
-            GhostVoicePitch: CurrentNight.VoicePitch);
+            GhostVoicePitch: CurrentNight.VoicePitch,
+            ManorVoices: true);
     }
 
     public ManorSensorView GetSensorView()

@@ -70,7 +70,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 12.2,
+      "starX": 11.2,
       "starY": 3.6,
       "lamps": [
         { "id": 4, "x": 12.6, "y": 4.2, "startsLit": false },
@@ -136,7 +136,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 11.4,
+      "starX": 10.2,
       "starY": 3.6,
       "lamps": [
         { "id": 10, "x": 11.4, "y": 4.4, "startsLit": false },
@@ -180,7 +180,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 15.2,
+      "starX": 17.6,
       "starY": 3.6,
       "lamps": [
         { "id": 14, "x": 6.3, "y": 4.2, "startsLit": false },
@@ -224,74 +224,74 @@
     },
     {
       "id": 2, "kind": "SideDoor",
-      "roomA": 2, "xA": 26.5, "yA": 0.0, "labelADe": "Bibliothek →",
-      "roomB": 3, "xB": 1.6,  "yB": 0.0, "labelBDe": "← Galerie",
+      "roomA": 2, "xA": 26.0, "yA": 0.0, "labelADe": "Bibliothek →",
+      "roomB": 3, "xB": 1.9,  "yB": 0.0, "labelBDe": "← Galerie",
       "ghostCanUse": true, "startsOpen": false, "startsUnlocked": true
     },
     {
       "id": 3, "kind": "Stairs",
-      "roomA": 1, "xA": 25.0, "yA": 0.0, "labelADe": "Treppe hoch: Bibliothek",
-      "roomB": 3, "xB": 26.0, "yB": 0.0, "labelBDe": "Treppe runter: Küche",
+      "roomA": 1, "xA": 26.2, "yA": 0.0, "labelADe": "Treppe hoch: Bibliothek",
+      "roomB": 3, "xB": 26.2, "yB": 0.0, "labelBDe": "Treppe runter: Küche",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 4, "kind": "SideDoor",
-      "roomA": 4, "xA": 26.5, "yA": 0.0, "labelADe": "Eingangshalle →",
-      "roomB": 0, "xB": 1.6,  "yB": 0.0, "labelBDe": "← Wintergarten",
+      "roomA": 4, "xA": 26.4, "yA": 0.0, "labelADe": "Eingangshalle →",
+      "roomB": 0, "xB": 3.2,  "yB": 0.0, "labelBDe": "← Wintergarten",
       "ghostCanUse": true, "startsOpen": false, "startsUnlocked": true
     },
     {
       "id": 5, "kind": "Stairs",
-      "roomA": 4, "xA": 5.0, "yA": 0.0, "labelADe": "Außentreppe: Schlafzimmer",
+      "roomA": 4, "xA": 7.4, "yA": 0.0, "labelADe": "Außentreppe: Schlafzimmer",
       "roomB": 5, "xB": 1.9, "yB": 0.0, "labelBDe": "Außentreppe: Wintergarten",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 6, "kind": "SideDoor",
       "roomA": 5, "xA": 26.5, "yA": 0.0, "labelADe": "Galerie →",
-      "roomB": 2, "xB": 1.6,  "yB": 0.0, "labelBDe": "← Schlafzimmer",
+      "roomB": 2, "xB": 1.9,  "yB": 0.0, "labelBDe": "← Schlafzimmer",
       "ghostCanUse": true, "startsOpen": false, "startsUnlocked": true
     },
     {
       "id": 7, "kind": "BackDoor",
-      "roomA": 5, "xA": 17.6, "yA": 0.0, "labelADe": "Flurtür → Bibliothek",
-      "roomB": 3, "xB": 12.2, "yB": 0.0, "labelBDe": "Flurtür → Schlafzimmer",
+      "roomA": 5, "xA": 16.7, "yA": 0.0, "labelADe": "Flurtür → Bibliothek",
+      "roomB": 3, "xB": 14.0, "yB": 0.0, "labelBDe": "Flurtür → Schlafzimmer",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 8, "kind": "Stairs",
-      "roomA": 6, "xA": 23.8, "yA": 0.0, "labelADe": "Kellerstufen: Küche",
-      "roomB": 1, "xB": 4.6,  "yB": 0.0, "labelBDe": "Kellerstufen runter",
+      "roomA": 6, "xA": 25.6, "yA": 0.0, "labelADe": "Kellerstufen: Küche",
+      "roomB": 1, "xB": 6.2,  "yB": 0.0, "labelBDe": "Kellerstufen runter",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 9, "kind": "Stairs",
-      "roomA": 6, "xA": 6.4,  "yA": 0.0, "labelADe": "Stufen hoch: Halle",
-      "roomB": 0, "xB": 20.2, "yB": 0.0, "labelBDe": "Kellerbogen runter",
+      "roomA": 6, "xA": 2.4,  "yA": 0.0, "labelADe": "Stufen hoch: Halle",
+      "roomB": 0, "xB": 19.8, "yB": 0.0, "labelBDe": "Kellerbogen runter",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 10, "kind": "Stairs",
-      "roomA": 3, "xA": 23.2, "yA": 0.0, "labelADe": "Treppe hoch: Uhrenboden",
-      "roomB": 7, "xB": 21.6, "yB": 0.0, "labelBDe": "Treppe runter: Bibliothek",
+      "roomA": 3, "xA": 23.4, "yA": 0.0, "labelADe": "Treppe hoch: Uhrenboden",
+      "roomB": 7, "xB": 19.9, "yB": 0.0, "labelBDe": "Treppe runter: Bibliothek",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 11, "kind": "Stairs",
-      "roomA": 5, "xA": 23.6, "yA": 0.0, "labelADe": "Dachtreppe: Uhrenboden",
-      "roomB": 7, "xB": 5.4,  "yB": 0.0, "labelBDe": "Dachtreppe: Schlafzimmer",
+      "roomA": 5, "xA": 24.4, "yA": 0.0, "labelADe": "Dachtreppe: Uhrenboden",
+      "roomB": 7, "xB": 3.5,  "yB": 0.0, "labelBDe": "Dachtreppe: Schlafzimmer",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 12, "kind": "BelfryGate",
-      "roomA": 7, "xA": 26.2, "yA": 0.0, "labelADe": "Glockenturm-Tor →",
-      "roomB": 8, "xB": 2.2,  "yB": 0.0, "labelBDe": "← Uhrenboden",
+      "roomA": 7, "xA": 24.3, "yA": 0.0, "labelADe": "Glockenturm-Tor →",
+      "roomB": 8, "xB": 1.9,  "yB": 0.0, "labelBDe": "← Uhrenboden",
       "ghostCanUse": false, "startsOpen": false, "startsUnlocked": false
     },
     {
       "id": 13, "kind": "SecretPassage",
-      "roomA": 3, "xA": 5.0, "yA": 0.0, "labelADe": "Geheimregal → Halle",
-      "roomB": 0, "xB": 4.6, "yB": 0.0, "labelBDe": "Geheimgang → Bibliothek",
+      "roomA": 3, "xA": 7.1, "yA": 0.0, "labelADe": "Geheimregal → Halle",
+      "roomB": 0, "xB": 5.7, "yB": 0.0, "labelBDe": "Geheimgang → Bibliothek",
       "ghostCanUse": false, "startsOpen": false, "startsUnlocked": true
     },
     {

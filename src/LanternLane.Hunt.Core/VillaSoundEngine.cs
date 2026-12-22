@@ -48,7 +48,16 @@ public enum VillaSoundKind
     CritterOwl,
     StarChime,
     CatchFanfare,
-    PageTurn
+    PageTurn,
+    GhostVoice,
+    GhostTouch,
+    GhostTiptoe
+}
+
+/// <summary>What the ghost of the nine-room villa has to say. The numbers travel in <see cref="VillaAudioEvent.Aux"/>.</summary>
+public enum GhostMood
+{
+    None, Sigh, Hum, Giggle, Curious, Startled, Whisper, Tease, Yawn, Sneeze, Knock, Grumble, Struggle, Aww, Boo
 }
 
 /// <summary>What the children walk on.</summary>
@@ -135,7 +144,8 @@ public readonly record struct VillaSoundFrameState(
     string? AmbienceClip = null,
     VillaFloor ListenerFloor = VillaFloor.ByPosition,
     VillaFloor PartnerFloor = VillaFloor.ByPosition,
-    double GhostVoicePitch = 1.0);
+    double GhostVoicePitch = 1.0,
+    bool ManorVoices = false);
 
 /// <summary>
 /// Deterministic spatial sound planner for Villa Hunt v1 & v2.
@@ -156,12 +166,42 @@ public sealed class VillaSoundEngine
     public const int EventCritterMouse = 1 << 25;
     public const int EventCritterOwl = 1 << 26;
     public const int EventStar = 1 << 27;
+    /// <summary>The ghost says something; Aux is a <see cref="GhostMood"/>.</summary>
+    public const int EventGhostVoice = 1 << 28;
+    /// <summary>The ghost touches its hiding place; Aux is an index into <see cref="TouchKinds"/>.</summary>
+    public const int EventGhostTouch = 1 << 29;
+
+    public static readonly IReadOnlyList<string> TouchKinds = ["wood", "pans", "glass", "book", "chain", "leaves", "cloth", "steam", "gears", "metal"];
+
+    private static string[] Takes(string name, int n) => Enumerable.Range(1, n).Select(k => $"{name}_{k}.wav").ToArray();
+
+    // Clips and loudness for each mood. Near and far is done by the distance curve.
+    private static readonly Dictionary<GhostMood, (string[] Clips, double GainDb)> MoodClips = new()
+    {
+        [GhostMood.Hum] = (Takes("ghost_hum", 5), -2.0),
+        [GhostMood.Giggle] = (Takes("ghost_giggle", 6), 0.5),
+        [GhostMood.Curious] = (Takes("ghost_curious", 4), 0.0),
+        [GhostMood.Startled] = (Takes("ghost_startled", 4), 1.0),
+        [GhostMood.Whisper] = (Takes("ghost_whisper", 4), 1.5),
+        [GhostMood.Tease] = (Takes("ghost_tease", 4), -1.0),
+        [GhostMood.Yawn] = (Takes("ghost_yawn", 3), 0.0),
+        [GhostMood.Sneeze] = (Takes("ghost_sneeze", 3), 0.5),
+        [GhostMood.Knock] = (Takes("ghost_knock", 4), 1.0),
+        [GhostMood.Grumble] = (Takes("ghost_grumble", 4), 0.0),
+        [GhostMood.Struggle] = (Takes("ghost_struggle", 4), -4.0),
+        [GhostMood.Aww] = (Takes("ghost_aww", 3), 0.0),
+        [GhostMood.Boo] = (Takes("ghost_boo", 3), 1.0)
+    };
+    private static readonly string[][] TouchClips = TouchKinds.Select(k => Takes("touch_" + k, 2)).ToArray();
+    private static readonly string[] TiptoeClips = Takes("ghost_tiptoe", 4);
+    private static readonly string[] FrightClips = ["ghost_fright.wav", .. Takes("ghost_fright_more", 3)];
 
     /// <summary>Clips of the nine-room villa on top of <see cref="GetAllReferencedClipFiles"/>. The game also runs without them.</summary>
     public static readonly IReadOnlyList<string> ManorClipFiles =
     [
         "amb_hearth.wav", "amb_boiler.wav", "amb_library.wav", "amb_clockloft.wav", "amb_tower.wav",
-        "star_chime.wav", "catch_fanfare.wav", "page_turn.wav"
+        "star_chime.wav", "catch_fanfare.wav", "page_turn.wav",
+        .. MoodClips.Values.SelectMany(m => m.Clips), .. TouchClips.SelectMany(c => c), .. TiptoeClips, .. FrightClips.Skip(1)
     ];
 
     /// <summary>Room sound for the word in the layout file.</summary>
@@ -211,7 +251,9 @@ public sealed class VillaSoundEngine
     public double RoomVolume { get; set; } = 1.0;
     public double MusicVolume { get; set; } = 0.72;
 
-    private readonly Dictionary<VillaSoundKind, int> lastVariantByKind = new();
+    // Every set of takes is a pack of cards: all are played before one comes again.
+    private readonly Dictionary<string, (int[] Order, int Next)> decks = new();
+    private double ghostGrumbleTimer, ghostStruggleTimer, ghostSpeaksUntil;
     private ulong rng = 0x517CC1B727220A95UL;
     private int nextVoiceId = 1;
 
@@ -226,7 +268,8 @@ public sealed class VillaSoundEngine
     public void Reset(int seed = 1)
     {
         Voices.Clear();
-        lastVariantByKind.Clear();
+        decks.Clear();
+        ghostGrumbleTimer = ghostStruggleTimer = ghostSpeaksUntil = 0.0;
         rng = 0x9E3779B97F4A7C15UL ^ (ulong)(uint)seed;
         if (rng == 0) rng = 1;
         nextVoiceId = 1;
@@ -327,12 +370,37 @@ public sealed class VillaSoundEngine
     public string PickVariant(VillaSoundKind kind, string[] clips)
     {
         if (clips.Length <= 1) return clips[0];
-        int last = lastVariantByKind.TryGetValue(kind, out int prev) ? prev : -1;
-        int idx = NextInt(clips.Length);
-        if (idx == last)
-            idx = (idx + 1 + NextInt(clips.Length - 1)) % clips.Length;
-        lastVariantByKind[kind] = idx;
-        return clips[idx];
+        string key = kind + clips[0];
+        if (!decks.TryGetValue(key, out var deck) || deck.Next >= clips.Length)
+        {
+            int last = deck.Order?[^1] ?? -1;
+            var order = Enumerable.Range(0, clips.Length).ToArray();
+            for (int i = order.Length - 1; i > 0; i--)
+            {
+                int j = NextInt(i + 1);
+                (order[i], order[j]) = (order[j], order[i]);
+            }
+            if (order[0] == last) (order[0], order[^1]) = (order[^1], order[0]);
+            deck = (order, 0);
+        }
+        decks[key] = (deck.Order, deck.Next + 1);
+        return clips[deck.Order[deck.Next]];
+    }
+
+    /// <summary>The ghost has one throat: a new word waits for the old one, except for fright and surprise.</summary>
+    private void Speak(GhostMood mood, double x, double y, int layer, in VillaSoundFrameState st, double delaySec = 0.0)
+    {
+        bool urgent = mood is GhostMood.Startled or GhostMood.Boo or GhostMood.Aww;
+        if (!urgent && st.Time < ghostSpeaksUntil && st.Time > ghostSpeaksUntil - 4.0) return;
+        double pitch = st.GhostVoicePitch * (0.95 + NextDouble() * 0.10);
+        if (mood is GhostMood.None or GhostMood.Sigh || !MoodClips.TryGetValue(mood, out var set))
+            SpawnVoice(VillaSoundKind.GhostCalmSigh, PickVariant(VillaSoundKind.GhostCalmSigh, GhostSighClips),
+                VillaSoundBus.Ghost, x, y, layer, baseGainDb: 0.0, spatial: true, trackGhost: true, pitch: pitch, delaySec: delaySec);
+        else
+            SpawnVoice(VillaSoundKind.GhostVoice, PickVariant(VillaSoundKind.GhostVoice, set.Clips),
+                VillaSoundBus.Ghost, x, y, layer, baseGainDb: set.GainDb, spatial: true, trackGhost: true,
+                pitch: mood == GhostMood.Knock ? 0.94 + NextDouble() * 0.12 : pitch, delaySec: delaySec);
+        ghostSpeaksUntil = st.Time + delaySec + (mood == GhostMood.Hum ? 2.6 : 1.3);
     }
 
     /// <summary>Updates all active voices, processes every event in this tick, and updates instruments & ambience.</summary>
@@ -350,9 +418,15 @@ public sealed class VillaSoundEngine
             ghostSwishTimer -= st.Dt;
             if (ghostSwishTimer <= 0)
             {
-                SpawnVoice(VillaSoundKind.GhostMoveSwish, PickVariant(VillaSoundKind.GhostMoveSwish, GhostMoveClips),
-                    VillaSoundBus.Ghost, st.GhostX, st.GhostY, 0, baseGainDb: -4.0, spatial: true, trackGhost: true);
-                ghostSwishTimer = 0.72;
+                // Close by one hears bare feet as well as the sheet.
+                bool close = st.ManorVoices && Dist(st.ListenerX, st.ListenerY + 0.9, st.GhostX, st.GhostY) < 14.0;
+                if (close && NextDouble() < 0.6)
+                    SpawnVoice(VillaSoundKind.GhostTiptoe, PickVariant(VillaSoundKind.GhostTiptoe, TiptoeClips),
+                        VillaSoundBus.Ghost, st.GhostX, st.GhostY, 0, baseGainDb: 0.0, spatial: true, trackGhost: true, pitch: 0.92 + NextDouble() * 0.16);
+                else
+                    SpawnVoice(VillaSoundKind.GhostMoveSwish, PickVariant(VillaSoundKind.GhostMoveSwish, GhostMoveClips),
+                        VillaSoundBus.Ghost, st.GhostX, st.GhostY, 0, baseGainDb: -4.0, spatial: true, trackGhost: true, pitch: st.ManorVoices ? 0.92 + NextDouble() * 0.16 : 1.0);
+                ghostSwishTimer = st.ManorVoices ? 0.6 + NextDouble() * 0.3 : 0.72;
             }
         }
         else
@@ -377,6 +451,21 @@ public sealed class VillaSoundEngine
         else
         {
             ghostAngryTimer = 0.0;
+        }
+
+        // Between the chains he grumbles; on the rope of light he groans.
+        if (st.ManorVoices)
+        {
+            if (st.GhostPhase == VillaGhostPhase.Hunting && (ghostGrumbleTimer -= st.Dt) <= 0)
+            {
+                Speak(GhostMood.Grumble, st.GhostX, st.GhostY, 0, st);
+                ghostGrumbleTimer = 1.6 + NextDouble() * 1.2;
+            }
+            if (st.GhostPhase == VillaGhostPhase.TrappedTugOfWar && (ghostStruggleTimer -= st.Dt) <= 0)
+            {
+                Speak(GhostMood.Struggle, st.GhostX, st.GhostY, 0, st);
+                ghostStruggleTimer = 1.4 + NextDouble() * 1.4;
+            }
         }
 
         // 4. Trap being set: ratchet clicks rising in pitch over 2 seconds!
@@ -577,13 +666,26 @@ public sealed class VillaSoundEngine
     {
         switch (ev.EventBit)
         {
+            case EventGhostVoice:
+                Speak((GhostMood)ev.Aux, ev.X, ev.Y, ev.Layer, st);
+                break;
+
+            case EventGhostTouch:
+                SpawnVoice(VillaSoundKind.GhostTouch, PickVariant(VillaSoundKind.GhostTouch, TouchClips[Math.Clamp(ev.Aux, 0, TouchClips.Length - 1)]),
+                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 1.0, spatial: true, pitch: 0.94 + NextDouble() * 0.12);
+                break;
+
+            case VillaV2Simulation.EventGhostSound when ev.Aux > 0:
+                Speak((GhostMood)ev.Aux, ev.X, ev.Y, ev.Layer, st);
+                break;
+
             case VillaV2Simulation.EventGhostSound:
                 SpawnVoice(VillaSoundKind.GhostCalmSigh, PickVariant(VillaSoundKind.GhostCalmSigh, GhostSighClips),
                     VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 0.0, spatial: true, trackGhost: true, pitch: st.GhostVoicePitch * (0.97 + NextDouble() * 0.06));
                 break;
 
             case VillaV2Simulation.EventGhostFright:
-                SpawnVoice(VillaSoundKind.GhostFrightShriek, "ghost_fright.wav",
+                SpawnVoice(VillaSoundKind.GhostFrightShriek, st.ManorVoices ? PickVariant(VillaSoundKind.GhostFrightShriek, FrightClips) : "ghost_fright.wav",
                     VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 1.0, spatial: true, trackGhost: true, pitch: st.GhostVoicePitch);
                 break;
 
@@ -695,6 +797,7 @@ public sealed class VillaSoundEngine
                     VillaSoundBus.Sfx, ev.X, ev.Y, ev.Layer, baseGainDb: 0.5, spatial: true, pitch: 1.18);
                 SpawnVoice(VillaSoundKind.CatchFanfare, "catch_fanfare.wav",
                     VillaSoundBus.Sfx, st.ListenerX, st.ListenerY, st.ListenerLayer, baseGainDb: -3.0, spatial: false, delaySec: 0.25);
+                if (st.ManorVoices) Speak(GhostMood.Aww, ev.X, ev.Y, ev.Layer, st, delaySec: 0.5);
                 break;
 
             case EventStar:
