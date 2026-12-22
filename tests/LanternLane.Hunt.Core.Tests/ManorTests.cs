@@ -290,8 +290,148 @@ public sealed class ManorTests
         output.WriteLine("Verified all 9 room backdrops, all 5 ghost sprites, custom icon, letters, 2P split-screen, determinism, and zero ghost leak.");
     }
 
+    private static VillaV2FrameInput P1(VillaV2PlayerInput p) => new(p, default);
+
+    [Fact]
+    public void ClosedSideDoor_OpensWhenAChildKeepsWalkingAgainstIt()
+    {
+        var sim = new ManorSimulation(seed: 11, nightNumber: 1);
+        var door = sim.Links.First(l => l.Kind == "SideDoor" && l.RoomA == 0);
+        Assert.False(door.IsOpen);
+        sim.Player1.X = 24.0;
+        for (int t = 0; t < 240 && sim.Player1.RoomId == 0; t++)
+            sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: 1.0)), computeRenderVisibility: false);
+        Assert.Equal(door.RoomB, sim.Player1.RoomId);
+        Assert.True(door.IsOpen);
+
+        // A door to a room that is still locked tonight stays shut.
+        sim.Reset(12, nightNumber: 1);
+        sim.Player1.X = 3.0;
+        for (int t = 0; t < 240; t++)
+            sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: -1.0)), computeRenderVisibility: false);
+        Assert.Equal(0, sim.Player1.RoomId);
+    }
+
+    [Fact]
+    public void AfterTheLastNight_TheChildrenCanStillWalk_AndReachTheGift()
+    {
+        var sim = new ManorSimulation(seed: 21, nightNumber: 5);
+        Assert.True(RunHintBotRound(sim, maxSeconds: 420));
+        sim.BeginCelebration();
+        Assert.True(sim.FreeRoam);
+        Assert.Equal(VillaRoundOutcome.Won, sim.Outcome);
+        double x0 = sim.Player1.X;
+        for (int t = 0; t < 60; t++) sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: 1.0)), computeRenderVisibility: false);
+        Assert.True(sim.Player1.X > x0 + 3.0);
+
+        // The gift in the belfry can still be reached if the family missed it during the hunt.
+        sim.Player1.RoomId = 7; sim.Player1.X = 25.8;
+        sim.Player2.RoomId = 7; sim.Player2.X = 20.0;
+        for (int t = 0; t < 900 && sim.Player1.RoomId != 8; t++)
+        {
+            bool open = sim.BelfryLeverHeldTimer > 0.1;
+            sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: open ? 1.0 : 0.0, UsePressed: t == 0 || open && t % 20 == 0)), computeRenderVisibility: false);
+        }
+        Assert.Equal(8, sim.Player1.RoomId);
+        sim.Player1.X = sim.Layout.BelfryGiftX;
+        sim.StepFixed(P1(new VillaV2PlayerInput(UsePressed: true)), computeRenderVisibility: false);
+        Assert.True(sim.BelfryGiftOpened);
+
+        // No ghost and no danger any more, for ten minutes of play.
+        int flames = sim.Flames;
+        for (int t = 0; t < 36000; t++) sim.StepFixed(default, computeRenderVisibility: false);
+        Assert.Equal(flames, sim.Flames);
+        Assert.Equal(VillaRoundOutcome.Won, sim.Outcome);
+        Assert.False(sim.GetSensorView().GhostHuntingNow);
+    }
+
+    [Fact]
+    public void LaterGhosts_WriggleFree_WithoutCostingAFlame_AndGiveTheTrapBack()
+    {
+        Assert.Equal(new[] { 1, 1, 2, 2, 3 }, Enumerable.Range(1, 5).Select(n => new ManorSimulation(1, n).HoldsNeeded));
+        var sim = new ManorSimulation(seed: 31, nightNumber: 5);
+        int maxSeen = 0;
+        int flames = sim.Flames;
+        sim.Player1.RoomId = 0;
+        Assert.True(RunHintBotRound(sim, 420, s =>
+        {
+            if (s.HoldsDone <= maxSeen || s.Outcome != VillaRoundOutcome.InProgress) return;
+            maxSeen = s.HoldsDone;
+            Assert.Equal(VillaGhostPhase.Calm, s.GhostPhase);
+            Assert.True(s.TrapsCarried >= 1);
+            Assert.Contains(s.HoldsNeeded - s.HoldsDone == 1 ? "Noch einmal" : "Noch 2 Mal", s.LastFeedbackDe);
+        }));
+        Assert.Equal(2, maxSeen);
+        Assert.Equal(3, sim.HoldsDone);
+        Assert.True(sim.Flames <= flames);
+    }
+
+    [Fact]
+    public void Star_NeedsAJump_AndThePromptSaysSo()
+    {
+        var sim = new ManorSimulation(seed: 41, nightNumber: 1);
+        sim.Player1.X = sim.Rooms[0].StarX;
+        for (int t = 0; t < 30; t++) sim.StepFixed(default, computeRenderVisibility: false);
+        Assert.False(sim.CollectedStars[0]);
+        Assert.Contains(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Jump);
+        for (int t = 0; t < 60; t++)
+            sim.StepFixed(P1(new VillaV2PlayerInput(JumpPressed: t == 0, JumpHeld: true)), computeRenderVisibility: false);
+        Assert.True(sim.CollectedStars[0]);
+        Assert.DoesNotContain(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Jump);
+    }
+
+    [Fact]
+    public void Player2_UsesEverythingWithEnter_AndIsHandedBackAfterAMinuteWithoutInput()
+    {
+        var sim = new ManorSimulation(seed: 51, nightNumber: 1);
+        var lamp = sim.Lamps.First(l => l.RoomId == 0 && !l.Lit);
+        sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(MoveX: 1.0)), computeRenderVisibility: false);
+        Assert.True(sim.Player2Active);
+        sim.Player2.X = lamp.X;
+        Assert.Contains(sim.BuildPrompts(sim.Player2), p => p.Key == ManorPromptKey.Use);
+        sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(HookPressed: true), Player2Active: true), computeRenderVisibility: false);
+        Assert.True(lamp.Lit);
+        for (int t = 0; t < 60 * 59; t++) sim.StepFixed(new VillaV2FrameInput(default, default, Player2Active: true), computeRenderVisibility: false);
+        Assert.InRange(sim.Player2.IdleTimer, 58.0, 60.0);
+        sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(MoveX: 1.0), Player2Active: true), computeRenderVisibility: false);
+        Assert.Equal(0.0, sim.Player2.IdleTimer);
+    }
+
+    [Fact]
+    public void Prompts_TellTheTruth_EveryOfferedKeyDoesSomething()
+    {
+        // Walk through every room and press what the prompt offers: something must change each time.
+        int offered = 0;
+        for (int room = 0; room < 9; room++)
+        for (double x = 1.4; x < 27.0; x += 0.8)
+        {
+            var sim = new ManorSimulation(seed: 61, nightNumber: 5);
+            sim.Player1.RoomId = room; sim.Player1.X = x;
+            sim.Player2.RoomId = room; sim.Player2.X = x;
+            sim.StepFixed(default, computeRenderVisibility: false);
+            foreach (var p in sim.BuildPrompts(sim.Player1))
+            {
+                if (p.Key is ManorPromptKey.Jump) continue;
+                var s2 = new ManorSimulation(seed: 61, nightNumber: 5);
+                s2.Player1.RoomId = room; s2.Player1.X = x;
+                s2.Player2.RoomId = room; s2.Player2.X = x;
+                s2.StepFixed(default, computeRenderVisibility: false);
+                string Snap() => string.Join("|", s2.Player1.RoomId, s2.SettingTrapSpotId, s2.SlidingLinkId, s2.PartnerGoingToLever, s2.BelfryLeverHeldTimer > 0,
+                    s2.BelfryGiftOpened, s2.BelfryTrapCollected, string.Join("", s2.Links.Select(l => l.IsOpen ? 1 : 0)), string.Join("", s2.Lamps.Select(l => l.Lit ? 1 : 0)));
+                string before = Snap();
+                s2.StepFixed(P1(new VillaV2PlayerInput(
+                    UsePressed: p.Key == ManorPromptKey.Use, UpPressed: p.Key == ManorPromptKey.Up,
+                    DownPressed: p.Key == ManorPromptKey.Down, TrapPressed: p.Key == ManorPromptKey.Trap)), computeRenderVisibility: false);
+                Assert.True(before != Snap(), $"{sim.Rooms[room].NameDe} x={x:F1}: [{p.Key}] '{p.TextDe}' did nothing");
+                offered++;
+            }
+        }
+        Assert.True(offered > 200, $"only {offered} prompts checked");
+        output.WriteLine($"{offered} prompts checked.");
+    }
+
     // Strict sensor-only hint bot (reads ONLY ManorSensorView, uses dedicated T-key TrapPressed!)
-    private static bool RunHintBotRound(ManorSimulation sim, double maxSeconds)
+    private static bool RunHintBotRound(ManorSimulation sim, double maxSeconds, Action<ManorSimulation>? afterStep = null)
     {
         var spots = sim.Spots;
         var openSpotIds = spots.Where(s => sim.IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToArray();
@@ -500,6 +640,7 @@ public sealed class ManorTests
             }
 
             sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: false);
+            afterStep?.Invoke(sim);
         }
         return sim.Outcome == VillaRoundOutcome.Won;
     }

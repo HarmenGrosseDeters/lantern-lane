@@ -70,6 +70,7 @@ public sealed class ManorSettings
     public double PartnerFollowDistance { get; set; } = 2.4;
     public double PartnerStuckHopSec { get; set; } = 2.8;
     public double RoomFadeSec { get; set; } = 0.22;
+    public double DoorPushSec { get; set; } = 0.16;
     public bool EasyMode { get; set; } = true;
 }
 
@@ -147,6 +148,8 @@ public sealed class ManorNightDef
     public double ColdTrailSec { get; set; } = 0.0;
     public double LampBlowoutBias { get; set; } = 0.30;
     public double SoundLoudnessMult { get; set; } = 1.0;
+    /// <summary>How often this ghost has to be held before it gives up (later ghosts wriggle free first).</summary>
+    public int HoldsNeeded { get; set; } = 1;
 }
 
 public sealed class ManorLayoutData

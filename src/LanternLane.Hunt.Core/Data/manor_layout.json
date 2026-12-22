@@ -27,7 +27,7 @@
       "hasChristmasTree": true,
       "treeX": 7.6,
       "starX": 14.2,
-      "starY": 2.6,
+      "starY": 3.6,
       "lamps": [
         { "id": 0, "x": 6.4, "y": 4.2, "startsLit": true },
         { "id": 1, "x": 22.0, "y": 4.2, "startsLit": false }
@@ -49,7 +49,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 19.2,
-      "starY": 2.6,
+      "starY": 3.6,
       "lamps": [
         { "id": 2, "x": 8.6, "y": 4.2, "startsLit": false },
         { "id": 3, "x": 20.6, "y": 4.2, "startsLit": false }
@@ -71,7 +71,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 12.2,
-      "starY": 2.8,
+      "starY": 3.6,
       "lamps": [
         { "id": 4, "x": 9.2, "y": 4.2, "startsLit": false },
         { "id": 5, "x": 19.6, "y": 4.2, "startsLit": false }
@@ -93,7 +93,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 17.8,
-      "starY": 2.8,
+      "starY": 3.6,
       "lamps": [
         { "id": 6, "x": 7.8, "y": 4.2, "startsLit": false },
         { "id": 7, "x": 20.4, "y": 4.2, "startsLit": false }
@@ -115,7 +115,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 14.0,
-      "starY": 2.7,
+      "starY": 3.6,
       "lamps": [
         { "id": 8, "x": 8.2, "y": 4.2, "startsLit": false },
         { "id": 9, "x": 20.4, "y": 4.2, "startsLit": false }
@@ -137,7 +137,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 11.4,
-      "starY": 2.7,
+      "starY": 3.6,
       "lamps": [
         { "id": 10, "x": 9.0, "y": 4.2, "startsLit": false },
         { "id": 11, "x": 19.2, "y": 4.2, "startsLit": false }
@@ -159,7 +159,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 13.0,
-      "starY": 2.6,
+      "starY": 3.6,
       "lamps": [
         { "id": 12, "x": 9.4, "y": 4.2, "startsLit": false },
         { "id": 13, "x": 20.6, "y": 4.2, "startsLit": false }
@@ -181,7 +181,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 15.2,
-      "starY": 2.8,
+      "starY": 3.6,
       "lamps": [
         { "id": 14, "x": 8.6, "y": 4.2, "startsLit": false },
         { "id": 15, "x": 19.6, "y": 4.2, "startsLit": false }
@@ -203,7 +203,7 @@
       "hasChristmasTree": false,
       "treeX": 0.0,
       "starX": 21.8,
-      "starY": 2.8,
+      "starY": 3.6,
       "lamps": [
         { "id": 16, "x": 14.0, "y": 4.4, "startsLit": true }
       ]
@@ -267,7 +267,7 @@
     {
       "id": 9, "kind": "Stairs",
       "roomA": 6, "xA": 6.4,  "yA": 0.0, "labelADe": "Stufen hoch: Halle",
-      "roomB": 0, "xB": 21.0, "yB": 0.0, "labelBDe": "Kellerbogen runter",
+      "roomB": 0, "xB": 20.6, "yB": 0.0, "labelBDe": "Kellerbogen runter",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
@@ -324,41 +324,42 @@
     { "id": 1,  "roomId": 0, "x": 18.4, "y": 0.0, "w": 1.8, "h": 2.4, "shape": "wardrobe",  "nameDe": "Treppennische",    "traceDe": "Laterne schwingt",      "neighbors": [0, 2, 18] },
     { "id": 2,  "roomId": 0, "x": 24.2, "y": 0.0, "w": 1.4, "h": 2.8, "shape": "clock",     "nameDe": "Standuhr",         "traceDe": "Uhrzeiger zuckt",       "neighbors": [1, 3] },
 
-    { "id": 3,  "roomId": 1, "x": 8.4,  "y": 0.0, "w": 2.4, "h": 2.3, "shape": "stove",     "nameDe": "Kaminherd",        "traceDe": "Pfannen klimpern",      "neighbors": [2, 4, 20] },
-    { "id": 4,  "roomId": 1, "x": 15.6, "y": 0.0, "w": 2.0, "h": 2.4, "shape": "bookshelf", "nameDe": "Vorratsschrank",   "traceDe": "Gläser klirren",        "neighbors": [3, 5] },
+    { "id": 3,  "roomId": 1, "x": 9.4,  "y": 0.0, "w": 2.4, "h": 2.3, "shape": "stove",     "nameDe": "Kaminherd",        "traceDe": "Pfannen klimpern",      "neighbors": [2, 4, 20] },
+    { "id": 4,  "roomId": 1, "x": 14.9, "y": 0.0, "w": 2.0, "h": 2.4, "shape": "bookshelf", "nameDe": "Vorratsschrank",   "traceDe": "Gläser klirren",        "neighbors": [3, 5] },
     { "id": 5,  "roomId": 1, "x": 22.0, "y": 0.0, "w": 2.6, "h": 1.4, "shape": "table",     "nameDe": "Küchentisch",      "traceDe": "Kerze flackert",        "neighbors": [4, 11] },
 
-    { "id": 6,  "roomId": 2, "x": 9.8,  "y": 0.0, "w": 1.7, "h": 2.3, "shape": "painting",  "nameDe": "Ahnenporträt",     "traceDe": "Bild kippt schief",     "neighbors": [0, 7, 17] },
+    { "id": 6,  "roomId": 2, "x": 9.8,  "y": 0.0, "w": 1.7, "h": 2.3, "shape": "painting",  "nameDe": "Samtvorhang",     "traceDe": "Der Vorhang bauscht sich",     "neighbors": [0, 7, 17] },
     { "id": 7,  "roomId": 2, "x": 15.6, "y": 0.0, "w": 1.4, "h": 2.5, "shape": "mirror",    "nameDe": "Standspiegel",     "traceDe": "Spiegel beschlägt",     "neighbors": [6, 8] },
-    { "id": 8,  "roomId": 2, "x": 21.6, "y": 0.0, "w": 1.9, "h": 1.8, "shape": "armchair",  "nameDe": "Samtsessel",       "traceDe": "Vorhang weht",          "neighbors": [7, 9] },
+    { "id": 8,  "roomId": 2, "x": 20.5, "y": 0.0, "w": 1.9, "h": 1.8, "shape": "armchair",  "nameDe": "Samtsessel",       "traceDe": "Der Sessel knarzt",          "neighbors": [7, 9] },
 
     { "id": 9,  "roomId": 3, "x": 8.4,  "y": 0.0, "w": 2.1, "h": 2.6, "shape": "bookshelf", "nameDe": "Bücherregal",      "traceDe": "Ein Buch fällt",        "neighbors": [8, 10] },
-    { "id": 10, "roomId": 3, "x": 15.0, "y": 0.0, "w": 2.0, "h": 1.6, "shape": "desk",      "nameDe": "Lesepult",         "traceDe": "Seiten blättern",       "neighbors": [9, 11, 16] },
-    { "id": 11, "roomId": 3, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.5, "shape": "wardrobe",  "nameDe": "Leseecke",         "traceDe": "Globus dreht sich",     "neighbors": [5, 10, 23] },
+    { "id": 10, "roomId": 3, "x": 16.2, "y": 0.0, "w": 2.0, "h": 1.6, "shape": "desk",      "nameDe": "Bücherstapel",         "traceDe": "Seiten blättern",       "neighbors": [9, 11, 16] },
+    { "id": 11, "roomId": 3, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.5, "shape": "wardrobe",  "nameDe": "Lesepult",         "traceDe": "Die Kerze flackert",     "neighbors": [5, 10, 23] },
 
-    { "id": 12, "roomId": 4, "x": 8.4,  "y": 0.0, "w": 2.0, "h": 1.8, "shape": "table",     "nameDe": "Blumentisch",      "traceDe": "Blätter rascheln",      "neighbors": [13, 15] },
-    { "id": 13, "roomId": 4, "x": 15.2, "y": 0.0, "w": 2.2, "h": 2.0, "shape": "fern",      "nameDe": "Farnbeet",         "traceDe": "Ranken wackeln",        "neighbors": [12, 14] },
-    { "id": 14, "roomId": 4, "x": 21.8, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "bench",     "nameDe": "Palmenbank",       "traceDe": "Gießkanne kippt",       "neighbors": [0, 13] },
+    { "id": 12, "roomId": 4, "x": 8.4,  "y": 0.0, "w": 2.0, "h": 1.8, "shape": "table",     "nameDe": "Efeugeländer",      "traceDe": "Blätter rascheln",      "neighbors": [13, 15] },
+    { "id": 13, "roomId": 4, "x": 15.2, "y": 0.0, "w": 2.2, "h": 2.0, "shape": "fern",      "nameDe": "Rankenbrücke",         "traceDe": "Ranken wackeln",        "neighbors": [12, 14] },
+    { "id": 14, "roomId": 4, "x": 22.7, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "bench",     "nameDe": "Riesenfarn",       "traceDe": "Der Farn raschelt",       "neighbors": [0, 13] },
 
     { "id": 15, "roomId": 5, "x": 8.2,  "y": 0.0, "w": 2.6, "h": 2.4, "shape": "bed",       "nameDe": "Himmelbett",       "traceDe": "Bettvorhang weht",      "neighbors": [12, 16] },
-    { "id": 16, "roomId": 5, "x": 14.6, "y": 0.0, "w": 2.1, "h": 2.6, "shape": "wardrobe",  "nameDe": "Kleiderschrank",   "traceDe": "Schranktür knarrt",     "neighbors": [10, 15, 17] },
+    { "id": 16, "roomId": 5, "x": 13.8, "y": 0.0, "w": 2.1, "h": 2.6, "shape": "wardrobe",  "nameDe": "Kleiderschrank",   "traceDe": "Schranktür knarrt",     "neighbors": [10, 15, 17] },
     { "id": 17, "roomId": 5, "x": 21.2, "y": 0.0, "w": 1.8, "h": 2.0, "shape": "rocker",    "nameDe": "Schaukelstuhl",    "traceDe": "Stuhl schaukelt",       "neighbors": [6, 16, 21] },
 
     { "id": 18, "roomId": 6, "x": 9.2,  "y": 0.0, "w": 2.4, "h": 2.6, "shape": "boiler",    "nameDe": "Heizkessel",       "traceDe": "Dampf zischt",          "neighbors": [1, 19] },
-    { "id": 19, "roomId": 6, "x": 15.6, "y": 0.0, "w": 2.2, "h": 1.6, "shape": "desk",      "nameDe": "Werkbank",         "traceDe": "Werkzeug klirrt",       "neighbors": [18, 20] },
-    { "id": 20, "roomId": 6, "x": 21.8, "y": 0.0, "w": 2.2, "h": 2.2, "shape": "barrels",   "nameDe": "Weinfässer",       "traceDe": "Fass poltert",          "neighbors": [3, 19] },
+    { "id": 19, "roomId": 6, "x": 15.6, "y": 0.0, "w": 2.2, "h": 1.6, "shape": "desk",      "nameDe": "Kettenbrücke",         "traceDe": "Ketten klirren",       "neighbors": [18, 20] },
+    { "id": 20, "roomId": 6, "x": 21.8, "y": 0.0, "w": 2.2, "h": 2.2, "shape": "barrels",   "nameDe": "Feuerofen",       "traceDe": "Ofentür klappert",          "neighbors": [3, 19] },
 
-    { "id": 21, "roomId": 7, "x": 8.8,  "y": 0.0, "w": 1.8, "h": 2.6, "shape": "clock",     "nameDe": "Pendeluhr",        "traceDe": "Pendel schwingt wild",  "neighbors": [17, 22] },
-    { "id": 22, "roomId": 7, "x": 15.4, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "globe",     "nameDe": "Globus-Tisch",     "traceDe": "Globus dreht sich",     "neighbors": [21, 23] },
-    { "id": 23, "roomId": 7, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.0, "shape": "trunk",     "nameDe": "Zahnradkiste",     "traceDe": "Zahnräder klicken",     "neighbors": [11, 22] }
+    { "id": 21, "roomId": 7, "x": 8.8,  "y": 0.0, "w": 1.8, "h": 2.6, "shape": "clock",     "nameDe": "Räderwerk",        "traceDe": "Zahnräder klicken",  "neighbors": [17, 22] },
+    { "id": 22, "roomId": 7, "x": 15.4, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "globe",     "nameDe": "Uhrenbalken",     "traceDe": "Der Balken knarrt",     "neighbors": [21, 23] },
+    { "id": 23, "roomId": 7, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.0, "shape": "trunk",     "nameDe": "Rundbogen",     "traceDe": "Staub rieselt herab",     "neighbors": [11, 22] }
   ],
   "nights": [
     {
       "nightNumber": 1,
+      "holdsNeeded": 1,
       "ghostKey": "dustwick",
       "ghostNameDe": "Staubwicht",
-      "habitHintDe": "Ruhig — hinterlässt helle Fußspuren im Laternenlicht!",
-      "albumQuoteDe": "Staubwicht sammelt verlorene Socken und tapst dabei immer quer durchs Mehl!",
+      "habitHintDe": "Er ist ruhig und tapst durch Staub. Achtet auf seine Fußspuren!",
+      "albumQuoteDe": "Sammelt verlorene Socken und tapst dabei immer quer durchs Mehl.",
       "openRoomIds": [0, 1, 2, 3],
       "footprintFadeMult": 1.35,
       "soundIntervalMult": 0.90,
@@ -369,10 +370,11 @@
     },
     {
       "nightNumber": 2,
+      "holdsNeeded": 1,
       "ghostKey": "clatterkin",
       "ghostNameDe": "Klapperknirps",
-      "habitHintDe": "Laut — klopft und knallt Türen, wandert aber oft weiter!",
-      "albumQuoteDe": "Klapperknirps liebt lautes Türenknallen — nur beim Versteckspielen vergisst er das Leisesein!",
+      "habitHintDe": "Er ist laut und knallt Türen, bleibt aber nie lange an einem Ort.",
+      "albumQuoteDe": "Liebt lautes Türenknallen. Beim Versteckspielen vergisst er immer, leise zu sein.",
       "openRoomIds": [0, 1, 2, 3, 4, 5],
       "footprintFadeMult": 1.0,
       "soundIntervalMult": 0.58,
@@ -383,10 +385,11 @@
     },
     {
       "nightNumber": 3,
+      "holdsNeeded": 2,
       "ghostKey": "frostbell",
       "ghostNameDe": "Frostglock",
-      "habitHintDe": "Eisig — hinterlässt lange Kältespuren fürs Thermometer!",
-      "albumQuoteDe": "Frostglock nascht heimlich Eiswürfel im Keller und macht alle Nasenspitzen kalt!",
+      "habitHintDe": "Wo er war, bleibt es noch lange kalt. Das Thermometer verrät seinen Weg.",
+      "albumQuoteDe": "Nascht heimlich Eiswürfel im Keller und macht alle Nasenspitzen kalt.",
       "openRoomIds": [0, 1, 2, 3, 4, 5, 6],
       "footprintFadeMult": 0.95,
       "soundIntervalMult": 1.0,
@@ -397,10 +400,11 @@
     },
     {
       "nightNumber": 4,
+      "holdsNeeded": 2,
       "ghostKey": "emberwisp",
       "ghostNameDe": "Glutfunke",
-      "habitHintDe": "Frech — pustet brennende Lampen aus und verrät so sein Versteck!",
-      "albumQuoteDe": "Glutfunke pustet für sein Leben gern Kerzen und Flurlampen aus — hihi!",
+      "habitHintDe": "Er pustet Lampen aus. Wo es plötzlich dunkel wird, ist er nicht weit.",
+      "albumQuoteDe": "Pustet für sein Leben gern Kerzen aus. Geburtstage findet er großartig.",
       "openRoomIds": [0, 1, 2, 3, 4, 5, 6, 7],
       "footprintFadeMult": 1.0,
       "soundIntervalMult": 0.88,
@@ -411,10 +415,11 @@
     },
     {
       "nightNumber": 5,
+      "holdsNeeded": 3,
       "ghostKey": "hushmire",
       "ghostNameDe": "Stillmoor",
-      "habitHintDe": "Fast lautlos — die ganze Villa ist offen, nutzt alle Instrumente!",
-      "albumQuoteDe": "Stillmoor schleicht auf Samtpfoten durch alle 9 Räume — aber echte Spürnasen finden ihn trotzdem!",
+      "habitHintDe": "Er ist fast nicht zu hören. Verlasst euch auf Thermometer und Hörrohr.",
+      "albumQuoteDe": "Schleicht auf Samtpfoten durch die ganze Villa. Echte Spürnasen finden ihn trotzdem.",
       "openRoomIds": [0, 1, 2, 3, 4, 5, 6, 7, 8],
       "footprintFadeMult": 1.10,
       "soundIntervalMult": 1.55,
