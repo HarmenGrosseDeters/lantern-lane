@@ -11,6 +11,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Data\settings.json" />
+    <EmbeddedResource Include="Data\room1.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" />
     <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" />
     <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" />

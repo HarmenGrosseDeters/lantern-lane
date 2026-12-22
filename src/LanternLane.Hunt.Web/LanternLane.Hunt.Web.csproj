@@ -25,14 +25,4 @@
     <ProjectReference Include="..\LanternLane.Hunt.Core\LanternLane.Hunt.Core.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <SharedHuntArt Include="..\LanternLane.Platformer.Web\wwwroot\img\bg_library.jpg" />
-    <SharedHuntArt Include="..\LanternLane.Web\wwwroot\img\ghost_dustwick.png" />
-  </ItemGroup>
-
-  <Target Name="SyncSharedHuntArt" BeforeTargets="AssignTargetPaths;ResolveStaticWebAssetsInputs">
-    <MakeDir Directories="wwwroot\img\shared" />
-    <Copy SourceFiles="@(SharedHuntArt)" DestinationFolder="wwwroot\img\shared" SkipUnchangedFiles="true" />
-  </Target>
-
 </Project>

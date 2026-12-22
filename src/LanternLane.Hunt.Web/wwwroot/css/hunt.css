@@ -4,7 +4,7 @@ html, body, #app, #hunt-stage {
     width: 100%;
     height: 100%;
     overflow: hidden;
-    background: #05070e;
+    background: #101319;
     touch-action: none;
     user-select: none;
     -webkit-user-select: none;
@@ -22,13 +22,93 @@ html, body, #app, #hunt-stage {
     touch-action: none;
 }
 
+#hunt-controls {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.hc-stick {
+    position: fixed;
+    bottom: max(18px, env(safe-area-inset-bottom));
+    width: 118px;
+    height: 118px;
+    border-radius: 50%;
+    background: rgba(160, 174, 198, 0.14);
+    border: 2px solid rgba(200, 212, 232, 0.34);
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.hc-stick-left { left: max(18px, env(safe-area-inset-left)); }
+.hc-stick-right { right: max(142px, calc(env(safe-area-inset-right) + 132px)); }
+
+.hc-knob {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 48px;
+    height: 48px;
+    margin: -24px 0 0 -24px;
+    border-radius: 50%;
+    background: rgba(215, 224, 240, 0.42);
+    border: 2px solid rgba(240, 244, 252, 0.65);
+    pointer-events: none;
+}
+
+.hc-btn {
+    position: fixed;
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: rgba(170, 184, 208, 0.22);
+    border: 2px solid rgba(215, 225, 242, 0.50);
+    color: #eef3fa;
+    font: 700 24px/1 system-ui, -apple-system, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+    touch-action: none;
+}
+
+.hc-btn.active {
+    background: rgba(242, 197, 114, 0.42);
+    border-color: #ffe09a;
+}
+
+.hc-btn-jump {
+    right: max(18px, env(safe-area-inset-right));
+    bottom: max(92px, calc(env(safe-area-inset-bottom) + 74px));
+}
+
+.hc-btn-action {
+    right: max(56px, calc(env(safe-area-inset-right) + 42px));
+    bottom: max(18px, env(safe-area-inset-bottom));
+}
+
+.hc-btn-swap {
+    width: 42px;
+    height: 42px;
+    font-size: 18px;
+    right: max(18px, env(safe-area-inset-right));
+    top: max(14px, env(safe-area-inset-top));
+}
+
+@media (max-width: 720px) {
+    .hc-stick { width: 96px; height: 96px; }
+    .hc-stick-right { right: max(124px, calc(env(safe-area-inset-right) + 114px)); }
+    .hc-knob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+}
+
 #hunt-debug {
     position: fixed;
     top: 10px;
     left: 10px;
-    z-index: 10;
+    z-index: 20;
     padding: 8px 10px;
-    background: rgba(5, 8, 16, 0.82);
+    background: rgba(10, 12, 18, 0.86);
     border: 1px solid rgba(160, 196, 232, 0.35);
     border-radius: 6px;
     color: #e8f1fb;
