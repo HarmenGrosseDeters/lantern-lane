@@ -289,6 +289,7 @@ public sealed class ManorSimulation
         Reset(seed, nightNumber, keepExtraHints: false);
     }
 
+    public bool HasTrapIn(int roomId) => Spots.Any(s => s.HasTrap && s.RoomId == roomId);
     public bool IsRoomOpenThisNight(int roomId) => openRoomsThisNight.Contains(roomId);
 
     public void ApplySaveData(ManorSaveData save)
@@ -441,7 +442,7 @@ public sealed class ManorSimulation
             ? "Tipp: Die Falle muss NEBEN den Geist, nicht auf ihn drauf!"
             : $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}! {CurrentNight.HabitHintDe}";
         PartnerSpeechTimer = ExtraHints > 0 ? 7.0 : 0.0; // the host shows the night title card instead
-        LastFeedbackDe = $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe} — {CurrentNight.HabitHintDe}";
+        LastFeedbackDe = $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}. {CurrentNight.HabitHintDe}";
         LastFeedbackTimer = 0.0;
         LastFeedbackWarning = false;
 
@@ -477,6 +478,7 @@ public sealed class ManorSimulation
             c.CheerTimer = 4.0;
         }
         SetFeedback("Frohe Weihnachten! Alle Geister feiern mit euch.", 6.0);
+        SetPartnerSpeech("Guck mal, sie tanzen!", 5.0);
     }
 
     public void LeavePlayer2()
@@ -609,7 +611,8 @@ public sealed class ManorSimulation
             Player2.IdleTimer = 0.0;
             PartnerWaiting = false;
             PartnerGoingToLever = false;
-            SetFeedback("Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
+            if (Time > 1.0) // not again when a signed-on player 2 enters the next night
+                SetFeedback("Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
         }
 
         if (p1In.PartnerTogglePressed && !Player2Active)
@@ -1587,6 +1590,7 @@ public sealed class ManorSimulation
             fleeTargetSpotId = openNeighbors.Count > 0 ? openNeighbors[0] : anchor.Neighbors[0];
 
         GhostPhase = VillaGhostPhase.Fleeing;
+        PartnerSpeechTimer = Math.Min(PartnerSpeechTimer, 0.3); // where they heard him is no longer true
     }
 
     private bool IsNeighborBlockedByChild(ManorSpotState from, ManorSpotState to, ManorChildState c)
@@ -1653,7 +1657,7 @@ public sealed class ManorSimulation
                 }
 
                 LoseFlame();
-                SetFeedback("Entwischt! Er ist an der Falle vorbei. Gleich ist er wütend!", 5.5, warning: true);
+                SetFeedback(anyTrapArmed ? "Entwischt! Er ist an der Falle vorbei. Gleich ist er wütend!" : "Entwischt! Ohne Falle läuft er nur davon. Gleich ist er wütend!", 5.5, warning: true);
                 Player1.FrightPoseTimer = 0.75;
                 if (Outcome == VillaRoundOutcome.InProgress)
                 {
@@ -2030,9 +2034,9 @@ public sealed class ManorSimulation
                 bool sameRoom = Player2.RoomId == GhostRoomId;
                 string line = EarReading switch
                 {
-                    EarDirection.Here => "Psst — direkt hier! EISKALT!",
-                    EarDirection.Left => sameRoom ? "Hier im Raum — weiter links!" : "Ich höre ihn links nebenan!",
-                    EarDirection.Right => sameRoom ? "Hier im Raum — weiter rechts!" : "Ich höre ihn rechts nebenan!",
+                    EarDirection.Here => "Psst! Er ist genau hier!",
+                    EarDirection.Left => sameRoom ? "Hier im Raum, weiter links!" : "Ich höre ihn links nebenan!",
+                    EarDirection.Right => sameRoom ? "Hier im Raum, weiter rechts!" : "Ich höre ihn rechts nebenan!",
                     EarDirection.Up => "Er ist direkt über uns (oben)!",
                     EarDirection.UpLeft => "Es kommt von oben links!",
                     EarDirection.UpRight => "Es kommt von oben rechts!",

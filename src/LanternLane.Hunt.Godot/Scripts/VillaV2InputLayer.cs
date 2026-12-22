@@ -40,6 +40,12 @@ public sealed class VillaV2InputLayer
         ClearLatches();
     }
 
+    public void LeavePlayer2()
+    {
+        p2Joined = false;
+        ClearLatches();
+    }
+
     public void ClearLatches()
     {
         latchUp = latchDown = latchJump = latchUse = latchTrap = latchPartnerToggle = false;

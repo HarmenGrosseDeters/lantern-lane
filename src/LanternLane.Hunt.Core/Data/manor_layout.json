@@ -51,8 +51,8 @@
       "starX": 19.2,
       "starY": 3.6,
       "lamps": [
-        { "id": 2, "x": 8.6, "y": 4.2, "startsLit": false },
-        { "id": 3, "x": 20.6, "y": 4.2, "startsLit": false }
+        { "id": 2, "x": 5.7, "y": 4.4, "startsLit": false },
+        { "id": 3, "x": 23.0, "y": 4.5, "startsLit": false }
       ]
     },
     {
@@ -73,8 +73,8 @@
       "starX": 12.2,
       "starY": 3.6,
       "lamps": [
-        { "id": 4, "x": 9.2, "y": 4.2, "startsLit": false },
-        { "id": 5, "x": 19.6, "y": 4.2, "startsLit": false }
+        { "id": 4, "x": 12.6, "y": 4.2, "startsLit": false },
+        { "id": 5, "x": 21.9, "y": 4.2, "startsLit": false }
       ]
     },
     {
@@ -117,7 +117,7 @@
       "starX": 14.0,
       "starY": 3.6,
       "lamps": [
-        { "id": 8, "x": 8.2, "y": 4.2, "startsLit": false },
+        { "id": 8, "x": 6.7, "y": 4.2, "startsLit": false },
         { "id": 9, "x": 20.4, "y": 4.2, "startsLit": false }
       ]
     },
@@ -139,8 +139,8 @@
       "starX": 11.4,
       "starY": 3.6,
       "lamps": [
-        { "id": 10, "x": 9.0, "y": 4.2, "startsLit": false },
-        { "id": 11, "x": 19.2, "y": 4.2, "startsLit": false }
+        { "id": 10, "x": 11.4, "y": 4.4, "startsLit": false },
+        { "id": 11, "x": 21.9, "y": 4.6, "startsLit": false }
       ]
     },
     {
@@ -183,8 +183,8 @@
       "starX": 15.2,
       "starY": 3.6,
       "lamps": [
-        { "id": 14, "x": 8.6, "y": 4.2, "startsLit": false },
-        { "id": 15, "x": 19.6, "y": 4.2, "startsLit": false }
+        { "id": 14, "x": 6.3, "y": 4.2, "startsLit": false },
+        { "id": 15, "x": 21.7, "y": 4.4, "startsLit": false }
       ]
     },
     {
@@ -205,7 +205,7 @@
       "starX": 21.8,
       "starY": 3.6,
       "lamps": [
-        { "id": 16, "x": 14.0, "y": 4.4, "startsLit": true }
+        { "id": 16, "x": 15.6, "y": 3.9, "startsLit": true }
       ]
     }
   ],
@@ -231,7 +231,7 @@
     {
       "id": 3, "kind": "Stairs",
       "roomA": 1, "xA": 25.0, "yA": 0.0, "labelADe": "Treppe hoch: Bibliothek",
-      "roomB": 3, "xB": 24.4, "yB": 0.0, "labelBDe": "Treppe runter: Küche",
+      "roomB": 3, "xB": 26.0, "yB": 0.0, "labelBDe": "Treppe runter: Küche",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
@@ -243,7 +243,7 @@
     {
       "id": 5, "kind": "Stairs",
       "roomA": 4, "xA": 5.0, "yA": 0.0, "labelADe": "Außentreppe: Schlafzimmer",
-      "roomB": 5, "xB": 4.6, "yB": 0.0, "labelBDe": "Außentreppe: Wintergarten",
+      "roomB": 5, "xB": 1.9, "yB": 0.0, "labelBDe": "Außentreppe: Wintergarten",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
@@ -267,12 +267,12 @@
     {
       "id": 9, "kind": "Stairs",
       "roomA": 6, "xA": 6.4,  "yA": 0.0, "labelADe": "Stufen hoch: Halle",
-      "roomB": 0, "xB": 20.6, "yB": 0.0, "labelBDe": "Kellerbogen runter",
+      "roomB": 0, "xB": 20.2, "yB": 0.0, "labelBDe": "Kellerbogen runter",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 10, "kind": "Stairs",
-      "roomA": 3, "xA": 21.2, "yA": 0.0, "labelADe": "Treppe hoch: Uhrenboden",
+      "roomA": 3, "xA": 23.2, "yA": 0.0, "labelADe": "Treppe hoch: Uhrenboden",
       "roomB": 7, "xB": 21.6, "yB": 0.0, "labelBDe": "Treppe runter: Bibliothek",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
@@ -309,12 +309,12 @@
     {
       "id": 16, "kind": "Dumbwaiter",
       "roomA": 6, "xA": 19.0, "yA": 0.0, "labelADe": "Speiseaufzug hoch → Küche",
-      "roomB": 1, "xB": 18.2, "yB": 0.0, "labelBDe": "Speiseaufzug runter → Keller",
+      "roomB": 1, "xB": 17.0, "yB": 0.0, "labelBDe": "Speiseaufzug runter → Keller",
       "ghostCanUse": false, "startsOpen": true, "startsUnlocked": true
     },
     {
       "id": 17, "kind": "Dumbwaiter",
-      "roomA": 1, "xA": 18.2, "yA": 0.0, "labelADe": "Speiseaufzug hoch → Uhrenboden",
+      "roomA": 1, "xA": 17.0, "yA": 0.0, "labelADe": "Speiseaufzug hoch → Uhrenboden",
       "roomB": 7, "xB": 15.6, "yB": 0.0, "labelBDe": "Speiseaufzug runter → Küche",
       "ghostCanUse": false, "startsOpen": true, "startsUnlocked": true
     }
