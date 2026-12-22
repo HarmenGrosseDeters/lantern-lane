@@ -50,4 +50,14 @@ public sealed class VigilAudioMixerTests
         mixer.MixFrames(left, right, 512, masterGain: 0.0f, sfxGain: 1.0f);
         Assert.All(left, s => Assert.Equal(0.0f, s));
     }
+
+    [Fact]
+    public void ExceedingMaxVoices_EnforcesHardVoiceLimit()
+    {
+        var mixer = new VigilAudioMixer();
+        for (int i = 0; i < VigilAudioMixer.MaxVoices + 20; i++)
+            mixer.TriggerMetallicRing(300f + i * 20f, 600f + i * 20f, 0.30f, amp: 0.25f, pan: 0f);
+
+        Assert.Equal(VigilAudioMixer.MaxVoices, mixer.ActiveVoiceCount);
+    }
 }

@@ -36,14 +36,14 @@
     {
       "id": 303,
       "name": "Spiegelkammer-Südwand",
-      "shape": { "type": "rect", "rect": [22.0, 13.2, 44.0, 14.8] },
+      "shape": { "type": "rect", "rect": [22.8, 13.2, 44.0, 14.8] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },
     {
       "id": 304,
       "name": "Knochengang-Ostwand-Süd",
-      "shape": { "type": "rect", "rect": [21.2, 14.4, 22.8, 18.5] },
+      "shape": { "type": "rect", "rect": [21.2, 14.8, 22.8, 18.5] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },
@@ -64,7 +64,7 @@
     {
       "id": 307,
       "name": "Grufttor-Mauer-Nord",
-      "shape": { "type": "rect", "rect": [21.2, 9.2, 22.8, 13.6] },
+      "shape": { "type": "rect", "rect": [21.2, 9.2, 22.8, 13.2] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },
@@ -212,7 +212,7 @@
     },
     {
       "id": 3,
-      "enemyId": "mirror_wraith",
+      "enemyId": "crypt_wraith",
       "name": "Spiegel-Kantor",
       "position": [36.8, 22.4]
     },

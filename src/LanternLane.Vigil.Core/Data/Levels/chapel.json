@@ -27,7 +27,7 @@
     {
       "id": 102,
       "name": "Kreuzgang-Südwand-West",
-      "shape": { "type": "rect", "rect": [26.0, 15.2, 34.5, 16.8] },
+      "shape": { "type": "rect", "rect": [26.8, 15.2, 34.5, 16.8] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },
@@ -41,7 +41,7 @@
     {
       "id": 104,
       "name": "Schiff-Ostwand-Süd",
-      "shape": { "type": "rect", "rect": [25.2, 16.4, 26.8, 22.5] },
+      "shape": { "type": "rect", "rect": [25.2, 16.8, 26.8, 22.5] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },
@@ -62,7 +62,7 @@
     {
       "id": 107,
       "name": "Vorhof-Ostwand-Nord",
-      "shape": { "type": "rect", "rect": [15.2, 10.5, 16.8, 15.6] },
+      "shape": { "type": "rect", "rect": [15.2, 10.5, 16.8, 15.2] },
       "extrudeHeight": 2.6,
       "integrity": 999
     },

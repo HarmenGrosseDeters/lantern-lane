@@ -15,60 +15,83 @@ public sealed record LevelValidationResult(bool IsValid, IReadOnlyList<string> E
 /// <summary>
 /// Validates JSON-authored Vigil levels before loading or shipping:
 /// <list type="bullet">
-///   <item>Valid simple non-degenerate polygons for the outer boundary and all walls, pillars, and gates,</item>
-///   <item>Nothing spawns inside a wall or outside the walkable room bounds,</item>
+///   <item>Strict version, required/range checks, and null-safe collection/element reporting,</item>
+///   <item>Valid simple non-degenerate polygons with no overlapping walls/obstacles,</item>
+///   <item>Nothing spawns inside a wall, overlapping another enemy, overlapping the player, or violating each enemy's own radius clearance,</item>
 ///   <item>Every room zone, pickup/key, lever, shrine, enemy, and exit is reachable via <see cref="NavMeshPath2d"/>,</item>
-///   <item>No gate can lock the player in or leave its own lever unreachable.</item>
+///   <item>Room is winnable (completing exit or boss with victoryOnBossBanish), exit <c>targetLevelId</c> references a known level, and no gate can lock the player in.</item>
 /// </list>
 /// </summary>
 public static class LevelValidator
 {
     public const double DefaultAgentRadius = 0.48;
 
-    public static LevelValidationResult ValidateJson(string json, EnemyCatalog? enemies = null, double agentRadius = DefaultAgentRadius)
+    public static LevelValidationResult ValidateJson(
+        string json,
+        EnemyCatalog? enemies = null,
+        double agentRadius = DefaultAgentRadius,
+        string sourceName = "<level.json>",
+        IEnumerable<string>? knownLevelIds = null)
     {
         LevelDocument doc;
         try
         {
-            doc = LevelLoader.ParseDocument(json);
+            doc = LevelLoader.ParseDocument(json, sourceName);
         }
         catch (Exception ex)
         {
-            return new LevelValidationResult(false, new[] { $"Invalid level JSON: {ex.Message}" });
+            return new LevelValidationResult(false, new[] { ex.Message });
         }
-        return Validate(doc, enemies, agentRadius);
+        return Validate(doc, enemies, agentRadius, sourceName, knownLevelIds);
     }
 
-    public static LevelValidationResult Validate(LevelDocument doc, EnemyCatalog? enemies = null, double agentRadius = DefaultAgentRadius)
+    public static LevelValidationResult Validate(
+        LevelDocument doc,
+        EnemyCatalog? enemies = null,
+        double agentRadius = DefaultAgentRadius,
+        string sourceName = "<level>",
+        IEnumerable<string>? knownLevelIds = null)
     {
         var errors = new List<string>();
         if (doc == null)
         {
-            errors.Add("Level document is null.");
+            errors.Add($"Level '{sourceName}': document is null.");
             return new LevelValidationResult(false, errors);
         }
 
+        string fileTag = string.IsNullOrWhiteSpace(sourceName) || sourceName == "<level>"
+            ? (string.IsNullOrWhiteSpace(doc.Id) ? "<level>" : $"{doc.Id}.json")
+            : sourceName;
+
         var catalog = enemies ?? EnemyCatalog.Default;
 
+        if (doc.Version != LevelDocument.SupportedVersion)
+            errors.Add($"[{fileTag}] field 'version': unsupported level version {doc.Version} (supported: {LevelDocument.SupportedVersion}).");
+
         if (string.IsNullOrWhiteSpace(doc.Id))
-            errors.Add("Level is missing a non-empty 'id'.");
+            errors.Add($"[{fileTag}] field 'id': level is missing a non-empty 'id'.");
 
         // 1. Validate Outer Boundary polygon
-        Polygon2d? outerPoly = ValidateShapePolygon("outerBoundary", doc.OuterBoundary, errors);
+        Polygon2d? outerPoly = ValidateShapePolygon($"[{fileTag}] outerBoundary", doc.OuterBoundary, errors);
 
         // 2. Validate Player Spawn syntax
-        bool hasPlayerSpawn = TryReadVec2(doc.PlayerSpawn, "playerSpawn", errors, out var playerSpawn);
+        bool hasPlayerSpawn = TryReadVec2(doc.PlayerSpawn, $"[{fileTag}] playerSpawn", errors, out var playerSpawn);
 
-        // 3. Validate all obstacle polygons (walls, gates, pillars) and unique IDs
+        // 3. Validate all obstacle polygons (walls, gates, pillars), null safety, ranges, and unique IDs
         var obstacleIds = new HashSet<int>();
         var gateIds = new HashSet<int>();
         var obstacles = new List<(int Id, string Name, ObstacleKind Kind, Polygon2d Poly)>();
 
-        void CheckObstacle(int id, string name, ObstacleKind kind, LevelShapeDef shape, string category)
+        void CheckObstacle(int id, string? name, ObstacleKind kind, LevelShapeDef? shape, double extrudeHeight, int integrity, string fieldPrefix)
         {
-            string label = $"{category} '{name}' (#{id})";
+            string displayName = string.IsNullOrWhiteSpace(name) ? $"#{id}" : name!;
+            string label = $"[{fileTag}] {fieldPrefix} '{displayName}' (#{id})";
             if (!obstacleIds.Add(id))
                 errors.Add($"Duplicate obstacle id #{id} on {label}.");
+            if (!double.IsFinite(extrudeHeight) || extrudeHeight <= 0.0)
+                errors.Add($"{label}: field 'extrudeHeight' must be finite and > 0 (got {extrudeHeight}).");
+            if (integrity <= 0)
+                errors.Add($"{label}: field 'integrity' must be > 0 (got {integrity}).");
 
             var poly = ValidateShapePolygon(label, shape, errors);
             if (poly == null) return;
@@ -87,113 +110,242 @@ public static class LevelValidator
             }
 
             if (kind == ObstacleKind.ShortcutGate) gateIds.Add(id);
-            obstacles.Add((id, name, kind, poly));
+            obstacles.Add((id, displayName, kind, poly));
         }
 
-        foreach (var w in doc.Walls) CheckObstacle(w.Id, w.Name, ObstacleKind.SolidWall, w.Shape, "Wall");
-        foreach (var g in doc.Gates) CheckObstacle(g.Id, g.Name, ObstacleKind.ShortcutGate, g.Shape, "Gate");
-        foreach (var p in doc.Pillars)
-            CheckObstacle(p.Id, p.Name, p.Brittle ? ObstacleKind.BrittlePillar : ObstacleKind.SolidPillar, p.Shape, "Pillar");
-
-        // 4. Validate enemy references, levers, shrines, pickups, mirrors, zones, exits syntax & IDs
-        var enemySpawns = new List<(int Id, string Name, Vector2d Pos)>();
-        var enemyIds = new HashSet<int>();
-        foreach (var e in doc.Enemies)
+        if (doc.Walls == null)
+            errors.Add($"[{fileTag}] field 'walls': cannot be null (use [] for empty).");
+        else
         {
-            if (!enemyIds.Add(e.Id))
-                errors.Add($"Duplicate enemy id #{e.Id}.");
-            if (!catalog.TryGet(e.EnemyId, out var def))
-                errors.Add($"Enemy #{e.Id} references unknown enemyId '{e.EnemyId}'.");
-            string displayName = !string.IsNullOrWhiteSpace(e.Name) ? e.Name! : (def?.DisplayName ?? e.EnemyId);
-            if (TryReadVec2(e.Position, $"Enemy '{displayName}' (#{e.Id}).position", errors, out var pos))
-                enemySpawns.Add((e.Id, displayName, pos));
+            for (int i = 0; i < doc.Walls.Count; i++)
+            {
+                var w = doc.Walls[i];
+                if (w == null) { errors.Add($"[{fileTag}] field 'walls[{i}]': entry is null."); continue; }
+                CheckObstacle(w.Id, w.Name, ObstacleKind.SolidWall, w.Shape, w.ExtrudeHeight, w.Integrity, $"walls[{i}]");
+            }
+        }
+
+        if (doc.Gates == null)
+            errors.Add($"[{fileTag}] field 'gates': cannot be null (use [] for empty).");
+        else
+        {
+            for (int i = 0; i < doc.Gates.Count; i++)
+            {
+                var g = doc.Gates[i];
+                if (g == null) { errors.Add($"[{fileTag}] field 'gates[{i}]': entry is null."); continue; }
+                CheckObstacle(g.Id, g.Name, ObstacleKind.ShortcutGate, g.Shape, g.ExtrudeHeight, g.Integrity, $"gates[{i}]");
+            }
+        }
+
+        if (doc.Pillars == null)
+            errors.Add($"[{fileTag}] field 'pillars': cannot be null (use [] for empty).");
+        else
+        {
+            for (int i = 0; i < doc.Pillars.Count; i++)
+            {
+                var p = doc.Pillars[i];
+                if (p == null) { errors.Add($"[{fileTag}] field 'pillars[{i}]': entry is null."); continue; }
+                CheckObstacle(p.Id, p.Name, p.Brittle ? ObstacleKind.BrittlePillar : ObstacleKind.SolidPillar, p.Shape, p.ExtrudeHeight, p.Integrity, $"pillars[{i}]");
+            }
+        }
+
+        // Check for overlapping obstacles (interior overlap area > 1e-4; flush edge-touching T-junctions are allowed)
+        for (int i = 0; i < obstacles.Count; i++)
+        {
+            var a = obstacles[i];
+            var boxA = a.Poly.Bounds;
+            var gpA = new[] { new GeneralPolygon2d(a.Poly) };
+            for (int j = i + 1; j < obstacles.Count; j++)
+            {
+                var b = obstacles[j];
+                if (!boxA.Intersects(b.Poly.Bounds)) continue;
+                var inter = Clipper2Polygons.Intersection(gpA, new[] { new GeneralPolygon2d(b.Poly) });
+                if (inter.Ok && inter.Polygons.Count > 0)
+                {
+                    double overlapArea = inter.Polygons.Sum(p => Math.Abs(p.Area));
+                    if (overlapArea > 1e-4)
+                    {
+                        errors.Add($"[{fileTag}] Obstacles '{a.Name}' (#{a.Id}) and '{b.Name}' (#{b.Id}) overlap (area {overlapArea:F2} m²).");
+                    }
+                }
+            }
+        }
+
+        // 4. Validate enemy references, levers, shrines, pickups, mirrors, zones, exits (all null-safe!)
+        var enemySpawns = new List<(int Id, string Name, Vector2d Pos, double Radius, bool IsBoss)>();
+        var enemyIds = new HashSet<int>();
+        if (doc.Enemies == null)
+            errors.Add($"[{fileTag}] field 'enemies': cannot be null (use [] for empty).");
+        else
+        {
+            for (int i = 0; i < doc.Enemies.Count; i++)
+            {
+                var e = doc.Enemies[i];
+                if (e == null) { errors.Add($"[{fileTag}] field 'enemies[{i}]': entry is null."); continue; }
+                if (!enemyIds.Add(e.Id))
+                    errors.Add($"[{fileTag}] Duplicate enemy id #{e.Id}.");
+                EnemyDefinition? def = null;
+                if (string.IsNullOrWhiteSpace(e.EnemyId) || !catalog.TryGet(e.EnemyId, out def))
+                    errors.Add($"[{fileTag}] Enemy #{e.Id} references unknown enemyId '{e.EnemyId}'.");
+                string displayName = !string.IsNullOrWhiteSpace(e.Name) ? e.Name! : (def?.DisplayName ?? e.EnemyId ?? $"#{e.Id}");
+                if (TryReadVec2(e.Position, $"[{fileTag}] Enemy '{displayName}' (#{e.Id}).position", errors, out var pos))
+                {
+                    double r = def?.Radius ?? agentRadius;
+                    bool isBoss = def != null && (def.IsBoss || def.Archetype == GhostArchetype.SextonBoss);
+                    enemySpawns.Add((e.Id, displayName, pos, r, isBoss));
+                }
+            }
         }
 
         var levers = new List<(int Id, int TargetGateId, Vector2d Pos)>();
         var leverIds = new HashSet<int>();
-        foreach (var lv in doc.Levers)
+        if (doc.Levers == null)
+            errors.Add($"[{fileTag}] field 'levers': cannot be null (use [] for empty).");
+        else
         {
-            if (!leverIds.Add(lv.Id))
-                errors.Add($"Duplicate lever id #{lv.Id}.");
-            if (!gateIds.Contains(lv.TargetGateId))
-                errors.Add($"Lever #{lv.Id} targets gate #{lv.TargetGateId}, which does not exist in 'gates'.");
-            if (TryReadVec2(lv.Position, $"Lever #{lv.Id}.position", errors, out var pos))
-                levers.Add((lv.Id, lv.TargetGateId, pos));
+            for (int i = 0; i < doc.Levers.Count; i++)
+            {
+                var lv = doc.Levers[i];
+                if (lv == null) { errors.Add($"[{fileTag}] field 'levers[{i}]': entry is null."); continue; }
+                if (!leverIds.Add(lv.Id))
+                    errors.Add($"[{fileTag}] Duplicate lever id #{lv.Id}.");
+                if (!gateIds.Contains(lv.TargetGateId))
+                    errors.Add($"[{fileTag}] Lever #{lv.Id} targets gate #{lv.TargetGateId}, which does not exist in 'gates'.");
+                if (TryReadVec2(lv.Position, $"[{fileTag}] Lever #{lv.Id}.position", errors, out var pos))
+                    levers.Add((lv.Id, lv.TargetGateId, pos));
+            }
         }
 
         var shrines = new List<(int Id, string Name, Vector2d Pos)>();
         var shrineIds = new HashSet<int>();
-        foreach (var s in doc.Shrines)
+        if (doc.Shrines == null)
+            errors.Add($"[{fileTag}] field 'shrines': cannot be null (use [] for empty).");
+        else
         {
-            if (!shrineIds.Add(s.Id))
-                errors.Add($"Duplicate shrine id #{s.Id}.");
-            if (TryReadVec2(s.Position, $"Shrine '{s.Name}' (#{s.Id}).position", errors, out var pos))
-                shrines.Add((s.Id, s.Name, pos));
+            for (int i = 0; i < doc.Shrines.Count; i++)
+            {
+                var s = doc.Shrines[i];
+                if (s == null) { errors.Add($"[{fileTag}] field 'shrines[{i}]': entry is null."); continue; }
+                if (!shrineIds.Add(s.Id))
+                    errors.Add($"[{fileTag}] Duplicate shrine id #{s.Id}.");
+                if (!double.IsFinite(s.InteractRadius) || s.InteractRadius <= 0.0)
+                    errors.Add($"[{fileTag}] Shrine '{s.Name}' (#{s.Id}): field 'interactRadius' must be finite and > 0.");
+                if (TryReadVec2(s.Position, $"[{fileTag}] Shrine '{s.Name}' (#{s.Id}).position", errors, out var pos))
+                    shrines.Add((s.Id, s.Name, pos));
+            }
         }
 
         var pickups = new List<(int Id, string Label, Vector2d Pos)>();
         var pickupIds = new HashSet<int>();
-        foreach (var pk in doc.Pickups)
+        if (doc.Pickups == null)
+            errors.Add($"[{fileTag}] field 'pickups': cannot be null (use [] for empty).");
+        else
         {
-            if (!pickupIds.Add(pk.Id))
-                errors.Add($"Duplicate pickup id #{pk.Id}.");
-            if (TryReadVec2(pk.Position, $"Pickup '{pk.Label}' (#{pk.Id}).position", errors, out var pos))
-                pickups.Add((pk.Id, pk.Label, pos));
+            for (int i = 0; i < doc.Pickups.Count; i++)
+            {
+                var pk = doc.Pickups[i];
+                if (pk == null) { errors.Add($"[{fileTag}] field 'pickups[{i}]': entry is null."); continue; }
+                if (!pickupIds.Add(pk.Id))
+                    errors.Add($"[{fileTag}] Duplicate pickup id #{pk.Id}.");
+                if (TryReadVec2(pk.Position, $"[{fileTag}] Pickup '{pk.Label}' (#{pk.Id}).position", errors, out var pos))
+                    pickups.Add((pk.Id, pk.Label, pos));
+            }
         }
 
         var mirrors = new List<(int Id, Vector2d Pos)>();
         var mirrorIds = new HashSet<int>();
-        foreach (var m in doc.Mirrors)
+        if (doc.Mirrors == null)
+            errors.Add($"[{fileTag}] field 'mirrors': cannot be null (use [] for empty).");
+        else
         {
-            if (!mirrorIds.Add(m.Id))
-                errors.Add($"Duplicate mirror id #{m.Id}.");
-            if (TryReadVec2(m.Position, $"Mirror #{m.Id}.position", errors, out var pos))
-                mirrors.Add((m.Id, pos));
-            if (TryReadVec2(m.Normal, $"Mirror #{m.Id}.normal", errors, out var norm) && norm.LengthSquared < 1e-10)
-                errors.Add($"Mirror #{m.Id} has a zero-length normal vector.");
+            for (int i = 0; i < doc.Mirrors.Count; i++)
+            {
+                var m = doc.Mirrors[i];
+                if (m == null) { errors.Add($"[{fileTag}] field 'mirrors[{i}]': entry is null."); continue; }
+                if (!mirrorIds.Add(m.Id))
+                    errors.Add($"[{fileTag}] Duplicate mirror id #{m.Id}.");
+                if (!double.IsFinite(m.HalfWidth) || m.HalfWidth <= 0.0)
+                    errors.Add($"[{fileTag}] Mirror #{m.Id}: field 'halfWidth' must be finite and > 0.");
+                if (TryReadVec2(m.Position, $"[{fileTag}] Mirror #{m.Id}.position", errors, out var pos))
+                    mirrors.Add((m.Id, pos));
+                if (TryReadVec2(m.Normal, $"[{fileTag}] Mirror #{m.Id}.normal", errors, out var norm) && norm.LengthSquared < 1e-10)
+                    errors.Add($"[{fileTag}] Mirror #{m.Id} has a zero-length normal vector.");
+            }
         }
 
         var zones = new List<RoomZoneDef>();
         var zoneIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var z in doc.Zones)
+        if (doc.Zones == null)
+            errors.Add($"[{fileTag}] field 'zones': cannot be null.");
+        else
         {
-            if (string.IsNullOrWhiteSpace(z.Id))
-                errors.Add("Room zone is missing a non-empty 'id'.");
-            else if (!zoneIds.Add(z.Id))
-                errors.Add($"Duplicate room zone id '{z.Id}'.");
+            for (int i = 0; i < doc.Zones.Count; i++)
+            {
+                var z = doc.Zones[i];
+                if (z == null) { errors.Add($"[{fileTag}] field 'zones[{i}]': entry is null."); continue; }
+                if (string.IsNullOrWhiteSpace(z.Id))
+                    errors.Add($"[{fileTag}] field 'zones[{i}].id': room zone is missing a non-empty 'id'.");
+                else if (!zoneIds.Add(z.Id))
+                    errors.Add($"[{fileTag}] Duplicate room zone id '{z.Id}'.");
 
-            if (z.Bounds == null || z.Bounds.Length != 4 || z.Bounds.Any(v => !double.IsFinite(v)))
-            {
-                errors.Add($"Room zone '{z.Id}' must have 4 finite bounds [minX, minY, maxX, maxY].");
-            }
-            else if (z.Bounds[0] >= z.Bounds[2] || z.Bounds[1] >= z.Bounds[3])
-            {
-                errors.Add($"Room zone '{z.Id}' has degenerate bounds [{z.Bounds[0]}, {z.Bounds[1]}, {z.Bounds[2]}, {z.Bounds[3]}].");
-            }
-            else
-            {
-                zones.Add(new RoomZoneDef(z.Id, z.Title, new AxisAlignedBox2d(z.Bounds[0], z.Bounds[1], z.Bounds[2], z.Bounds[3]), z.AmbientHint));
+                if (z.Bounds == null || z.Bounds.Length != 4 || z.Bounds.Any(v => !double.IsFinite(v)))
+                {
+                    errors.Add($"[{fileTag}] Room zone '{z.Id}' must have 4 finite bounds [minX, minY, maxX, maxY].");
+                }
+                else if (z.Bounds[0] >= z.Bounds[2] || z.Bounds[1] >= z.Bounds[3])
+                {
+                    errors.Add($"[{fileTag}] Room zone '{z.Id}' has degenerate bounds [{z.Bounds[0]}, {z.Bounds[1]}, {z.Bounds[2]}, {z.Bounds[3]}].");
+                }
+                else
+                {
+                    zones.Add(new RoomZoneDef(z.Id, z.Title, new AxisAlignedBox2d(z.Bounds[0], z.Bounds[1], z.Bounds[2], z.Bounds[3]), z.AmbientHint));
+                }
             }
         }
 
-        var exits = new List<(int Id, string Name, Vector2d Pos)>();
+        var knownLevels = new HashSet<string>(
+            knownLevelIds ?? LevelLoader.ListEmbeddedLevelIds(),
+            StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(doc.Id))
+            knownLevels.Add(doc.Id);
+
+        var exits = new List<(int Id, string Name, Vector2d Pos, bool CompletesGame)>();
         var exitIds = new HashSet<int>();
-        foreach (var ex in doc.Exits)
+        if (doc.Exits == null)
+            errors.Add($"[{fileTag}] field 'exits': cannot be null (use [] for empty).");
+        else
         {
-            if (!exitIds.Add(ex.Id))
-                errors.Add($"Duplicate exit id #{ex.Id}.");
-            if (ex.Radius <= 0.0 || !double.IsFinite(ex.Radius))
-                errors.Add($"Exit '{ex.Name}' (#{ex.Id}) must have a positive radius.");
-            if (TryReadVec2(ex.Position, $"Exit '{ex.Name}' (#{ex.Id}).position", errors, out var pos))
-                exits.Add((ex.Id, ex.Name, pos));
+            for (int i = 0; i < doc.Exits.Count; i++)
+            {
+                var ex = doc.Exits[i];
+                if (ex == null) { errors.Add($"[{fileTag}] field 'exits[{i}]': entry is null."); continue; }
+                if (!exitIds.Add(ex.Id))
+                    errors.Add($"[{fileTag}] Duplicate exit id #{ex.Id}.");
+                if (!double.IsFinite(ex.Radius) || ex.Radius <= 0.0)
+                    errors.Add($"[{fileTag}] Exit '{ex.Name}' (#{ex.Id}) must have a finite positive radius.");
+                if (!string.IsNullOrWhiteSpace(ex.TargetLevelId) && !knownLevels.Contains(ex.TargetLevelId!))
+                    errors.Add($"[{fileTag}] Exit '{ex.Name}' (#{ex.Id}) references unknown targetLevelId '{ex.TargetLevelId}'.");
+                if (TryReadVec2(ex.Position, $"[{fileTag}] Exit '{ex.Name}' (#{ex.Id}).position", errors, out var pos))
+                    exits.Add((ex.Id, ex.Name, pos, ex.CompletesGame));
+            }
+        }
+
+        // Winnability check: room must have either a completing exit OR a boss with victoryOnBossBanish=true
+        bool hasCompletingExit = exits.Any(ex => ex.CompletesGame);
+        bool hasBoss = enemySpawns.Any(e => e.IsBoss);
+        bool canWinByBoss = doc.VictoryOnBossBanish && hasBoss;
+        if (!hasCompletingExit && !canWinByBoss)
+        {
+            errors.Add($"[{fileTag}] Room cannot be won: add a completing exit (completesGame=true) or a boss enemy with victoryOnBossBanish=true.");
         }
 
         // If outer boundary or obstacle polygons are invalid, stop before triangulation / NavMeshPath2d checks
         if (outerPoly == null || !hasPlayerSpawn || errors.Any(e => e.Contains("polygon") || e.Contains("outerBoundary")))
             return new LevelValidationResult(false, errors);
 
-        // 5. Nothing spawns inside a wall or outside outerBoundary (and walkable clearance check)
-        void CheckSpawnNotInWall(string label, Vector2d pos, bool requireAgentClearance)
+        // 5. Nothing spawns inside a wall, outside outerBoundary, or violating radius clearance
+        //    (enemies use their own radius!)
+        void CheckSpawnNotInWall(string label, Vector2d pos, double? clearanceRadius)
         {
             if (!outerPoly.Contains(pos))
             {
@@ -208,43 +360,67 @@ public static class LevelValidator
                     return;
                 }
             }
-            if (requireAgentClearance)
+            if (clearanceRadius.HasValue)
             {
+                double req = clearanceRadius.Value;
                 double outerDist = DistanceToRing(outerPoly, pos);
-                if (outerDist < agentRadius - 1e-4)
+                if (outerDist < req - 1e-4)
                 {
-                    errors.Add($"{label} at ({pos.x:F2}, {pos.y:F2}) is too close to outerBoundary ({outerDist:F2}m < {agentRadius:F2}m clearance).");
+                    errors.Add($"{label} at ({pos.x:F2}, {pos.y:F2}) is too close to outerBoundary ({outerDist:F2}m < {req:F2}m clearance).");
                     return;
                 }
                 foreach (var obs in obstacles)
                 {
                     double obsDist = DistanceToRing(obs.Poly, pos);
-                    if (obsDist < agentRadius - 1e-4)
+                    if (obsDist < req - 1e-4)
                     {
-                        errors.Add($"{label} at ({pos.x:F2}, {pos.y:F2}) overlaps wall clearance of '{obs.Name}' (#{obs.Id}) ({obsDist:F2}m < {agentRadius:F2}m).");
+                        errors.Add($"{label} at ({pos.x:F2}, {pos.y:F2}) overlaps wall clearance of '{obs.Name}' (#{obs.Id}) ({obsDist:F2}m < {req:F2}m clearance).");
                         return;
                     }
                 }
             }
         }
 
-        CheckSpawnNotInWall("Player spawn", playerSpawn, requireAgentClearance: true);
-        foreach (var e in enemySpawns) CheckSpawnNotInWall($"Enemy '{e.Name}' (#{e.Id})", e.Pos, requireAgentClearance: true);
-        foreach (var s in shrines) CheckSpawnNotInWall($"Shrine '{s.Name}' (#{s.Id})", s.Pos, requireAgentClearance: true);
-        foreach (var lv in levers) CheckSpawnNotInWall($"Lever #{lv.Id}", lv.Pos, requireAgentClearance: true);
-        foreach (var pk in pickups) CheckSpawnNotInWall($"Pickup '{pk.Label}' (#{pk.Id})", pk.Pos, requireAgentClearance: true);
-        foreach (var ex in exits) CheckSpawnNotInWall($"Exit '{ex.Name}' (#{ex.Id})", ex.Pos, requireAgentClearance: true);
-        foreach (var m in mirrors) CheckSpawnNotInWall($"Mirror #{m.Id}", m.Pos, requireAgentClearance: false);
+        double playerRadius = CombatConfig.Default.PlayerRadius;
+        CheckSpawnNotInWall("Player spawn", playerSpawn, Math.Max(agentRadius, playerRadius));
+        foreach (var e in enemySpawns)
+            CheckSpawnNotInWall($"Enemy '{e.Name}' (#{e.Id})", e.Pos, Math.Max(agentRadius, e.Radius));
+        foreach (var s in shrines) CheckSpawnNotInWall($"Shrine '{s.Name}' (#{s.Id})", s.Pos, agentRadius);
+        foreach (var lv in levers) CheckSpawnNotInWall($"Lever #{lv.Id}", lv.Pos, agentRadius);
+        foreach (var pk in pickups) CheckSpawnNotInWall($"Pickup '{pk.Label}' (#{pk.Id})", pk.Pos, agentRadius);
+        foreach (var ex in exits) CheckSpawnNotInWall($"Exit '{ex.Name}' (#{ex.Id})", ex.Pos, agentRadius);
+        foreach (var m in mirrors) CheckSpawnNotInWall($"Mirror #{m.Id}", m.Pos, clearanceRadius: null);
+
+        // Enemy-vs-Player and Enemy-vs-Enemy spawn overlap checks
+        for (int i = 0; i < enemySpawns.Count; i++)
+        {
+            var eA = enemySpawns[i];
+            double distToPlayer = (eA.Pos - playerSpawn).Length;
+            double minPlayerSep = eA.Radius + playerRadius;
+            if (distToPlayer < minPlayerSep - 1e-4)
+            {
+                errors.Add($"[{fileTag}] Enemy '{eA.Name}' (#{eA.Id}) at ({eA.Pos.x:F2}, {eA.Pos.y:F2}) spawns overlapping player spawn (distance {distToPlayer:F2}m < {minPlayerSep:F2}m).");
+            }
+
+            for (int j = i + 1; j < enemySpawns.Count; j++)
+            {
+                var eB = enemySpawns[j];
+                double distBetween = (eA.Pos - eB.Pos).Length;
+                double minSep = eA.Radius + eB.Radius;
+                if (distBetween < minSep - 1e-4)
+                {
+                    errors.Add($"[{fileTag}] Enemy '{eA.Name}' (#{eA.Id}) and Enemy '{eB.Name}' (#{eB.Id}) spawn overlapping each other (distance {distBetween:F2}m < {minSep:F2}m).");
+                }
+            }
+        }
 
         // 6. Gate lock-in & NavMeshPath2d reachability analysis
-        // Every gate must have at least one lever assigned
         foreach (var gate in obstacles.Where(o => o.Kind == ObstacleKind.ShortcutGate))
         {
             if (!levers.Any(lv => lv.TargetGateId == gate.Id))
                 errors.Add($"Gate '{gate.Name}' (#{gate.Id}) has no lever to open it and can permanently block or trap the player.");
         }
 
-        // Simulate sequential lever-unlocking wave using NavMeshPath2d on the walkable region containing playerSpawn
         var openedGates = new HashSet<int>();
         ConstrainedMesh2? spawnWalkableMesh = null;
         NavMeshPath2d? spawnNavSolver = null;
@@ -281,7 +457,6 @@ public static class LevelValidator
         if (spawnWalkableMesh == null || spawnNavSolver == null)
             return new LevelValidationResult(false, errors);
 
-        // Check if any gate could never be opened (lever trapped behind closed gate / circular lock!)
         foreach (var gate in obstacles.Where(o => o.Kind == ObstacleKind.ShortcutGate))
         {
             if (!openedGates.Contains(gate.Id))
@@ -292,19 +467,12 @@ public static class LevelValidator
             }
         }
 
-        // Check that no gate can trap the player inside a pocket containing a Shrine (respawn point)
-        // or disconnect a shrine from the gate's lever while that gate is closed
         foreach (var gate in obstacles.Where(o => o.Kind == ObstacleKind.ShortcutGate))
         {
-            // Keep only this gate closed, all other gates open
             var otherGatesOpen = new HashSet<int>(gateIds.Where(id => id != gate.Id));
             var polysWithGateClosed = ComputeWalkablePolygons(outerPoly, obstacles, otherGatesOpen, agentRadius);
             if (polysWithGateClosed.Count > 1)
             {
-                // This gate genuinely splits the map into multiple pockets when closed!
-                // Verify:
-                //   a) Every Shrine's pocket can still reach a controlling lever of this gate (so respawning at a shrine never locks the player in!),
-                //   b) The playerSpawn pocket can reach a controlling lever of this gate.
                 var gateLevers = levers.Where(lv => lv.TargetGateId == gate.Id).ToList();
                 foreach (var shrine in shrines)
                 {
@@ -372,7 +540,6 @@ public static class LevelValidator
 
     private static bool IsZoneReachable(ConstrainedMesh2 mesh, NavMeshPath2d nav, Vector2d start, RoomZoneDef zone)
     {
-        // Try center first, then a deterministic 7x7 interior grid, then walkable triangle centroids inside zone.Bounds
         var c = zone.Bounds.Center;
         if (IsReachable(mesh, nav, start, c)) return true;
 
@@ -526,7 +693,6 @@ public static class LevelValidator
             var segA = new Segment2d(pts[i], pts[(i + 1) % n]);
             for (int j = i + 2; j < n; j++)
             {
-                // Skip adjacent edge wrapping from last vertex back to 0
                 if (i == 0 && j == n - 1) continue;
                 var segB = new Segment2d(pts[j], pts[(j + 1) % n]);
                 var intr = new IntrSegment2Segment2(segA, segB);

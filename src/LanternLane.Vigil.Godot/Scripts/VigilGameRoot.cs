@@ -10,13 +10,11 @@ namespace LanternLane.Vigil.Godot;
 /// Wires <see cref="VigilSimulation"/> to <see cref="VigilPolygonRenderer"/>,
 /// <see cref="VigilWorldOverlay"/> (level exits), <see cref="VigilShardPhysics2d"/>,
 /// <see cref="VigilVfxSystem"/>, <see cref="VigilAudio"/> (polyphonic mixer),
-/// <see cref="VigilCamera2d"/>, <see cref="VigilHud"/>, <see cref="VigilFrameUi"/>
-/// (Title, Pause, Confirm Restart, Settings, Ending), and JSON saves/settings.
+/// <see cref="VigilCamera2d"/>, <see cref="VigilHud"/>, <see cref="VigilFrameUi"/>,
+/// per-room <see cref="VigilSaveStore"/>, and <see cref="VigilSettings"/>.
 /// </summary>
 public partial class VigilGameRoot : Node2D
 {
-    private const string SaveFilePath = "user://vigil_save.json";
-
     private VigilSimulation sim = null!;
     private VigilPolygonRenderer renderer = null!;
     private VigilWorldOverlay worldOverlay = null!;
@@ -27,6 +25,7 @@ public partial class VigilGameRoot : Node2D
     private VigilHud hud = null!;
     private VigilFrameUi frameUi = null!;
     private VigilSettings settings = null!;
+    private VigilSaveStore saveStore = null!;
     private readonly VigilInputLayer inputLayer = new();
     private readonly VigilInputLatch inputLatch = new();
 
@@ -42,19 +41,37 @@ public partial class VigilGameRoot : Node2D
     private int runPerfectParries;
     private bool endingShownForCurrentRun;
     private float pendingEndingDelay = -1f;
+    private bool debugArenaSwitchEnabled;
     private GameScreenMode settingsReturnMode = GameScreenMode.Title;
     private GameScreenMode confirmReturnMode = GameScreenMode.Playing;
-    private bool pendingRestartResetSave;
+    private bool pendingRestartFullReset;
+    private string pendingNewGameLevelId = "chapel";
+    private GameScreenMode overwriteReturnMode = GameScreenMode.Title;
 
-    // Headless / automated verification screenshot harness
+    // Headless / automated verification capture & real-Godot playtest harness
     private bool captureMode;
     private int captureWaitFrames;
     private string? captureScreensDir;
     private int captureScreenStage;
     private int captureStageWait;
+    private string? livePlaytestOutDir;
+    private int livePlaytestRoomIdx;
+    private int livePlaytestTick;
+    private int liveFlashCd, liveAttackCd, liveParryCd, liveInteractCd, liveStuckTicks;
+    private Vector2d liveLastAnchor;
+    private readonly List<string> livePlaytestLog = new();
 
     public override void _Ready()
     {
+        string[] args = OS.GetCmdlineUserArgs();
+        debugArenaSwitchEnabled = args.Contains("--debug-arena");
+
+        string? saveDirArg = args.FirstOrDefault(a => a.StartsWith("--save-dir=", StringComparison.Ordinal));
+        string saveDir = !string.IsNullOrWhiteSpace(saveDirArg)
+            ? saveDirArg["--save-dir=".Length..].Trim()
+            : ProjectSettings.GlobalizePath("user://");
+        saveStore = new VigilSaveStore(saveDir);
+
         settings = VigilSettings.LoadOrDefault();
         inputLayer.Settings = settings;
 
@@ -104,14 +121,22 @@ public partial class VigilGameRoot : Node2D
         frameUi.BindSettings(settings);
         WireFrameUiEvents();
 
-        string[] args = OS.GetCmdlineUserArgs();
+        string? livePlayArg = args.FirstOrDefault(a => a.StartsWith("--play-both-rooms=", StringComparison.Ordinal));
+        if (!string.IsNullOrWhiteSpace(livePlayArg))
+        {
+            livePlaytestOutDir = livePlayArg["--play-both-rooms=".Length..].Trim();
+            System.IO.Directory.CreateDirectory(livePlaytestOutDir);
+            StartLivePlaytestRoom(0);
+            return;
+        }
+
         string? multiDirArg = args.FirstOrDefault(a => a.StartsWith("--capture-screens=", StringComparison.Ordinal));
         if (!string.IsNullOrWhiteSpace(multiDirArg))
         {
             captureScreensDir = multiDirArg["--capture-screens=".Length..].Trim();
             captureScreenStage = 0;
             captureStageWait = 6;
-            frameUi.UpdateTitleSaveSummary(ReadSaveData());
+            RefreshTitleSaveSummary();
             EnterMode(GameScreenMode.Title);
             return;
         }
@@ -127,7 +152,7 @@ public partial class VigilGameRoot : Node2D
         }
 
         settings.ApplyDisplayMode(allowWindowResize: true);
-        frameUi.UpdateTitleSaveSummary(ReadSaveData());
+        RefreshTitleSaveSummary();
         EnterMode(GameScreenMode.Title);
     }
 
@@ -136,17 +161,42 @@ public partial class VigilGameRoot : Node2D
         frameUi.ContinueRequested += () =>
         {
             audio.PlayUiChime(true);
-            var save = ReadSaveData();
-            string levelId = !string.IsNullOrWhiteSpace(save?.LevelId) ? save!.LevelId : "chapel";
-            LoadLevel(levelId, applySave: true, resetSaveFile: false);
+            if (saveStore.TryGetContinueSave(out string lvlId, out _, out _))
+                LoadLevel(lvlId, applySave: true, resetSaveFile: false);
+            else
+                LoadLevel("chapel", applySave: false, resetSaveFile: false);
             EnterMode(GameScreenMode.Playing);
         };
 
         frameUi.StartNewLevelRequested += levelId =>
         {
+            if (saveStore.HasLevelSave(levelId))
+            {
+                audio.PlayUiChime(false);
+                pendingNewGameLevelId = levelId;
+                overwriteReturnMode = frameUi.Mode;
+                frameUi.UpdateOverwriteContext(ResolveLevelTitle(levelId));
+                EnterMode(GameScreenMode.ConfirmNewGame);
+            }
+            else
+            {
+                audio.PlayUiChime(true);
+                LoadLevel(levelId, applySave: false, resetSaveFile: false);
+                EnterMode(GameScreenMode.Playing);
+            }
+        };
+
+        frameUi.ConfirmNewGameYes += () =>
+        {
             audio.PlayUiChime(true);
-            LoadLevel(levelId, applySave: false, resetSaveFile: false);
+            LoadLevel(pendingNewGameLevelId, applySave: false, resetSaveFile: true);
             EnterMode(GameScreenMode.Playing);
+        };
+
+        frameUi.ConfirmNewGameNo += () =>
+        {
+            audio.PlayUiChime(false);
+            EnterMode(overwriteReturnMode);
         };
 
         frameUi.ResumeRequested += () =>
@@ -167,20 +217,36 @@ public partial class VigilGameRoot : Node2D
             audio.PlayUiChime(true);
             settings.Save();
             audio.ApplySettings(settings);
-            settings.ApplyDisplayMode(allowWindowResize: captureScreensDir == null && !captureMode);
+            settings.ApplyDisplayMode(allowWindowResize: captureScreensDir == null && !captureMode && livePlaytestOutDir == null);
             EnterMode(settingsReturnMode);
         };
 
         frameUi.RequestRestartConfirm += () =>
         {
             audio.PlayUiChime(false);
-            OpenRestartConfirm(returnMode: GameScreenMode.Paused, resetSave: false);
+            OpenRestartConfirm(returnMode: GameScreenMode.Paused, fullReset: false);
+        };
+
+        frameUi.RequestFullResetConfirm += () =>
+        {
+            audio.PlayUiChime(false);
+            OpenRestartConfirm(returnMode: GameScreenMode.Paused, fullReset: true);
         };
 
         frameUi.ConfirmRestartYes += () =>
         {
             audio.PlayUiChime(true);
-            LoadLevel(activeLevelId, applySave: false, resetSaveFile: pendingRestartResetSave);
+            if (pendingRestartFullReset)
+            {
+                // Full reset explicitly deletes this room's save and starts fresh
+                LoadLevel(activeLevelId, applySave: false, resetSaveFile: true);
+            }
+            else
+            {
+                // Plain restart reloads the last saved state of this room (or starts fresh if unsaved)
+                bool hasSave = saveStore.HasLevelSave(activeLevelId);
+                LoadLevel(activeLevelId, applySave: hasSave, resetSaveFile: false);
+            }
             EnterMode(GameScreenMode.Playing);
         };
 
@@ -193,7 +259,7 @@ public partial class VigilGameRoot : Node2D
         frameUi.ReturnToTitleRequested += () =>
         {
             audio.PlayUiChime(false);
-            frameUi.UpdateTitleSaveSummary(ReadSaveData());
+            RefreshTitleSaveSummary();
             EnterMode(GameScreenMode.Title);
         };
 
@@ -208,7 +274,7 @@ public partial class VigilGameRoot : Node2D
         frameUi.SettingsChanged += () =>
         {
             audio.ApplySettings(settings);
-            settings.ApplyDisplayMode(allowWindowResize: captureScreensDir == null && !captureMode);
+            settings.ApplyDisplayMode(allowWindowResize: captureScreensDir == null && !captureMode && livePlaytestOutDir == null);
             hud.Refresh();
         };
 
@@ -217,7 +283,7 @@ public partial class VigilGameRoot : Node2D
 
     public override void _Input(InputEvent @event)
     {
-        if (captureMode || captureScreensDir != null) return;
+        if (captureMode || captureScreensDir != null || livePlaytestOutDir != null) return;
 
         // Key rebinding capture takes top priority inside Settings
         if (frameUi.TryHandleKeyCapture(@event))
@@ -235,23 +301,15 @@ public partial class VigilGameRoot : Node2D
                 return;
             }
 
-            if (frameUi.Mode == GameScreenMode.ConfirmRestart && (ke.Keycode == Key.Enter || ke.Keycode == Key.KpEnter))
-            {
-                audio.PlayUiChime(true);
-                LoadLevel(activeLevelId, applySave: false, resetSaveFile: pendingRestartResetSave);
-                EnterMode(GameScreenMode.Playing);
-                GetViewport().SetInputAsHandled();
-                return;
-            }
-
             if (frameUi.Mode == GameScreenMode.Paused && ke.Keycode == Key.R)
             {
-                OpenRestartConfirm(returnMode: GameScreenMode.Paused, resetSave: Input.IsKeyPressed(Key.Shift));
+                OpenRestartConfirm(returnMode: GameScreenMode.Paused, fullReset: Input.IsKeyPressed(Key.Shift));
                 GetViewport().SetInputAsHandled();
                 return;
             }
 
-            if (frameUi.Mode == GameScreenMode.Playing && ke.Keycode == Key.F4)
+            // F4 test-arena toggle is strictly gated behind debug mode ([F3] or --debug-arena)
+            if (frameUi.Mode == GameScreenMode.Playing && ke.Keycode == Key.F4 && (renderer.ShowDebug || debugArenaSwitchEnabled))
             {
                 string next = activeLevelId == "combat_test_arena" ? "chapel" : "combat_test_arena";
                 LoadLevel(next, applySave: false, resetSaveFile: false);
@@ -284,6 +342,11 @@ public partial class VigilGameRoot : Node2D
                 EnterMode(confirmReturnMode);
                 break;
 
+            case GameScreenMode.ConfirmNewGame:
+                audio.PlayUiChime(false);
+                EnterMode(overwriteReturnMode);
+                break;
+
             case GameScreenMode.Settings:
                 audio.PlayUiChime(true);
                 settings.Save();
@@ -293,17 +356,18 @@ public partial class VigilGameRoot : Node2D
 
             case GameScreenMode.Ending:
                 audio.PlayUiChime(false);
-                frameUi.UpdateTitleSaveSummary(ReadSaveData());
+                RefreshTitleSaveSummary();
                 EnterMode(GameScreenMode.Title);
                 break;
         }
     }
 
-    private void OpenRestartConfirm(GameScreenMode returnMode, bool resetSave)
+    private void OpenRestartConfirm(GameScreenMode returnMode, bool fullReset)
     {
         confirmReturnMode = returnMode;
-        pendingRestartResetSave = resetSave;
-        frameUi.UpdateConfirmContext(sim.LevelTitle, resetSave);
+        pendingRestartFullReset = fullReset;
+        bool hasSave = saveStore.HasLevelSave(activeLevelId);
+        frameUi.UpdateConfirmContext(sim.LevelTitle, fullReset, hasSave);
         EnterMode(GameScreenMode.ConfirmRestart);
     }
 
@@ -318,6 +382,12 @@ public partial class VigilGameRoot : Node2D
 
     public override void _Process(double delta)
     {
+        if (livePlaytestOutDir != null)
+        {
+            StepLivePlaytest(delta);
+            return;
+        }
+
         if (captureScreensDir != null)
         {
             StepMultiScreenCapture(delta);
@@ -370,7 +440,7 @@ public partial class VigilGameRoot : Node2D
         if (inputLayer.RestartPressed)
         {
             audio.PlayUiChime(false);
-            OpenRestartConfirm(returnMode: GameScreenMode.Playing, resetSave: Input.IsKeyPressed(Key.Shift));
+            OpenRestartConfirm(returnMode: GameScreenMode.Playing, fullReset: Input.IsKeyPressed(Key.Shift));
             return;
         }
 
@@ -401,10 +471,227 @@ public partial class VigilGameRoot : Node2D
         SyncVisuals(clamped);
     }
 
+    private void StartLivePlaytestRoom(int roomIdx)
+    {
+        livePlaytestRoomIdx = roomIdx;
+        string levelId = roomIdx == 0 ? "chapel" : "crypt_trial";
+        LoadLevel(levelId, applySave: false, resetSaveFile: true);
+        EnterMode(GameScreenMode.Playing);
+        livePlaytestTick = 0;
+        liveFlashCd = liveAttackCd = liveParryCd = liveInteractCd = liveStuckTicks = 0;
+        liveLastAnchor = sim.Player.Position;
+    }
+
+    private void StepLivePlaytest(double delta)
+    {
+        // Run up to 24 simulation steps per visual frame so full real-Godot playthrough of BOTH rooms
+        // finishes in seconds while exercising real Godot rendering, physics shards, VFX, audio, HUD, and saves!
+        const int stepsPerFrame = 24;
+        const int maxTicksPerRoom = 60 * 240;
+
+        for (int s = 0; s < stepsPerFrame && !sim.VictoryAchieved && livePlaytestTick < maxTicksPerRoom; s++)
+        {
+            livePlaytestTick++;
+            var input = ComputeLivePlaytestBotInput();
+            sim.Step(input);
+            vfx.Update(sim.Config.FixedDt, sim);
+            DispatchFrameEvents();
+        }
+
+        shardPhysics.Sync(sim);
+        audio.UpdateSpatialAmbience(sim, quietMenuMode: false);
+        SyncVisuals(Math.Min(delta, 0.05));
+
+        if (sim.VictoryAchieved || livePlaytestTick >= maxTicksPerRoom)
+        {
+            string tag = livePlaytestRoomIdx == 0 ? "live_chapel_ending" : "live_crypt_trial_ending";
+            ShowEndingScreen();
+            SyncVisuals(0.016);
+            var img = GetViewport().GetTexture().GetImage();
+            img.SavePng(System.IO.Path.Combine(livePlaytestOutDir!, $"{tag}.png"));
+            livePlaytestLog.Add(
+                $"room={sim.LevelId} victory={sim.VictoryAchieved} bossDefeated={sim.BossDefeated} " +
+                $"ticks={livePlaytestTick} parries={runPerfectParries} hp={sim.Player.Hp} " +
+                $"saveExists={saveStore.HasLevelSave(sim.LevelId)}");
+
+            if (livePlaytestRoomIdx == 0)
+            {
+                StartLivePlaytestRoom(1);
+            }
+            else
+            {
+                var profile = saveStore.LoadProfile(out _);
+                livePlaytestLog.Add($"profileCompleted={string.Join(",", profile.CompletedLevelIds)}");
+                livePlaytestLog.Add($"chapelSaveStillExists={saveStore.HasLevelSave("chapel")}");
+                livePlaytestLog.Add($"cryptSaveStillExists={saveStore.HasLevelSave("crypt_trial")}");
+                File.WriteAllLines(System.IO.Path.Combine(livePlaytestOutDir!, "live_playtest_report.txt"), livePlaytestLog);
+                GetTree().Quit();
+            }
+        }
+    }
+
+    private VigilInput ComputeLivePlaytestBotInput()
+    {
+        if (liveFlashCd > 0) liveFlashCd--;
+        if (liveAttackCd > 0) liveAttackCd--;
+        if (liveParryCd > 0) liveParryCd--;
+        if (liveInteractCd > 0) liveInteractCd--;
+
+        var p = sim.Player;
+        var pos = p.Position;
+        if ((pos - liveLastAnchor).Length > 0.35) { liveLastAnchor = pos; liveStuckTicks = 0; }
+        else if (p.Action == PlayerActionState.Free) liveStuckTicks++;
+
+        if (p.Action == PlayerActionState.ShrineMenu)
+            return new VigilInput(new Vector2d(1, 0), p.AimDir, InteractPressed: true);
+
+        bool parry = false, dodge = false, light = false, heavy = false, flash = false, interact = false;
+        Vector2d move = Vector2d.Zero, aim = p.AimDir;
+
+        var proj = sim.Projectiles.Where(pr => !pr.ReflectedByPlayer).OrderBy(pr => (pr.Position - pos).LengthSquared).FirstOrDefault();
+        if (proj != null && (proj.Position - pos).Length < 2.2 && proj.Velocity.Dot(pos - proj.Position) > 0.0)
+        {
+            aim = (proj.Position - pos).Normalized;
+            if (liveParryCd <= 0 && p.Action == PlayerActionState.Free) { parry = true; liveParryCd = 14; }
+        }
+
+        GhostEntity? threat = null;
+        double bestThreatD = double.PositiveInfinity;
+        foreach (var g in sim.Ghosts)
+        {
+            if (!g.IsAlive || g.CurrentAttack == null || g.CurrentAttack.FiresProjectile) continue;
+            double d = (g.Position - pos).Length;
+            if (d <= g.CurrentAttack.Range + 1.5)
+            {
+                bool timing = (g.State == GhostAiState.Windup && g.CurrentAttack.WindupSec - g.StateTimer <= 0.12)
+                              || (g.State == GhostAiState.ActiveStrike && !g.HitPlayerThisAttack);
+                if (timing && d < bestThreatD) { bestThreatD = d; threat = g; }
+            }
+        }
+        if (threat != null)
+        {
+            var toT = threat.Position - pos;
+            if (toT.LengthSquared > 1e-6) aim = toT.Normalized;
+            if (!parry && liveParryCd <= 0 && (p.Action == PlayerActionState.Free || p.Action == PlayerActionState.LightAttack || p.Action == PlayerActionState.HeavyAttack))
+            {
+                parry = true; liveParryCd = 15;
+            }
+            else if (!parry && p.Action == PlayerActionState.Free)
+            {
+                dodge = true; move = new Vector2d(-aim.y, aim.x);
+            }
+        }
+
+        var target = sim.Ghosts
+            .Where(g => g.IsAlive && (g.Position - pos).Length <= 9.0 && sim.Level.WalkableMesh.TryLocate(g.Position, out _))
+            .OrderBy(g => (g.Position - pos).LengthSquared)
+            .FirstOrDefault();
+
+        if (target != null)
+        {
+            var toG = target.Position - pos;
+            double dist = toG.Length;
+            if (toG.LengthSquared > 1e-6) aim = toG.Normalized;
+            bool los = sim.Level.HasLineOfSight(pos, target.Position);
+
+            if (target.State == GhostAiState.Staggered && dist <= 2.55)
+            {
+                if (dist > 1.8) move = BotNavStep(pos, target.Position);
+                if (liveAttackCd <= 0 && !parry) { light = true; liveAttackCd = 18; }
+            }
+            else if (!target.IsManifested && los && dist <= 8.5 && p.OilCharges > 0 && liveFlashCd <= 0 && !parry)
+            {
+                flash = true; liveFlashCd = 45;
+            }
+            else if (!target.IsManifested && los && dist <= 7.5)
+            {
+                if (dist > 4.2) move = BotNavStep(pos, target.Position);
+                else if (dist < 2.6) move = -aim;
+            }
+            else if (target.IsManifested && dist <= 2.35 && los)
+            {
+                if (!parry && !dodge && liveAttackCd <= 0 && p.Action == PlayerActionState.Free)
+                {
+                    if (target.HasArmorShell) { heavy = true; liveAttackCd = 28; }
+                    else { light = true; liveAttackCd = 16; }
+                }
+            }
+            else move = BotNavStep(pos, target.Position);
+        }
+        else
+        {
+            var (goal, doInteract) = PickLiveBotGoal(pos);
+            if (doInteract && (goal - pos).Length <= 1.85 && liveInteractCd <= 0)
+            {
+                interact = true; liveInteractCd = 25;
+            }
+            else
+            {
+                move = BotNavStep(pos, goal);
+                if (move.LengthSquared > 1e-6) aim = move.Normalized;
+            }
+        }
+
+        if (liveStuckTicks > 35 && move.LengthSquared > 1e-6)
+        {
+            double sgn = ((livePlaytestTick / 35) % 2 == 0) ? 1.0 : -1.0;
+            move = (move + new Vector2d(-move.y, move.x) * (0.75 * sgn)).Normalized;
+            if (liveStuckTicks > 70) { dodge = true; liveStuckTicks = 0; }
+        }
+
+        int swapRelic = -1;
+        if (p.CollectedRelics.Contains(RelicKind.ShatterGuardCrest) && !p.HasRelic(RelicKind.ShatterGuardCrest) && p.EquippedRelics.Count < PlayerState.MaxRelicSockets)
+            swapRelic = p.CollectedRelics.IndexOf(RelicKind.ShatterGuardCrest);
+        else if (p.CollectedRelics.Contains(RelicKind.EchoLens) && !p.HasRelic(RelicKind.EchoLens) && p.EquippedRelics.Count < PlayerState.MaxRelicSockets)
+            swapRelic = p.CollectedRelics.IndexOf(RelicKind.EchoLens);
+
+        return new VigilInput(move, aim, light, heavy, parry, dodge, flash, InteractPressed: interact, SwapRelicIndex: swapRelic);
+    }
+
+    private (Vector2d Goal, bool Interact) PickLiveBotGoal(Vector2d pos)
+    {
+        var exit = sim.Exits.FirstOrDefault(e => e.CompletesGame && sim.IsExitUnlocked(e) && sim.Level.WalkableMesh.TryLocate(e.Position, out _));
+        if (exit != null) return (exit.Position, false);
+
+        var relic = sim.Pickups
+            .Where(pk => !pk.Collected && (pk.GrantsRelic == RelicKind.ShatterGuardCrest || pk.GrantsRelic == RelicKind.EchoLens))
+            .Where(pk => sim.Level.WalkableMesh.TryLocate(pk.Position, out _) && (pk.Position - pos).Length < 14.0)
+            .OrderBy(pk => (pk.Position - pos).LengthSquared).FirstOrDefault();
+        if (relic != null) return (relic.Position, false);
+
+        var lever = sim.Levers
+            .Where(lv => !lv.Pulled && sim.Level.WalkableMesh.TryLocate(lv.Position, out _))
+            .OrderBy(lv => (lv.Position - pos).LengthSquared).FirstOrDefault();
+        if (lever != null) return (lever.Position, true);
+
+        var ghost = sim.Ghosts
+            .Where(g => g.IsAlive && sim.Level.WalkableMesh.TryLocate(g.Position, out _))
+            .OrderBy(g => g.IsBoss ? 1 : 0)
+            .ThenBy(g => (g.Position - pos).LengthSquared)
+            .FirstOrDefault();
+        if (ghost != null) return (ghost.Position, false);
+
+        return sim.Exits.Count > 0 ? (sim.Exits[0].Position, false) : (pos, false);
+    }
+
+    private Vector2d BotNavStep(Vector2d from, Vector2d to)
+    {
+        var nav = sim.Level.FindNavPath(from, to);
+        if (nav.Ok && nav.Path.Count >= 2)
+        {
+            for (int i = 1; i < nav.Path.Count; i++)
+            {
+                var d = nav.Path[i] - from;
+                if (d.Length > 0.35) return d.Normalized;
+            }
+        }
+        var direct = to - from;
+        return direct.LengthSquared > 1e-6 ? direct.Normalized : Vector2d.Zero;
+    }
+
     private void StepMultiScreenCapture(double delta)
     {
-        // Deterministic 8-screen capture sequence for visual verification of every new screen
-        if (captureScreenStage == 1 || captureScreenStage == 5 || captureScreenStage == 6)
+        if (captureScreenStage == 1 || captureScreenStage == 6 || captureScreenStage == 7)
         {
             sim.Step(new VigilInput(new Vector2d(1, 0), new Vector2d(1, 0.15)));
             vfx.Update(sim.Config.FixedDt, sim);
@@ -417,6 +704,9 @@ public partial class VigilGameRoot : Node2D
         string dir = captureScreensDir!;
         System.IO.Directory.CreateDirectory(dir);
         var img = GetViewport().GetTexture().GetImage();
+        var focused = GetViewport().GuiGetFocusOwner();
+        string focusLine = $"stage={captureScreenStage} mode={frameUi.Mode} focused={(focused is Button fb ? fb.Text : focused?.Name.ToString() ?? "<none>")}";
+        File.AppendAllText(System.IO.Path.Combine(dir, "focus_report.txt"), focusLine + "\n");
 
         switch (captureScreenStage)
         {
@@ -436,27 +726,33 @@ public partial class VigilGameRoot : Node2D
 
             case 2:
                 img.SavePng(System.IO.Path.Combine(dir, "03_pause.png"));
-                OpenRestartConfirm(GameScreenMode.Paused, resetSave: false);
+                OpenRestartConfirm(GameScreenMode.Paused, fullReset: false);
                 captureStageWait = 4;
                 break;
 
             case 3:
                 img.SavePng(System.IO.Path.Combine(dir, "04_confirm_restart.png"));
+                frameUi.UpdateOverwriteContext("Die Alte Kapelle");
+                EnterMode(GameScreenMode.ConfirmNewGame);
+                captureStageWait = 4;
+                break;
+
+            case 4:
+                img.SavePng(System.IO.Path.Combine(dir, "04b_confirm_overwrite.png"));
                 settingsReturnMode = GameScreenMode.Paused;
                 EnterMode(GameScreenMode.Settings);
                 captureStageWait = 4;
                 break;
 
-            case 4:
+            case 5:
                 img.SavePng(System.IO.Path.Combine(dir, "05_settings.png"));
                 LoadLevel("crypt_trial", applySave: false, resetSaveFile: false);
                 EnterMode(GameScreenMode.Playing);
                 captureStageWait = 6;
                 break;
 
-            case 5:
+            case 6:
                 img.SavePng(System.IO.Path.Combine(dir, "06_test_room.png"));
-                // Open the Crypt Gate and inspect Glockengruft with Boss Bar + data-only Boss + Exit Portal
                 sim.Level.OpenShortcutGate(309);
                 sim.Player.Position = new Vector2d(30.5, 7.0);
                 sim.Player.AimDir = new Vector2d(1, 0);
@@ -466,9 +762,8 @@ public partial class VigilGameRoot : Node2D
                 captureStageWait = 6;
                 break;
 
-            case 6:
+            case 7:
                 img.SavePng(System.IO.Path.Combine(dir, "06b_test_room_boss_exit.png"));
-                // Capture the real Ending screen after victory
                 LoadLevel("chapel", applySave: false, resetSaveFile: false);
                 runPerfectParries = 7;
                 sim.Player.CollectRelic(RelicKind.SaltStepCharm);
@@ -483,7 +778,7 @@ public partial class VigilGameRoot : Node2D
                 captureStageWait = 4;
                 break;
 
-            case 7:
+            case 8:
                 img.SavePng(System.IO.Path.Combine(dir, "07_ending.png"));
                 GetTree().Quit();
                 return;
@@ -494,8 +789,8 @@ public partial class VigilGameRoot : Node2D
 
     private void LoadLevel(string levelId, bool applySave, bool resetSaveFile)
     {
-        if (resetSaveFile && global::Godot.FileAccess.FileExists(SaveFilePath))
-            DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(SaveFilePath));
+        if (resetSaveFile && levelId != "combat_test_arena")
+            saveStore.DeleteLevelSave(levelId);
 
         activeLevelId = levelId;
         runPerfectParries = 0;
@@ -520,8 +815,11 @@ public partial class VigilGameRoot : Node2D
         }
 
         sim = new VigilSimulation(bp);
+        var profile = saveStore.LoadProfile(out _);
+        sim.MergeCompletedLevels(profile.CompletedLevelIds);
+
         if (applySave && !resetSaveFile && activeLevelId != "combat_test_arena")
-            TryLoadSaveFile();
+            TryLoadLevelSave(activeLevelId);
 
         endingShownForCurrentRun = sim.VictoryAchieved;
         renderer.Sim = sim;
@@ -578,7 +876,7 @@ public partial class VigilGameRoot : Node2D
                 case VigilEventKind.GameSaved:
                     if (activeLevelId != "combat_test_arena")
                     {
-                        WriteSaveFile();
+                        WriteCurrentLevelSave();
                         saveToastTimer = 2.4f;
                     }
                     break;
@@ -588,10 +886,11 @@ public partial class VigilGameRoot : Node2D
                         endingShownForCurrentRun = true;
                         if (activeLevelId != "combat_test_arena")
                         {
-                            WriteSaveFile();
+                            WriteCurrentLevelSave();
                             saveToastTimer = 2.6f;
                         }
-                        pendingEndingDelay = 1.35f;
+                        if (livePlaytestOutDir == null)
+                            pendingEndingDelay = 1.35f;
                     }
                     break;
             }
@@ -626,52 +925,55 @@ public partial class VigilGameRoot : Node2D
             TotalRelics: Math.Max(1, totalRelics),
             Difficulty: sim.Difficulty,
             WinSaved: winSaved));
-        frameUi.UpdateTitleSaveSummary(ReadSaveData());
+        RefreshTitleSaveSummary();
         EnterMode(GameScreenMode.Ending);
     }
 
-    private void WriteSaveFile()
+    private void WriteCurrentLevelSave()
     {
         try
         {
-            using var f = global::Godot.FileAccess.Open(SaveFilePath, global::Godot.FileAccess.ModeFlags.Write);
-            f?.StoreString(sim.ExportSaveJson());
+            saveStore.SaveLevel(activeLevelId, sim.ExportSaveJson(), sim.CompletedLevelIds);
         }
         catch
         {
-            // Keep game uninterrupted if sandbox blocks user:// writes
+            // Keep game uninterrupted if filesystem blocks writes
         }
     }
 
-    private static VigilSaveData? ReadSaveData()
+    private void TryLoadLevelSave(string levelId)
     {
         try
         {
-            if (!global::Godot.FileAccess.FileExists(SaveFilePath)) return null;
-            using var f = global::Godot.FileAccess.Open(SaveFilePath, global::Godot.FileAccess.ModeFlags.Read);
-            string? json = f?.GetAsText();
-            return string.IsNullOrWhiteSpace(json) ? null : VigilSaveData.FromJson(json);
+            if (saveStore.TryLoadLevelSave(levelId, out _, out string? cleanJson, out bool backedUpCorrupt)
+                && !string.IsNullOrWhiteSpace(cleanJson)
+                && sim.ApplySaveJson(cleanJson))
+            {
+                sim.SetBanner("Spielstand geladen · [R] Zum Schrein · [Esc] Menü", 3.2);
+            }
+            else if (backedUpCorrupt)
+            {
+                sim.SetBanner("Beschädigter Spielstand als .bak gesichert · Neuer Lauf gestartet", 4.0);
+            }
         }
         catch
         {
-            return null;
+            // Ignore unreadable save
         }
     }
 
-    private void TryLoadSaveFile()
+    private void RefreshTitleSaveSummary()
     {
-        try
-        {
-            if (!global::Godot.FileAccess.FileExists(SaveFilePath)) return;
-            using var f = global::Godot.FileAccess.Open(SaveFilePath, global::Godot.FileAccess.ModeFlags.Read);
-            string? json = f?.GetAsText();
-            if (!string.IsNullOrWhiteSpace(json) && sim.ApplySaveJson(json))
-                sim.SetBanner("Spielstand geladen · [R] Neustart · [Esc] Menü", 3.2);
-        }
-        catch
-        {
-            // Ignore corrupt/unreadable save
-        }
+        if (saveStore.TryGetContinueSave(out string lvlId, out var save, out var profile))
+            frameUi.UpdateTitleSaveSummary(lvlId, save, profile);
+        else
+            frameUi.UpdateTitleSaveSummary(null, null, profile);
+    }
+
+    private static string ResolveLevelTitle(string levelId)
+    {
+        try { return LevelLoader.LoadEmbeddedDocument(levelId).Title; }
+        catch { return levelId; }
     }
 
     private void SyncVisuals(double dt)

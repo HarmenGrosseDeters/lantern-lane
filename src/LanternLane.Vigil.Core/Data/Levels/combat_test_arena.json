@@ -56,5 +56,16 @@
       "ambientHint": "Übungsarena"
     }
   ],
-  "exits": []
+  "exits": [
+    {
+      "id": 1,
+      "name": "Arena-Ausgang",
+      "position": [19.8, 8.0],
+      "radius": 1.5,
+      "targetLevelId": null,
+      "requiresBossDefeated": false,
+      "requiresAllEnemiesDefeated": true,
+      "completesGame": true
+    }
+  ]
 }

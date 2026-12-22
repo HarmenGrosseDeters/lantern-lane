@@ -63,6 +63,41 @@ public sealed class VigilPlaytestBotTests
         Assert.Contains("crypt_trial", reloaded.CompletedLevelIds);
     }
 
+    [Fact]
+    public void HeavyAttackOnlyBot_WinsCryptTrial_AtMost1Of16()
+    {
+        const int runs = 16;
+        int wins = 0;
+        int deathsTotal = 0;
+
+        for (int seed = 0; seed < runs; seed++)
+        {
+            var sim = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+            var res = RunHeavyOnlyBot(sim, seed, maxTicks: 60 * 90);
+            if (sim.VictoryAchieved) wins++;
+            deathsTotal += res.Deaths;
+        }
+
+        Assert.True(wins <= 1,
+            $"Heavy-attack-only bot won {wins}/{runs} runs in crypt_trial (expected <= 1/16; total player deaths={deathsTotal}).");
+    }
+
+    [Fact]
+    public void StandAndMashBot_NeverWinsCryptTrial()
+    {
+        const int runs = 8;
+        int wins = 0;
+
+        for (int seed = 0; seed < runs; seed++)
+        {
+            var sim = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+            RunStandAndMashBot(sim, seed, maxTicks: 60 * 60);
+            if (sim.VictoryAchieved) wins++;
+        }
+
+        Assert.Equal(0, wins);
+    }
+
     private sealed record BotRunResult(
         int Ticks,
         int PerfectParries,
@@ -386,5 +421,125 @@ public sealed class VigilPlaytestBotTests
         }
         var direct = to - from;
         return direct.LengthSquared > 1e-6 ? direct.Normalized : Vector2d.Zero;
+    }
+
+    private sealed record SimpleBotResult(int Ticks, int Deaths);
+
+    /// <summary>
+    /// Aggressive bot that navigates to objectives and enemies, aims its lantern, and ONLY attacks
+    /// with HeavyAttack (no parry, no dodge, no light attack, no traps).
+    /// </summary>
+    private static SimpleBotResult RunHeavyOnlyBot(VigilSimulation sim, int seed, int maxTicks)
+    {
+        var rng = new Random(10007 + seed * 97);
+        int deaths = 0;
+        int interactCd = 0;
+        int flashCd = 0;
+        int stuckTicks = 0;
+        Vector2d lastAnchor = sim.Player.Position;
+        // Vary engagement distance and nonstop heavy cadence across 16 seeds
+        double engageDist = 2.35 + (seed % 4) * 0.10;
+        int heavyPeriod = 1 + (seed % 4) * 2;
+        bool useFlash = (seed % 2) == 0;
+
+        for (int tick = 0; tick < maxTicks && !sim.VictoryAchieved; tick++)
+        {
+            if (interactCd > 0) interactCd--;
+            if (flashCd > 0) flashCd--;
+
+            var p = sim.Player;
+            var pos = p.Position;
+            if ((pos - lastAnchor).Length > 0.35) { lastAnchor = pos; stuckTicks = 0; }
+            else if (p.Action == PlayerActionState.Free) stuckTicks++;
+
+            if (p.Action == PlayerActionState.ShrineMenu)
+            {
+                sim.Step(new VigilInput(new Vector2d(1, 0), p.AimDir, InteractPressed: true));
+                continue;
+            }
+
+            Vector2d move = Vector2d.Zero;
+            Vector2d aim = p.AimDir;
+            bool heavy = false;
+            bool flash = false;
+            bool interact = false;
+
+            var target = FindNearestReachableGhost(sim, pos, maxDist: 10.0, includeBoss: true);
+            if (target != null)
+            {
+                var toTarget = target.Position - pos;
+                double dist = toTarget.Length;
+                if (toTarget.LengthSquared > 1e-6) aim = toTarget.Normalized;
+                bool los = sim.Level.HasLineOfSight(pos, target.Position);
+
+                if (useFlash && !target.IsManifested && los && dist <= 8.5 && p.OilCharges > 0 && flashCd <= 0)
+                {
+                    flash = true;
+                    flashCd = 45;
+                }
+
+                if (dist <= engageDist && los)
+                {
+                    if ((tick + seed) % heavyPeriod == 0)
+                        heavy = true;
+                }
+                else
+                {
+                    move = ComputeNavStep(sim, pos, target.Position);
+                }
+            }
+            else
+            {
+                var (goalPos, shouldInteract, _) = PickNextObjective(sim, pos);
+                if (shouldInteract && (goalPos - pos).Length <= 1.85 && interactCd <= 0)
+                {
+                    interact = true;
+                    interactCd = 25;
+                }
+                else
+                {
+                    move = ComputeNavStep(sim, pos, goalPos);
+                    if (move.LengthSquared > 1e-6) aim = move.Normalized;
+                }
+            }
+
+            if (stuckTicks > 35 && move.LengthSquared > 1e-6)
+            {
+                double jitter = (rng.NextDouble() - 0.5) * 1.4;
+                move = (move + new Vector2d(-move.y, move.x) * jitter).Normalized;
+            }
+
+            sim.Step(new VigilInput(
+                Move: move,
+                AimDir: aim,
+                HeavyAttackPressed: heavy,
+                LanternFlashPressed: flash,
+                InteractPressed: interact));
+
+            foreach (var ev in sim.FrameEvents)
+                if (ev.Kind == VigilEventKind.PlayerDefeated) deaths++;
+        }
+
+        return new SimpleBotResult((int)sim.Tick, deaths);
+    }
+
+    /// <summary>
+    /// Bot that stands in place and continuously mashes light and heavy attacks without moving,
+    /// parrying, or dodging.
+    /// </summary>
+    private static void RunStandAndMashBot(VigilSimulation sim, int seed, int maxTicks)
+    {
+        for (int tick = 0; tick < maxTicks && !sim.VictoryAchieved; tick++)
+        {
+            double ang = (tick * 0.07) + seed * 0.8;
+            var aim = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+            bool light = (tick % 6) == 0;
+            bool heavy = (tick % 6) == 3;
+            sim.Step(new VigilInput(
+                Move: Vector2d.Zero,
+                AimDir: aim,
+                LightAttackPressed: light,
+                HeavyAttackPressed: heavy));
+        }
     }
 }

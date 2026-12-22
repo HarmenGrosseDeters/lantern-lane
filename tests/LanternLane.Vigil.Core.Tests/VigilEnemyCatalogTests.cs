@@ -137,4 +137,103 @@ public sealed class VigilEnemyCatalogTests
         Assert.Equal("Glut-Stoß", ghost.PickNextAttack(2.0).Name);
         Assert.Equal("Asche-Hieb", ghost.PickNextAttack(2.0).Name);
     }
+
+    [Fact]
+    public void StrictEnemyJson_RejectsMisspeltField_MissingHealth_BadVersion_DuplicateId_AndNegativeRanges()
+    {
+        // 1. Misspelt field ('healt') must fail naming the file and field
+        const string misspeltJson = """
+        {
+          "version": 1,
+          "enemies": [
+            {
+              "id": "bad_spell",
+              "displayName": "Bad",
+              "archetype": "LanternStalker",
+              "health": 70,
+              "healt": 70,
+              "posture": 50,
+              "speed": 4.0,
+              "radius": 0.5,
+              "senses": { "aggroRange": 10.0 },
+              "armour": { "hasShell": false },
+              "visual": { "bodyShape": "ghost_stalker", "deformer": "SoftBlob" },
+              "attacks": [{ "name": "Hit", "windupSec": 0.4, "parryFlashLeadSec": 0.15, "hitSec": 0.15, "recoverySec": 0.4, "damage": 12, "postureDamage": 15, "range": 2.0, "arcDeg": 90, "lungeSpeed": 2.0 }]
+            }
+          ]
+        }
+        """;
+        var ex1 = Assert.Throws<InvalidDataException>(() => EnemyCatalog.FromJson(misspeltJson, "custom_enemies.json"));
+        Assert.Contains("custom_enemies.json", ex1.Message);
+        Assert.Contains("healt", ex1.Message);
+
+        // 2. Missing required 'health' must NOT silently default to 70
+        const string missingHealthJson = """
+        {
+          "version": 1,
+          "enemies": [
+            {
+              "id": "no_hp",
+              "displayName": "NoHP",
+              "archetype": "LanternStalker",
+              "posture": 50,
+              "speed": 4.0,
+              "radius": 0.5,
+              "senses": { "aggroRange": 10.0 },
+              "armour": { "hasShell": false },
+              "visual": { "bodyShape": "ghost_stalker", "deformer": "SoftBlob" },
+              "attacks": [{ "name": "Hit", "windupSec": 0.4, "parryFlashLeadSec": 0.15, "hitSec": 0.15, "recoverySec": 0.4, "damage": 12, "postureDamage": 15, "range": 2.0, "arcDeg": 90, "lungeSpeed": 2.0 }]
+            }
+          ]
+        }
+        """;
+        var ex2 = Assert.Throws<InvalidDataException>(() => EnemyCatalog.FromJson(missingHealthJson, "missing_hp.json"));
+        Assert.Contains("missing_hp.json", ex2.Message);
+        Assert.Contains("health", ex2.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 3. Unknown version rejected
+        const string badVersionJson = """{ "version": 99, "enemies": [] }""";
+        var ex3 = Assert.Throws<InvalidDataException>(() => EnemyCatalog.FromJson(badVersionJson, "v99_enemies.json"));
+        Assert.Contains("v99_enemies.json", ex3.Message);
+        Assert.Contains("version", ex3.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 4. Duplicate enemy id rejected
+        const string dupIdJson = """
+        {
+          "version": 1,
+          "enemies": [
+            {
+              "id": "dup_ghost", "displayName": "A", "archetype": "LanternStalker", "health": 70, "posture": 50, "speed": 4.0, "radius": 0.5,
+              "senses": { "aggroRange": 10.0 }, "armour": { "hasShell": false }, "visual": { "bodyShape": "ghost_stalker", "deformer": "SoftBlob" },
+              "attacks": [{ "name": "Hit", "windupSec": 0.4, "parryFlashLeadSec": 0.15, "hitSec": 0.15, "recoverySec": 0.4, "damage": 12, "postureDamage": 15, "range": 2.0, "arcDeg": 90, "lungeSpeed": 2.0 }]
+            },
+            {
+              "id": "dup_ghost", "displayName": "B", "archetype": "LanternStalker", "health": 80, "posture": 50, "speed": 4.0, "radius": 0.5,
+              "senses": { "aggroRange": 10.0 }, "armour": { "hasShell": false }, "visual": { "bodyShape": "ghost_stalker", "deformer": "SoftBlob" },
+              "attacks": [{ "name": "Hit", "windupSec": 0.4, "parryFlashLeadSec": 0.15, "hitSec": 0.15, "recoverySec": 0.4, "damage": 12, "postureDamage": 15, "range": 2.0, "arcDeg": 90, "lungeSpeed": 2.0 }]
+            }
+          ]
+        }
+        """;
+        var ex4 = Assert.Throws<InvalidDataException>(() => EnemyCatalog.FromJson(dupIdJson, "dup_enemies.json"));
+        Assert.Contains("dup_enemies.json", ex4.Message);
+        Assert.Contains("dup_ghost", ex4.Message);
+
+        // 5. Negative damage / windup rejected
+        const string negAttackJson = """
+        {
+          "version": 1,
+          "enemies": [
+            {
+              "id": "neg_ghost", "displayName": "Neg", "archetype": "LanternStalker", "health": 70, "posture": 50, "speed": 4.0, "radius": 0.5,
+              "senses": { "aggroRange": 10.0 }, "armour": { "hasShell": false }, "visual": { "bodyShape": "ghost_stalker", "deformer": "SoftBlob" },
+              "attacks": [{ "name": "Hit", "windupSec": -0.2, "parryFlashLeadSec": 0.0, "hitSec": 0.15, "recoverySec": 0.4, "damage": -5, "postureDamage": 15, "range": 2.0, "arcDeg": 90, "lungeSpeed": 2.0 }]
+            }
+          ]
+        }
+        """;
+        var ex5 = Assert.Throws<InvalidDataException>(() => EnemyCatalog.FromJson(negAttackJson, "neg_enemies.json"));
+        Assert.Contains("neg_enemies.json", ex5.Message);
+        Assert.Contains("windupSec", ex5.Message);
+    }
 }

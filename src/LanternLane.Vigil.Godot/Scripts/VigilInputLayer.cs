@@ -1,19 +1,20 @@
 using Godot;
 using g3;
 using LanternLane.Vigil.Core.Combat;
+using LanternLane.Vigil.Core.World;
 
 namespace LanternLane.Vigil.Godot;
 
 /// <summary>
 /// Maps remappable Keyboard+Mouse and Gamepad inputs into pure <see cref="VigilInput"/> ticks,
-/// including world-space mouse cursor aim and optional Alt+LMB freehand Salt Chalk circle drawing.
+/// reading each key's rising edge at most once per frame against the previous frame's state.
 /// </summary>
 public sealed class VigilInputLayer
 {
     private const float DeadZone = 0.22f;
-    private readonly Dictionary<Key, bool> prevKeys = new();
-    private readonly Dictionary<MouseButton, bool> prevMouse = new();
-    private readonly Dictionary<JoyButton, bool> prevJoy = new();
+    private readonly KeyEdgeTracker<Key> keyEdges = new();
+    private readonly KeyEdgeTracker<MouseButton> mouseEdges = new();
+    private readonly KeyEdgeTracker<JoyButton> joyEdges = new();
 
     private bool drawingSalt;
     private readonly List<Vector2d> activeSaltStroke = new();
@@ -27,9 +28,9 @@ public sealed class VigilInputLayer
 
     public void ResetEdgeState()
     {
-        prevKeys.Clear();
-        prevMouse.Clear();
-        prevJoy.Clear();
+        keyEdges.Reset();
+        mouseEdges.Reset();
+        joyEdges.Reset();
         drawingSalt = false;
         activeSaltStroke.Clear();
         completedSaltStroke = null;
@@ -66,6 +67,10 @@ public sealed class VigilInputLayer
 
     public VigilInput Poll(Vector2d playerWorldPos, Vector2d mouseWorldPos, bool hasMouseAim)
     {
+        keyEdges.BeginFrame();
+        mouseEdges.BeginFrame();
+        joyEdges.BeginFrame();
+
         var pads = Input.GetConnectedJoypads();
         int pad = pads.Count > 0 ? pads[0] : -1;
 
@@ -138,6 +143,10 @@ public sealed class VigilInputLayer
         HelpTogglePressed = KeyEdge(Key.H);
         RestartPressed = KeyEdge(Key.R) || JoyEdge(pad, JoyButton.Start);
 
+        keyEdges.EndFrame();
+        mouseEdges.EndFrame();
+        joyEdges.EndFrame();
+
         var stroke = completedSaltStroke;
         completedSaltStroke = null;
 
@@ -159,28 +168,12 @@ public sealed class VigilInputLayer
 
     private Key Bind(string actionId, Key fallback) => Settings?.GetKey(actionId) ?? fallback;
 
-    private bool KeyEdge(Key k)
-    {
-        if (k == Key.None) return false;
-        bool now = Input.IsKeyPressed(k);
-        prevKeys.TryGetValue(k, out bool prev);
-        prevKeys[k] = now;
-        return now && !prev;
-    }
+    private bool KeyEdge(Key k) =>
+        k != Key.None && keyEdges.IsJustPressed(k, Input.IsKeyPressed(k));
 
-    private bool MouseEdge(MouseButton b)
-    {
-        bool now = Input.IsMouseButtonPressed(b);
-        prevMouse.TryGetValue(b, out bool prev);
-        prevMouse[b] = now;
-        return now && !prev;
-    }
+    private bool MouseEdge(MouseButton b) =>
+        mouseEdges.IsJustPressed(b, Input.IsMouseButtonPressed(b));
 
-    private bool JoyEdge(int pad, JoyButton b)
-    {
-        bool now = pad >= 0 && Input.IsJoyButtonPressed(pad, b);
-        prevJoy.TryGetValue(b, out bool prev);
-        prevJoy[b] = now;
-        return now && !prev;
-    }
+    private bool JoyEdge(int pad, JoyButton b) =>
+        pad >= 0 && joyEdges.IsJustPressed(b, Input.IsJoyButtonPressed(pad, b));
 }

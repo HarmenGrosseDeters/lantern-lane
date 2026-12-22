@@ -10,6 +10,7 @@ public enum GameScreenMode
     Playing,
     Paused,
     ConfirmRestart,
+    ConfirmNewGame,
     Settings,
     Ending
 }
@@ -28,9 +29,9 @@ public sealed record EndingSummary(
     bool WinSaved);
 
 /// <summary>
-/// Full game frame UI layer providing the Title Screen, Pause Menu (Esc),
-/// "Really restart?" confirmation modal (R), Settings (volumes, fullscreen, remappable keys),
-/// and the Real Ending Screen after defeating the boss or reaching a level exit.
+/// Full game frame UI layer providing keyboard-navigable Title Screen, Pause Menu (Esc),
+/// accurate "Really restart?" / "Overwrite save?" modals, Settings (volumes, fullscreen,
+/// conflict-swapping keybindings), and the Real Ending Screen.
 /// </summary>
 public partial class VigilFrameUi : CanvasLayer
 {
@@ -40,8 +41,11 @@ public partial class VigilFrameUi : CanvasLayer
     public event Action? OpenSettingsRequested;
     public event Action? CloseSettingsRequested;
     public event Action? RequestRestartConfirm;
+    public event Action? RequestFullResetConfirm;
     public event Action? ConfirmRestartYes;
     public event Action? ConfirmRestartNo;
+    public event Action? ConfirmNewGameYes;
+    public event Action? ConfirmNewGameNo;
     public event Action? ReturnToTitleRequested;
     public event Action? ContinueExploringRequested;
     public event Action? QuitRequested;
@@ -57,17 +61,31 @@ public partial class VigilFrameUi : CanvasLayer
     private ColorRect backdrop = null!;
     private CenterContainer center = null!;
 
-    // Panels
+    // Title Panel
     private PanelContainer titlePanel = null!;
     private Label titleSaveStatusLabel = null!;
     private Button continueBtn = null!;
+    private Button newChapelBtn = null!;
 
+    // Pause Panel
     private PanelContainer pausePanel = null!;
     private Label pauseSubtitleLabel = null!;
+    private Button pauseResumeBtn = null!;
 
+    // Confirm Restart / Full Reset Panel
     private PanelContainer confirmPanel = null!;
+    private Label confirmTitleLabel = null!;
     private Label confirmBodyLabel = null!;
+    private Button confirmNoBtn = null!;
+    private Button confirmYesBtn = null!;
 
+    // Confirm New Game Overwrite Panel
+    private PanelContainer overwritePanel = null!;
+    private Label overwriteBodyLabel = null!;
+    private Button overwriteNoBtn = null!;
+    private Button overwriteYesBtn = null!;
+
+    // Settings Panel
     private PanelContainer settingsPanel = null!;
     private HSlider masterSlider = null!;
     private HSlider sfxSlider = null!;
@@ -78,8 +96,10 @@ public partial class VigilFrameUi : CanvasLayer
     private CheckButton fullscreenCheck = null!;
     private readonly Dictionary<string, Button> keyButtons = new(StringComparer.OrdinalIgnoreCase);
     private Label keyCaptureHintLabel = null!;
+    private Button settingsBackBtn = null!;
     private bool suppressSettingSignals;
 
+    // Ending Panel
     private PanelContainer endingPanel = null!;
     private Label endingLevelLabel = null!;
     private Label endingEpilogueLabel = null!;
@@ -110,6 +130,7 @@ public partial class VigilFrameUi : CanvasLayer
         BuildTitlePanel();
         BuildPausePanel();
         BuildConfirmRestartPanel();
+        BuildConfirmNewGamePanel();
         BuildSettingsPanel();
         BuildEndingPanel();
 
@@ -122,29 +143,40 @@ public partial class VigilFrameUi : CanvasLayer
         RefreshSettingsControls();
     }
 
-    public void UpdateTitleSaveSummary(VigilSaveData? save)
+    public void UpdateTitleSaveSummary(string? continueLevelId, VigilSaveData? save, VigilProfileData? profile)
     {
-        if (save == null)
+        var completed = profile?.CompletedLevelIds ?? new List<string>();
+        if (save == null || string.IsNullOrWhiteSpace(continueLevelId))
         {
             continueBtn.Visible = false;
-            titleSaveStatusLabel.Text = "Kein gespeicherter Spielstand vorhanden";
-            titleSaveStatusLabel.AddThemeColorOverride("font_color", new Color(0.64f, 0.70f, 0.80f));
+            if (completed.Count > 0)
+            {
+                titleSaveStatusLabel.Text = $"Abgeschlossene Räume: {string.Join(", ", completed.Select(LevelDisplayName))}";
+                titleSaveStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.44f));
+            }
+            else
+            {
+                titleSaveStatusLabel.Text = "Kein gespeicherter Spielstand vorhanden";
+                titleSaveStatusLabel.AddThemeColorOverride("font_color", new Color(0.64f, 0.70f, 0.80f));
+            }
+            if (Mode == GameScreenMode.Title) FocusActivePanel();
             return;
         }
 
+        string levelName = LevelDisplayName(continueLevelId);
         continueBtn.Visible = true;
-        string levelName = save.LevelId switch
-        {
-            "crypt_trial" => "Das Beinhaus",
-            _ => "Die Alte Kapelle"
-        };
-        bool won = save.VictoryAchieved || save.BossDefeated || save.CompletedLevelIds.Count > 0;
+        continueBtn.Text = $"Fortsetzen — {levelName}";
+
+        bool won = save.VictoryAchieved || save.BossDefeated || completed.Contains(continueLevelId, StringComparer.OrdinalIgnoreCase);
         string badge = won ? "✦ Sieg gespeichert" : "Fortschritt aktiv";
-        int mins = (int)(save.SimTimeSec / 60.0);
-        int secs = (int)(save.SimTimeSec % 60.0);
-        titleSaveStatusLabel.Text = $"Spielstand: {levelName} · {badge} ({mins:D2}:{secs:D2})";
+        int mins = (int)(Math.Max(0.0, save.SimTimeSec) / 60.0);
+        int secs = (int)(Math.Max(0.0, save.SimTimeSec) % 60.0);
+        string extraWins = completed.Count > 1 ? $" · {completed.Count} Räume befreit" : "";
+        titleSaveStatusLabel.Text = $"Spielstand: {levelName} · {badge} ({mins:D2}:{secs:D2}){extraWins}";
         titleSaveStatusLabel.AddThemeColorOverride("font_color",
             won ? new Color(1.0f, 0.88f, 0.44f) : new Color(0.62f, 0.90f, 0.96f));
+
+        if (Mode == GameScreenMode.Title) FocusActivePanel();
     }
 
     public void UpdatePauseContext(string levelTitle, string roomTitle)
@@ -152,11 +184,40 @@ public partial class VigilFrameUi : CanvasLayer
         pauseSubtitleLabel.Text = $"{levelTitle}  ·  {roomTitle}";
     }
 
-    public void UpdateConfirmContext(string levelTitle, bool resetSave)
+    public void UpdateConfirmContext(string levelTitle, bool fullReset, bool hasSavedState)
     {
-        confirmBodyLabel.Text = resetSave
-            ? $"Soll „{levelTitle}“ komplett neu begonnen werden? Der gespeicherte Fortschritt wird zurückgesetzt."
-            : $"Möchtest du „{levelTitle}“ wirklich neu starten? Fortschritt seit dem letzten Schrein geht verloren.";
+        if (fullReset)
+        {
+            confirmTitleLabel.Text = "RAUM KOMPLETT ZURÜCKSETZEN?";
+            confirmBodyLabel.Text =
+                $"Der gespeicherte Spielstand von „{levelTitle}“ wird dauerhaft gelöscht " +
+                "(Relikte, Fallen, geöffnete Tore und Sieg in diesem Raum gehen verloren). Andere Räume bleiben erhalten.";
+            confirmYesBtn.Text = "Ja, komplett zurücksetzen";
+        }
+        else if (hasSavedState)
+        {
+            confirmTitleLabel.Text = "ZUM LETZTEN SCHREIN ZURÜCK?";
+            confirmBodyLabel.Text =
+                $"Lädt den gespeicherten Spielstand von „{levelTitle}“ " +
+                "(Relikte, Hebel und Fortschritt bis zum letzten Speichern bleiben erhalten). " +
+                "Nur ungesicherter Fortschritt seit dem letzten Speichern geht verloren.";
+            confirmYesBtn.Text = "Ja, Spielstand laden";
+        }
+        else
+        {
+            confirmTitleLabel.Text = "WIRKLICH NEU STARTEN?";
+            confirmBodyLabel.Text =
+                $"Für „{levelTitle}“ gibt es noch keinen Speicherstand. " +
+                "Der Raum startet komplett von vorn und der gesamte Fortschritt dieses Laufs geht verloren.";
+            confirmYesBtn.Text = "Ja, von vorn starten";
+        }
+    }
+
+    public void UpdateOverwriteContext(string levelTitle)
+    {
+        overwriteBodyLabel.Text =
+            $"Für „{levelTitle}“ existiert bereits ein gespeicherter Spielstand. " +
+            "Ein neues Spiel löscht den bisherigen Spielstand dieses Raums (andere Räume bleiben erhalten).";
     }
 
     public void UpdateEnding(EndingSummary summary)
@@ -196,7 +257,7 @@ public partial class VigilFrameUi : CanvasLayer
     {
         Mode = mode;
         capturingActionId = null;
-        keyCaptureHintLabel.Text = "Klicke auf eine Taste, um sie neu zu belegen.";
+        SetKeyHint("Klicke auf eine Taste, um sie neu zu belegen.", new Color(0.96f, 0.84f, 0.44f));
 
         bool showOverlay = mode != GameScreenMode.Playing;
         Visible = showOverlay;
@@ -208,11 +269,34 @@ public partial class VigilFrameUi : CanvasLayer
         titlePanel.Visible = mode == GameScreenMode.Title;
         pausePanel.Visible = mode == GameScreenMode.Paused;
         confirmPanel.Visible = mode == GameScreenMode.ConfirmRestart;
+        overwritePanel.Visible = mode == GameScreenMode.ConfirmNewGame;
         settingsPanel.Visible = mode == GameScreenMode.Settings;
         endingPanel.Visible = mode == GameScreenMode.Ending;
 
         if (mode == GameScreenMode.Settings)
             RefreshSettingsControls();
+
+        if (showOverlay)
+        {
+            FocusActivePanel();
+            CallDeferred(MethodName.FocusActivePanel);
+        }
+    }
+
+    public void FocusActivePanel()
+    {
+        Control? target = Mode switch
+        {
+            GameScreenMode.Title => continueBtn.Visible ? continueBtn : newChapelBtn,
+            GameScreenMode.Paused => pauseResumeBtn,
+            GameScreenMode.ConfirmRestart => confirmNoBtn,
+            GameScreenMode.ConfirmNewGame => overwriteNoBtn,
+            GameScreenMode.Settings => settingsBackBtn,
+            GameScreenMode.Ending => endingNextRoomBtn,
+            _ => null
+        };
+        if (target != null && target.IsVisibleInTree())
+            target.GrabFocus();
     }
 
     public bool TryHandleKeyCapture(InputEvent @event)
@@ -224,22 +308,47 @@ public partial class VigilFrameUi : CanvasLayer
         {
             capturingActionId = null;
             RefreshSettingsControls();
-            keyCaptureHintLabel.Text = "Belegung abgebrochen.";
+            SetKeyHint("Belegung abgebrochen.", new Color(0.75f, 0.80f, 0.88f));
             return true;
         }
 
         if (ke.Keycode != Key.None)
         {
-            settings.SetKey(capturingActionId, ke.Keycode);
-            settings.Save();
-            capturingActionId = null;
-            RefreshSettingsControls();
-            keyCaptureHintLabel.Text = $"Taste gespeichert: [{OS.GetKeycodeString(ke.Keycode)}]";
-            SettingsChanged?.Invoke();
+            var result = settings.TrySetKey(capturingActionId, ke.Keycode);
+            if (result.Accepted)
+            {
+                settings.Save();
+                capturingActionId = null;
+                RefreshSettingsControls();
+                var col = result.SwappedWithActionId != null
+                    ? new Color(0.48f, 0.92f, 1.0f)
+                    : new Color(0.96f, 0.88f, 0.44f);
+                SetKeyHint(result.Message, col);
+                SettingsChanged?.Invoke();
+            }
+            else
+            {
+                SetKeyHint(result.Message, new Color(1.0f, 0.50f, 0.46f));
+            }
             return true;
         }
         return false;
     }
+
+    private void SetKeyHint(string text, Color color)
+    {
+        if (keyCaptureHintLabel == null) return;
+        keyCaptureHintLabel.Text = text;
+        keyCaptureHintLabel.AddThemeColorOverride("font_color", color);
+    }
+
+    private static string LevelDisplayName(string levelId) => levelId.ToLowerInvariant() switch
+    {
+        "chapel" => "Die Alte Kapelle",
+        "crypt_trial" => "Das Beinhaus",
+        "combat_test_arena" => "Kampf-Arena",
+        _ => levelId
+    };
 
     private void BuildTitlePanel()
     {
@@ -248,15 +357,9 @@ public partial class VigilFrameUi : CanvasLayer
         box.AddThemeConstantOverride("separation", 12);
         titlePanel.AddChild(box);
 
-        var eyebrow = CreateLabel("✦   POLYGONGESTÜTZTE GEISTERJAGD   ✦", 12, new Color(0.54f, 0.86f, 0.94f), HorizontalAlignment.Center);
-        box.AddChild(eyebrow);
-
-        var title = CreateLabel("LANTERN LANE — VIGIL", 30, new Color(1.0f, 0.90f, 0.56f), HorizontalAlignment.Center);
-        box.AddChild(title);
-
-        var subtitle = CreateLabel("Top-Down Soulslite · Parieren, Laternenlicht & spärliche Fallen", 14, new Color(0.80f, 0.84f, 0.92f), HorizontalAlignment.Center);
-        box.AddChild(subtitle);
-
+        box.AddChild(CreateLabel("✦   POLYGONGESTÜTZTE GEISTERJAGD   ✦", 12, new Color(0.54f, 0.86f, 0.94f), HorizontalAlignment.Center));
+        box.AddChild(CreateLabel("LANTERN LANE — VIGIL", 30, new Color(1.0f, 0.90f, 0.56f), HorizontalAlignment.Center));
+        box.AddChild(CreateLabel("Top-Down Soulslite · Parieren, Laternenlicht & spärliche Fallen", 14, new Color(0.80f, 0.84f, 0.92f), HorizontalAlignment.Center));
         box.AddChild(CreateDivider());
 
         titleSaveStatusLabel = CreateLabel("Kein gespeicherter Spielstand vorhanden", 13, new Color(0.64f, 0.70f, 0.80f), HorizontalAlignment.Center);
@@ -266,7 +369,7 @@ public partial class VigilFrameUi : CanvasLayer
         continueBtn.Pressed += () => ContinueRequested?.Invoke();
         box.AddChild(continueBtn);
 
-        var newChapelBtn = CreateMenuButton("Neues Spiel — Die Alte Kapelle", primary: true);
+        newChapelBtn = CreateMenuButton("Neues Spiel — Die Alte Kapelle", primary: true);
         newChapelBtn.Pressed += () => StartNewLevelRequested?.Invoke("chapel");
         box.AddChild(newChapelBtn);
 
@@ -283,16 +386,16 @@ public partial class VigilFrameUi : CanvasLayer
         box.AddChild(quitBtn);
 
         box.AddChild(CreateDivider());
-        box.AddChild(CreateLabel("[Esc] Pause  ·  [R] Neustart-Bestätigung  ·  [H] Steuerung", 12, new Color(0.62f, 0.68f, 0.78f), HorizontalAlignment.Center));
+        box.AddChild(CreateLabel("[Pfeile/Tab + Enter] Menü  ·  [Esc] Pause  ·  [R] Neustart", 12, new Color(0.62f, 0.68f, 0.78f), HorizontalAlignment.Center));
 
         center.AddChild(titlePanel);
     }
 
     private void BuildPausePanel()
     {
-        pausePanel = CreateCardPanel(minWidth: 420, borderColor: new Color(0.70f, 0.80f, 0.94f, 0.85f));
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) };
-        box.AddThemeConstantOverride("separation", 11);
+        pausePanel = CreateCardPanel(minWidth: 440, borderColor: new Color(0.70f, 0.80f, 0.94f, 0.85f));
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(380, 0) };
+        box.AddThemeConstantOverride("separation", 10);
         pausePanel.AddChild(box);
 
         box.AddChild(CreateLabel("PAUSE", 26, new Color(1.0f, 0.90f, 0.56f), HorizontalAlignment.Center));
@@ -300,17 +403,21 @@ public partial class VigilFrameUi : CanvasLayer
         box.AddChild(pauseSubtitleLabel);
         box.AddChild(CreateDivider());
 
-        var resumeBtn = CreateMenuButton("Fortsetzen  [Esc]", primary: true);
-        resumeBtn.Pressed += () => ResumeRequested?.Invoke();
-        box.AddChild(resumeBtn);
+        pauseResumeBtn = CreateMenuButton("Fortsetzen  [Esc]", primary: true);
+        pauseResumeBtn.Pressed += () => ResumeRequested?.Invoke();
+        box.AddChild(pauseResumeBtn);
 
         var settingsBtn = CreateMenuButton("Einstellungen");
         settingsBtn.Pressed += () => OpenSettingsRequested?.Invoke();
         box.AddChild(settingsBtn);
 
-        var restartBtn = CreateMenuButton("Neu starten  [R]");
+        var restartBtn = CreateMenuButton("Neu starten / Letzter Schrein  [R]");
         restartBtn.Pressed += () => RequestRestartConfirm?.Invoke();
         box.AddChild(restartBtn);
+
+        var fullResetBtn = CreateMenuButton("Raum komplett zurücksetzen  [Shift+R]", danger: true);
+        fullResetBtn.Pressed += () => RequestFullResetConfirm?.Invoke();
+        box.AddChild(fullResetBtn);
 
         var titleBtn = CreateMenuButton("Zum Titelbildschirm");
         titleBtn.Pressed += () => ReturnToTitleRequested?.Invoke();
@@ -325,12 +432,13 @@ public partial class VigilFrameUi : CanvasLayer
 
     private void BuildConfirmRestartPanel()
     {
-        confirmPanel = CreateCardPanel(minWidth: 480, borderColor: new Color(0.92f, 0.42f, 0.36f, 0.92f));
-        var box = new VBoxContainer { CustomMinimumSize = new Vector2(420, 0) };
+        confirmPanel = CreateCardPanel(minWidth: 520, borderColor: new Color(0.92f, 0.42f, 0.36f, 0.92f));
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(460, 0) };
         box.AddThemeConstantOverride("separation", 14);
         confirmPanel.AddChild(box);
 
-        box.AddChild(CreateLabel("WIRKLICH NEU STARTEN?", 24, new Color(1.0f, 0.72f, 0.56f), HorizontalAlignment.Center));
+        confirmTitleLabel = CreateLabel("WIRKLICH NEU STARTEN?", 22, new Color(1.0f, 0.72f, 0.56f), HorizontalAlignment.Center);
+        box.AddChild(confirmTitleLabel);
         box.AddChild(CreateDivider());
 
         confirmBodyLabel = CreateLabel(
@@ -343,18 +451,51 @@ public partial class VigilFrameUi : CanvasLayer
         row.AddThemeConstantOverride("separation", 12);
         row.Alignment = BoxContainer.AlignmentMode.Center;
 
-        var yesBtn = CreateMenuButton("Ja, neu starten  [Enter]", danger: true);
-        yesBtn.CustomMinimumSize = new Vector2(198, 40);
-        yesBtn.Pressed += () => ConfirmRestartYes?.Invoke();
-        row.AddChild(yesBtn);
+        // First button receives focus by default; Enter activates whichever button has focus!
+        confirmNoBtn = CreateMenuButton("Abbrechen  [Esc]", primary: true);
+        confirmNoBtn.CustomMinimumSize = new Vector2(215, 40);
+        confirmNoBtn.Pressed += () => ConfirmRestartNo?.Invoke();
+        row.AddChild(confirmNoBtn);
 
-        var noBtn = CreateMenuButton("Abbrechen  [Esc]", primary: true);
-        noBtn.CustomMinimumSize = new Vector2(198, 40);
-        noBtn.Pressed += () => ConfirmRestartNo?.Invoke();
-        row.AddChild(noBtn);
+        confirmYesBtn = CreateMenuButton("Ja, neu starten", danger: true);
+        confirmYesBtn.CustomMinimumSize = new Vector2(215, 40);
+        confirmYesBtn.Pressed += () => ConfirmRestartYes?.Invoke();
+        row.AddChild(confirmYesBtn);
 
         box.AddChild(row);
         center.AddChild(confirmPanel);
+    }
+
+    private void BuildConfirmNewGamePanel()
+    {
+        overwritePanel = CreateCardPanel(minWidth: 520, borderColor: new Color(0.96f, 0.72f, 0.32f, 0.92f));
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(460, 0) };
+        box.AddThemeConstantOverride("separation", 14);
+        overwritePanel.AddChild(box);
+
+        box.AddChild(CreateLabel("SPIELSTAND ÜBERSCHREIBEN?", 22, new Color(1.0f, 0.84f, 0.44f), HorizontalAlignment.Center));
+        box.AddChild(CreateDivider());
+
+        overwriteBodyLabel = CreateLabel("", 14, new Color(0.90f, 0.90f, 0.92f), HorizontalAlignment.Center);
+        overwriteBodyLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        box.AddChild(overwriteBodyLabel);
+
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 12);
+        row.Alignment = BoxContainer.AlignmentMode.Center;
+
+        overwriteNoBtn = CreateMenuButton("Abbrechen  [Esc]", primary: true);
+        overwriteNoBtn.CustomMinimumSize = new Vector2(215, 40);
+        overwriteNoBtn.Pressed += () => ConfirmNewGameNo?.Invoke();
+        row.AddChild(overwriteNoBtn);
+
+        overwriteYesBtn = CreateMenuButton("Ja, neu beginnen", danger: true);
+        overwriteYesBtn.CustomMinimumSize = new Vector2(215, 40);
+        overwriteYesBtn.Pressed += () => ConfirmNewGameYes?.Invoke();
+        row.AddChild(overwriteYesBtn);
+
+        box.AddChild(row);
+        center.AddChild(overwritePanel);
     }
 
     private void BuildSettingsPanel()
@@ -427,12 +568,12 @@ public partial class VigilFrameUi : CanvasLayer
         leftCol.AddChild(fullscreenCheck);
 
         var audioNote = CreateLabel(
-            "Hinweis: Maus (LMB/RMB) und Gamepad bleiben zusätzlich aktiv.",
+            "Hinweis: Bei Doppelbelegung werden Tasten getauscht; Esc, R, H, F2-F4 und 1-4 sind reserviert.",
             12, new Color(0.65f, 0.72f, 0.82f), HorizontalAlignment.Left);
         audioNote.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         leftCol.AddChild(audioNote);
 
-        // Right Column: Keybindings (2 compact sub-columns x 6 rows = fits cleanly without scrolling!)
+        // Right Column: Keybindings
         var rightCol = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(420, 0) };
         rightCol.AddThemeConstantOverride("separation", 8);
         cols.AddChild(rightCol);
@@ -460,7 +601,7 @@ public partial class VigilFrameUi : CanvasLayer
             {
                 capturingActionId = capturedId;
                 RefreshSettingsControls();
-                keyCaptureHintLabel.Text = $"Neue Taste für „{label}“ drücken (Esc = Abbruch)...";
+                SetKeyHint($"Neue Taste für „{label}“ drücken (Esc = Abbruch)...", new Color(0.96f, 0.84f, 0.44f));
             };
             keyButtons[actionId] = btn;
             row.AddChild(btn);
@@ -469,6 +610,7 @@ public partial class VigilFrameUi : CanvasLayer
         }
 
         keyCaptureHintLabel = CreateLabel("Klicke auf eine Taste, um sie neu zu belegen.", 12, new Color(0.96f, 0.84f, 0.44f), HorizontalAlignment.Left);
+        keyCaptureHintLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         rightCol.AddChild(keyCaptureHintLabel);
 
         root.AddChild(CreateDivider());
@@ -485,15 +627,15 @@ public partial class VigilFrameUi : CanvasLayer
             settings.ResetDefaults();
             settings.Save();
             RefreshSettingsControls();
-            keyCaptureHintLabel.Text = "Standardeinstellungen wiederhergestellt.";
+            SetKeyHint("Standardeinstellungen wiederhergestellt.", new Color(0.54f, 0.88f, 0.96f));
             SettingsChanged?.Invoke();
         };
         footer.AddChild(resetBtn);
 
-        var backBtn = CreateMenuButton("Speichern & Zurück  [Esc]", primary: true);
-        backBtn.CustomMinimumSize = new Vector2(220, 38);
-        backBtn.Pressed += () => CloseSettingsRequested?.Invoke();
-        footer.AddChild(backBtn);
+        settingsBackBtn = CreateMenuButton("Speichern & Zurück  [Esc]", primary: true);
+        settingsBackBtn.CustomMinimumSize = new Vector2(220, 38);
+        settingsBackBtn.Pressed += () => CloseSettingsRequested?.Invoke();
+        footer.AddChild(settingsBackBtn);
 
         root.AddChild(footer);
         center.AddChild(settingsPanel);
@@ -638,6 +780,7 @@ public partial class VigilFrameUi : CanvasLayer
         btn.AddThemeFontSizeOverride("font_size", compact ? 12 : 15);
         btn.AddThemeColorOverride("font_color", new Color(0.96f, 0.94f, 0.88f));
         btn.AddThemeColorOverride("font_hover_color", new Color(1.0f, 0.96f, 0.78f));
+        btn.AddThemeColorOverride("font_focus_color", new Color(1.0f, 0.96f, 0.72f));
 
         Color bg = primary
             ? new Color(0.18f, 0.14f, 0.08f, 0.96f)
@@ -655,21 +798,21 @@ public partial class VigilFrameUi : CanvasLayer
                     ? new Color(0.90f, 0.36f, 0.36f, 0.88f)
                     : new Color(0.48f, 0.54f, 0.68f, 0.78f);
 
-        btn.AddThemeStyleboxOverride("normal", MakeButtonStyle(bg, border));
-        btn.AddThemeStyleboxOverride("hover", MakeButtonStyle(bg.Lightened(0.14f), border.Lightened(0.18f)));
-        btn.AddThemeStyleboxOverride("pressed", MakeButtonStyle(bg.Darkened(0.12f), border));
-        btn.AddThemeStyleboxOverride("focus", MakeButtonStyle(bg.Lightened(0.10f), new Color(1.0f, 0.92f, 0.56f)));
+        btn.AddThemeStyleboxOverride("normal", MakeButtonStyle(bg, border, borderWidth: 1));
+        btn.AddThemeStyleboxOverride("hover", MakeButtonStyle(bg.Lightened(0.14f), border.Lightened(0.18f), borderWidth: 2));
+        btn.AddThemeStyleboxOverride("pressed", MakeButtonStyle(bg.Darkened(0.12f), border, borderWidth: 2));
+        btn.AddThemeStyleboxOverride("focus", MakeButtonStyle(bg.Lightened(0.12f), new Color(1.0f, 0.92f, 0.48f), borderWidth: 2));
         return btn;
     }
 
-    private static StyleBoxFlat MakeButtonStyle(Color bg, Color border) => new()
+    private static StyleBoxFlat MakeButtonStyle(Color bg, Color border, int borderWidth) => new()
     {
         BgColor = bg,
         BorderColor = border,
-        BorderWidthLeft = 1,
-        BorderWidthRight = 1,
-        BorderWidthTop = 1,
-        BorderWidthBottom = 1,
+        BorderWidthLeft = borderWidth,
+        BorderWidthRight = borderWidth,
+        BorderWidthTop = borderWidth,
+        BorderWidthBottom = borderWidth,
         CornerRadiusTopLeft = 5,
         CornerRadiusTopRight = 5,
         CornerRadiusBottomLeft = 5,

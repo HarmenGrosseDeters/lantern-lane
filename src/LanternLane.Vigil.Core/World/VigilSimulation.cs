@@ -317,24 +317,44 @@ public sealed class VigilSimulation
         return data.ToJson();
     }
 
+    public void MergeCompletedLevels(IEnumerable<string>? levelIds)
+    {
+        if (levelIds == null) return;
+        foreach (var id in levelIds)
+            if (!string.IsNullOrWhiteSpace(id))
+                CompletedLevelIds.Add(id.Trim());
+    }
+
     public bool ApplySaveJson(string json)
     {
-        var data = VigilSaveData.FromJson(json);
-        if (data == null) return false;
+        // Validate and clean the ENTIRE save before mutating any game state
+        if (!VigilSaveData.TryParseAndClean(json, out var data, out _) || data == null)
+            return false;
+
+        // Never apply a save belonging to a different level
+        if (!string.Equals(data.LevelId, LevelId, StringComparison.OrdinalIgnoreCase))
+            return false;
 
         Difficulty = data.Difficulty;
-        foreach (var t in data.UnlockedTraps) Player.UnlockTrap(t);
-        if (Player.UnlockedTraps.Contains(data.SelectedTrap)) Player.SelectedTrap = data.SelectedTrap;
+
+        // Reset traps to clean validated set so unknown enum values can never poison Player.RefillAtShrine()
+        Player.UnlockedTraps.Clear();
+        Player.UnlockedTraps.Add(TrapKind.SaltSeal);
+        foreach (var t in data.UnlockedTraps!)
+            Player.UnlockTrap(t);
+        Player.SelectedTrap = Player.UnlockedTraps.Contains(data.SelectedTrap)
+            ? data.SelectedTrap
+            : TrapKind.SaltSeal;
 
         Player.CollectedRelics.Clear();
         Player.EquippedRelics.Clear();
-        foreach (var r in data.CollectedRelics)
+        foreach (var r in data.CollectedRelics!)
             if (!Player.CollectedRelics.Contains(r)) Player.CollectedRelics.Add(r);
-        foreach (var r in data.EquippedRelics)
+        foreach (var r in data.EquippedRelics!)
             if (Player.CollectedRelics.Contains(r) && Player.EquippedRelics.Count < PlayerState.MaxRelicSockets)
                 Player.EquippedRelics.Add(r);
 
-        var destroyedSet = new HashSet<int>(data.DestroyedObstacleIds);
+        var destroyedSet = new HashSet<int>(data.DestroyedObstacleIds!);
         bool levelDirty = false;
         for (int i = 0; i < Level.Obstacles.Count; i++)
         {
@@ -345,19 +365,20 @@ public sealed class VigilSimulation
                 levelDirty = true;
             }
         }
-        var pulledSet = new HashSet<int>(data.PulledLeverIds);
+
+        var pulledSet = new HashSet<int>(data.PulledLeverIds!);
         for (int i = 0; i < Levers.Count; i++)
             if (pulledSet.Contains(Levers[i].Id)) Levers[i].Pulled = true;
 
-        var collectedSet = new HashSet<int>(data.CollectedPickupIds);
+        var collectedSet = new HashSet<int>(data.CollectedPickupIds!);
         for (int i = 0; i < Pickups.Count; i++)
             if (collectedSet.Contains(Pickups[i].Id)) Pickups[i].Collected = true;
 
         CompletedLevelIds.Clear();
-        foreach (var cid in data.CompletedLevelIds)
-            if (!string.IsNullOrWhiteSpace(cid)) CompletedLevelIds.Add(cid);
+        foreach (var cid in data.CompletedLevelIds!)
+            CompletedLevelIds.Add(cid);
 
-        if (data.SimTimeSec > 0.0) SimTime = data.SimTimeSec;
+        SimTime = data.SimTimeSec;
 
         if (data.BossDefeated)
         {
