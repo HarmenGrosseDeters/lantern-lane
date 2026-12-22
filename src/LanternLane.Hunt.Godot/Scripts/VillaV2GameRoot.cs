@@ -31,6 +31,11 @@ public sealed partial class VillaV2GameRoot : Node2D
     private double interpAlpha = 1.0;
     private bool paused;
     private bool showDebug;
+    private bool showCatchGuide = true;
+    private string toastText = "";
+    private double toastTimer;
+    private bool toastIsWarning;
+    private VillaGhostPhase prevGhostPhase = VillaGhostPhase.Calm;
     private int currentSeed = 4012;
 
     // Camera / projection
@@ -238,6 +243,9 @@ public sealed partial class VillaV2GameRoot : Node2D
         exterior.Reset(currentSeed);
         inExterior = true;
         interiorFadeInTimer = 0.0;
+        toastText = "";
+        toastTimer = 0.0;
+        prevGhostPhase = VillaGhostPhase.Calm;
         audio.ResetAudio(currentSeed);
         inputLayer.ResetMatchState();
         accumulator = 0;
@@ -288,6 +296,12 @@ public sealed partial class VillaV2GameRoot : Node2D
             }
             if (listeningTest.CurrentStage == VillaListeningTest.Stage.PartBPlay)
                 inputLayer.HandleEvent(@event);
+            return;
+        }
+
+        if (!inExterior && !paused && @event is InputEventKey hke && hke.Pressed && !hke.Echo && hke.Keycode == Key.H)
+        {
+            showCatchGuide = !showCatchGuide;
             return;
         }
 
@@ -418,6 +432,7 @@ public sealed partial class VillaV2GameRoot : Node2D
                 {
                     sim.StepFixed(frameInput, computeRenderVisibility: false);
                     audio.StepSimulationAudio(sim.BuildSoundFrameState());
+                    UpdateCatchFeedbackToast(fixedDt);
                 }
                 accumulator -= fixedDt;
                 safety++;
@@ -440,6 +455,50 @@ public sealed partial class VillaV2GameRoot : Node2D
             lastClickToDrawMs = (Stopwatch.GetTimestamp() - inputLayer.LastInputTimestampTicks) * 1000.0 / Stopwatch.Frequency;
             inputLayer.PendingInputLatencyMeasure = false;
         }
+    }
+
+    private void UpdateCatchFeedbackToast(double dt)
+    {
+        if (toastTimer > 0.0) toastTimer = Math.Max(0.0, toastTimer - dt);
+
+        int ev = 0;
+        foreach (var ae in sim.TickAudioEvents) ev |= ae.EventBit;
+        if ((ev & VillaV2Simulation.EventTrapSet) != 0)
+        {
+            toastText = "Trap armed! Go to the OTHER side of the ghost and hold LMB to drive it into this trap.";
+            toastIsWarning = false;
+            toastTimer = 5.0;
+        }
+        else if ((ev & VillaV2Simulation.EventTrapSnap) != 0)
+        {
+            toastText = "TRAP SNAPPED! Hold LMB on the ghost for 12 s and walk AGAINST its lunge (A / D)!";
+            toastIsWarning = false;
+            toastTimer = 5.0;
+        }
+        else if ((ev & VillaV2Simulation.EventFlameLost) != 0)
+        {
+            if (prevGhostPhase == VillaGhostPhase.TrappedTugOfWar)
+            {
+                toastText = "It broke free! Keep the narrow beam (LMB) continuously on the ghost (max 0.8 s gap).";
+                toastIsWarning = true;
+                toastTimer = 5.5;
+            }
+            else if (prevGhostPhase == VillaGhostPhase.Fleeing)
+            {
+                toastText = "Missed — it fled to an untrapped spot! Trap the NEXT spot first, then shine LMB from the other side.";
+                toastIsWarning = true;
+                toastTimer = 6.0;
+            }
+        }
+        else if ((ev & VillaV2Simulation.EventGhostCaught) != 0)
+        {
+            toastText = "Ghost caught! Press R for a new round.";
+            toastIsWarning = false;
+            toastTimer = 6.0;
+            showCatchGuide = false;
+        }
+
+        prevGhostPhase = sim.GhostPhase;
     }
 
     private void UpdateCamera(double delta)
@@ -1047,6 +1106,14 @@ public sealed partial class VillaV2GameRoot : Node2D
         // Top HUD bar
         DrawTopHud();
 
+        // Contextual feedback toast (missed fright / trap armed / trap snapped / broke free)
+        if (toastTimer > 0.01 && !string.IsNullOrEmpty(toastText))
+            DrawCatchToast();
+
+        // Compact toggleable [H] How to Catch 4-step guide card
+        if (!paused && !smokeTest && !perfCanary)
+            DrawCatchGuideCard();
+
         // Pointer reticle
         if (!smokeTest && !perfCanary && captureDir == null && recordDir == null && !paused)
         {
@@ -1139,7 +1206,32 @@ public sealed partial class VillaV2GameRoot : Node2D
         DrawWorldRect(sim.Room.TotalWidth - wt, 0, wt, sim.Room.Height, new Color(0.22f, 0.23f, 0.26f));
         DrawWorldRect(0, sim.Room.Height - wt, sim.Room.TotalWidth, wt, new Color(0.22f, 0.23f, 0.26f));
 
-        // 18 ghost spot shapes + armed traps + 2s set progress
+        // 18 ghost spot shapes + armed traps + trap coverage neighbour arrows + [E] prompts
+        VillaSpotState? nearestPromptSpot = null;
+        double nearestPromptDist = sim.Settings.TrapInteractRange;
+        if (sim.Player1.Layer == 0 && sim.SettingTrapSpotId < 0 && sim.GhostPhase != VillaGhostPhase.TrappedTugOfWar)
+        {
+            foreach (var s in sim.Spots)
+            {
+                if (Math.Abs(sim.Player1.Y - s.Y) > 1.2) continue;
+                double d = Math.Abs(sim.Player1.X - s.X);
+                if (d <= nearestPromptDist && (s.HasTrap || sim.TrapsCarried > 0))
+                {
+                    nearestPromptDist = d;
+                    nearestPromptSpot = s;
+                }
+            }
+        }
+
+        // Draw dashed golden coverage arrows from neighbouring spots -> armed trap (static room topology only, zero ghost leak!)
+        foreach (var s in sim.Spots)
+        {
+            if (s.HasTrap)
+                DrawTrapCoverageArrows(s, isPreview: false);
+            else if (nearestPromptSpot == s && sim.TrapsCarried > 0)
+                DrawTrapCoverageArrows(s, isPreview: true);
+        }
+
         foreach (var s in sim.Spots)
         {
             DrawSpotSilhouette(s);
@@ -1149,6 +1241,16 @@ public sealed partial class VillaV2GameRoot : Node2D
                 float frac = (float)Math.Clamp(sim.SettingTrapTimer / sim.Settings.TrapSetSec, 0.0, 1.0);
                 var cp = ToScreen(s.X, s.Y + 0.4);
                 DrawArc(cp, 26f, -(float)(Math.PI * 0.5), -(float)(Math.PI * 0.5) + frac * (float)(Math.PI * 2.0), 28, new Color(0.95f, 0.84f, 0.42f), 4f);
+            }
+            else if (nearestPromptSpot == s)
+            {
+                var topPos = ToScreen(s.X, s.Y + s.H);
+                string lbl = s.HasTrap ? "[E] Pick up trap" : "[E] Set trap";
+                float bw = s.HasTrap ? 142f : 112f;
+                var pill = new Rect2(topPos.X - bw * 0.5f, topPos.Y - 34f, bw, 26f);
+                DrawRect(pill, new Color(0.08f, 0.10f, 0.14f, 0.90f), true);
+                DrawRect(pill, new Color(0.96f, 0.86f, 0.46f, 0.92f), false, 1.8f);
+                DrawString(ThemeDB.FallbackFont, pill.Position + new Vector2(10f, 19f), lbl, HorizontalAlignment.Left, -1, 15, new Color(1.0f, 0.94f, 0.72f));
             }
         }
 
@@ -1561,6 +1663,55 @@ public sealed partial class VillaV2GameRoot : Node2D
         }
     }
 
+    private void DrawTrapCoverageArrows(VillaSpotState trapSpot, bool isPreview)
+    {
+        float pulse = 0.78f + 0.22f * (float)Math.Sin(sim.Time * 3.6);
+        float alpha = isPreview ? 0.50f * pulse : 0.78f * pulse;
+        var col = isPreview
+            ? new Color(0.98f, 0.90f, 0.54f, alpha)
+            : new Color(1.0f, 0.85f, 0.34f, alpha);
+        var dst = ToScreen(trapSpot.X, trapSpot.Y + 1.35);
+
+        foreach (int nid in trapSpot.Neighbors)
+        {
+            var nb = sim.Spots[nid];
+            var src = ToScreen(nb.X, nb.Y + 1.35);
+            Vector2 delta = dst - src;
+            float len = delta.Length();
+            if (len < 40f) continue;
+            Vector2 dir = delta / len;
+
+            // Trim endpoints cleanly so arrows sit between furniture pieces
+            Vector2 p0 = src + dir * 48f;
+            Vector2 p1 = dst - dir * 48f;
+            DrawDashedLine(p0, p1, col, isPreview ? 2.2f : 3.0f, 16f, 10f);
+
+            // Arrowhead pointing into the trap spot
+            Vector2 perp = new(-dir.Y, dir.X);
+            float headLen = isPreview ? 13f : 16f;
+            DrawLine(p1, p1 - dir * headLen + perp * (headLen * 0.52f), col, isPreview ? 2.4f : 3.0f);
+            DrawLine(p1, p1 - dir * headLen - perp * (headLen * 0.52f), col, isPreview ? 2.4f : 3.0f);
+
+            // Subtle source marker ring on the neighbouring furniture spot
+            DrawArc(src, 16f, 0, (float)(Math.PI * 2.0), 16, new Color(col.R, col.G, col.B, alpha * 0.85f), 2.0f);
+        }
+    }
+
+    private void DrawDashedLine(Vector2 a, Vector2 b, Color col, float width, float dashLen, float gapLen)
+    {
+        Vector2 d = b - a;
+        float total = d.Length();
+        if (total < 1f) return;
+        Vector2 dir = d / total;
+        float dist = 0f;
+        while (dist < total)
+        {
+            float segEnd = Math.Min(total, dist + dashLen);
+            DrawLine(a + dir * dist, a + dir * segEnd, col, width);
+            dist += dashLen + gapLen;
+        }
+    }
+
     private void DrawArmedTrap(double wx, double wy)
     {
         var p = ToScreen(wx, wy + 0.14);
@@ -1568,6 +1719,7 @@ public sealed partial class VillaV2GameRoot : Node2D
         DrawLine(new Vector2(p.X - 20f, p.Y - 7f), new Vector2(p.X - 12f, p.Y - 17f), new Color(0.98f, 0.88f, 0.48f), 2.5f);
         DrawLine(new Vector2(p.X + 20f, p.Y - 7f), new Vector2(p.X + 12f, p.Y - 17f), new Color(0.98f, 0.88f, 0.48f), 2.5f);
         DrawCircle(p + new Vector2(0, -2f), 5f, new Color(1.0f, 0.90f, 0.45f));
+        DrawString(ThemeDB.FallbackFont, p + new Vector2(-18f, 18f), "TRAP", HorizontalAlignment.Left, -1, 13, new Color(1.0f, 0.90f, 0.50f, 0.92f));
     }
 
     private void DrawChamberPuzzle()
@@ -1629,6 +1781,20 @@ public sealed partial class VillaV2GameRoot : Node2D
                 DrawArc(gp, gr * 1.92f, -(float)(Math.PI * 0.5), -(float)(Math.PI * 0.5) + rem * (float)(Math.PI * 2.0), 24,
                     new Color(1.0f, 0.68f, 0.28f, 0.85f), 3.5f);
             }
+
+            // Clear action badge right above the trapped ghost
+            string cue = !sim.GhostInBeam
+                ? "HOLD LMB ON GHOST!"
+                : sim.TugLungeState >= 1
+                    ? (sim.TugLungeDir > 0 ? "← HOLD A  +  LMB" : "HOLD D →  +  LMB")
+                    : $"HOLD LMB ({Math.Max(0.0, sim.Settings.TugDurationSec - sim.TugProgressSec):F1} s)";
+            var badgeCol = !sim.GhostInBeam ? new Color(1.0f, 0.45f, 0.35f)
+                         : sim.TugLungeState >= 1 ? new Color(1.0f, 0.78f, 0.34f)
+                         : new Color(0.96f, 0.92f, 0.62f);
+            var badge = new Rect2(gp.X - 102f, gp.Y - gr - 54f, 204f, 28f);
+            DrawRect(badge, new Color(0.06f, 0.07f, 0.10f, 0.92f), true);
+            DrawRect(badge, badgeCol, false, 2.0f);
+            DrawString(ThemeDB.FallbackFont, badge.Position + new Vector2(12f, 20f), cue, HorizontalAlignment.Left, -1, 16, badgeCol);
         }
     }
 
@@ -1746,5 +1912,68 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         string modeTag = sim.Player2Active ? "2P" : (sim.PartnerWaiting ? "1P · Partner WAIT" : "1P · Partner FOLLOW");
         DrawString(ThemeDB.FallbackFont, new Vector2(BaseW - 255f, 41f), modeTag, HorizontalAlignment.Left, -1, 18, new Color(0.68f, 0.74f, 0.82f));
+    }
+
+    private void DrawCatchToast()
+    {
+        float alpha = (float)Math.Clamp(toastTimer / 0.6, 0.0, 1.0);
+        float w = Math.Clamp(toastText.Length * 9.8f + 44f, 420f, 1180f);
+        var rect = new Rect2((BaseW - w) * 0.5f, TopBarH + 14f, w, 40f);
+        var bg = toastIsWarning
+            ? new Color(0.24f, 0.10f, 0.09f, 0.90f * alpha)
+            : new Color(0.11f, 0.14f, 0.18f, 0.90f * alpha);
+        var border = toastIsWarning
+            ? new Color(1.0f, 0.56f, 0.44f, 0.94f * alpha)
+            : new Color(0.98f, 0.88f, 0.48f, 0.94f * alpha);
+        var txtCol = toastIsWarning
+            ? new Color(1.0f, 0.86f, 0.78f, alpha)
+            : new Color(1.0f, 0.96f, 0.78f, alpha);
+        DrawRect(rect, bg, true);
+        DrawRect(rect, border, false, 2f);
+        DrawString(ThemeDB.FallbackFont, rect.Position + new Vector2(18f, 27f), toastText, HorizontalAlignment.Left, -1, 18, txtCol);
+    }
+
+    private void DrawCatchGuideCard()
+    {
+        if (!showCatchGuide)
+        {
+            var pill = new Rect2(BaseW - 186f, TopBarH + 14f, 166f, 30f);
+            DrawRect(pill, new Color(0.06f, 0.07f, 0.10f, 0.80f), true);
+            DrawRect(pill, new Color(0.45f, 0.48f, 0.54f, 0.85f), false, 1.5f);
+            DrawString(ThemeDB.FallbackFont, pill.Position + new Vector2(12f, 21f), "[H] How to Catch", HorizontalAlignment.Left, -1, 15, new Color(0.84f, 0.88f, 0.94f));
+            return;
+        }
+
+        // Determine active step strictly from public player/sensor state (zero hidden ghost access!)
+        int activeStep = sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar ? 4
+            : sim.Spots.Any(s => s.HasTrap) ? 3
+            : (sim.Player1.InstrumentHeld && sim.ThermometerStep >= 3) ? 2
+            : 1;
+
+        var card = new Rect2(BaseW - 434f, TopBarH + 14f, 414f, 146f);
+        DrawRect(card, new Color(0.055f, 0.064f, 0.085f, 0.84f), true);
+        DrawRect(card, new Color(0.42f, 0.46f, 0.54f, 0.88f), false, 1.8f);
+
+        DrawString(ThemeDB.FallbackFont, card.Position + new Vector2(14f, 24f), "HOW TO CATCH  (calm ghosts avoid traps)",
+            HorizontalAlignment.Left, -1, 15, new Color(0.96f, 0.88f, 0.56f));
+        DrawString(ThemeDB.FallbackFont, card.Position + new Vector2(card.Size.X - 64f, 24f), "[H] hide",
+            HorizontalAlignment.Left, -1, 13, new Color(0.60f, 0.65f, 0.72f));
+
+        string[] steps =
+        [
+            "1. Hold RMB — locate ghost (Thermo + Ear)",
+            "2. Press E at NEXT spot — trap its escape",
+            "3. Flank OTHER side — hold LMB to drive it in",
+            "4. Snapped! Hold LMB 12 s & walk vs lunge"
+        ];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            bool cur = (i + 1) == activeStep;
+            float y = card.Position.Y + 52f + i * 24f;
+            if (cur)
+                DrawRect(new Rect2(card.Position.X + 8f, y - 16f, card.Size.X - 16f, 22f), new Color(0.96f, 0.84f, 0.40f, 0.16f), true);
+            DrawString(ThemeDB.FallbackFont, new Vector2(card.Position.X + 14f, y), (cur ? "▸ " : "  ") + steps[i],
+                HorizontalAlignment.Left, -1, 15, cur ? new Color(1.0f, 0.95f, 0.74f) : new Color(0.74f, 0.78f, 0.84f));
+        }
     }
 }
