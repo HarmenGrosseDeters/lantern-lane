@@ -1,0 +1,16 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LanternLane.Hunt.Godot</RootNamespace>
+    <AssemblyName>LanternLaneHunt</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LanternLane.Hunt.Core\LanternLane.Hunt.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Data\controls.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

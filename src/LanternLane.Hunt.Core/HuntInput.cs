@@ -8,13 +8,30 @@ public readonly record struct PlayerInput(
     double AimY = 0.0,
     bool HasAim = false,
     bool FocusHeld = false,
-    bool ActionPressed = false);
+    bool ActionPressed = false,
+    bool UsePressed = false,
+    bool SmartHook = false);
 
 public readonly record struct HuntFrameInput(
     PlayerInput Lighter,
     PlayerInput Tinkerer,
     bool SwapPressed = false,
     bool Player2Active = false);
+
+public enum HuntTargetKind
+{
+    None = 0,
+    Sheet = 1,
+    Lamp = 2,
+    Door = 3,
+    Ghost = 4
+}
+
+public readonly record struct HuntTargetHint(
+    HuntTargetKind Kind,
+    int Index,
+    double X,
+    double Y);
 
 public enum GhostPhase
 {

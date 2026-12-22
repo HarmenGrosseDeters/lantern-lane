@@ -53,6 +53,9 @@ jobs:
       - name: Publish Side-View Ghost Hunt Build (Blazor WebAssembly AOT)
         run: dotnet publish src/LanternLane.Hunt.Web/LanternLane.Hunt.Web.csproj -c Release -o out/hunt
 
+      - name: Build Step 1b Windows Hunt Godot Project (Release)
+        run: dotnet build src/LanternLane.Hunt.Godot/LanternLane.Hunt.Godot.csproj -c Release
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7
