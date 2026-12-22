@@ -13,11 +13,16 @@ public sealed class ManorArtLibrary
 {
     private readonly Dictionary<string, Texture2D> textures = new(StringComparer.OrdinalIgnoreCase);
 
+    // Self-made door, stair and gift pictures; counted apart because the Windows build checks LoadedCount.
+    private readonly Dictionary<string, Texture2D> extras = new(StringComparer.OrdinalIgnoreCase);
+
     public int LoadedCount => textures.Count;
+    public int ExtraCount => extras.Count;
 
     public void LoadAll()
     {
         textures.Clear();
+        extras.Clear();
 
         Load("villa_exterior_night", "villa_exterior_night.jpg");
 
@@ -59,13 +64,17 @@ public sealed class ManorArtLibrary
         Load("furn_table", "props/furn_table.png");
         Load("furn_kitchen_stove", "props/furn_kitchen_stove.png");
         Load("fg_stone_pillar", "props/fg_stone_pillar.png");
+
+        foreach (string key in new[] { "door_frame", "door_leaf", "stairs_up", "stairs_down", "gate_bars", "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift" })
+            Load(key, $"manor/{key}.png", extras);
     }
 
     public Texture2D? Get(string key) =>
-        textures.TryGetValue(key, out var tex) ? tex : null;
+        textures.TryGetValue(key, out var tex) || extras.TryGetValue(key, out tex) ? tex : null;
 
-    private void Load(string key, string relPath)
+    private void Load(string key, string relPath, Dictionary<string, Texture2D>? into = null)
     {
+        into ??= textures;
         string[] candidates =
         [
             Path.Combine(Path.GetDirectoryName(OS.GetExecutablePath()) ?? "", "Art", relPath),
@@ -79,7 +88,8 @@ public sealed class ManorArtLibrary
             var img = new Image();
             if (img.Load(path) == Error.Ok)
             {
-                textures[key] = ImageTexture.CreateFromImage(img);
+                img.GenerateMipmaps();
+                into[key] = ImageTexture.CreateFromImage(img);
                 return;
             }
         }
@@ -88,7 +98,7 @@ public sealed class ManorArtLibrary
         if (ResourceLoader.Exists(resPath))
         {
             var res = GD.Load<Texture2D>(resPath);
-            if (res != null) textures[key] = res;
+            if (res != null) into[key] = res;
         }
     }
 }

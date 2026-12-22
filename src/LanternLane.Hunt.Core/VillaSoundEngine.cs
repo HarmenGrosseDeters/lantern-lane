@@ -45,8 +45,14 @@ public enum VillaSoundKind
     BackRoomCreak,
     CritterCat,
     CritterMouse,
-    CritterOwl
+    CritterOwl,
+    StarChime,
+    CatchFanfare,
+    PageTurn
 }
+
+/// <summary>What the children walk on.</summary>
+public enum VillaFloor { ByPosition, Wood, Carpet, Stone }
 
 /// <summary>
 /// Read-only event emitted by VillaSimulation / VillaV2Simulation during a fixed tick
@@ -125,7 +131,11 @@ public readonly record struct VillaSoundFrameState(
     double GhostY,
     int TugLungeDir,
     Func<int, double, double, int, double, double, bool> IsMuffledFn,
-    IReadOnlyList<VillaAudioEvent> TickEvents);
+    IReadOnlyList<VillaAudioEvent> TickEvents,
+    string? AmbienceClip = null,
+    VillaFloor ListenerFloor = VillaFloor.ByPosition,
+    VillaFloor PartnerFloor = VillaFloor.ByPosition,
+    double GhostVoicePitch = 1.0);
 
 /// <summary>
 /// Deterministic spatial sound planner for Villa Hunt v1 & v2.
@@ -145,6 +155,27 @@ public sealed class VillaSoundEngine
     public const int EventCritterCat = 1 << 24;
     public const int EventCritterMouse = 1 << 25;
     public const int EventCritterOwl = 1 << 26;
+    public const int EventStar = 1 << 27;
+
+    /// <summary>Clips of the nine-room villa on top of <see cref="GetAllReferencedClipFiles"/>. The game also runs without them.</summary>
+    public static readonly IReadOnlyList<string> ManorClipFiles =
+    [
+        "amb_hearth.wav", "amb_boiler.wav", "amb_library.wav", "amb_clockloft.wav", "amb_tower.wav",
+        "star_chime.wav", "catch_fanfare.wav", "page_turn.wav"
+    ];
+
+    /// <summary>Room sound for the word in the layout file.</summary>
+    public static string AmbienceClipFor(string word) => word switch
+    {
+        "clock" => "amb_room1_clock.wav",
+        "wind" => "amb_room2_wind.wav",
+        "drip" or "rain" => "amb_room3_rain.wav",
+        "hearth" => "amb_hearth.wav",
+        "boiler" => "amb_boiler.wav",
+        "gears" => "amb_clockloft.wav",
+        "tower" => "amb_tower.wav",
+        _ => "amb_library.wav"
+    };
 
     private static readonly string[] GhostSighClips = ["ghost_sigh_1.wav", "ghost_sigh_2.wav", "ghost_sigh_3.wav"];
     private static readonly string[] GhostMoveClips = ["ghost_move_1.wav", "ghost_move_2.wav", "ghost_move_3.wav", "ghost_move_4.wav"];
@@ -367,9 +398,9 @@ public sealed class VillaSoundEngine
 
         // 5. Footsteps for Child 1 & Child 2 (wood, stairs rising/falling pitch, carpet, two shoe types!)
         StepFootsteps(ref p1StepAccum, ref p1StairStepCount, st.ListenerMoving, st.ListenerOnStair, st.ListenerStairDir,
-            st.ListenerGrounded, st.ListenerLayer, st.ListenerX, st.ListenerY, isChild2: false, st.Dt);
+            st.ListenerGrounded, st.ListenerLayer, st.ListenerX, st.ListenerY, isChild2: false, st.Dt, st.ListenerFloor);
         StepFootsteps(ref p2StepAccum, ref p2StairStepCount, st.PartnerMoving, st.PartnerOnStair, st.PartnerStairDir,
-            st.PartnerGrounded, st.PartnerLayer, st.PartnerX, st.PartnerY, isChild2: true, st.Dt);
+            st.PartnerGrounded, st.PartnerLayer, st.PartnerX, st.PartnerY, isChild2: true, st.Dt, st.PartnerFloor);
 
         // 6. Thermometer glass ticks: 1, 2, 4, or 8 ticks/second, centred (no direction)!
         if (st.InstrumentHeld)
@@ -418,13 +449,13 @@ public sealed class VillaSoundEngine
         else
         {
             backRoomCreakTimer = 7.5;
-            ActiveRoomAmbienceClip = st.ListenerRoomIndex switch
+            ActiveRoomAmbienceClip = st.AmbienceClip ?? st.ListenerRoomIndex switch
             {
                 0 => "amb_room1_clock.wav",
                 1 => "amb_room2_wind.wav",
                 _ => "amb_room3_rain.wav"
             };
-            RoomAmbienceBaseDb = -21.0;
+            RoomAmbienceBaseDb = -11.0;
         }
 
         // 9. Update live position/pan/distance/muffling on all active voices (especially moving ghost sounds!)
@@ -493,7 +524,8 @@ public sealed class VillaSoundEngine
         double x,
         double y,
         bool isChild2,
-        double dt)
+        double dt,
+        VillaFloor floor)
     {
         if (!moving || (!grounded && !onStair))
         {
@@ -522,7 +554,12 @@ public sealed class VillaSoundEngine
             SpawnVoice(VillaSoundKind.FootstepStair, PickVariant(VillaSoundKind.FootstepStair, StepStairClips),
                 VillaSoundBus.Sfx, x, y, layer, baseGainDb: gainDb, spatial: true, pitch: pitch);
         }
-        else if (layer != 0 || (x >= 45.0 && x <= 90.0))
+        else if (floor == VillaFloor.Stone)
+        {
+            SpawnVoice(VillaSoundKind.FootstepStair, PickVariant(VillaSoundKind.FootstepStair, StepStairClips),
+                VillaSoundBus.Sfx, x, y, layer, baseGainDb: gainDb, spatial: true, pitch: shoePitch * (1.02 + NextDouble() * 0.08));
+        }
+        else if (layer != 0 || floor == VillaFloor.Carpet || (floor == VillaFloor.ByPosition && x >= 45.0 && x <= 90.0))
         {
             var bank = isChild2 ? StepStairClips : StepCarpetClips;
             SpawnVoice(VillaSoundKind.FootstepCarpet, PickVariant(VillaSoundKind.FootstepCarpet, bank),
@@ -542,17 +579,17 @@ public sealed class VillaSoundEngine
         {
             case VillaV2Simulation.EventGhostSound:
                 SpawnVoice(VillaSoundKind.GhostCalmSigh, PickVariant(VillaSoundKind.GhostCalmSigh, GhostSighClips),
-                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 0.0, spatial: true, trackGhost: true);
+                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 0.0, spatial: true, trackGhost: true, pitch: st.GhostVoicePitch * (0.97 + NextDouble() * 0.06));
                 break;
 
             case VillaV2Simulation.EventGhostFright:
                 SpawnVoice(VillaSoundKind.GhostFrightShriek, "ghost_fright.wav",
-                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 1.0, spatial: true, trackGhost: true);
+                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 1.0, spatial: true, trackGhost: true, pitch: st.GhostVoicePitch);
                 break;
 
             case VillaV2Simulation.EventHuntOver:
                 SpawnVoice(VillaSoundKind.GhostHuntOverSigh, "ghost_hunt_over.wav",
-                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: -1.0, spatial: true, trackGhost: true);
+                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: -1.0, spatial: true, trackGhost: true, pitch: st.GhostVoicePitch);
                 break;
 
             case VillaV2Simulation.EventLampBlowout:
@@ -656,6 +693,13 @@ public sealed class VillaSoundEngine
             case VillaV2Simulation.EventGhostCaught:
                 SpawnVoice(VillaSoundKind.TrapSnapBell, "trap_snap_bell.wav",
                     VillaSoundBus.Sfx, ev.X, ev.Y, ev.Layer, baseGainDb: 0.5, spatial: true, pitch: 1.18);
+                SpawnVoice(VillaSoundKind.CatchFanfare, "catch_fanfare.wav",
+                    VillaSoundBus.Sfx, st.ListenerX, st.ListenerY, st.ListenerLayer, baseGainDb: -3.0, spatial: false, delaySec: 0.25);
+                break;
+
+            case EventStar:
+                SpawnVoice(VillaSoundKind.StarChime, "star_chime.wav",
+                    VillaSoundBus.Sfx, ev.X, ev.Y, ev.Layer, baseGainDb: -3.0, spatial: true);
                 break;
 
             case EventCritterCat:
@@ -674,6 +718,17 @@ public sealed class VillaSoundEngine
                 break;
         }
     }
+
+    /// <summary>The game stands still: nobody listens with the ear trumpet, so its breathing stops too.</summary>
+    public void Hold()
+    {
+        EarTrumpetActive = false;
+        RoomDuckDb = OtherDuckDb = 0.0;
+    }
+
+    /// <summary>A page of the album, map or letter turns. Also works while the game is paused.</summary>
+    public void PlayPageTurn() =>
+        SpawnVoice(VillaSoundKind.PageTurn, "page_turn.wav", VillaSoundBus.Sfx, 0, 0, 0, baseGainDb: -8.0, spatial: false, pitch: 0.94 + NextDouble() * 0.12);
 
     private VillaActiveVoice SpawnVoice(
         VillaSoundKind kind,
