@@ -18,6 +18,10 @@ public sealed partial class VillaV2GameRoot : Node2D
     private const float TopBarH = 68f;
 
     private VillaV2Simulation sim = null!;
+    private VillaExteriorState exterior = null!;
+    private readonly VillaExteriorRenderer exteriorRenderer = new();
+    private bool inExterior = true;
+    private double interiorFadeInTimer;
     private VillaV2ControlsConfig controls = null!;
     private VillaV2InputLayer inputLayer = null!;
     private VillaAudio audio = null!;
@@ -86,6 +90,10 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         ParseArgs();
         sim = new VillaV2Simulation(seed: currentSeed);
+        exterior = new VillaExteriorState(seed: currentSeed, settings: sim.Settings);
+        exteriorRenderer.LoadAssets();
+        inExterior = true;
+        interiorFadeInTimer = 0.0;
         audio.ResetAudio(currentSeed);
         InitLayout();
         BuildPauseMenu();
@@ -227,6 +235,9 @@ public sealed partial class VillaV2GameRoot : Node2D
     {
         currentSeed = (currentSeed + 1) & 0x7FFF;
         sim.Reset(currentSeed);
+        exterior.Reset(currentSeed);
+        inExterior = true;
+        interiorFadeInTimer = 0.0;
         audio.ResetAudio(currentSeed);
         inputLayer.ResetMatchState();
         accumulator = 0;
@@ -304,6 +315,22 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         if (smokeTest)
         {
+            // Verify exterior forest approach + front door entry
+            for (int i = 0; i < 400 && !exterior.EnteredVilla; i++)
+            {
+                var extIn = new VillaV2FrameInput(
+                    new VillaV2PlayerInput(
+                        MoveX: exterior.NearDoor ? 0.0 : 1.0,
+                        AimX: VillaExteriorState.DoorX,
+                        AimY: 2.5,
+                        HasAim: true,
+                        UsePressed: exterior.NearDoor && !exterior.EnteringDoor),
+                    default);
+                exterior.StepFixed(extIn);
+                audio.StepSimulationAudio(exterior.BuildSoundFrameState());
+            }
+
+            // Verify interior Villa Hunt v2 simulation + 32-voice spatial audio
             double stepSum = 0;
             for (int i = 0; i < 30; i++)
             {
@@ -313,7 +340,7 @@ public sealed partial class VillaV2GameRoot : Node2D
                 audio.StepSimulationAudio(sim.BuildSoundFrameState());
                 stepSum += sim.LastStepMs;
             }
-            string msg = $"SMOKE_OK villa_v2 ticks={sim.Tick} spots={sim.Spots.Length} doors={sim.Doors.Length} backRooms={sim.Room.BackRooms.Length} secrets={sim.SecretPassages.Length} visVerts={sim.CurrentVisibility.VertexCount} loadedClips={audio.LoadedClips} maxVoices={VillaSoundEngine.MaxVoices} avgStepMs={stepSum / 30.0:F3} controls={controls.SourcePath}";
+            string msg = $"SMOKE_OK villa_v2 ticks={sim.Tick} spots={sim.Spots.Length} doors={sim.Doors.Length} backRooms={sim.Room.BackRooms.Length} secrets={sim.SecretPassages.Length} visVerts={sim.CurrentVisibility.VertexCount} loadedClips={audio.LoadedClips} maxVoices={VillaSoundEngine.MaxVoices} exteriorArtLoaded={(exteriorRenderer.BackdropLoaded ? 1 : 0)} exteriorEntered={(exterior.EnteredVilla ? 1 : 0)} avgStepMs={stepSum / 30.0:F3} controls={controls.SourcePath}";
             Console.WriteLine(msg);
             if (!string.IsNullOrEmpty(smokeOutputPath))
                 System.IO.File.WriteAllText(smokeOutputPath, msg + System.Environment.NewLine);
@@ -324,6 +351,7 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         if (perfCanary)
         {
+            inExterior = false;
             StepPerfCanary(delta, frameMs);
             QueueRedraw();
             return;
@@ -363,7 +391,7 @@ public sealed partial class VillaV2GameRoot : Node2D
         }
 
         if (inputLayer.HasMouseMoved)
-            mouseWorld = ToWorld(inputLayer.MouseScreenPos);
+            mouseWorld = inExterior ? VillaExteriorRenderer.ToWorld(inputLayer.MouseScreenPos) : ToWorld(inputLayer.MouseScreenPos);
 
         if (!paused)
         {
@@ -374,16 +402,37 @@ public sealed partial class VillaV2GameRoot : Node2D
             while (accumulator >= fixedDt && safety < 8)
             {
                 var frameInput = inputLayer.ConsumeFixedStepInput(mouseWorld.X, mouseWorld.Y);
-                sim.StepFixed(frameInput, computeRenderVisibility: false);
-                audio.StepSimulationAudio(sim.BuildSoundFrameState());
+                if (inExterior)
+                {
+                    exterior.StepFixed(frameInput);
+                    audio.StepSimulationAudio(exterior.BuildSoundFrameState());
+                    if (exterior.EnteredVilla)
+                    {
+                        inExterior = false;
+                        interiorFadeInTimer = 0.42;
+                        camCenterX = ClampCamX(sim.Player1.X);
+                        sim.RecomputeVisibility();
+                    }
+                }
+                else
+                {
+                    sim.StepFixed(frameInput, computeRenderVisibility: false);
+                    audio.StepSimulationAudio(sim.BuildSoundFrameState());
+                }
                 accumulator -= fixedDt;
                 safety++;
             }
-            sim.RecomputeVisibility();
+            if (!inExterior)
+            {
+                sim.RecomputeVisibility();
+                if (interiorFadeInTimer > 0.0)
+                    interiorFadeInTimer = Math.Max(0.0, interiorFadeInTimer - clamped);
+            }
             interpAlpha = Math.Clamp(accumulator / fixedDt, 0.0, 1.0);
         }
 
-        UpdateCamera(delta);
+        if (!inExterior)
+            UpdateCamera(delta);
         QueueRedraw();
 
         if (inputLayer.PendingInputLatencyMeasure)
@@ -471,7 +520,39 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         if (capturePhase == 2)
         {
-            // Shot 1: Main villa — diagonal stair 0, closed Door 0 visibly blocking beam, scratched wardrobe (Secret 0), Thermometer + Ear bubble!
+            // Shot 0a: Nocturnal forest-sunken villa start (outside on mossy brick path, focused lantern beam on giant arched window!)
+            exterior.Reset(4012);
+            inExterior = true;
+            for (int i = 0; i < 65; i++)
+                exterior.StepFixed(new VillaV2FrameInput(
+                    new VillaV2PlayerInput(MoveX: i < 42 ? 1.0 : 0.0, AimX: VillaExteriorState.WindowCenterX, AimY: VillaExteriorState.WindowCenterY, HasAim: true, BeamHeld: true),
+                    default));
+            interpAlpha = 1.0;
+        }
+        else if (capturePhase == 4)
+        {
+            SaveShot("v2_00a_exterior_forest_start.png");
+            captureLog.Add($"shot0a: exterior p1=({exterior.Player1.X:F2},{exterior.Player1.Y:F2}) p2={exterior.Player2.X:F2} artLoaded={exteriorRenderer.BackdropLoaded}");
+
+            // Shot 0b: At the stone steps & arched wooden front door with [E / W] Enter Villa prompt + instruments!
+            for (int i = 0; i < 240 && !exterior.NearDoor; i++)
+                exterior.StepFixed(new VillaV2FrameInput(
+                    new VillaV2PlayerInput(MoveX: 1.0, AimX: VillaExteriorState.DoorX, AimY: 2.5, HasAim: true),
+                    default));
+            for (int i = 0; i < 70; i++)
+                exterior.StepFixed(new VillaV2FrameInput(
+                    new VillaV2PlayerInput(AimX: VillaExteriorState.DoorX, AimY: 2.8, HasAim: true, InstrumentHeld: true),
+                    default));
+            interpAlpha = 1.0;
+        }
+        else if (capturePhase == 6)
+        {
+            SaveShot("v2_00b_exterior_front_door.png");
+            captureLog.Add($"shot0b: exterior nearDoor={exterior.NearDoor} p1={exterior.Player1.X:F2} p2={exterior.Player2.X:F2}");
+
+            // Shot 1: Main villa interior — diagonal stair 0, closed Door 0 visibly blocking beam, scratched wardrobe (Secret 0), Thermometer + Ear bubble!
+            inExterior = false;
+            interiorFadeInTimer = 0.0;
             sim.Reset(4012);
             sim.Player1.Layer = 0; sim.Player1.X = 36.0; sim.Player1.Y = 0.0;
             sim.Player2.Layer = 0; sim.Player2.X = 32.0; sim.Player2.Y = 0.0;
@@ -482,7 +563,7 @@ public sealed partial class VillaV2GameRoot : Node2D
             camCenterX = ClampCamX(35.0);
             interpAlpha = 1.0;
         }
-        else if (capturePhase == 4)
+        else if (capturePhase == 8)
         {
             SaveShot("v2_01_stairs_door_scratches.png");
             captureLog.Add($"shot1: door0Open={sim.Doors[0].IsOpen} visVerts={sim.CurrentVisibility.VertexCount} thermo={sim.ThermometerStep} ear={sim.EarReading}");
@@ -497,7 +578,7 @@ public sealed partial class VillaV2GameRoot : Node2D
             camCenterX = ClampCamX(sim.Player1.X);
             interpAlpha = 1.0;
         }
-        else if (capturePhase == 6)
+        else if (capturePhase == 10)
         {
             SaveShot("v2_02_backroom_loop.png");
             captureLog.Add($"shot2: layer={sim.Player1.Layer} backRoom={GetBackRoom(1).Name}");
@@ -529,7 +610,7 @@ public sealed partial class VillaV2GameRoot : Node2D
             camCenterX = ClampCamX((sim.Player1.X + sim.GhostX) * 0.5);
             interpAlpha = 1.0;
         }
-        else if (capturePhase == 8)
+        else if (capturePhase == 12)
         {
             SaveShot("v2_03_secret_open_tug.png");
             captureLog.Add($"shot3: phase={sim.GhostPhase} tug={sim.TugProgressSec:F2}s lunge={sim.TugLungeState}");
@@ -537,14 +618,14 @@ public sealed partial class VillaV2GameRoot : Node2D
             // Shot 4: Pause menu showing Switch to Villa v1!
             SetPaused(true);
         }
-        else if (capturePhase == 10)
+        else if (capturePhase == 14)
         {
             SaveShot("v2_04_pause_sliders.png");
             captureLog.Add("shot4: pause menu with All/Ghost/Room volume sliders + Switch to Villa v1");
             SetPaused(false);
             listeningTest.Start(sim, audio);
         }
-        else if (capturePhase == 12)
+        else if (capturePhase == 16)
         {
             SaveShot("v2_05_listening_test_f4.png");
             captureLog.Add("shot5: F4 headphone listening test black screen");
@@ -586,9 +667,36 @@ public sealed partial class VillaV2GameRoot : Node2D
         int steps = Math.Max(1, recordStride);
         for (int s = 0; s < steps; s++)
         {
-            var p1 = ComputeRecorderBotInput();
-            sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: s == steps - 1);
-            audio.StepSimulationAudio(sim.BuildSoundFrameState());
+            if (inExterior)
+            {
+                // Walk from the forest clearing past the glowing arched window to the front door and enter!
+                bool pauseAtWindow = exterior.Time >= 1.2 && exterior.Time < 2.6;
+                bool focusWindow = exterior.Time >= 1.4 && exterior.Time < 2.5;
+                double aimX = focusWindow ? VillaExteriorState.WindowCenterX : VillaExteriorState.DoorX;
+                double aimY = focusWindow ? VillaExteriorState.WindowCenterY : 2.6;
+                double mv = (pauseAtWindow || exterior.NearDoor) ? 0.0 : 1.0;
+                bool openDoor = exterior.NearDoor && !exterior.EnteringDoor && exterior.Time >= 4.2;
+                var extIn = new VillaV2FrameInput(
+                    new VillaV2PlayerInput(MoveX: mv, AimX: aimX, AimY: aimY, HasAim: true, BeamHeld: focusWindow, UsePressed: openDoor),
+                    default);
+                exterior.StepFixed(extIn);
+                audio.StepSimulationAudio(exterior.BuildSoundFrameState());
+                if (exterior.EnteredVilla)
+                {
+                    inExterior = false;
+                    interiorFadeInTimer = 0.42;
+                    camCenterX = ClampCamX(sim.Player1.X);
+                    sim.RecomputeVisibility();
+                }
+            }
+            else
+            {
+                var p1 = ComputeRecorderBotInput();
+                sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: s == steps - 1);
+                audio.StepSimulationAudio(sim.BuildSoundFrameState());
+                if (interiorFadeInTimer > 0.0)
+                    interiorFadeInTimer = Math.Max(0.0, interiorFadeInTimer - sim.Settings.FixedDt);
+            }
 
             double exactSamples = VillaSoundMixer.SampleRate * sim.Settings.FixedDt + recordSampleFrac;
             int nFrames = (int)Math.Floor(exactSamples);
@@ -894,6 +1002,18 @@ public sealed partial class VillaV2GameRoot : Node2D
             return;
         }
 
+        if (inExterior)
+        {
+            exteriorRenderer.Draw(this, exterior, interpAlpha, showDebug, fpsDisplay);
+            if (!smokeTest && !perfCanary && captureDir == null && recordDir == null && !paused)
+            {
+                var mp = inputLayer.MouseScreenPos;
+                DrawArc(mp, exterior.Player1.BeamHeld ? 9f : 6f, 0, (float)(Math.PI * 2.0), 16,
+                    exterior.Player1.BeamHeld ? new Color(1.0f, 0.90f, 0.55f, 0.9f) : new Color(0.88f, 0.90f, 0.95f, 0.6f), 2f);
+            }
+            return;
+        }
+
         double a = interpAlpha;
         double p1x = LerpLayer(sim.PrevP1Layer, sim.PrevP1X, sim.Player1.Layer, sim.Player1.X, a);
         double p1y = LerpLayer(sim.PrevP1Layer, sim.PrevP1Y, sim.Player1.Layer, sim.Player1.Y, a);
@@ -940,6 +1060,12 @@ public sealed partial class VillaV2GameRoot : Node2D
             string dbg = $"v2 | FPS {fpsDisplay:F1} | frame {frameMsAvg:F2}/{frameMsWorst:F2}ms | C# {sim.LastStepMs:F3}ms | click→draw {lastClickToDrawMs:F2}ms | L{sim.Player1.Layer} | phase {sim.GhostPhase} | signGap {sim.MaxSignGapSec:F1}s";
             DrawRect(new Rect2(16, BaseH - 40, 1140, 30), new Color(0, 0, 0, 0.68f), true);
             DrawString(ThemeDB.FallbackFont, new Vector2(24, BaseH - 19), dbg, HorizontalAlignment.Left, -1, 17, new Color(0.92f, 0.95f, 0.98f));
+        }
+
+        if (interiorFadeInTimer > 0.001)
+        {
+            float alpha = (float)Math.Clamp(interiorFadeInTimer / 0.42, 0.0, 1.0);
+            DrawRect(new Rect2(0, 0, BaseW, BaseH), new Color(0.02f, 0.025f, 0.04f, alpha), true);
         }
     }
 
