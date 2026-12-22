@@ -159,24 +159,49 @@ public sealed class ManorRoomRenderer
             if (s.HasTrap)
                 DrawArmedTrap(canvas, art, spPos, t);
 
-            // 1.5 s trap setup progress ring
+            // Unfolding trap animation & progress ring (0.85 s)
             if (sim.SettingTrapSpotId == s.Id)
             {
                 float frac = (float)Math.Clamp(sim.SettingTrapTimer / Math.Max(0.1, sim.Settings.TrapSetSec), 0.0, 1.0);
+                var tex = art.Get("trap_bellnet");
+                if (tex != null)
+                {
+                    float w = 76f * (0.35f + 0.65f * frac);
+                    float h = 64f * (0.35f + 0.65f * frac);
+                    canvas.DrawTextureRect(tex, new Rect2(spPos.X - w * 0.5f, spPos.Y - h, w, h), false, new Color(1f, 0.94f, 0.72f, 0.78f));
+                }
                 canvas.DrawArc(spPos + new Vector2(0, -34f), 28f, -(float)(Math.PI * 0.5), -(float)(Math.PI * 0.5) + frac * (float)(Math.PI * 2.0), 28, new Color(1.0f, 0.88f, 0.42f), 4.5f);
             }
             else if (nearestPromptSpot == s)
             {
-                string lbl = s.HasTrap ? $"[E] Falle nehmen ({s.NameDe})" : $"[E] Falle stellen ({s.NameDe})";
+                string lbl = s.HasTrap ? $"[T] Falle nehmen ({s.NameDe})" : $"[T] Falle stellen ({s.NameDe})";
                 DrawPromptBadge(canvas, spPos + new Vector2(0, 26f), lbl, new Color(1.0f, 0.90f, 0.50f));
             }
             else if (!s.HasTrap)
             {
-                // Subtle floor nameplate so kids recognize every hiding spot in the painted room!
                 canvas.DrawString(ThemeDB.FallbackFont, spPos + new Vector2(-46f, 20f), s.NameDe,
                     HorizontalAlignment.Left, -1, 13, new Color(0.84f, 0.86f, 0.90f, 0.58f));
             }
+
+            // Show subtle true trace label when ghost just disturbed this furniture piece!
+            if (s.TraceTimer > 0.4 && !string.IsNullOrEmpty(s.TraceDe))
+            {
+                float ta = (float)Math.Clamp(s.TraceTimer / 2.2, 0.0, 0.85);
+                canvas.DrawString(ThemeDB.FallbackFont, spPos + new Vector2(-52f, -118f), $"~ {s.TraceDe} ~",
+                    HorizontalAlignment.Left, -1, 13, new Color(0.76f, 0.94f, 1.0f, ta));
+            }
         }
+
+        // 8b. Belfry lever (in Uhrenboden) & Christmas Gift Box + 2nd Trap (in Glockenturm)!
+        DrawBelfryPuzzleAndRewards(canvas, sim, art, roomId, t, ToScr);
+
+        // 8c. Harmless living-house critters (cat with glowing eyes, mouse, owl!)
+        if (sim.ActiveCritterKind > 0 && sim.CritterRoomId == roomId)
+            DrawHarmlessCritter(canvas, sim, t, ToScr);
+
+        // 8d. Grand Finale celebration after Night 5: all 5 caught ghosts celebrate around the Foyer tree!
+        if (roomId == 0 && sim.Outcome == VillaRoundOutcome.Won && sim.CurrentNight.NightNumber >= sim.Layout.Nights.Length)
+            DrawFinaleCelebrationGhosts(canvas, art, t, ToScr);
 
         // 9. Glowing cyan ghost footprints (visible ONLY in lantern or lamp light!)
         foreach (var fp in sim.Footprints)
@@ -218,11 +243,11 @@ public sealed class ManorRoomRenderer
             DrawGhost(canvas, art, sim, p1x, p1y, gx, gy, t, ToScr, scale);
         }
 
-        // 12. Animated Storybook Heroes (Player 2 then Player 1)
+        // 12. Animated Storybook Heroes (Player 2 then Player 1, with funny star-unlock hat!)
         if (sim.Player2.RoomId == roomId)
-            DrawStorybookHero(canvas, art, sim.Player2, p2x, p2y, isLighter: false, sim.Player2Active, t, ToScr, scale);
+            DrawStorybookHero(canvas, art, sim.Player2, p2x, p2y, isLighter: false, sim.Player2Active, sim.FunnyHatUnlocked, t, ToScr, scale);
         if (sim.Player1.RoomId == roomId)
-            DrawStorybookHero(canvas, art, sim.Player1, p1x, p1y, isLighter: true, isHumanP2: false, t, ToScr, scale);
+            DrawStorybookHero(canvas, art, sim.Player1, p1x, p1y, isLighter: true, isHumanP2: false, sim.FunnyHatUnlocked, t, ToScr, scale);
 
         // 13. Spark burst on trap snap or catch!
         if (sim.SparkBurstTimer > 0.01 && sim.SparkBurstRoomId == roomId)
@@ -235,7 +260,7 @@ public sealed class ManorRoomRenderer
         if (sim.Player2.RoomId == roomId)
             DrawPartnerBubble(canvas, sim, ToScr(p2x, p2y + 2.65), t);
 
-        // 15. Subtle Foreground Parallax Pillars (far left/right edges, NEVER hiding children or traps!)
+        // 15. Subtle Foreground Parallax Pillars (far left/right edges, NEVER hiding children, spots, or traps!)
         var pillarTex = art.Get("fg_stone_pillar");
         if (pillarTex != null && !isSplitPane)
         {
@@ -267,7 +292,7 @@ public sealed class ManorRoomRenderer
 
     private static void DrawLivingRoomDetails(CanvasItem canvas, ManorSimulation sim, ManorRoomDef room, Rect2 bgRect, double t, Func<double, double, Vector2> toScr, float scale)
     {
-        // Subtle floating dust motes in every room
+        // Floating dust motes in lantern/moonlight in every room
         for (int i = 0; i < 14; i++)
         {
             float mx = bgRect.Position.X + (((float)t * (7f + (i % 4) * 3f) + i * 147f) % Math.Max(100f, bgRect.Size.X));
@@ -276,20 +301,24 @@ public sealed class ManorRoomRenderer
             canvas.DrawCircle(new Vector2(mx, my), 2.2f, new Color(0.95f, 0.92f, 0.78f, ma));
         }
 
-        // Eingangshalle: Christmas tree glowing lights (1 warm light + star when ghost caught!) & gentle snow outside window
+        // Room 0 (Eingangshalle): Christmas tree (+1 light per ghost caught, golden star at 5!) & falling snow
         if (room.HasChristmasTree)
         {
             var treeBase = toScr(room.TreeX, 1.0);
-            int lightsOn = 1 + (sim.Outcome == VillaRoundOutcome.Won ? 4 : 0);
+            int lightsOn = Math.Clamp(1 + sim.CaughtGhostCount + (sim.Outcome == VillaRoundOutcome.Won ? 1 : 0), 1, 6);
+            Color[] bulbCols = [new(1.0f, 0.86f, 0.34f), new(1.0f, 0.46f, 0.36f), new(0.46f, 0.88f, 1.0f), new(0.56f, 0.96f, 0.62f), new(1.0f, 0.72f, 0.90f), new(1.0f, 0.94f, 0.48f)];
             for (int k = 0; k < lightsOn; k++)
             {
-                float lx = treeBase.X + (float)Math.Sin(k * 2.3) * (24f - k * 3.5f);
-                float ly = treeBase.Y - 38f - k * 24f;
-                float pulse = 0.75f + 0.25f * (float)Math.Sin(t * 3.2 + k * 1.4);
-                DrawSoftRadial(canvas, new Vector2(lx, ly), 22f, new Color(1.0f, 0.84f, 0.34f, 0.36f * pulse));
-                canvas.DrawCircle(new Vector2(lx, ly), 3.6f, new Color(1.0f, 0.96f, 0.74f, 0.95f));
+                float lx = treeBase.X + (float)Math.Sin(k * 2.3) * (24f - k * 3.0f);
+                float ly = treeBase.Y - 34f - k * 22f;
+                float pulse = 0.78f + 0.22f * (float)Math.Sin(t * 3.2 + k * 1.4);
+                var bc = bulbCols[k % bulbCols.Length];
+                DrawSoftRadial(canvas, new Vector2(lx, ly), 22f, new Color(bc.R, bc.G, bc.B, 0.36f * pulse));
+                canvas.DrawCircle(new Vector2(lx, ly), 3.8f, new Color(1.0f, 0.97f, 0.80f, 0.95f));
             }
-            // Gently falling snow behind the giant arched foyer window
+            if (lightsOn >= 5)
+                DrawGoldenStar(canvas, new Vector2(treeBase.X, treeBase.Y - 166f), t);
+
             for (int s = 0; s < 16; s++)
             {
                 float sx = bgRect.Position.X + bgRect.Size.X * (0.33f + ((s * 17) % 14) * 0.01f) + (float)Math.Sin(t + s) * 8f;
@@ -297,13 +326,191 @@ public sealed class ManorRoomRenderer
                 canvas.DrawCircle(new Vector2(sx, sy), 2.0f, new Color(0.88f, 0.94f, 1.0f, 0.55f));
             }
         }
-
-        // Küche: Warm flickering fireplace hearth glow
-        if (room.Key == "kitchen")
+        // Room 1 (Küche): Flickering hearth fire + rising warm soup steam
+        else if (room.Key == "kitchen")
         {
             var fire = toScr(8.6, 1.3);
             float f = 0.88f + 0.12f * (float)Math.Sin(t * 13.0);
             DrawSoftRadial(canvas, fire, 130f * f, new Color(1.0f, 0.54f, 0.16f, 0.26f * f));
+            for (int k = 0; k < 4; k++)
+            {
+                float ph = (float)((t * 0.45 + k * 0.25) % 1.0);
+                var stPos = toScr(10.8, 1.5) + new Vector2((float)Math.Sin(t * 2.2 + k) * 12f, -ph * 75f);
+                DrawSoftRadial(canvas, stPos, 16f + ph * 12f, new Color(0.92f, 0.90f, 0.86f, (1f - ph) * 0.16f));
+            }
+        }
+        // Room 2 (Galerie): Soft moonlight shafts + swaying curtain gleam
+        else if (room.Key == "gallery")
+        {
+            float sway = (float)Math.Sin(t * 1.1) * 14f;
+            DrawSoftCone(canvas, new Vector2(bgRect.Position.X + bgRect.Size.X * 0.30f + sway, bgRect.Position.Y + 120f), -(float)(Math.PI * 0.42), 540f, 0.16f, new Color(0.72f, 0.86f, 1.0f, 0.09f));
+            DrawSoftCone(canvas, new Vector2(bgRect.Position.X + bgRect.Size.X * 0.70f - sway, bgRect.Position.Y + 120f), -(float)(Math.PI * 0.42), 540f, 0.16f, new Color(0.72f, 0.86f, 1.0f, 0.09f));
+        }
+        // Room 3 (Bibliothek): Tall gothic moonlight beam through center arched window
+        else if (room.Key == "library")
+        {
+            DrawSoftCone(canvas, new Vector2(bgRect.Position.X + bgRect.Size.X * 0.50f, bgRect.Position.Y + 90f), -(float)(Math.PI * 0.46), 660f, 0.22f, new Color(0.68f, 0.84f, 1.0f, 0.10f));
+        }
+        // Room 4 (Wintergarten): Raindrops streaking down glass roof + swaying fern shadows
+        else if (room.Key == "conservatory")
+        {
+            for (int r = 0; r < 28; r++)
+            {
+                float rx = bgRect.Position.X + bgRect.Size.X * (0.08f + ((r * 31) % 84) * 0.01f);
+                float ry = bgRect.Position.Y + (((float)t * 280f + r * 73f) % (bgRect.Size.Y * 0.72f));
+                canvas.DrawLine(new Vector2(rx, ry), new Vector2(rx - 5f, ry + 18f), new Color(0.72f, 0.88f, 1.0f, 0.32f), 1.4f);
+            }
+            for (int f = 0; f < 4; f++)
+            {
+                float sway = (float)Math.Sin(t * 1.9 + f * 1.5) * 10f;
+                var fp = toScr(6.0 + f * 5.2, 2.2);
+                canvas.DrawLine(fp, fp + new Vector2(sway, -42f), new Color(0.28f, 0.56f, 0.42f, 0.24f), 3.0f);
+            }
+        }
+        // Room 5 (Schlafzimmer): Falling snow outside gothic window + moonlight beam
+        else if (room.Key == "bedroom")
+        {
+            DrawSoftCone(canvas, new Vector2(bgRect.Position.X + bgRect.Size.X * 0.34f, bgRect.Position.Y + 180f), -(float)(Math.PI * 0.36), 540f, 0.16f, new Color(0.74f, 0.88f, 1.0f, 0.10f));
+            for (int s = 0; s < 14; s++)
+            {
+                float sx = bgRect.Position.X + bgRect.Size.X * (0.29f + ((s * 13) % 9) * 0.01f) + (float)Math.Sin(t + s) * 6f;
+                float sy = bgRect.Position.Y + bgRect.Size.Y * (0.24f + (((float)t * 0.06f + s * 0.08f) % 0.36f));
+                canvas.DrawCircle(new Vector2(sx, sy), 1.9f, new Color(0.90f, 0.95f, 1.0f, 0.55f));
+            }
+        }
+        // Room 6 (Keller): Rising boiler steam puffs + warm furnace ember glow
+        else if (room.Key == "cellar")
+        {
+            var furnace = toScr(9.2, 1.5);
+            float fl = 0.88f + 0.12f * (float)Math.Sin(t * 11.0);
+            DrawSoftRadial(canvas, furnace, 120f * fl, new Color(1.0f, 0.46f, 0.14f, 0.24f * fl));
+            for (int k = 0; k < 5; k++)
+            {
+                float ph = (float)((t * 0.52 + k * 0.20) % 1.0);
+                var sp = toScr(9.5 + (k % 2) * 2.0, 2.2) + new Vector2((float)Math.Sin(t * 2.5 + k) * 14f, -ph * 110f);
+                DrawSoftRadial(canvas, sp, 18f + ph * 16f, new Color(0.84f, 0.88f, 0.92f, (1f - ph) * 0.20f));
+            }
+        }
+        // Room 7 (Uhrenboden): Swinging brass clock pendulum + turning gear highlight!
+        else if (room.Key == "clockloft")
+        {
+            var pivot = new Vector2(bgRect.Position.X + bgRect.Size.X * 0.50f, bgRect.Position.Y + 120f);
+            float ang = (float)Math.Sin(t * 2.2) * 0.24f;
+            var bob = pivot + new Vector2((float)Math.Sin(ang) * 210f, (float)Math.Cos(ang) * 210f);
+            canvas.DrawLine(pivot, bob, new Color(0.84f, 0.72f, 0.36f, 0.72f), 4f);
+            canvas.DrawCircle(bob, 22f, new Color(0.92f, 0.78f, 0.36f, 0.78f));
+            canvas.DrawArc(bob, 22f, 0, (float)(Math.PI * 2.0), 18, new Color(1.0f, 0.92f, 0.62f, 0.85f), 2f);
+        }
+        // Room 8 (Glockenturm): Swaying great bronze bell + swirling snow in tower arches
+        else if (room.Key == "belfry")
+        {
+            var bellTop = new Vector2(bgRect.Position.X + bgRect.Size.X * 0.50f, bgRect.Position.Y + 95f);
+            float sw = (float)Math.Sin(t * 1.4) * 16f;
+            DrawSoftRadial(canvas, bellTop + new Vector2(sw, 90f), 110f, new Color(1.0f, 0.88f, 0.46f, 0.14f));
+            for (int s = 0; s < 22; s++)
+            {
+                float sx = bgRect.Position.X + (((float)t * 36f + s * 91f) % Math.Max(100f, bgRect.Size.X));
+                float sy = bgRect.Position.Y + (((float)t * 58f + s * 67f) % Math.Max(100f, bgRect.Size.Y));
+                canvas.DrawCircle(new Vector2(sx, sy), 2.2f, new Color(0.92f, 0.96f, 1.0f, 0.52f));
+            }
+        }
+    }
+
+    private static void DrawBelfryPuzzleAndRewards(CanvasItem canvas, ManorSimulation sim, ManorArtLibrary art, int roomId, double t, Func<double, double, Vector2> toScr)
+    {
+        // Lever in Uhrenboden (when Glockenturm is open in Night 5!)
+        if (roomId == sim.Layout.BelfryLeverRoomId && sim.IsRoomOpenThisNight(sim.Layout.BelfryGiftRoomId))
+        {
+            var lp = toScr(sim.Layout.BelfryLeverX, 0.0);
+            bool held = sim.BelfryLeverHeldTimer > 0.01 || sim.BelfryGateBolted;
+            float tilt = held ? 24f : -24f;
+            canvas.DrawRect(new Rect2(lp.X - 20f, lp.Y - 26f, 40f, 26f), new Color(0.28f, 0.24f, 0.20f), true);
+            canvas.DrawLine(lp + new Vector2(0, -18f), lp + new Vector2(tilt, -78f), new Color(0.86f, 0.74f, 0.36f), 5f);
+            canvas.DrawCircle(lp + new Vector2(tilt, -80f), 10f, held ? new Color(0.46f, 0.96f, 0.62f) : new Color(0.96f, 0.52f, 0.38f));
+
+            bool pNear = (sim.Player1.RoomId == roomId && Math.Abs(sim.Player1.X - sim.Layout.BelfryLeverX) <= sim.Settings.InteractRange)
+                      || (sim.Player2Active && sim.Player2.RoomId == roomId && Math.Abs(sim.Player2.X - sim.Layout.BelfryLeverX) <= sim.Settings.InteractRange);
+            if (pNear && !sim.BelfryGateBolted)
+                DrawPromptBadge(canvas, lp + new Vector2(0, -108f), "[E / Enter] Glockenturm-Hebel ziehen", new Color(1.0f, 0.90f, 0.50f));
+        }
+
+        // Rewards inside Glockenturm (Room 8): 2nd Trap + Wrapped Christmas Gift Box (geschenk.txt!)
+        if (roomId == sim.Layout.BelfryGiftRoomId)
+        {
+            if (!sim.BelfryTrapCollected)
+            {
+                var tp = toScr(sim.Layout.BelfryRewardTrapX, 0.0);
+                DrawSoftRadial(canvas, tp + new Vector2(0, -24f), 46f, new Color(1.0f, 0.88f, 0.38f, 0.34f));
+                var tTex = art.Get("trap_bellnet");
+                if (tTex != null) canvas.DrawTextureRect(tTex, new Rect2(tp.X - 34f, tp.Y - 54f, 68f, 58f), false);
+                bool near = sim.Player1.RoomId == roomId && Math.Abs(sim.Player1.X - sim.Layout.BelfryRewardTrapX) <= sim.Settings.InteractRange;
+                if (near) DrawPromptBadge(canvas, tp + new Vector2(0, -76f), "[E] Zweite Falle nehmen!", new Color(1.0f, 0.92f, 0.48f));
+            }
+
+            var gp = toScr(sim.Layout.BelfryGiftX, 0.0);
+            float pulse = 0.84f + 0.16f * (float)Math.Sin(t * 3.5);
+            DrawSoftRadial(canvas, gp + new Vector2(0, -30f), 64f * pulse, new Color(1.0f, 0.84f, 0.38f, 0.38f));
+            // Festive red & gold wrapped Christmas gift box!
+            var box = new Rect2(gp.X - 34f, gp.Y - 54f, 68f, 54f);
+            canvas.DrawRect(box, new Color(0.76f, 0.16f, 0.18f), true);
+            canvas.DrawRect(new Rect2(gp.X - 7f, gp.Y - 54f, 14f, 54f), new Color(0.98f, 0.84f, 0.34f), true);
+            canvas.DrawRect(new Rect2(gp.X - 34f, gp.Y - 34f, 68f, 12f), new Color(0.98f, 0.84f, 0.34f), true);
+            canvas.DrawRect(box, new Color(1.0f, 0.92f, 0.62f), false, 2.2f);
+            canvas.DrawCircle(new Vector2(gp.X - 10f, gp.Y - 60f), 9f, new Color(0.98f, 0.84f, 0.34f));
+            canvas.DrawCircle(new Vector2(gp.X + 10f, gp.Y - 60f), 9f, new Color(0.98f, 0.84f, 0.34f));
+
+            bool nearGift = (sim.Player1.RoomId == roomId && Math.Abs(sim.Player1.X - sim.Layout.BelfryGiftX) <= sim.Settings.InteractRange)
+                         || (sim.Player2Active && sim.Player2.RoomId == roomId && Math.Abs(sim.Player2.X - sim.Layout.BelfryGiftX) <= sim.Settings.InteractRange);
+            if (nearGift)
+                DrawPromptBadge(canvas, gp + new Vector2(0, -88f), "[E] Weihnachtsgeschenk öffnen!", new Color(1.0f, 0.90f, 0.44f));
+        }
+    }
+
+    private static void DrawHarmlessCritter(CanvasItem canvas, ManorSimulation sim, double t, Func<double, double, Vector2> toScr)
+    {
+        if (sim.ActiveCritterKind == 1) // Black cat with glowing amber eyes!
+        {
+            var cp = toScr(sim.CritterX, 0.0);
+            canvas.DrawCircle(cp + new Vector2(0, -16f), 16f, new Color(0.06f, 0.07f, 0.10f));
+            canvas.DrawCircle(cp + new Vector2(0, -34f), 11f, new Color(0.06f, 0.07f, 0.10f));
+            canvas.DrawColoredPolygon([cp + new Vector2(-10f, -42f), cp + new Vector2(-4f, -54f), cp + new Vector2(-1f, -42f)], new Color(0.06f, 0.07f, 0.10f));
+            canvas.DrawColoredPolygon([cp + new Vector2(10f, -42f), cp + new Vector2(4f, -54f), cp + new Vector2(1f, -42f)], new Color(0.06f, 0.07f, 0.10f));
+            canvas.DrawCircle(cp + new Vector2(-4f, -35f), 2.5f, new Color(1.0f, 0.86f, 0.24f));
+            canvas.DrawCircle(cp + new Vector2(4f, -35f), 2.5f, new Color(1.0f, 0.86f, 0.24f));
+        }
+        else if (sim.ActiveCritterKind == 2) // Tiny scurrying mouse!
+        {
+            var mp = toScr(sim.CritterX, 0.0);
+            float d = (float)sim.CritterDir;
+            canvas.DrawCircle(mp + new Vector2(0, -6f), 7f, new Color(0.54f, 0.50f, 0.48f));
+            canvas.DrawCircle(mp + new Vector2(d * 6f, -9f), 4f, new Color(0.62f, 0.56f, 0.54f));
+            canvas.DrawLine(mp + new Vector2(-d * 6f, -5f), mp + new Vector2(-d * 18f, -8f + (float)Math.Sin(t * 20) * 3f), new Color(0.76f, 0.64f, 0.62f), 1.6f);
+        }
+        else if (sim.ActiveCritterKind == 3) // Snowy owl at window!
+        {
+            var op = toScr(sim.CritterX, 5.2);
+            canvas.DrawCircle(op, 18f, new Color(0.90f, 0.92f, 0.96f, 0.88f));
+            canvas.DrawCircle(op + new Vector2(0, -16f), 12f, new Color(0.94f, 0.96f, 1.0f, 0.92f));
+            bool blink = (t % 3.4) < 0.12;
+            if (!blink)
+            {
+                canvas.DrawCircle(op + new Vector2(-4.5f, -17f), 2.6f, new Color(1.0f, 0.80f, 0.18f));
+                canvas.DrawCircle(op + new Vector2(4.5f, -17f), 2.6f, new Color(1.0f, 0.80f, 0.18f));
+            }
+        }
+    }
+
+    private static void DrawFinaleCelebrationGhosts(CanvasItem canvas, ManorArtLibrary art, double t, Func<double, double, Vector2> toScr)
+    {
+        string[] keys = ["ghost_dustwick", "ghost_clatterkin", "ghost_frostbell", "ghost_emberwisp", "ghost_hushmire"];
+        double[] xs = [5.2, 10.6, 14.4, 18.8, 22.8];
+        for (int i = 0; i < keys.Length; i++)
+        {
+            var tex = art.Get(keys[i]);
+            var gp = toScr(xs[i], 2.2 + Math.Sin(t * 3.0 + i * 1.2) * 0.45);
+            DrawSoftRadial(canvas, gp, 70f, new Color(0.98f, 0.90f, 0.48f, 0.24f));
+            if (tex != null)
+                canvas.DrawTextureRect(tex, new Rect2(gp.X - 46f, gp.Y - 56f, 92f, 108f), false);
         }
     }
 
@@ -312,36 +519,53 @@ public sealed class ManorRoomRenderer
         foreach (var l in sim.Links)
         {
             if (!l.ConnectsRoom(roomId)) continue;
+            int otherRoom = l.OtherRoom(roomId);
+            bool openNight = sim.IsRoomOpenThisNight(otherRoom);
             double lx = l.EndpointX(roomId);
             var p = toScr(lx, 0.0);
             bool pNear = (sim.Player1.RoomId == roomId && Math.Abs(sim.Player1.X - lx) <= sim.Settings.InteractRange)
                       || (sim.Player2Active && sim.Player2.RoomId == roomId && Math.Abs(sim.Player2.X - lx) <= sim.Settings.InteractRange);
             string label = l.EndpointLabelDe(roomId);
 
+            if (!openNight)
+            {
+                if (pNear)
+                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 140f), $"Verschlossen ({sim.Rooms[otherRoom].NameDe} öffnet später)", new Color(0.56f, 0.60f, 0.68f));
+                continue;
+            }
+
             if (l.Kind == "SideDoor")
             {
                 float jiggle = l.SlamTimer > 0 ? (float)Math.Sin(t * 72.0) * 6f : 0f;
+                float leafW = 48f * (1f - (float)l.DoorAnim * 0.72f); // Smooth door swing animation!
                 var dRect = new Rect2(p.X - 24f + jiggle, p.Y - 165f, 48f, 165f);
-                if (!l.IsOpen)
-                {
-                    var fill = l.SlamTimer > 0 ? new Color(0.82f, 0.34f, 0.28f, 0.88f) : new Color(0.36f, 0.24f, 0.16f, 0.88f);
-                    canvas.DrawRect(dRect, fill, true);
-                    canvas.DrawRect(dRect, new Color(0.84f, 0.72f, 0.44f, 0.90f), false, 2.5f);
-                    canvas.DrawCircle(new Vector2(dRect.Position.X + 34f, dRect.Position.Y + 92f), 4.5f, new Color(0.98f, 0.86f, 0.44f));
-                }
-                else
-                {
-                    canvas.DrawRect(dRect, new Color(0.96f, 0.86f, 0.48f, 0.16f), true);
-                    canvas.DrawRect(dRect, new Color(0.96f, 0.86f, 0.48f, 0.65f), false, 2f);
-                }
+                var leafRect = new Rect2(p.X - 24f + jiggle, p.Y - 165f, leafW, 165f);
+                canvas.DrawRect(dRect, new Color(0.96f, 0.86f, 0.48f, 0.10f + (float)l.DoorAnim * 0.10f), true);
+                var fill = l.SlamTimer > 0 ? new Color(0.82f, 0.34f, 0.28f, 0.88f) : new Color(0.36f, 0.24f, 0.16f, 0.90f);
+                canvas.DrawRect(leafRect, fill, true);
+                canvas.DrawRect(dRect, new Color(0.84f, 0.72f, 0.44f, 0.85f), false, 2.2f);
+                if (leafW > 20f)
+                    canvas.DrawCircle(new Vector2(leafRect.End.X - 10f, dRect.Position.Y + 92f), 4.2f, new Color(0.98f, 0.86f, 0.44f));
+
                 if (pNear)
                     DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 188f), l.IsOpen ? $"[W / laufen] {label} · [E] zu" : $"[E] Öffnen · [W] {label}", new Color(1.0f, 0.90f, 0.56f));
                 else
                     canvas.DrawString(ThemeDB.FallbackFont, new Vector2(p.X - 42f, p.Y - 174f), label, HorizontalAlignment.Left, -1, 13, new Color(0.90f, 0.86f, 0.72f, 0.75f));
             }
+            else if (l.Kind == "BelfryGate")
+            {
+                float lift = (float)l.DoorAnim * 130f;
+                var gateRect = new Rect2(p.X - 28f, p.Y - 172f, 56f, 172f);
+                canvas.DrawRect(gateRect, new Color(0.06f, 0.08f, 0.12f, 0.65f), true);
+                for (int b = 0; b < 4; b++)
+                    canvas.DrawLine(new Vector2(gateRect.Position.X + 8f + b * 13f, gateRect.Position.Y), new Vector2(gateRect.Position.X + 8f + b * 13f, gateRect.End.Y - lift), new Color(0.70f, 0.74f, 0.82f), 3.5f);
+                canvas.DrawRect(gateRect, sim.BelfryGateBolted ? new Color(0.56f, 0.96f, 0.66f) : new Color(0.94f, 0.76f, 0.38f), false, 2.5f);
+                if (pNear)
+                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 196f), l.IsOpen ? $"[W / laufen] {label}" : "[E] Partner zieht Hebel!", new Color(1.0f, 0.90f, 0.52f));
+            }
             else if (l.Kind == "Stairs")
             {
-                bool up = sim.Rooms[l.OtherRoom(roomId)].FloorLevel > sim.Rooms[roomId].FloorLevel;
+                bool up = sim.Rooms[otherRoom].FloorLevel > sim.Rooms[roomId].FloorLevel;
                 float bob = (float)Math.Sin(t * 3.0) * 4f;
                 var col = pNear ? new Color(1.0f, 0.92f, 0.54f) : new Color(0.84f, 0.82f, 0.72f, 0.70f);
                 canvas.DrawString(ThemeDB.FallbackFont, new Vector2(p.X - 10f, p.Y - 145f + bob), up ? "▲" : "▼", HorizontalAlignment.Left, -1, 22, col);
@@ -350,9 +574,42 @@ public sealed class ManorRoomRenderer
                 else
                     canvas.DrawString(ThemeDB.FallbackFont, new Vector2(p.X - 56f, p.Y - 166f), label, HorizontalAlignment.Left, -1, 13, new Color(0.86f, 0.86f, 0.82f, 0.72f));
             }
+            else if (l.Kind == "BackDoor")
+            {
+                var arch = new Rect2(p.X - 28f, p.Y - 142f, 56f, 142f);
+                canvas.DrawRect(arch, new Color(0.18f, 0.13f, 0.10f, 0.72f), true);
+                canvas.DrawRect(arch, new Color(0.86f, 0.76f, 0.46f, 0.82f), false, 2.0f);
+                if (pNear)
+                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 166f), $"[W] {label}", new Color(1.0f, 0.90f, 0.54f));
+                else
+                    canvas.DrawString(ThemeDB.FallbackFont, new Vector2(p.X - 46f, p.Y - 150f), label, HorizontalAlignment.Left, -1, 13, new Color(0.90f, 0.86f, 0.74f, 0.76f));
+            }
+            else if (l.Kind == "Trapdoor")
+            {
+                var hatch = new Rect2(p.X - 38f, p.Y - 10f, 76f, 16f);
+                canvas.DrawRect(hatch, l.IsOpen ? new Color(0.05f, 0.08f, 0.10f, 0.92f) : new Color(0.38f, 0.26f, 0.15f, 0.92f), true);
+                canvas.DrawRect(hatch, l.IsOpen ? new Color(0.56f, 0.94f, 0.72f) : new Color(0.90f, 0.78f, 0.44f), false, 2.0f);
+                if (pNear)
+                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 118f), l.IsOpen ? $"[S / W] {label}" : "[E] Küchen-Falltür entriegeln", new Color(0.76f, 0.96f, 0.80f));
+                else
+                    canvas.DrawString(ThemeDB.FallbackFont, new Vector2(p.X - 32f, p.Y - 22f), l.IsOpen ? "Falltür offen" : "Falltür", HorizontalAlignment.Left, -1, 12, new Color(0.84f, 0.86f, 0.78f, 0.75f));
+            }
+            else if (l.Kind == "Dumbwaiter")
+            {
+                var shaft = new Rect2(p.X - 28f, p.Y - 150f, 56f, 150f);
+                canvas.DrawRect(shaft, new Color(0.16f, 0.12f, 0.09f, 0.82f), true);
+                canvas.DrawRect(shaft, new Color(0.78f, 0.66f, 0.38f, 0.85f), false, 2.0f);
+                float ropeSwing = (float)Math.Sin(t * 14.0) * (float)(sim.DumbwaiterRopeSwing * 6.0);
+                canvas.DrawLine(new Vector2(p.X, p.Y - 148f), new Vector2(p.X + ropeSwing, p.Y - 24f), new Color(0.88f, 0.80f, 0.56f), 2.5f);
+                if (pNear)
+                {
+                    bool up = sim.Rooms[otherRoom].FloorLevel > sim.Rooms[roomId].FloorLevel;
+                    float py = up ? p.Y - 178f : p.Y - 142f;
+                    DrawPromptBadge(canvas, new Vector2(p.X, py), (up ? "[W] " : "[S] ") + label, new Color(0.72f, 0.96f, 0.82f));
+                }
+            }
             else if (l.Kind == "SecretPassage")
             {
-                // Scratches on floor hinting at the revolving bookcase / hidden panel!
                 for (int k = 0; k < 4; k++)
                     canvas.DrawLine(new Vector2(p.X - 36f + k * 20f, p.Y + 4f), new Vector2(p.X - 20f + k * 20f, p.Y + 8f), new Color(0.84f, 0.78f, 0.56f, 0.75f), 2f);
 
@@ -371,11 +628,14 @@ public sealed class ManorRoomRenderer
                 }
                 else if (sim.SlidingLinkId == l.Id)
                 {
+                    // Bookcase/wardrobe sliding dust cloud + progress ring!
+                    for (int d = 0; d < 4; d++)
+                        DrawSoftRadial(canvas, p + new Vector2(-24f + d * 16f, -10f - (float)Math.Abs(Math.Sin(t * 8 + d)) * 24f), 18f, new Color(0.86f, 0.82f, 0.72f, 0.35f));
                     canvas.DrawArc(p + new Vector2(0, -78f), 28f, -(float)(Math.PI * 0.5), -(float)(Math.PI * 0.5) + (float)l.SlideFraction * (float)(Math.PI * 2.0), 28, new Color(0.98f, 0.86f, 0.42f), 4.5f);
                 }
                 else if (pNear)
                 {
-                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 165f), "[E] Geheimregal schieben (1,5 s)", new Color(1.0f, 0.90f, 0.52f));
+                    DrawPromptBadge(canvas, new Vector2(p.X, p.Y - 165f), "[E] Geheimgang aufschieben (1,3 s)", new Color(1.0f, 0.90f, 0.52f));
                 }
             }
         }
@@ -440,18 +700,42 @@ public sealed class ManorRoomRenderer
             }
         }
 
-        // Painted ghost sprite (ghost_dustwick.png) with cheeky wobble
+        // Painted ghost sprite with cheeky wobble
         var gTex = art.Get("ghost_" + sim.CurrentNight.GhostKey) ?? art.Get("ghost_dustwick");
-        float wobbleX = sim.TugLungeState == 2 ? (float)Math.Sin(t * 36.0) * 6f : 0f;
+        float wobbleX = sim.TugLungeState == 2 ? (float)Math.Sin(t * 36.0) * 7f : sim.TugLungeState == 1 ? (float)Math.Sin(t * 22.0) * 3.5f : 0f;
         float bobY = (float)Math.Sin(t * 4.2) * 8f;
+        float scaleX = sim.TugLungeState == 2 ? 1.12f : 1.0f;
+        float scaleY = sim.TugLungeState == 2 ? 0.90f : 1.0f;
         if (gTex != null)
         {
             var tint = hunting ? new Color(1.0f, 0.58f, 0.54f, 0.96f) : new Color(0.84f, 0.96f, 1.0f, 0.94f);
-            canvas.DrawTextureRect(gTex, new Rect2(gp.X - 58f + wobbleX, gp.Y - 72f + bobY, 116f, 136f), false, tint);
+            float gw = 116f * scaleX, gh = 136f * scaleY;
+            canvas.DrawTextureRect(gTex, new Rect2(gp.X - gw * 0.5f + wobbleX, gp.Y - gh * 0.53f + bobY, gw, gh), false, tint);
         }
         else
         {
             canvas.DrawCircle(gp, 44f, new Color(0.76f, 0.92f, 1.0f, 0.92f));
+        }
+
+        // Expressive cheeky Tug-of-War comic emotes beside the ghost's head (Block C #11, respects painted sprite!)
+        if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar)
+        {
+            var topSide = new Vector2(gp.X + wobbleX + 46f, gp.Y - 46f + bobY);
+            if (sim.TugLungeState >= 1)
+            {
+                // Flying effort droplets + comic "!!" burst while pulling hard!
+                float d = sim.TugLungeDir >= 0 ? 1f : -1f;
+                canvas.DrawCircle(new Vector2(gp.X + wobbleX + d * 56f, gp.Y - 44f + bobY), 5.0f, new Color(0.72f, 0.96f, 1.0f, 0.90f));
+                canvas.DrawCircle(new Vector2(gp.X + wobbleX + d * 68f, gp.Y - 26f + bobY), 3.6f, new Color(0.72f, 0.96f, 1.0f, 0.78f));
+                canvas.DrawString(ThemeDB.FallbackFont, new Vector2(gp.X + wobbleX + d * 54f - 8f, gp.Y - 56f + bobY), "!!",
+                    HorizontalAlignment.Left, -1, 22, new Color(1.0f, 0.88f, 0.36f, 0.96f));
+            }
+            else
+            {
+                // Playful startled "?!" bobbing beside the ghost while being reeled in!
+                canvas.DrawString(ThemeDB.FallbackFont, topSide, "?!",
+                    HorizontalAlignment.Left, -1, 20, new Color(0.84f, 0.96f, 1.0f, 0.92f));
+            }
         }
 
         // Tug-of-war catch bar + counter-lunge callout!
@@ -475,7 +759,7 @@ public sealed class ManorRoomRenderer
         }
     }
 
-    private static void DrawStorybookHero(CanvasItem canvas, ManorArtLibrary art, ManorChildState c, double wx, double wy, bool isLighter, bool isHumanP2, double t, Func<double, double, Vector2> toScr, float scale)
+    private static void DrawStorybookHero(CanvasItem canvas, ManorArtLibrary art, ManorChildState c, double wx, double wy, bool isLighter, bool isHumanP2, bool funnyHat, double t, Func<double, double, Vector2> toScr, float scale)
     {
         var foot = toScr(wx, wy);
         bool moving = Math.Abs(c.Vx) > 0.35;
@@ -517,9 +801,23 @@ public sealed class ManorRoomRenderer
             canvas.DrawRect(new Rect2(foot.X - 24f, foot.Y - 120f - bob, 48f, 120f), isLighter ? new Color(0.86f, 0.66f, 0.30f) : new Color(0.36f, 0.56f, 0.64f), true);
         }
 
+        // Funny festive wizard / Santa hat unlocked by collecting all 9 golden stars! (Block F #28)
+        if (funnyHat)
+        {
+            var headTop = new Vector2(foot.X + frightTilt, foot.Y - hPx - bob + 12f);
+            float tipDrift = (float)Math.Sin(t * 4.5 + (isLighter ? 0 : 1.7)) * 4f - c.Facing * 8f;
+            var hatCol = isLighter ? new Color(0.76f, 0.16f, 0.18f) : new Color(0.18f, 0.24f, 0.64f);
+            canvas.DrawColoredPolygon([headTop + new Vector2(-24f, 0f), headTop + new Vector2(24f, 0f), headTop + new Vector2(tipDrift, -34f)], hatCol);
+            // Fluffy white/gold brim & pom-pom!
+            canvas.DrawRect(new Rect2(headTop.X - 26f, headTop.Y - 6f, 52f, 10f), new Color(0.98f, 0.96f, 0.90f), true);
+            canvas.DrawCircle(headTop + new Vector2(tipDrift, -35f), 7f, new Color(1.0f, 0.94f, 0.68f));
+            canvas.DrawCircle(headTop + new Vector2(tipDrift * 0.4f, -16f), 3.5f, new Color(1.0f, 0.88f, 0.34f));
+        }
+
         // Player tag
         string badge = isLighter ? "S1" : (isHumanP2 ? "S2" : "Partner");
-        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(foot.X - 16f, foot.Y - hPx - bob - 10f), badge,
+        float tagY = funnyHat ? foot.Y - hPx - bob - 38f : foot.Y - hPx - bob - 10f;
+        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(foot.X - 16f, tagY), badge,
             HorizontalAlignment.Left, -1, 14, isLighter ? new Color(1.0f, 0.90f, 0.55f) : new Color(0.76f, 0.90f, 1.0f));
     }
 
@@ -642,7 +940,8 @@ public sealed class ManorRoomRenderer
 
     public static void DrawPromptBadge(CanvasItem canvas, Vector2 center, string text, Color borderCol)
     {
-        float w = Math.Clamp(text.Length * 9.0f + 26f, 96f, 440f);
+        float textW = ThemeDB.FallbackFont.GetStringSize(text, HorizontalAlignment.Left, -1, 15).X;
+        float w = Math.Clamp(Math.Max(textW, text.Length * 7.8f) + 26f, 96f, 860f);
         var r = new Rect2(center.X - w * 0.5f, center.Y - 15f, w, 30f);
         canvas.DrawRect(r, new Color(0.06f, 0.075f, 0.12f, 0.90f), true);
         canvas.DrawRect(r, borderCol, false, 1.8f);

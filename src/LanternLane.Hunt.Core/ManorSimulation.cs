@@ -32,6 +32,7 @@ public sealed class ManorLinkState
     public bool IsOpen { get; set; }
     public bool IsUnlocked { get; set; }
     public double SlideFraction { get; set; }
+    public double DoorAnim { get; set; } // 0 = closed, 1 = open (smooth visual swing!)
     public double SlamTimer { get; set; }
 
     public bool ConnectsRoom(int roomId) => RoomA == roomId || RoomB == roomId;
@@ -51,9 +52,11 @@ public sealed class ManorSpotState
     public double H { get; init; }
     public string Shape { get; init; } = "wardrobe";
     public string NameDe { get; init; } = "";
+    public string TraceDe { get; init; } = "";
     public int[] Neighbors { get; init; } = Array.Empty<int>();
     public bool HasTrap { get; set; }
-    public double TraceTimer { get; set; } // Subtle animated disturbance trace (tilting painting, swinging lamp, etc.)
+    public double TraceTimer { get; set; } // True animated furniture disturbance trace!
+    public double ColdTimer { get; set; }  // Lingering Frostglock cold trail for Thermometer!
 }
 
 public sealed class ManorFootprint
@@ -130,8 +133,9 @@ public readonly record struct ManorSensorView(
 
 /// <summary>
 /// Deterministic fixed-timestep (1/60 s) room-graph simulation for the Illustrated Haunted Villa.
-/// Starts with the 4-room Night 1 foundation (Eingangshalle, Küche, Galerie, Bibliothek) and scales
-/// cleanly to all 9 rooms and 5 nights with Easy Mode, German hints, split-screen 2P, and 3D spatial audio.
+/// Full version: all 9 rooms, 5 nights with distinct ghost habits, Belfry 2P/Partner lever puzzle & gift box,
+/// kitchen trapdoor, 3-floor dumbwaiter, 2 secret passages, harmless critters, dedicated T-key traps,
+/// save/load persistence, split-screen 2P, and 32-voice spatial audio.
 /// </summary>
 public sealed class ManorSimulation
 {
@@ -160,7 +164,25 @@ public sealed class ManorSimulation
     public int Flames { get; private set; }
     public int TrapsCarried { get; private set; }
     public int ExtraHints { get; private set; }
+    public int CaughtGhostCount { get; set; }
+    public bool FunnyHatUnlocked { get; set; }
     public VillaRoundOutcome Outcome { get; private set; } = VillaRoundOutcome.InProgress;
+
+    // Belfry puzzle & rewards (Block A #4 & Block F #26)
+    public double BelfryLeverHeldTimer { get; private set; }
+    public bool BelfryGateBolted { get; private set; }
+    public bool BelfryTrapCollected { get; private set; }
+    public bool BelfryGiftOpened { get; private set; }
+    public bool GiftLetterRequested { get; set; }
+    public bool PartnerGoingToLever { get; private set; }
+    public double DumbwaiterRopeSwing { get; private set; }
+
+    // Harmless living-house critters (Block D #20: 1=Cat, 2=Mouse, 3=Owl)
+    public int ActiveCritterKind { get; private set; }
+    public int CritterRoomId { get; private set; } = -1;
+    public double CritterX { get; private set; }
+    public double CritterDir { get; private set; } = 1.0;
+    public double CritterTimer { get; private set; }
 
     // Trap & secret progress
     public int SettingTrapSpotId { get; private set; } = -1;
@@ -221,6 +243,7 @@ public sealed class ManorSimulation
     public Polygon2d P1Visibility { get; private set; } = new();
     public Polygon2d P2Visibility { get; private set; } = new();
 
+    private HashSet<int> openRoomsThisNight = new();
     private uint rngState;
     private double ghostStayTimer;
     private readonly List<int> ghostPath = new();
@@ -230,6 +253,7 @@ public sealed class ManorSimulation
     private double ghostSoundTimer;
     private double ghostDisturbanceTimer;
     private double localTracePulseTimer;
+    private double critterSpawnTimer;
     private bool freeNoTrapWarningUsed;
     private int fleeTargetSpotId = -1;
     private double tugAnchorX, tugAnchorY, tugLungeTimer;
@@ -249,6 +273,17 @@ public sealed class ManorSimulation
         Reset(seed, nightNumber, keepExtraHints: false);
     }
 
+    public bool IsRoomOpenThisNight(int roomId) => openRoomsThisNight.Contains(roomId);
+
+    public void ApplySaveData(ManorSaveData save)
+    {
+        CaughtGhostCount = save.CaughtGhostCount;
+        FunnyHatUnlocked = save.FunnyHatUnlocked;
+        BelfryGiftOpened = save.BelfryGiftOpened;
+        foreach (int r in save.CollectedStarRooms)
+            if (r >= 0 && r < CollectedStars.Length) CollectedStars[r] = true;
+    }
+
     public void Reset(int seed, int nightNumber = 1, bool keepExtraHints = false)
     {
         rngState = (uint)(seed * 747796405 + 2891336453);
@@ -256,6 +291,7 @@ public sealed class ManorSimulation
 
         CurrentNight = Layout.Nights.FirstOrDefault(n => n.NightNumber == nightNumber)
                        ?? Layout.Nights[0];
+        openRoomsThisNight = new HashSet<int>(CurrentNight.OpenRoomIds);
 
         Tick = 0;
         Time = 0.0;
@@ -264,6 +300,18 @@ public sealed class ManorSimulation
         TrapsCarried = Settings.StartingTraps;
         if (!keepExtraHints) ExtraHints = 0;
         Outcome = VillaRoundOutcome.InProgress;
+
+        BelfryLeverHeldTimer = 0.0;
+        BelfryGateBolted = false;
+        BelfryTrapCollected = false;
+        GiftLetterRequested = false;
+        PartnerGoingToLever = false;
+        DumbwaiterRopeSwing = 0.0;
+
+        ActiveCritterKind = 0;
+        CritterRoomId = -1;
+        CritterTimer = 0.0;
+        critterSpawnTimer = NextDouble(11.0, 20.0);
 
         SettingTrapSpotId = -1;
         SettingTrapTimer = 0.0;
@@ -276,7 +324,8 @@ public sealed class ManorSimulation
         InitChild(Player2, Layout.StartRoomId, Layout.StartP2X, 1);
 
         VisitedRooms = new bool[Layout.Rooms.Length];
-        CollectedStars = new bool[Layout.Rooms.Length];
+        if (CollectedStars.Length != Layout.Rooms.Length)
+            CollectedStars = new bool[Layout.Rooms.Length];
         VisitedRooms[Layout.StartRoomId] = true;
 
         var lampsList = new List<ManorLampState>();
@@ -296,7 +345,8 @@ public sealed class ManorSimulation
             GhostCanUse = l.GhostCanUse,
             IsOpen = l.StartsOpen,
             IsUnlocked = l.StartsUnlocked,
-            SlideFraction = l.StartsOpen ? 1.0 : 0.0
+            SlideFraction = l.StartsOpen ? 1.0 : 0.0,
+            DoorAnim = l.StartsOpen ? 1.0 : 0.0
         }).ToArray();
 
         Spots = Layout.Spots.Select(s => new ManorSpotState
@@ -304,7 +354,7 @@ public sealed class ManorSimulation
             Id = s.Id,
             RoomId = s.RoomId,
             X = s.X, Y = s.Y, W = s.W, H = s.H,
-            Shape = s.Shape, NameDe = s.NameDe,
+            Shape = s.Shape, NameDe = s.NameDe, TraceDe = s.TraceDe,
             Neighbors = s.Neighbors.ToArray(),
             HasTrap = false
         }).ToArray();
@@ -312,9 +362,8 @@ public sealed class ManorSimulation
         Footprints.Clear();
         TickAudioEvents.Clear();
 
-        // Pick ghost favorite spots from rooms open this night
-        var openSet = new HashSet<int>(CurrentNight.OpenRoomIds);
-        var validSpotIds = Spots.Where(s => openSet.Contains(s.RoomId)).Select(s => s.Id).ToList();
+        // Pick ghost favorite spots ONLY from hunting rooms open this night
+        var validSpotIds = Spots.Where(s => openRoomsThisNight.Contains(s.RoomId)).Select(s => s.Id).ToList();
         for (int i = validSpotIds.Count - 1; i > 0; i--)
         {
             int j = NextInt(i + 1);
@@ -353,9 +402,11 @@ public sealed class ManorSimulation
 
         ghostPath.Clear();
         ghostPathStep = 0;
-        ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.5, Settings.GhostStayMaxSec * 0.75);
-        ghostSoundTimer = NextDouble(1.8, 3.2);
-        ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec, Settings.GhostDisturbanceMaxSec);
+        double stayMult = Math.Max(0.4, CurrentNight.StayDurationMult);
+        double sndMult = Math.Max(0.4, CurrentNight.SoundIntervalMult);
+        ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.5 * stayMult, Settings.GhostStayMaxSec * 0.75 * stayMult);
+        ghostSoundTimer = NextDouble(1.8 * sndMult, 3.2 * sndMult);
+        ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec * sndMult, Settings.GhostDisturbanceMaxSec * sndMult);
         localTracePulseTimer = 1.2;
         freeNoTrapWarningUsed = false;
         ghostFootprintAccum = 0.0;
@@ -367,11 +418,12 @@ public sealed class ManorSimulation
         LastSoundVertical = 0;
         LastSoundLabelDe = "";
         PartnerSpeechDe = ExtraHints > 0
-            ? "Tipp: Halte Rechtsklick zum Horchen — stelle die Falle am Nachbar-Versteck!"
-            : "Ich höre mit dem Hörrohr! Halte Rechtsklick gedrückt.";
-        PartnerSpeechTimer = 5.5;
-        LastFeedbackDe = "";
-        LastFeedbackTimer = 0.0;
+            ? "Tipp: Rechtsklick zum Horchen, [T] für die Falle am Nachbar-Versteck!"
+            : $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}! {CurrentNight.HabitHintDe}";
+        PartnerSpeechTimer = 6.0;
+        LastFeedbackDe = $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe} — {CurrentNight.HabitHintDe}";
+        LastFeedbackTimer = 5.5;
+        LastFeedbackWarning = false;
 
         FrightCount = 0;
         TrapSnapCount = 0;
@@ -467,8 +519,29 @@ public sealed class ManorSimulation
         if (Player2.FrightPoseTimer > 0) Player2.FrightPoseTimer = Math.Max(0, Player2.FrightPoseTimer - dt);
         if (Player1.CheerTimer > 0) Player1.CheerTimer = Math.Max(0, Player1.CheerTimer - dt);
         if (Player2.CheerTimer > 0) Player2.CheerTimer = Math.Max(0, Player2.CheerTimer - dt);
-        foreach (var l in Links) if (l.SlamTimer > 0) l.SlamTimer = Math.Max(0, l.SlamTimer - dt);
-        foreach (var s in Spots) if (s.TraceTimer > 0) s.TraceTimer = Math.Max(0, s.TraceTimer - dt);
+        foreach (var l in Links)
+        {
+            if (l.SlamTimer > 0) l.SlamTimer = Math.Max(0, l.SlamTimer - dt);
+            double targetAnim = l.IsOpen ? 1.0 : 0.0;
+            l.DoorAnim = MoveToward(l.DoorAnim, targetAnim, dt * 4.5);
+        }
+        foreach (var s in Spots)
+        {
+            if (s.TraceTimer > 0) s.TraceTimer = Math.Max(0, s.TraceTimer - dt);
+            if (s.ColdTimer > 0) s.ColdTimer = Math.Max(0, s.ColdTimer - dt);
+        }
+        if (DumbwaiterRopeSwing > 0) DumbwaiterRopeSwing = Math.Max(0, DumbwaiterRopeSwing - dt);
+
+        // Belfry lever countdown & gate state (stays permanently open once bolted!)
+        if (BelfryLeverHeldTimer > 0)
+            BelfryLeverHeldTimer = Math.Max(0, BelfryLeverHeldTimer - dt);
+        if (Layout.BelfryGateLinkId >= 0 && Layout.BelfryGateLinkId < Links.Length)
+        {
+            var gate = Links[Layout.BelfryGateLinkId];
+            bool openNow = BelfryGateBolted || BelfryLeverHeldTimer > 0.01;
+            gate.IsOpen = openNow;
+            gate.IsUnlocked = openNow;
+        }
 
         if (Outcome != VillaRoundOutcome.InProgress)
         {
@@ -490,16 +563,18 @@ public sealed class ManorSimulation
         var p2In = input.Player2;
 
         // Drop-in 2P join
-        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.JumpPressed || p2In.UsePressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
+        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.JumpPressed || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
         {
             Player2Active = true;
             PartnerWaiting = false;
+            PartnerGoingToLever = false;
             SetFeedback("Spieler 2 ist beigetreten! (Geteilter Bildschirm bei verschiedenen Räumen)", 4.0);
         }
 
         if (p1In.PartnerTogglePressed && !Player2Active)
         {
             PartnerWaiting = !PartnerWaiting;
+            PartnerGoingToLever = false;
             SetPartnerSpeech(PartnerWaiting ? "Ich warte hier und passe auf!" : "Ich komme mit!", 2.5);
         }
 
@@ -514,8 +589,11 @@ public sealed class ManorSimulation
         CheckStarPickup(Player1);
         CheckStarPickup(Player2);
 
-        // Progress timed trap setting (1.5 s) and secret bookcase sliding (1.5 s)
+        // Progress timed trap setting (0.85 s) and secret bookcase/wardrobe sliding (1.3 s)
         StepTimedActions(dt);
+
+        // Harmless living-house critters (cat, mouse, owl with clearly distinct sounds!)
+        StepCritters(dt);
 
         // Update footprints fade
         for (int i = Footprints.Count - 1; i >= 0; i--)
@@ -537,6 +615,42 @@ public sealed class ManorSimulation
 
         if (computeRenderVisibility) RecomputeVisibility();
         LastStepMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+    }
+
+    private void StepCritters(double dt)
+    {
+        if (ActiveCritterKind > 0)
+        {
+            CritterTimer -= dt;
+            if (ActiveCritterKind == 2) // Mouse scurries quickly across floorboards
+                CritterX = Math.Clamp(CritterX + CritterDir * 5.2 * dt, 1.5, Layout.RoomWidth - 1.5);
+            if (CritterTimer <= 0)
+            {
+                ActiveCritterKind = 0;
+                CritterRoomId = -1;
+                critterSpawnTimer = NextDouble(18.0, 32.0);
+            }
+            return;
+        }
+
+        critterSpawnTimer -= dt;
+        if (critterSpawnTimer <= 0 && GhostPhase == VillaGhostPhase.Calm)
+        {
+            int r = Player1.RoomId;
+            string key = Rooms[r].Key;
+            int kind = key is "kitchen" or "cellar" ? 2
+                     : key is "library" or "clockloft" or "conservatory" or "belfry" ? 3
+                     : 1;
+            ActiveCritterKind = kind;
+            CritterRoomId = r;
+            CritterDir = NextInt(2) == 0 ? 1.0 : -1.0;
+            CritterX = kind == 3 ? 14.0 : (CritterDir > 0 ? 4.5 : Layout.RoomWidth - 4.5);
+            CritterTimer = kind == 2 ? 3.2 : 4.6;
+            int evBit = kind == 1 ? VillaSoundEngine.EventCritterCat
+                      : kind == 2 ? VillaSoundEngine.EventCritterMouse
+                      : VillaSoundEngine.EventCritterOwl;
+            EmitAudioEvent(evBit, r, CritterX, kind == 3 ? 4.5 : 0.4);
+        }
     }
 
     private void StepChild(ManorChildState c, in VillaV2PlayerInput inp, double dt, bool isPlayer1)
@@ -591,17 +705,21 @@ public sealed class ManorSimulation
         c.Y += c.Vy * dt;
         if (c.Y <= 0.0) { c.Y = 0.0; c.Vy = 0.0; c.Grounded = true; }
 
-        // Check walking straight through an OPEN SideDoor at the left/right room edge!
+        // Check walking straight through an OPEN SideDoor or open BelfryGate at the left/right room edge!
         if (c.PortalCooldown <= 0)
         {
             foreach (var link in Links)
             {
-                if (link.Kind != "SideDoor" || !link.IsOpen || !link.ConnectsRoom(c.RoomId)) continue;
+                if (link.Kind is not ("SideDoor" or "BelfryGate") || !link.IsOpen || !link.IsUnlocked || !link.ConnectsRoom(c.RoomId)) continue;
+                int dstR = link.OtherRoom(c.RoomId);
+                if (!IsRoomOpenThisNight(dstR)) continue;
                 double ex = link.EndpointX(c.RoomId);
                 bool rightEdge = ex > Layout.RoomWidth * 0.5;
                 if ((rightEdge && c.X >= Layout.RoomWidth - 1.15 && inp.MoveX > 0.1) ||
                     (!rightEdge && c.X <= 1.15 && inp.MoveX < -0.1))
                 {
+                    if (link.Kind == "BelfryGate" && !BelfryGateBolted)
+                        BoltBelfryGateOpen();
                     TraverseLink(c, link);
                     return;
                 }
@@ -621,18 +739,29 @@ public sealed class ManorSimulation
             c.StillTimer += dt;
         }
 
-        // Stairs, BackDoors, Open SecretPassages & Open SideDoors via W / S
+        // Stairs, Dumbwaiter (W up / S down), Trapdoor, BackDoors, Open SecretPassages & Open SideDoors via W / S
         if (c.PortalCooldown <= 0 && (inp.UpPressed || inp.DownPressed))
         {
-            var nearLink = FindNearestLink(c.RoomId, c.X, Settings.InteractRange);
+            // Check Dumbwaiter first (Küche x=18.2 connects BOTH down to Keller and up to Uhrenboden!)
+            var dw = FindDirectionalLink(c.RoomId, c.X, Settings.InteractRange, "Dumbwaiter", preferUp: inp.UpPressed && !inp.DownPressed);
+            if (dw != null && IsRoomOpenThisNight(dw.OtherRoom(c.RoomId)))
+            {
+                DumbwaiterRopeSwing = 1.6;
+                SecretUseCount++;
+                TraverseLink(c, dw);
+                return;
+            }
+
+            var nearLink = FindNearestLink(c.RoomId, c.X, Settings.InteractRange, onlyOpenRooms: true);
             if (nearLink != null && nearLink.IsUnlocked)
             {
-                if (nearLink.Kind == "Stairs")
+                if (nearLink.Kind is "Stairs" or "Trapdoor" && nearLink.IsOpen)
                 {
                     int otherRoom = nearLink.OtherRoom(c.RoomId);
                     bool goesUp = Rooms[otherRoom].FloorLevel > Rooms[c.RoomId].FloorLevel;
                     if ((goesUp && inp.UpPressed) || (!goesUp && inp.DownPressed) || inp.UpPressed)
                     {
+                        if (nearLink.Kind == "Trapdoor") SecretUseCount++;
                         TraverseLink(c, nearLink);
                         return;
                     }
@@ -648,6 +777,12 @@ public sealed class ManorSimulation
                     TraverseLink(c, nearLink);
                     return;
                 }
+                else if (nearLink.Kind == "BelfryGate" && nearLink.IsOpen && inp.UpPressed)
+                {
+                    if (!BelfryGateBolted) BoltBelfryGateOpen();
+                    TraverseLink(c, nearLink);
+                    return;
+                }
                 else if (nearLink.Kind is "BackDoor" or "SecretPassage" && nearLink.IsOpen && inp.UpPressed)
                 {
                     if (nearLink.Kind == "SecretPassage") SecretUseCount++;
@@ -657,14 +792,21 @@ public sealed class ManorSimulation
             }
         }
 
-        // Context-sensitive E (Use): Secret slide -> SideDoor toggle -> Lamp -> Trap set/pickup -> Stairs fallback
+        // Dedicated T (P1) / N (P2): Set or pick up trap at nearest hiding spot! (Zero conflict with E!)
+        if (inp.TrapPressed)
+            HandleTrapAction(c);
+
+        // Hook (Enter for P2): pulls Belfry lever!
+        if (inp.HookPressed)
+            TryPullBelfryLever(c);
+
+        // Context-sensitive E (Use): Belfry gift/trap/lever -> Trapdoor unlatch -> Secret slide -> SideDoor -> Lamp -> open link
         if (inp.UsePressed)
             HandleUseAction(c);
     }
 
-    private void HandleUseAction(ManorChildState c)
+    private void HandleTrapAction(ManorChildState c)
     {
-        // Find closest furniture spot in room first so standing right at a spot (e.g. Standuhr near a door) always traps cleanly!
         ManorSpotState? bestSpot = null;
         double bestSpotDist = Settings.InteractRange;
         foreach (var s in Spots)
@@ -673,11 +815,109 @@ public sealed class ManorSimulation
             double d = Math.Abs(c.X - s.X);
             if (d <= bestSpotDist) { bestSpotDist = d; bestSpot = s; }
         }
+        if (bestSpot == null)
+        {
+            SetFeedback("Geh zu einem Möbel-Versteck und drücke [T] zum Falle stellen!", 2.5);
+            return;
+        }
+        ToggleOrStartTrapAtSpot(bestSpot);
+    }
 
-        // 1. Closed SecretPassage: start 1.5 s slide
-        var nearLink = FindNearestLink(c.RoomId, c.X, Settings.InteractRange);
+    private bool TryPullBelfryLever(ManorChildState c)
+    {
+        if (c.RoomId != Layout.BelfryLeverRoomId || !IsRoomOpenThisNight(Layout.BelfryGiftRoomId)) return false;
+        if (Math.Abs(c.X - Layout.BelfryLeverX) > Settings.InteractRange + 0.4) return false;
+        BelfryLeverHeldTimer = 6.0;
+        EmitAudioEvent(VillaV2Simulation.EventLeverPull, c.RoomId, Layout.BelfryLeverX, 1.5);
+        if (!BelfryGateBolted)
+            SetFeedback("Hebel gezogen! Das Glockenturm-Tor öffnet sich — schnell hindurch zum Verriegeln!", 4.5);
+        return true;
+    }
+
+    private void BoltBelfryGateOpen()
+    {
+        BelfryGateBolted = true;
+        PartnerGoingToLever = false;
+        if (Layout.BelfryGateLinkId >= 0 && Layout.BelfryGateLinkId < Links.Length)
+        {
+            Links[Layout.BelfryGateLinkId].IsOpen = true;
+            Links[Layout.BelfryGateLinkId].IsUnlocked = true;
+        }
+        EmitAudioEvent(VillaV2Simulation.EventGateBolt, Layout.BelfryLeverRoomId, 26.2, 1.4);
+        SetFeedback("Glockenturm-Tor verriegelt! Es bleibt offen — entdecke den Schatz im Glockenturm!", 5.0);
+        SetPartnerSpeech("Tor verriegelt!", 3.0);
+    }
+
+    private void HandleUseAction(ManorChildState c)
+    {
+        // 1. Belfry rewards inside Glockenturm (Room 8): Christmas Gift Box & 2nd Trap!
+        if (c.RoomId == Layout.BelfryGiftRoomId)
+        {
+            if (!BelfryTrapCollected && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange)
+            {
+                BelfryTrapCollected = true;
+                TrapsCarried = Math.Min(Settings.MaxTraps, TrapsCarried + 1);
+                EmitAudioEvent(VillaV2Simulation.EventTrapPickup, c.RoomId, Layout.BelfryRewardTrapX, 0.8);
+                SetFeedback("Zweite Falle gefunden! Jetzt könnt ihr 2 Fluchtwege gleichzeitig absichern!", 5.0);
+                return;
+            }
+            if (Math.Abs(c.X - Layout.BelfryGiftX) <= Settings.InteractRange)
+            {
+                BelfryGiftOpened = true;
+                GiftLetterRequested = true;
+                EmitAudioEvent(VillaV2Simulation.EventGhostCaught, c.RoomId, Layout.BelfryGiftX, 1.0);
+                SetFeedback("Weihnachtsgeschenk im Glockenturm geöffnet!", 4.5);
+                return;
+            }
+        }
+
+        // 2. Belfry lever in Uhrenboden (Room 7)
+        if (TryPullBelfryLever(c))
+            return;
+
+        // 3. Locked BelfryGate: in solo mode, tell Computer Partner to pull the lever automatically!
+        var nearLink = FindNearestLink(c.RoomId, c.X, Settings.InteractRange, onlyOpenRooms: true);
+        if (nearLink != null && nearLink.Kind == "BelfryGate")
+        {
+            if (BelfryGateBolted || BelfryLeverHeldTimer > 0.01)
+            {
+                if (!BelfryGateBolted) BoltBelfryGateOpen();
+                TraverseLink(c, nearLink);
+            }
+            else if (!Player2Active)
+            {
+                PartnerGoingToLever = true;
+                PartnerWaiting = false;
+                SetPartnerSpeech("Ich ziehe den Hebel für dich!", 3.2);
+                SetFeedback("Dein Partner läuft zum Hebel und öffnet das Glockenturm-Tor!", 3.5);
+            }
+            else
+            {
+                SetFeedback("Spieler 2 zieht den Hebel (Enter/E), dann kannst du durchs Tor gehen!", 4.0);
+            }
+            return;
+        }
+
+        // 4. Kitchen Trapdoor (unlatch from above in Küche with E, then stays open!)
+        if (nearLink != null && nearLink.Kind == "Trapdoor" && !nearLink.IsOpen)
+        {
+            if (c.RoomId == nearLink.RoomA)
+            {
+                nearLink.IsOpen = true;
+                EmitAudioEvent(VillaV2Simulation.EventTrapdoorOpen, c.RoomId, nearLink.EndpointX(c.RoomId), 0.2);
+                SetFeedback("Küchen-Falltür entriegelt! Jetzt könnt ihr blitzschnell in den Keller!", 4.5);
+                SetPartnerSpeech("Falltür offen!", 2.5);
+            }
+            else
+            {
+                SetFeedback("Die Falltür lässt sich nur von oben in der Küche entriegeln!", 3.5);
+            }
+            return;
+        }
+
+        // 5. Closed SecretPassage (revolving bookcase or bedroom wardrobe): start 1.3 s slide
         double nearLinkDist = nearLink != null ? Math.Abs(c.X - nearLink.EndpointX(c.RoomId)) : double.MaxValue;
-        if (nearLink != null && nearLink.Kind == "SecretPassage" && !nearLink.IsOpen && nearLinkDist <= 1.8)
+        if (nearLink != null && nearLink.Kind == "SecretPassage" && !nearLink.IsOpen && nearLinkDist <= 2.2)
         {
             if (SlidingLinkId < 0)
             {
@@ -688,15 +928,7 @@ public sealed class ManorSimulation
             return;
         }
 
-        // 2. If standing directly on a furniture spot (closer than any door) with a trap action available, handle trap!
-        bool spotCanTrap = bestSpot != null && (bestSpot.HasTrap || (TrapsCarried > 0 && SettingTrapSpotId < 0));
-        if (spotCanTrap && bestSpotDist <= 1.5 && bestSpotDist < nearLinkDist)
-        {
-            ToggleOrStartTrapAtSpot(bestSpot!);
-            return;
-        }
-
-        // 3. SideDoor: open or close
+        // 6. SideDoor: open or close
         if (nearLink != null && nearLink.Kind == "SideDoor")
         {
             nearLink.IsOpen = !nearLink.IsOpen;
@@ -706,7 +938,7 @@ public sealed class ManorSimulation
             return;
         }
 
-        // 4. Unlit lamp in range: light it!
+        // 7. Unlit lamp in range: light it!
         foreach (var l in Lamps)
         {
             if (l.RoomId == c.RoomId && !l.Lit && Math.Abs(c.X - l.X) <= Settings.InteractRange)
@@ -718,17 +950,11 @@ public sealed class ManorSimulation
             }
         }
 
-        // 5. Furniture spot fallback within full InteractRange
-        if (spotCanTrap)
-        {
-            ToggleOrStartTrapAtSpot(bestSpot!);
-            return;
-        }
-
-        // 6. Open SecretPassage or Stairs fallback via E
+        // 8. Open link fallback via E (Dumbwaiter, Trapdoor, SecretPassage, Stairs, BackDoor)
         if (nearLink != null && nearLink.IsOpen && nearLink.IsUnlocked && c.PortalCooldown <= 0)
         {
-            if (nearLink.Kind == "SecretPassage") SecretUseCount++;
+            if (nearLink.Kind is "SecretPassage" or "Trapdoor" or "Dumbwaiter") SecretUseCount++;
+            if (nearLink.Kind == "Dumbwaiter") DumbwaiterRopeSwing = 1.6;
             TraverseLink(c, nearLink);
         }
     }
@@ -753,9 +979,9 @@ public sealed class ManorSimulation
     private void TraverseLink(ManorChildState c, ManorLinkState link)
     {
         int dstRoom = link.OtherRoom(c.RoomId);
+        if (!IsRoomOpenThisNight(dstRoom)) return;
         double dstX = link.EndpointX(dstRoom);
-        // Nudge slightly inward from side doors so you don't immediately bounce back
-        if (link.Kind == "SideDoor")
+        if (link.Kind is "SideDoor" or "BelfryGate")
             dstX = dstX < Layout.RoomWidth * 0.5 ? dstX + 1.0 : dstX - 1.0;
 
         c.RoomId = dstRoom;
@@ -767,17 +993,37 @@ public sealed class ManorSimulation
         c.RoomFadeTimer = Settings.RoomFadeSec;
         VisitedRooms[dstRoom] = true;
 
-        int evBit = link.Kind == "SecretPassage" ? VillaV2Simulation.EventSecretTraverse : VillaV2Simulation.EventBackDoor;
+        int evBit = link.Kind == "SecretPassage" ? VillaV2Simulation.EventSecretTraverse
+                  : link.Kind == "Dumbwaiter" ? VillaV2Simulation.EventLeverPull
+                  : VillaV2Simulation.EventBackDoor;
         EmitAudioEvent(evBit, dstRoom, c.X, 1.0);
     }
 
-    private ManorLinkState? FindNearestLink(int roomId, double x, double maxRange)
+    private ManorLinkState? FindDirectionalLink(int roomId, double x, double maxRange, string kind, bool preferUp)
+    {
+        ManorLinkState? best = null;
+        double bestD = maxRange;
+        foreach (var l in Links)
+        {
+            if (l.Kind != kind || !l.ConnectsRoom(roomId)) continue;
+            int other = l.OtherRoom(roomId);
+            if (!IsRoomOpenThisNight(other)) continue;
+            bool goesUp = Rooms[other].FloorLevel > Rooms[roomId].FloorLevel;
+            if (goesUp != preferUp) continue;
+            double d = Math.Abs(x - l.EndpointX(roomId));
+            if (d <= bestD) { bestD = d; best = l; }
+        }
+        return best;
+    }
+
+    private ManorLinkState? FindNearestLink(int roomId, double x, double maxRange, bool onlyOpenRooms = true)
     {
         ManorLinkState? best = null;
         double bestD = maxRange;
         foreach (var l in Links)
         {
             if (!l.ConnectsRoom(roomId)) continue;
+            if (onlyOpenRooms && !IsRoomOpenThisNight(l.OtherRoom(roomId))) continue;
             double d = Math.Abs(x - l.EndpointX(roomId));
             if (d <= bestD) { bestD = d; best = l; }
         }
@@ -788,12 +1034,20 @@ public sealed class ManorSimulation
     {
         if (CollectedStars[c.RoomId]) return;
         var r = Rooms[c.RoomId];
-        if (Math.Abs(c.X - r.StarX) <= 1.45 && Math.Abs((c.Y + 1.1) - r.StarY) <= 1.8)
+        if (Math.Abs(c.X - r.StarX) <= 1.5 && Math.Abs((c.Y + 1.1) - r.StarY) <= 1.85)
         {
             CollectedStars[c.RoomId] = true;
             EmitAudioEvent(VillaV2Simulation.EventLampLit, c.RoomId, r.StarX, r.StarY);
             int total = CollectedStars.Count(x => x);
-            SetFeedback($"Goldener Stern in {r.NameDe} gefunden! ({total}/{Rooms.Length})", 3.5);
+            if (total >= Rooms.Length)
+            {
+                FunnyHatUnlocked = true;
+                SetFeedback($"Alle {Rooms.Length} Goldsterne gefunden! Lustige Zauberhüte freigeschaltet!", 6.0);
+            }
+            else
+            {
+                SetFeedback($"Goldener Stern in {r.NameDe} gefunden! ({total}/{Rooms.Length})", 3.5);
+            }
         }
     }
 
@@ -883,6 +1137,17 @@ public sealed class ManorSimulation
 
     private VillaV2PlayerInput ComputePartnerInput(double dt)
     {
+        // Solo Belfry puzzle: partner walks to Uhrenboden lever and pulls/holds it with the hook until gate is bolted!
+        if (PartnerGoingToLever && !BelfryGateBolted && IsRoomOpenThisNight(Layout.BelfryGiftRoomId))
+        {
+            if (Player2.RoomId == Layout.BelfryLeverRoomId && Math.Abs(Player2.X - Layout.BelfryLeverX) <= 1.4)
+            {
+                partnerStuckTimer = 0.0;
+                return new VillaV2PlayerInput(HookPressed: BelfryLeverHeldTimer < 3.0);
+            }
+            return SteerChildTo(Player2, Layout.BelfryLeverRoomId, Layout.BelfryLeverX, allowSecrets: true);
+        }
+
         if (PartnerWaiting)
             return new VillaV2PlayerInput(InstrumentHeld: true);
 
@@ -925,7 +1190,7 @@ public sealed class ManorSimulation
     }
 
     /// <summary>
-    /// Navigates a child cleanly across any room, SideDoor, Staircase, or open SecretPassage
+    /// Navigates a child cleanly across any open room, SideDoor, Staircase, Dumbwaiter, Trapdoor, or SecretPassage
     /// using BFS on the room graph (never reads hidden ghost data!).
     /// </summary>
     public VillaV2PlayerInput SteerChildTo(ManorChildState c, int targetRoomId, double targetX, bool allowSecrets)
@@ -955,8 +1220,11 @@ public sealed class ManorSimulation
             foreach (var l in Links)
             {
                 if (!l.ConnectsRoom(cur) || !l.IsUnlocked) continue;
-                if (l.Kind == "SecretPassage" && (!allowSecrets || !l.IsOpen)) continue;
                 int nxt = l.OtherRoom(cur);
+                if (!IsRoomOpenThisNight(nxt)) continue;
+                if (l.Kind is "SecretPassage" or "Trapdoor" && (!allowSecrets || !l.IsOpen)) continue;
+                if (l.Kind == "Dumbwaiter" && !allowSecrets) continue;
+                if (l.Kind == "BelfryGate" && !l.IsOpen) continue;
                 if (prevRoom[nxt] != -1) continue;
                 prevRoom[nxt] = cur;
                 prevLink[nxt] = l.Id;
@@ -983,7 +1251,9 @@ public sealed class ManorSimulation
         {
             if (link.Kind == "SideDoor" && !link.IsOpen)
                 return new VillaV2PlayerInput(UsePressed: true);
-            return new VillaV2PlayerInput(UpPressed: true, DownPressed: true);
+            int dstRoom = link.OtherRoom(c.RoomId);
+            bool goesUp = Rooms[dstRoom].FloorLevel >= Rooms[c.RoomId].FloorLevel;
+            return new VillaV2PlayerInput(UpPressed: goesUp, DownPressed: !goesUp);
         }
         return new VillaV2PlayerInput(MoveX: Math.Sign(ex - c.X));
     }
@@ -1011,6 +1281,10 @@ public sealed class ManorSimulation
             return;
         }
 
+        // Frostglock (Night 3) & Stillmoor (Night 5) chill their current spot continuously for the Thermometer!
+        if (CurrentNight.ColdTrailSec > 0.1 && GhostPhase == VillaGhostPhase.Calm)
+            Spots[CurrentSpotId].ColdTimer = Math.Max(Spots[CurrentSpotId].ColdTimer, CurrentNight.ColdTrailSec);
+
         // Subtle diegetic furniture shiver / cold mist wisp when Player 1 is in the ghost's room (never reveals ghost sprite!)
         if (GhostPhase == VillaGhostPhase.Calm && Player1.RoomId == GhostRoomId && Math.Abs(Player1.X - GhostX) <= 10.5)
         {
@@ -1022,20 +1296,21 @@ public sealed class ManorSimulation
             }
         }
 
-        // Periodic calm ghost sigh
+        // Periodic calm ghost sigh (scaled by current night's habit!)
+        double sndMult = Math.Max(0.4, CurrentNight.SoundIntervalMult);
         ghostSoundTimer -= dt;
         if (ghostSoundTimer <= 0 && GhostPhase == VillaGhostPhase.Calm)
         {
             EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound);
-            ghostSoundTimer = NextDouble(Settings.GhostSoundMinSec, Settings.GhostSoundMaxSec);
+            ghostSoundTimer = NextDouble(Settings.GhostSoundMinSec * sndMult, Settings.GhostSoundMaxSec * sndMult);
         }
 
-        // Periodic disturbance (blows out a lit lamp or slams a door)
+        // Periodic disturbance (Glutfunke blows out lamps; Klapperknirps knocks & slams doors!)
         ghostDisturbanceTimer -= dt;
         if (ghostDisturbanceTimer <= 0 && GhostPhase == VillaGhostPhase.Calm)
         {
             TriggerDisturbance();
-            ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec, Settings.GhostDisturbanceMaxSec);
+            ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec * sndMult, Settings.GhostDisturbanceMaxSec * sndMult);
         }
 
         switch (GhostPhase)
@@ -1064,17 +1339,20 @@ public sealed class ManorSimulation
         {
             int dstId = ghostPath[ghostPathStep];
             var dst = Spots[dstId];
-            if (dst.HasTrap) { ghostPath.Clear(); ghostStayTimer = 2.0; return; }
+            if (dst.HasTrap || !IsRoomOpenThisNight(dst.RoomId)) { ghostPath.Clear(); ghostStayTimer = 2.0; return; }
 
             if (MoveGhostTowardSpot(dst, dt, Settings.GhostTravelSecPerSpot))
             {
                 CurrentSpotId = dstId;
-                Spots[dstId].TraceTimer = 5.0; // Subtle animated furniture trace!
+                Spots[dstId].TraceTimer = 5.0; // True animated furniture trace!
+                if (CurrentNight.ColdTrailSec > 0.1)
+                    Spots[dstId].ColdTimer = CurrentNight.ColdTrailSec;
                 ghostPathStep++;
                 if (ghostPathStep >= ghostPath.Count)
                 {
                     ghostPath.Clear();
-                    ghostStayTimer = NextDouble(Settings.GhostStayMinSec, Settings.GhostStayMaxSec);
+                    double stayMult = Math.Max(0.4, CurrentNight.StayDurationMult);
+                    ghostStayTimer = NextDouble(Settings.GhostStayMinSec * stayMult, Settings.GhostStayMaxSec * stayMult);
                 }
             }
         }
@@ -1152,16 +1430,16 @@ public sealed class ManorSimulation
                 DirX = dirX,
                 IsLeft = ghostFootprintLeft,
                 Age = 0.0,
-                MaxAge = Settings.FootprintFadeSec
+                MaxAge = Settings.FootprintFadeSec * Math.Max(0.5, CurrentNight.FootprintFadeMult)
             });
         }
     }
 
     private void PlanNextCalmGhostPath()
     {
-        var candidates = FavoriteSpotIds.Where(id => id != CurrentSpotId && !Spots[id].HasTrap).ToList();
+        var candidates = FavoriteSpotIds.Where(id => id != CurrentSpotId && !Spots[id].HasTrap && IsRoomOpenThisNight(Spots[id].RoomId)).ToList();
         if (candidates.Count == 0)
-            candidates = Spots.Where(s => s.Id != CurrentSpotId && !s.HasTrap).Select(s => s.Id).ToList();
+            candidates = Spots.Where(s => s.Id != CurrentSpotId && !s.HasTrap && IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToList();
         if (candidates.Count == 0) { ghostStayTimer = 4.0; return; }
 
         int goal = candidates[NextInt(candidates.Count)];
@@ -1177,7 +1455,7 @@ public sealed class ManorSimulation
             if (cur == goal) break;
             foreach (int nb in Spots[cur].Neighbors)
             {
-                if (prev[nb] != -1 || Spots[nb].HasTrap) continue;
+                if (prev[nb] != -1 || Spots[nb].HasTrap || !IsRoomOpenThisNight(Spots[nb].RoomId)) continue;
                 prev[nb] = cur;
                 q.Enqueue(nb);
             }
@@ -1206,9 +1484,10 @@ public sealed class ManorSimulation
         double awayX = agx - p1gx;
         double awayY = agy - p1gy;
 
+        var openNeighbors = anchor.Neighbors.Where(nid => IsRoomOpenThisNight(Spots[nid].RoomId)).ToList();
         var unblocked = new List<int>();
         var unblockedAway = new List<int>();
-        foreach (int nid in anchor.Neighbors)
+        foreach (int nid in openNeighbors)
         {
             var nb = Spots[nid];
             bool blocked = IsNeighborBlockedByChild(anchor, nb, Player1) || IsNeighborBlockedByChild(anchor, nb, Player2);
@@ -1233,7 +1512,7 @@ public sealed class ManorSimulation
         else if (unblocked.Count > 0)
             fleeTargetSpotId = unblocked[NextInt(unblocked.Count)];
         else
-            fleeTargetSpotId = anchor.Neighbors[0];
+            fleeTargetSpotId = openNeighbors.Count > 0 ? openNeighbors[0] : anchor.Neighbors[0];
 
         GhostPhase = VillaGhostPhase.Fleeing;
     }
@@ -1296,8 +1575,8 @@ public sealed class ManorSimulation
                     freeNoTrapWarningUsed = true;
                     GhostPhase = VillaGhostPhase.Calm;
                     ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.8, Settings.GhostStayMaxSec);
-                    SetFeedback("Aufgescheucht — aber noch keine Falle gestellt! Stelle zuerst mit [E] eine Falle am Nachbar-Versteck!", 6.0);
-                    SetPartnerSpeech("Erst [E] Falle stellen!", 3.5);
+                    SetFeedback("Aufgescheucht — aber noch keine Falle gestellt! Stelle zuerst mit [T] eine Falle am Nachbar-Versteck!", 6.0);
+                    SetPartnerSpeech("Erst [T] Falle stellen!", 3.5);
                     return;
                 }
 
@@ -1482,20 +1761,29 @@ public sealed class ManorSimulation
     private void TriggerDisturbance()
     {
         var litNear = Lamps.Where(l => l.Lit && l.RoomId == GhostRoomId).ToList();
-        if (litNear.Count > 0)
+        var roomDoors = Links.Where(l => l.Kind == "SideDoor" && l.ConnectsRoom(GhostRoomId) && IsRoomOpenThisNight(l.OtherRoom(GhostRoomId))).ToList();
+        bool preferLamp = NextDouble01() < CurrentNight.LampBlowoutBias;
+
+        if (preferLamp && litNear.Count > 0)
         {
             var l = litNear[NextInt(litNear.Count)];
             l.Lit = false;
             EmitGhostSoundSign(VillaSignKind.LampBlowout, VillaV2Simulation.EventLampBlowout);
             return;
         }
-        var roomDoors = Links.Where(l => l.Kind == "SideDoor" && l.ConnectsRoom(GhostRoomId)).ToList();
         if (roomDoors.Count > 0)
         {
             var d = roomDoors[NextInt(roomDoors.Count)];
             d.SlamTimer = 1.5;
             DoorSlamCount++;
             EmitGhostSoundSign(VillaSignKind.DoorSlam, VillaV2Simulation.EventDoorSlam);
+            return;
+        }
+        if (litNear.Count > 0)
+        {
+            var l = litNear[NextInt(litNear.Count)];
+            l.Lit = false;
+            EmitGhostSoundSign(VillaSignKind.LampBlowout, VillaV2Simulation.EventLampBlowout);
             return;
         }
         EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound);
@@ -1508,7 +1796,7 @@ public sealed class ManorSimulation
         double dx = ggx - p1gx, dy = ggy - p1gy;
         double dist = Math.Sqrt(dx * dx + dy * dy);
         double pan = Math.Clamp(dx / 28.0, -1.0, 1.0);
-        double loud = Math.Clamp(1.0 - dist / 65.0, 0.22, 1.0);
+        double loud = Math.Clamp((1.0 - dist / 65.0) * CurrentNight.SoundLoudnessMult, 0.20, 1.0);
         LastSound = new(kind, pan, loud, Time, GhostRoomId);
         LastSoundVertical = dy > 3.0 ? 1 : dy < -3.0 ? -1 : 0;
 
@@ -1591,6 +1879,20 @@ public sealed class ManorSimulation
         var (ggx, ggy) = ToGlobalPos(GhostRoomId, GhostX, GhostY);
         double dy = (ggy - p1gy) * Settings.ThermoFloorPenalty;
         double d = Math.Sqrt((ggx - p1gx) * (ggx - p1gx) + dy * dy);
+
+        // Frostglock (Night 3) leaves icy cold spots behind so the Thermometer guides you along its trail!
+        if (CurrentNight.ColdTrailSec > 0.1)
+        {
+            foreach (var s in Spots)
+            {
+                if (s.ColdTimer <= 0.1) continue;
+                var (sgx, sgy) = ToGlobalPos(s.RoomId, s.X, 1.0);
+                double cdy = (sgy - p1gy) * Settings.ThermoFloorPenalty;
+                double cd = Math.Sqrt((sgx - p1gx) * (sgx - p1gx) + cdy * cdy) + 3.2;
+                if (cd < d) d = cd;
+            }
+        }
+
         ThermometerStep = d <= Settings.ThermoStep3MaxDist ? 3
                         : d <= Settings.ThermoStep2MaxDist ? 2
                         : d <= Settings.ThermoStep1MaxDist ? 1 : 0;
@@ -1670,7 +1972,6 @@ public sealed class ManorSimulation
         {
             var polys = roomLightOccluders[r];
             polys.Clear();
-            // Outer room walls as thin Polygon2d rectangles so VisibilityPolygon2d clips cleanly
             polys.Add(Polygon2d.MakeRectangle(new Vector2d(w * 0.5, -0.25), w + 1.0, 0.5));
             polys.Add(Polygon2d.MakeRectangle(new Vector2d(w * 0.5, h + 0.25), w + 1.0, 0.5));
             polys.Add(Polygon2d.MakeRectangle(new Vector2d(-0.25, h * 0.5), 0.5, h + 1.0));
@@ -1713,6 +2014,8 @@ public sealed class ManorSimulation
             "rain" => 2,
             _ => 3
         };
+        // Encode carpet vs wood/stone surface via ListenerLayer/PartnerLayer? No — keep layer=0 for ambience,
+        // and VillaSoundEngine picks carpet vs wood cleanly from worldX (Galerie/Schlafzimmer carpet, rest wood/stone).
         double sx = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wx : 0;
         double sy = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wy : 0;
         int ghostRoomSnapshot = GhostRoomId;
@@ -1794,7 +2097,9 @@ public sealed class ManorSimulation
     public string GetGoalLineDe()
     {
         if (Outcome == VillaRoundOutcome.Won)
-            return $"Geschafft! {CurrentNight.GhostNameDe} gefangen — R für neue Runde!";
+            return CurrentNight.NightNumber >= Layout.Nights.Length
+                ? $"Finale geschafft! Alle 5 Geister feiern in der Eingangshalle!"
+                : $"Geschafft! {CurrentNight.GhostNameDe} gefangen — Leertaste für Nacht {CurrentNight.NightNumber + 1}!";
         if (Outcome == VillaRoundOutcome.Lost)
             return "Fast geschafft! Alle Lampen aus — R für neuen Versuch mit Extra-Tipp.";
         if (GhostPhase == VillaGhostPhase.TrappedTugOfWar)
@@ -1803,15 +2108,15 @@ public sealed class ManorSimulation
                 : "FALLE ZUGESCHNAPPT! Schnell zum gefangenen Geist und Linksklick halten!";
         if (GhostPhase == VillaGhostPhase.Hunting)
             return "Der Geist jagt! Lauf unter eine brennende Lampe (E zum Anzünden)!";
-        if (SlidingLinkId >= 0) return "Geheimregal wird aufgeschoben... (1,5 s)";
-        if (SettingTrapSpotId >= 0) return "Falle wird aufgestellt... kurz stillhalten (1,5 s).";
+        if (SlidingLinkId >= 0) return "Geheimgang wird aufgeschoben... (1,3 s)";
+        if (SettingTrapSpotId >= 0) return "Falle wird aufgestellt... kurz stillhalten (0,85 s).";
         if (Spots.Any(s => s.HasTrap))
             return "3/3 Scheuchen: Geh auf die ANDERE Seite vom Geist & halte Linksklick!";
         if (Player1.InstrumentHeld && ThermometerStep >= 3)
-            return "2/3 Falle: Eiskalt! Stelle mit E eine Falle am NACHBAR-Versteck (nicht hier).";
+            return "2/3 Falle: Eiskalt! Drücke [T] am NACHBAR-Versteck für die Falle!";
         if (Player1.InstrumentHeld && ThermometerStep == 2)
-            return "1/3 Suchen: Es wird kühl! Folge dem Hörrohr bis das Thermometer ganz schnell tickt.";
-        return "1/3 Suchen: Halte Rechtsklick (Thermometer + Hörrohr), Tab = Hauskarte, H = Hilfe.";
+            return "1/3 Suchen: Kalt! Folge dem Hörrohr bis EISKALT, dann [T] für Falle.";
+        return $"Nacht {CurrentNight.NightNumber} ({CurrentNight.GhostNameDe}): Rechtsklick horchen · [T] Falle · [E] Benutzen · [Tab] Karte";
     }
 
     public ulong ComputeDeterminismHash()

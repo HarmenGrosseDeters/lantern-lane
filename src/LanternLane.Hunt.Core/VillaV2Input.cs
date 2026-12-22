@@ -15,7 +15,8 @@ public readonly record struct VillaV2PlayerInput(
     bool InstrumentHeld = false,
     bool UsePressed = false,
     bool HookPressed = false,
-    bool PartnerTogglePressed = false);
+    bool PartnerTogglePressed = false,
+    bool TrapPressed = false);
 
 public readonly record struct VillaV2FrameInput(
     VillaV2PlayerInput Player1,

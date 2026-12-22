@@ -1,7 +1,7 @@
 # Villa Hunt Sound Assets (`SOUNDS.md`)
 
 Every audio file in `src/LanternLane.Hunt.Godot/Sounds/` is listed below with its source link, author, licence, and download or generation date.
-Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"** (CC0 1.0), and **own procedural code** (CC0 / project original, marked as placeholder where intended to be replaced by Harmen's own recordings). No Sonniss, no Attribution (CC-BY), no NonCommercial, and no AI sound generators.
+Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"** (CC0 1.0), and **own procedural code** (CC0 / project original, marked as placeholder where intended to be replaced by custom live recordings). No Sonniss, no Attribution (CC-BY), no NonCommercial, and no AI sound generators.
 
 | File | Role | Source Link | Original File | Author | Licence | Date | Placeholder |
 |---|---|---|---|---|---|---|---|
@@ -60,3 +60,10 @@ Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"
 | `amb_room1_clock.wav` | Room 1 ambience: slow grandfather clock | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
 | `amb_room2_wind.wav` | Room 2 ambience: wind at the window | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
 | `amb_room3_rain.wav` | Room 3 ambience: rain on glass | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+
+| `music_menu.wav` | Soft D-minor music-box lullaby (Exterior / Pause Menu only) | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+| `music_catch.wav` | Upbeat playful pizzicato & chime loop (Tug-of-War catch only) | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+| `music_ending.wav` | Warm festive Christmas chime waltz (Night 5 finale & album) | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+| `critter_cat.wav` | Harmless villa cat meow (clearly distinct from ghost) | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+| `critter_mouse.wav` | Harmless cellar/kitchen mouse squeak | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |
+| `critter_owl.wav` | Harmless window owl hoot | Own procedural code (Lantern Lane) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | Yes (generated) |

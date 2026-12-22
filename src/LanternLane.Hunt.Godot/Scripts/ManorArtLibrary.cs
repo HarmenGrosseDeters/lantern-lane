@@ -21,13 +21,18 @@ public sealed class ManorArtLibrary
 
         Load("villa_exterior_night", "villa_exterior_night.jpg");
 
-        // 4-room Night 1 illustrated rooms
+        // All 9 illustrated rooms
         Load("bg_foyer", "rooms/bg_foyer.jpg");
         Load("bg_kitchen", "rooms/bg_kitchen.jpg");
         Load("bg_gallery", "rooms/bg_gallery.jpg");
         Load("bg_library", "rooms/bg_library.jpg");
+        Load("bg_conservatory", "rooms/bg_conservatory.jpg");
+        Load("bg_bedroom", "rooms/bg_bedroom.jpg");
+        Load("bg_cellar", "rooms/bg_cellar.jpg");
+        Load("bg_clockloft", "rooms/bg_clockloft.jpg");
+        Load("bg_belfry", "rooms/bg_belfry.jpg");
 
-        // Animated storybook hero & ghost sprites
+        // Animated storybook hero & all 5 ghost sprites
         Load("hero_lighter_idle", "sprites/hero_lighter_idle.png");
         Load("hero_lighter_run", "sprites/hero_lighter_run.png");
         Load("hero_lighter_action", "sprites/hero_lighter_action.png");
@@ -35,6 +40,10 @@ public sealed class ManorArtLibrary
         Load("hero_tinkerer_run", "sprites/hero_tinkerer_run.png");
         Load("hero_tinkerer_action", "sprites/hero_tinkerer_action.png");
         Load("ghost_dustwick", "sprites/ghost_dustwick.png");
+        Load("ghost_clatterkin", "sprites/ghost_clatterkin.png");
+        Load("ghost_frostbell", "sprites/ghost_frostbell.png");
+        Load("ghost_emberwisp", "sprites/ghost_emberwisp.png");
+        Load("ghost_hushmire", "sprites/ghost_hushmire.png");
 
         // Traps, lamps, props & furniture
         Load("trap_bellnet", "props/trap_bellnet.png");
