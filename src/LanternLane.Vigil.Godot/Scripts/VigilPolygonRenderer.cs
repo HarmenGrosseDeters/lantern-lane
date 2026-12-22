@@ -825,7 +825,10 @@ public partial class VigilPolygonRenderer : Node2D
             cols[o + 1] = rimColor.Lerp(innerColor, db);
             cols[o + 2] = rimColor.Lerp(innerColor, dc);
         }
-        DrawPrimitive(pts, cols, Array.Empty<Vector2>());
+        // CanvasItem.DrawPrimitive takes at most 4 points and draws nothing for a whole mesh
+        var indices = new int[pts.Length];
+        for (int i = 0; i < indices.Length; i++) indices[i] = i;
+        RenderingServer.CanvasItemAddTriangleArray(GetCanvasItem(), indices, pts, cols);
     }
 
     private static Vector2[] ToPxArray(Polygon2d poly)
