@@ -204,6 +204,8 @@ public sealed class ManorSimulation
     public EarDirection EarReading { get; private set; } = EarDirection.None;
     public bool EarReady { get; private set; }
     public VillaSoundCue LastSound { get; private set; } = new(VillaSignKind.None, 0.0, 0.0, -10.0, -1);
+    public int LastSoundVertical { get; private set; } // -1 below, 0 same floor, +1 above
+    public string LastSoundLabelDe { get; private set; } = "";
     public string PartnerSpeechDe { get; private set; } = "";
     public double PartnerSpeechTimer { get; private set; }
     public string LastFeedbackDe { get; private set; } = "";
@@ -227,6 +229,8 @@ public sealed class ManorSimulation
     private bool ghostFootprintLeft;
     private double ghostSoundTimer;
     private double ghostDisturbanceTimer;
+    private double localTracePulseTimer;
+    private bool freeNoTrapWarningUsed;
     private int fleeTargetSpotId = -1;
     private double tugAnchorX, tugAnchorY, tugLungeTimer;
     private double lastSignTime;
@@ -350,14 +354,18 @@ public sealed class ManorSimulation
         ghostPath.Clear();
         ghostPathStep = 0;
         ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.5, Settings.GhostStayMaxSec * 0.75);
-        ghostSoundTimer = NextDouble(2.4, 4.5);
+        ghostSoundTimer = NextDouble(1.8, 3.2);
         ghostDisturbanceTimer = NextDouble(Settings.GhostDisturbanceMinSec, Settings.GhostDisturbanceMaxSec);
+        localTracePulseTimer = 1.2;
+        freeNoTrapWarningUsed = false;
         ghostFootprintAccum = 0.0;
 
         ThermometerStep = 0;
         EarReading = EarDirection.None;
         EarReady = false;
         LastSound = new(VillaSignKind.None, 0.0, 0.0, -10.0, -1);
+        LastSoundVertical = 0;
+        LastSoundLabelDe = "";
         PartnerSpeechDe = ExtraHints > 0
             ? "Tipp: Halte Rechtsklick zum Horchen — stelle die Falle am Nachbar-Versteck!"
             : "Ich höre mit dem Hörrohr! Halte Rechtsklick gedrückt.";
@@ -811,8 +819,33 @@ public sealed class ManorSimulation
                     SettingTrapSpotId = -1;
                     SettingTrapTimer = 0.0;
                     EmitAudioEvent(VillaV2Simulation.EventTrapSet, s.RoomId, s.X, 0.2);
-                    SetFeedback($"Falle bei {s.NameDe} scharf! Geh auf die andere Seite vom Geist und scheuche ihn mit Linksklick hinein!", 5.0);
-                    SetPartnerSpeech("Falle scharf!", 2.5);
+
+                    // If the player just placed a trap directly on the spot where the Calm ghost was hiding,
+                    // startle the ghost so it slips 1 spot over (leaving bright footprints!) — turning the #1
+                    // beginner confusion into an immediate "AHA! Flush it back into my trap!" moment!
+                    if (GhostPhase == VillaGhostPhase.Calm && CurrentSpotId == s.Id)
+                    {
+                        var sameRoomNbs = s.Neighbors.Where(id => Spots[id].RoomId == s.RoomId && !Spots[id].HasTrap).ToList();
+                        var fallbackNbs = s.Neighbors.Where(id => !Spots[id].HasTrap).ToList();
+                        int slipTarget = sameRoomNbs.Count > 0 ? sameRoomNbs[NextInt(sameRoomNbs.Count)]
+                                       : fallbackNbs.Count > 0 ? fallbackNbs[0] : -1;
+                        if (slipTarget >= 0)
+                        {
+                            ghostPath.Clear();
+                            ghostPath.Add(slipTarget);
+                            ghostPathStep = 0;
+                            GhostRevealFlashTimer = 1.1;
+                            EmitAudioEvent(VillaV2Simulation.EventGhostSound, GhostRoomId, GhostX, GhostY);
+                            string sideHint = Spots[slipTarget].X > s.X ? "rechts daneben" : "links daneben";
+                            SetFeedback($"Huch! Der Geist war HIER und huscht zu {Spots[slipTarget].NameDe}! Geh {sideHint} und scheuche ihn mit Linksklick in deine Falle!", 6.0);
+                            SetPartnerSpeech($"Er huscht zu {Spots[slipTarget].NameDe}!", 4.0);
+                        }
+                    }
+                    else
+                    {
+                        SetFeedback($"Falle bei {s.NameDe} scharf! Geh auf die andere Seite vom Geist und scheuche ihn mit Linksklick hinein!", 5.0);
+                        SetPartnerSpeech("Falle scharf!", 2.5);
+                    }
                 }
             }
         }
@@ -852,6 +885,13 @@ public sealed class ManorSimulation
     {
         if (PartnerWaiting)
             return new VillaV2PlayerInput(InstrumentHeld: true);
+
+        // Immediately stop walking and listen with the Ear Trumpet when Player 1 raises instruments in the same room!
+        if (Player1.InstrumentHeld && Player2.RoomId == Player1.RoomId)
+        {
+            partnerStuckTimer = 0.0;
+            return new VillaV2PlayerInput(InstrumentHeld: true);
+        }
 
         double desiredX = Math.Clamp(Player1.X - Player1.Facing * Settings.PartnerFollowDistance, 1.8, Layout.RoomWidth - 1.8);
         if (Player2.RoomId == Player1.RoomId && Math.Abs(Player2.X - desiredX) <= 0.7)
@@ -959,13 +999,27 @@ public sealed class ManorSimulation
         if (PostHuntBreakTimer > 0) PostHuntBreakTimer = Math.Max(0, PostHuntBreakTimer - dt);
 
         // Check if Player 1's focused narrow beam hits the ghost in the same room
+        // During Tug-of-War, use a generous Rope-of-Light lock cone so holding on feels fair & exciting!
         GhostInBeam = Player1.RoomId == GhostRoomId && Player1.BeamHeld &&
-                      IsPointInNarrowBeam(Player1, GhostX, GhostY, Settings.GhostRadius + 0.65);
+                      (GhostPhase == VillaGhostPhase.TrappedTugOfWar
+                          ? IsPointInTugBeam(Player1, GhostX, GhostY)
+                          : IsPointInNarrowBeam(Player1, GhostX, GhostY, Settings.GhostRadius + 0.65));
 
         if (GhostPhase == VillaGhostPhase.Calm && GhostInBeam && FrightCooldown <= 0)
         {
             TriggerFright();
             return;
+        }
+
+        // Subtle diegetic furniture shiver / cold mist wisp when Player 1 is in the ghost's room (never reveals ghost sprite!)
+        if (GhostPhase == VillaGhostPhase.Calm && Player1.RoomId == GhostRoomId && Math.Abs(Player1.X - GhostX) <= 10.5)
+        {
+            localTracePulseTimer -= dt;
+            if (localTracePulseTimer <= 0)
+            {
+                Spots[CurrentSpotId].TraceTimer = Math.Max(Spots[CurrentSpotId].TraceTimer, 2.4);
+                localTracePulseTimer = 2.6;
+            }
         }
 
         // Periodic calm ghost sigh
@@ -1165,15 +1219,17 @@ public sealed class ManorSimulation
             if (dot > 0.1) unblockedAway.Add(nid);
         }
 
-        // In Easy Mode, if the player trapped a valid away escape spot, reward good flanking cleanly!
+        // In Easy Mode, reward trapping a neighboring escape spot cleanly — even near room edges!
+        // Only refuse a trapped neighbor if Player 1 is standing directly on top of that trapped spot.
         var trappedAway = unblockedAway.Where(id => Spots[id].HasTrap).ToList();
-        var trappedUnblocked = unblocked.Where(id => Spots[id].HasTrap).ToList();
+        var trappedUnblocked = unblocked.Where(id => Spots[id].HasTrap &&
+            !(Player1.RoomId == Spots[id].RoomId && Math.Abs(Player1.X - Spots[id].X) < 2.2)).ToList();
         if (Settings.EasyMode && trappedAway.Count > 0)
             fleeTargetSpotId = trappedAway[0];
-        else if (unblockedAway.Count > 0)
-            fleeTargetSpotId = unblockedAway[NextInt(unblockedAway.Count)];
         else if (Settings.EasyMode && trappedUnblocked.Count > 0)
             fleeTargetSpotId = trappedUnblocked[0];
+        else if (unblockedAway.Count > 0)
+            fleeTargetSpotId = unblockedAway[NextInt(unblockedAway.Count)];
         else if (unblocked.Count > 0)
             fleeTargetSpotId = unblocked[NextInt(unblocked.Count)];
         else
@@ -1232,6 +1288,19 @@ public sealed class ManorSimulation
             }
             else
             {
+                // First time in Easy Mode if the player accidentally shines before placing ANY trap:
+                // show a friendly guiding message instead of immediately taking a flame & hunting!
+                bool anyTrapArmed = Spots.Any(s => s.HasTrap);
+                if (Settings.EasyMode && !anyTrapArmed && !freeNoTrapWarningUsed)
+                {
+                    freeNoTrapWarningUsed = true;
+                    GhostPhase = VillaGhostPhase.Calm;
+                    ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.8, Settings.GhostStayMaxSec);
+                    SetFeedback("Aufgescheucht — aber noch keine Falle gestellt! Stelle zuerst mit [E] eine Falle am Nachbar-Versteck!", 6.0);
+                    SetPartnerSpeech("Erst [E] Falle stellen!", 3.5);
+                    return;
+                }
+
                 LoseFlame();
                 SetFeedback("Entwischt! Stelle erst die Falle am Nachbar-Versteck, dann scheuche ihn hinein!", 5.5, warning: true);
                 Player1.FrightPoseTimer = 0.75;
@@ -1439,8 +1508,27 @@ public sealed class ManorSimulation
         double dx = ggx - p1gx, dy = ggy - p1gy;
         double dist = Math.Sqrt(dx * dx + dy * dy);
         double pan = Math.Clamp(dx / 28.0, -1.0, 1.0);
-        double loud = Math.Clamp(1.0 - dist / 65.0, 0.15, 1.0);
+        double loud = Math.Clamp(1.0 - dist / 65.0, 0.22, 1.0);
         LastSound = new(kind, pan, loud, Time, GhostRoomId);
+        LastSoundVertical = dy > 3.0 ? 1 : dy < -3.0 ? -1 : 0;
+
+        string verb = kind switch
+        {
+            VillaSignKind.DoorSlam => "Tür knallt",
+            VillaSignKind.LampBlowout => "Lampe erlischt",
+            _ => Player1.RoomId == GhostRoomId ? "Leises Rascheln" : "Leises Seufzen"
+        };
+        string where;
+        if (Player1.RoomId == GhostRoomId)
+            where = dx < -2.2 ? "hier im Raum (links)" : dx > 2.2 ? "hier im Raum (rechts)" : "direkt hier im Raum!";
+        else if (LastSoundVertical > 0)
+            where = dx < -4.0 ? "von oben links" : dx > 4.0 ? "von oben rechts" : "von oben";
+        else if (LastSoundVertical < 0)
+            where = dx < -4.0 ? "von unten links" : dx > 4.0 ? "von unten rechts" : "von unten";
+        else
+            where = dx < 0 ? "von links (Nachbarraum)" : "von rechts (Nachbarraum)";
+
+        LastSoundLabelDe = $"♪ {verb} {where}";
         RecordSign();
         EmitAudioEvent(eventBit, GhostRoomId, GhostX, GhostY);
     }
@@ -1483,6 +1571,20 @@ public sealed class ManorSimulation
         return diff <= half;
     }
 
+    /// <summary>Generous Rope-of-Light lock cone during Tug-of-War so tracking a lunging ghost feels responsive and fair.</summary>
+    private bool IsPointInTugBeam(ManorChildState c, double tx, double ty)
+    {
+        double ox = c.X, oy = c.Y + 1.05;
+        double dx = tx - ox, dy = ty - oy;
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        if (dist > 17.5) return false;
+        if (dist <= 3.0) return true;
+        double ang = Math.Atan2(dy, dx);
+        double diff = Math.Abs(Math.Atan2(Math.Sin(ang - c.AimAngleRad), Math.Cos(ang - c.AimAngleRad)));
+        double half = 0.48 + Math.Atan2(Settings.GhostRadius + 1.35, Math.Max(0.5, dist));
+        return diff <= half;
+    }
+
     private void UpdateInstruments()
     {
         var (p1gx, p1gy) = ToGlobalPos(Player1.RoomId, Player1.X, Player1.Y + 0.9);
@@ -1499,11 +1601,11 @@ public sealed class ManorSimulation
             var (p2gx, p2gy) = ToGlobalPos(Player2.RoomId, Player2.X, Player2.Y + 0.9);
             double edx = ggx - p2gx;
             double edy = ggy - p2gy;
-            if (Player2.RoomId == GhostRoomId && Math.Abs(edx) <= 4.5)
+            if (Player2.RoomId == GhostRoomId && Math.Abs(edx) <= 3.4)
                 EarReading = EarDirection.Here;
             else
             {
-                int sx = Math.Abs(edx) > 3.5 ? Math.Sign(edx) : 0;
+                int sx = Math.Abs(edx) > 2.8 ? Math.Sign(edx) : 0;
                 int sy = Math.Abs(edy) > 3.0 ? Math.Sign(edy) : 0;
                 EarReading = (sx, sy) switch
                 {
@@ -1515,19 +1617,24 @@ public sealed class ManorSimulation
                 };
             }
 
-            // Helpful German partner speech bubble when Player 1 raises instruments!
+            // Helpful, room-aware German partner speech bubble when Player 1 raises instruments!
             if (Player1.InstrumentHeld && !Player2Active && PartnerSpeechTimer <= 0.1)
             {
+                bool sameRoom = Player2.RoomId == GhostRoomId;
                 string line = EarReading switch
                 {
-                    EarDirection.Here => "Psst — der Geist ist direkt hier!",
-                    EarDirection.Left => "Ich höre etwas links!",
-                    EarDirection.Right => "Da raschelt etwas rechts!",
-                    EarDirection.Up or EarDirection.UpLeft or EarDirection.UpRight => "Es kommt von oben!",
-                    EarDirection.Down or EarDirection.DownLeft or EarDirection.DownRight => "Es kommt von unten!",
+                    EarDirection.Here => "Psst — direkt hier! EISKALT!",
+                    EarDirection.Left => sameRoom ? "Hier im Raum — weiter links!" : "Ich höre ihn links nebenan!",
+                    EarDirection.Right => sameRoom ? "Hier im Raum — weiter rechts!" : "Ich höre ihn rechts nebenan!",
+                    EarDirection.Up => "Er ist direkt über uns (oben)!",
+                    EarDirection.UpLeft => "Es kommt von oben links!",
+                    EarDirection.UpRight => "Es kommt von oben rechts!",
+                    EarDirection.Down => "Er ist direkt unter uns (unten)!",
+                    EarDirection.DownLeft => "Es kommt von unten links!",
+                    EarDirection.DownRight => "Es kommt von unten rechts!",
                     _ => "Ganz still..."
                 };
-                SetPartnerSpeech(line, 3.0);
+                SetPartnerSpeech(line, 2.2);
             }
         }
         else

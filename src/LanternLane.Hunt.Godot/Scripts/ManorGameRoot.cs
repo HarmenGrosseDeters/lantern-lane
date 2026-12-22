@@ -713,16 +713,46 @@ public sealed partial class ManorGameRoot : Node2D
         var snd = sim.LastSound;
         if (snd.Kind == VillaSignKind.None) return;
         double age = sim.Time - snd.Time;
-        if (age < 0 || age > 2.4) return;
-        float alpha = (float)(1.0 - age / 2.4) * (float)Math.Clamp(snd.Loudness, 0.25, 1.0);
+        if (age < 0 || age > 3.2) return;
+        float alpha = (float)Math.Clamp(1.0 - age / 3.2, 0.0, 1.0) * (float)Math.Clamp(snd.Loudness + 0.25, 0.45, 1.0);
         var col = snd.Kind == VillaSignKind.DoorSlam ? new Color(1.0f, 0.56f, 0.44f, alpha)
                 : snd.Kind == VillaSignKind.LampBlowout ? new Color(1.0f, 0.80f, 0.42f, alpha)
-                : new Color(0.68f, 0.90f, 1.0f, alpha);
-        float edgeX = snd.Pan < -0.10 ? 52f : snd.Pan > 0.10 ? BaseW - 52f : BaseW * 0.5f;
-        float r = 20f + (float)age * 42f;
-        canvas.DrawArc(new Vector2(edgeX, BaseH * 0.52f), r, 0, (float)(Math.PI * 2.0), 24, col, 3f);
-        string sym = snd.Pan < -0.10 ? "◄ ♪" : snd.Pan > 0.10 ? "♪ ►" : "♪";
-        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(edgeX - 18f, BaseH * 0.52f + 7f), sym, HorizontalAlignment.Left, -1, 20, col);
+                : new Color(0.68f, 0.92f, 1.0f, alpha);
+
+        int vert = sim.LastSoundVertical; // -1 below, 0 same floor, +1 above
+        float rx = snd.Pan < -0.10 ? 72f : snd.Pan > 0.10 ? BaseW - 72f : BaseW * 0.5f;
+        float ry = vert > 0 ? TopBarH + 54f : vert < 0 ? BaseH - 58f : BaseH * 0.52f;
+        if (vert != 0 && Math.Abs(snd.Pan) > 0.14)
+            rx = snd.Pan < 0 ? BaseW * 0.26f : BaseW * 0.74f;
+
+        float r = 22f + (float)age * 36f;
+        canvas.DrawArc(new Vector2(rx, ry), r, 0, (float)(Math.PI * 2.0), 24, col, 3.0f);
+        canvas.DrawArc(new Vector2(rx, ry), r * 0.58f, 0, (float)(Math.PI * 2.0), 20, new Color(col.R, col.G, col.B, col.A * 0.65f), 2.0f);
+
+        string sym = (vert, snd.Pan < -0.10, snd.Pan > 0.10) switch
+        {
+            (> 0, true, false) => "↖ ♪",
+            (> 0, false, true) => "♪ ↗",
+            (> 0, _, _) => "▲ ♪",
+            (< 0, true, false) => "↙ ♪",
+            (< 0, false, true) => "♪ ↘",
+            (< 0, _, _) => "▼ ♪",
+            (0, true, false) => "◄ ♪",
+            (0, false, true) => "♪ ►",
+            _ => "● ♪"
+        };
+        canvas.DrawString(ThemeDB.FallbackFont, new Vector2(rx - 20f, ry + 7f), sym, HorizontalAlignment.Left, -1, 20, col);
+
+        // Readable German directional audio pill at bottom-center so sound locating works on speakers & headphones alike!
+        if (!string.IsNullOrEmpty(sim.LastSoundLabelDe))
+        {
+            string lbl = sim.LastSoundLabelDe;
+            float w = Math.Clamp(lbl.Length * 9.2f + 32f, 240f, 520f);
+            var pill = new Rect2((BaseW - w) * 0.5f, BaseH - 50f, w, 34f);
+            canvas.DrawRect(pill, new Color(0.05f, 0.07f, 0.11f, 0.88f * alpha), true);
+            canvas.DrawRect(pill, col, false, 1.8f);
+            canvas.DrawString(ThemeDB.FallbackFont, pill.Position + new Vector2(14f, 23f), lbl, HorizontalAlignment.Left, -1, 16, new Color(0.95f, 0.96f, 1.0f, alpha));
+        }
     }
 
     private void DrawGermanHelpCard(CanvasItem canvas)

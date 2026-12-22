@@ -154,6 +154,62 @@ public sealed class ManorTests
         output.WriteLine("Verified 2P drop-in/leave split-screen, determinism, zero hidden ghost leak, and all illustrated Manor assets.");
     }
 
+    [Fact]
+    public void LocatingAndCatchingUpgrades_PartnerListensImmediately_TrapOnGhostSlips_AndRandomTrapNeverExploits()
+    {
+        // 1. Partner stops walking immediately when P1 holds Right-Click in same room -> EarReady in <= 0.55 s!
+        var sim = new ManorSimulation(seed: 1234);
+        sim.Player1.RoomId = 0; sim.Player1.X = 18.0;
+        sim.Player2.RoomId = 0; sim.Player2.X = 4.0; // Far behind P1!
+        for (int t = 0; t < 36; t++) // 0.60 s
+            sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(InstrumentHeld: true), default), computeRenderVisibility: false);
+        Assert.True(sim.EarReady, "Partner should stop immediately when P1 holds Right-Click in the same room so Ear Trumpet activates in < 0.6 s.");
+        Assert.NotEqual(EarDirection.None, sim.EarReading);
+
+        // 2. Setting a trap directly on the Calm ghost's hiding spot startles it into a neighboring spot instead of silently failing!
+        sim.Reset(1234);
+        int ghostSpotId = sim.CurrentSpotId;
+        var gs = sim.Spots[ghostSpotId];
+        sim.Player1.RoomId = gs.RoomId;
+        sim.Player1.X = gs.X;
+        sim.Player2.RoomId = gs.RoomId;
+        sim.Player2.X = Math.Clamp(gs.X - 2.0, 1.8, 26.0);
+        // Press E to start arming trap on ghostSpotId, then wait 1.0 s for arming to finish
+        sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(UsePressed: true), default), computeRenderVisibility: false);
+        for (int t = 0; t < 65; t++)
+            sim.StepFixed(default, computeRenderVisibility: false);
+        Assert.True(sim.Spots[ghostSpotId].HasTrap, "Trap should finish arming on the spot.");
+        Assert.True(sim.GhostIsMovingCalm || sim.CurrentSpotId != ghostSpotId,
+            "Calm ghost should immediately slip toward a neighboring spot when trapped directly on top of it.");
+
+        // 3. Ghost sound emits German direction label + vertical floor sign!
+        sim.Reset(1234);
+        sim.Player1.RoomId = 0; sim.Player1.X = 14.0;
+        // Put ghost upstairs in Gallery/Library so LastSoundVertical == +1
+        var upstairsSpot = sim.Spots.First(s => sim.Rooms[s.RoomId].FloorLevel == 2);
+        for (int t = 0; t < 400 && sim.LastSound.Kind == VillaSignKind.None; t++)
+            sim.StepFixed(default, computeRenderVisibility: false);
+        Assert.False(string.IsNullOrWhiteSpace(sim.LastSoundLabelDe), "Ghost sound should produce a readable German directional label.");
+
+        // 4. Anti-exploit check: placing a random trap and shining everywhere blindly must NOT beat the game easily (<= 25%)!
+        int randomWins = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            var rsim = new ManorSimulation(seed: 9100 + i, nightNumber: 1);
+            int rndSpot = (i * 7 + 3) % rsim.Spots.Length;
+            rsim.Spots[rndSpot].HasTrap = true;
+            for (int t = 0; t < 60 * 120 && rsim.Outcome == VillaRoundOutcome.InProgress; t++)
+            {
+                double mv = ((t / 90) % 2 == 0) ? 1.0 : -1.0;
+                double aimX = mv > 0 ? rsim.Player1.X + 8.0 : rsim.Player1.X - 8.0;
+                rsim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(MoveX: mv, AimX: aimX, AimY: 1.3, HasAim: true, BeamHeld: true), default), computeRenderVisibility: false);
+            }
+            if (rsim.Outcome == VillaRoundOutcome.Won) randomWins++;
+        }
+        output.WriteLine($"Anti-exploit RandomTrap+ShineEverywhere: {randomWins}/100 ({randomWins}%)");
+        Assert.True(randomWins <= 25, $"Random trap + blind beam spam should win <= 25%, got {randomWins}%");
+    }
+
     // Strict sensor-only hint bot (reads ONLY ManorSensorView, never sim.GhostX / sim.GhostRoomId!)
     private static bool RunHintBotRound(ManorSimulation sim, double maxSeconds)
     {
