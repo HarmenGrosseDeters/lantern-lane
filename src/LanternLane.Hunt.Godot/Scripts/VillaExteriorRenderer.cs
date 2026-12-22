@@ -249,19 +249,25 @@ public sealed class VillaExteriorRenderer
 
     private static void DrawSoftRadialEllipse(CanvasItem canvas, Vector2 center, float rx, float ry, Color centerCol)
     {
-        const int segs = 24;
-        var pts = new Vector2[segs + 2];
-        var cols = new Color[segs + 2];
-        pts[0] = center;
-        cols[0] = centerCol;
+        const int segs = 20;
         var edgeCol = new Color(centerCol.R, centerCol.G, centerCol.B, 0f);
-        for (int i = 0; i <= segs; i++)
+        var cols = new[] { centerCol, edgeCol, edgeCol };
+        var tri = new Vector2[3];
+        tri[0] = center;
+
+        float prevX = center.X + rx;
+        float prevY = center.Y;
+        for (int i = 1; i <= segs; i++)
         {
             float ang = (float)(i * Math.PI * 2.0 / segs);
-            pts[i + 1] = new Vector2(center.X + (float)Math.Cos(ang) * rx, center.Y + (float)Math.Sin(ang) * ry);
-            cols[i + 1] = edgeCol;
+            float curX = center.X + (float)Math.Cos(ang) * rx;
+            float curY = center.Y + (float)Math.Sin(ang) * ry;
+            tri[1] = new Vector2(prevX, prevY);
+            tri[2] = new Vector2(curX, curY);
+            canvas.DrawPolygon(tri, cols);
+            prevX = curX;
+            prevY = curY;
         }
-        canvas.DrawPolygon(pts, cols);
     }
 
     private static void DrawGradientQuad(CanvasItem canvas, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color c0, Color c1, Color c2, Color c3) =>
