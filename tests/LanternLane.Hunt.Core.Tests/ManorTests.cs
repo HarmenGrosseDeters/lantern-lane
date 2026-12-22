@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -651,6 +652,51 @@ public sealed class ManorTests
         if (tick % 3 != 0)
             inp = inp with { UpPressed = false, DownPressed = false, UsePressed = false };
         return inp;
+    }
+
+    /// <summary>
+    /// No door hangs in the air: every way out of every room has its place in the painting, stands on the floor
+    /// (never above the line where the floor begins, never far below the line the children walk on), and the children
+    /// enter it where it is drawn.
+    /// </summary>
+    [Fact]
+    public void EveryDoorAndStair_StandsOnTheFloorOfItsPainting_WhereTheLinkIs()
+    {
+        var sim = new ManorSimulation(seed: 1, nightNumber: 5);
+        string dir = Path.Combine(FindRepoRoot(), "src", "LanternLane.Hunt.Godot", "Art", "manor");
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "portals.json")));
+        var floor = doc.RootElement.GetProperty("floor");
+        var feet = doc.RootElement.GetProperty("feet");
+        var signs = doc.RootElement.GetProperty("signs");
+        var parts = doc.RootElement.GetProperty("parts");
+        double px = 1920.0 / sim.Layout.RoomWidth;
+        int checkedWays = 0;
+        foreach (var l in sim.Links)
+        {
+            if (l.Kind is "Trapdoor" or "Dumbwaiter") continue; // drawn by the game on the walking line itself
+            foreach (int room in new[] { l.RoomA, l.RoomB })
+            {
+                string key = $"{l.Id}_{room}", where = $"{key} ({sim.Rooms[room].NameDe})";
+                Assert.True(feet.TryGetProperty(key, out var f), $"{where} has no place in the painting");
+                double left = f[0].GetDouble(), right = f[1].GetDouble(), foot = f[2].GetDouble();
+                double top = floor.GetProperty(sim.Rooms[room].Key).GetDouble();
+                Assert.True(foot >= top, $"{where} floats: it ends at {foot}, the floor begins at {top}");
+                Assert.True(foot <= 1050, $"{where} sinks into the floor: {foot}");
+                double x = l.EndpointX(room) * px;
+                Assert.True(x >= left - 40 && x <= right + 40, $"{where} is drawn at {left}..{right}, but entered at {x:0}");
+                var sign = signs.GetProperty(key);
+                Assert.InRange(sign[0].GetDouble(), left - 60, right + 60);
+                Assert.True(sign[1].GetDouble() < foot - 80, $"{where}: the sign hangs too low");
+                if (parts.TryGetProperty(key, out var p) && l.Kind != "SecretPassage")
+                {
+                    double end = p.GetProperty("y").GetDouble() + p.GetProperty("h").GetDouble();
+                    Assert.True(end >= top - 2, $"{where}: the door leaf ends at {end}, above the floor at {top}");
+                }
+                checkedWays++;
+            }
+        }
+        Assert.Equal(30, checkedWays);
+        foreach (var r in sim.Rooms) Assert.True(File.Exists(Path.Combine(dir, $"room_{r.Key}.jpg")), r.Key);
     }
 
     private static string FindRepoRoot()

@@ -67,7 +67,7 @@ public sealed class ManorArtLibrary
         Load("furn_kitchen_stove", "props/furn_kitchen_stove.png");
         Load("fg_stone_pillar", "props/fg_stone_pillar.png");
 
-        foreach (string key in new[] { "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift", "sign", "sign_dark", "boards" })
+        foreach (string key in new[] { "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift", "sign", "sign_dark", "boards", "lampstand" })
             Load(key, $"manor/{key}.png", extras);
 
         // The room paintings with their doors, arches and stairs built in (tools/villa_art/compose_rooms.py).

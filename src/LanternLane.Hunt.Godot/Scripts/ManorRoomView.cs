@@ -267,12 +267,12 @@ public sealed partial class ManorRoomView : Control
         foreach (var l in sim.Lamps)
         {
             if (l.RoomId != roomId) continue;
-            var tex = art.Get("prop_brass_sconce");
-            if (tex != null)
-            {
-                var lp = P(l.X, l.Y);
-                c.DrawTextureRect(tex, new Rect2(lp.X - 30f, lp.Y - 40f, 60f, 74f), false, l.Lit ? Colors.White : new Color(0.62f, 0.66f, 0.78f));
-            }
+            if (art.Get("lampstand") is not { } tex) continue;
+            // The lantern stands on the floor on an iron post; its flame is at the height of the lamp.
+            var lp = P(l.X, l.Y);
+            float bottom = GroundY - 8f, top = lp.Y - 46f, w = 84f;
+            ManorUi.DrawGlow(c, new Vector2(lp.X, bottom - 2f), 58f, 12f, new Color(0.01f, 0.01f, 0.03f, 0.85f));
+            c.DrawTextureRect(tex, new Rect2(lp.X - w * 0.5f, top, w, bottom - top), false, l.Lit ? Colors.White : new Color(0.62f, 0.66f, 0.78f));
         }
         DrawRewards(c);
         DrawHidingPlaces(c);

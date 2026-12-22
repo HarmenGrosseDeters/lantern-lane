@@ -170,8 +170,10 @@ def foyer():
     view("foyer", leaf, "conservatory", 960, 0.6, 0.62)
     part("0_0", leaf_in(ARCH_IN, im.crop((1750, 600, 1920, 900)), 0.72, wide=1.6), ARCH_IN, "l")
     # Secret 13: a gap in the wall beside the door. Secret 14: the old chest is a way down.
-    gap = arch(380, 430, 712, 748, 892)
-    rim = arch(367, 443, 694, 742, 903)
+    gap = arch(366, 408, 712, 740, 926)
+    rim = arch(355, 413, 694, 734, 926)
+    for q, dy in ((gap, 9), (rim, 13)):  # the wall runs into the picture, so its foot rises to the right
+        q[0], q[-1] = (q[0][0], q[0][1] + dy), (q[-1][0], q[-1][1] - dy + 2)
     full = ImageEnhance.Brightness(im).enhance(0.72)
     full.paste(dark(gap, (6, 8, 16), (16, 34, 38)), (0, 0), polygon(gap))
     part("13_0", full, rim, "l", closed=False)
@@ -368,7 +370,7 @@ def clockloft():
 
 def belfry():
     im = SRC["belfry"]
-    stone_arch("belfry", True, im.crop((250, 640, 420, 860)), 1.0, dy=20, inside="down")
+    stone_arch("belfry", True, im.crop((250, 640, 420, 860)), 1.0, dy=40, inside="down")
 
 
 def boards():
@@ -419,17 +421,61 @@ def dumbwaiter():
     car.save(ART + "manor/dumbwaiter_car.png")
 
 
+def lamp():
+    """The brass lantern on an iron stand, so that it can stand in front of anything."""
+    lantern = Image.open(ART + "props/prop_brass_sconce.png").convert("RGBA")
+    k = lantern.height / 400
+    cut = polygon([(x * k, y * k) for x, y in ((150, 38), (174, 38), (184, 92), (212, 138), (214, 176), (242, 184), (238, 205), (222, 322), (194, 346), (172, 372), (152, 372), (130, 346), (102, 322), (86, 205), (82, 184), (110, 176), (112, 138), (140, 92))], 0.5, lantern.size)
+    lantern.putalpha(cut)
+    lantern = lantern.crop(cut.getbbox())
+    lantern = lantern.resize((116, int(116 * lantern.height / lantern.width)), Image.LANCZOS)
+    w, h = 180, 700
+    img = Image.new("RGBA", (w, h))
+    d = ImageDraw.Draw(img)
+    top = lantern.height - 16
+    ink, iron, light = (14, 13, 16, 255), (58, 50, 46, 255), (122, 100, 76, 255)
+    for width, colour in ((18, ink), (10, iron)):
+        d.line([(90, top), (90, h - 34)], fill=colour, width=width)
+        for m in (-1, 1):  # curled feet and curled brackets under the lantern
+            d.line([(90 + m * q[0], q[1]) for q in ((0, h - 92), (22, h - 60), (46, h - 34), (70, h - 14))], fill=colour, width=width, joint="curve")
+            box = [90 + m * 26 - 22, top + 14, 90 + m * 26 + 22, top + 62]
+            d.arc(box, 0, 360, fill=colour, width=width - 6)
+    d.line([(87, top + 8), (87, h - 40)], fill=light, width=2)
+    for y, q in ((top + 6, 26), (top + 76, 16), (h // 2 + 60, 14), (h - 96, 17)):
+        d.rounded_rectangle([90 - q, y - 8, 90 + q, y + 8], 7, fill=(112, 84, 48, 255), outline=ink, width=4)
+    for x in (18, 162):
+        d.ellipse([x - 11, h - 24, x + 11, h - 3], fill=iron, outline=ink, width=4)
+    img.alpha_composite(lantern, (90 - lantern.width // 2, 0))
+    img.save(ART + "manor/lampstand.png")
+
+
 # Where the sign of each way out hangs (centre, in pixels of the painting).
 SIGNS = {
-    "4_0": (230, 446), "0_0": (1840, 418), "1_0": (1078, 596), "9_0": (1322, 588), "13_0": (405, 660), "14_0": (730, 716),
+    "4_0": (230, 446), "0_0": (1840, 418), "1_0": (1078, 596), "9_0": (1322, 588), "13_0": (392, 660), "14_0": (730, 716),
     "0_1": (84, 418), "3_1": (1836, 418), "8_1": (425, 760),
     "6_2": (150, 352), "2_2": (1770, 352), "1_2": (450, 690),
     "2_3": (150, 344), "3_3": (1790, 812), "10_3": (1620, 640), "7_3": (960, 726), "13_3": (486, 700),
-    "5_4": (690, 800), "4_4": (1836, 454),
+    "5_4": (505, 770), "4_4": (1836, 454),
     "5_5": (132, 236), "11_5": (1650, 560), "6_5": (1790, 236), "7_5": (1143, 436), "14_5": (948, 340),
     "9_6": (159, 494), "8_6": (1761, 494),
     "11_7": (240, 770), "12_7": (1666, 728), "10_7": (1361, 776),
-    "12_8": (84, 438),
+    "12_8": (84, 456),
+}
+
+
+# Where the floor begins in each painting, or the walkway that the game lays over an abyss.
+FLOOR = dict(foyer=885, kitchen=868, gallery=850, library=850, conservatory=930, bedroom=845, cellar=945, clockloft=945, belfry=940)
+# Every way out: left and right edge, and where it stands. A test checks this against FLOOR and against the layout.
+FEET = {
+    "4_0": (150, 304, 960), "0_0": (1824, 1920, 910), "1_0": (985, 1172, 915), "9_0": (1255, 1390, 895), "13_0": (366, 408, 926), "14_0": (634, 828, 890),
+    "0_1": (0, 96, 910), "3_1": (1824, 1920, 910), "8_1": (300, 550, 950),
+    "6_2": (100, 196, 930), "2_2": (1716, 1828, 930), "1_2": (292, 646, 898),
+    "2_3": (100, 196, 930), "3_3": (1540, 1860, 1040), "10_3": (1560, 1700, 860), "7_3": (870, 1045, 950), "13_3": (446, 526, 958),
+    "5_4": (480, 640, 966), "4_4": (1824, 1920, 945),
+    "5_5": (50, 184, 950), "11_5": (1650, 1790, 915), "6_5": (1820, 1920, 950), "7_5": (1094, 1192, 852), "14_5": (832, 1068, 900),
+    "9_6": (80, 238, 956), "8_6": (1682, 1840, 956),
+    "11_7": (86, 392, 960), "12_7": (1500, 1832, 960), "10_7": (1236, 1486, 968),
+    "12_8": (0, 96, 950),
 }
 
 
@@ -437,12 +483,13 @@ def main():
     os.makedirs(ART + "manor", exist_ok=True)
     boards()
     dumbwaiter()
+    lamp()
     for k in ROOMS:
         globals()[k]()
     for k in ROOMS:
         OUT[k].save(f"{ART}manor/room_{k}.jpg", quality=90)
     with open(ART + "manor/portals.json", "w") as f:
-        json.dump(dict(parts=PARTS, signs=SIGNS), f, indent=1, sort_keys=True)
+        json.dump(dict(parts=PARTS, signs=SIGNS, floor=FLOOR, feet=FEET), f, indent=1, sort_keys=True)
     if len(sys.argv) > 1:
         for k in ROOMS:
             c = OUT[k].copy()

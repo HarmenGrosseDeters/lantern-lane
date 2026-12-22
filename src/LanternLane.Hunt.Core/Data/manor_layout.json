@@ -70,7 +70,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 12.2,
+      "starX": 11.2,
       "starY": 3.6,
       "lamps": [
         { "id": 4, "x": 12.6, "y": 4.2, "startsLit": false },
@@ -136,7 +136,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 11.4,
+      "starX": 10.2,
       "starY": 3.6,
       "lamps": [
         { "id": 10, "x": 11.4, "y": 4.4, "startsLit": false },
@@ -180,7 +180,7 @@
       "depthZ": 0.0,
       "hasChristmasTree": false,
       "treeX": 0.0,
-      "starX": 15.2,
+      "starX": 17.6,
       "starY": 3.6,
       "lamps": [
         { "id": 14, "x": 6.3, "y": 4.2, "startsLit": false },
@@ -242,7 +242,7 @@
     },
     {
       "id": 5, "kind": "Stairs",
-      "roomA": 4, "xA": 11.2, "yA": 0.0, "labelADe": "Außentreppe: Schlafzimmer",
+      "roomA": 4, "xA": 7.4, "yA": 0.0, "labelADe": "Außentreppe: Schlafzimmer",
       "roomB": 5, "xB": 1.9, "yB": 0.0, "labelBDe": "Außentreppe: Wintergarten",
       "ghostCanUse": true, "startsOpen": true, "startsUnlocked": true
     },
@@ -291,7 +291,7 @@
     {
       "id": 13, "kind": "SecretPassage",
       "roomA": 3, "xA": 7.1, "yA": 0.0, "labelADe": "Geheimregal → Halle",
-      "roomB": 0, "xB": 6.0, "yB": 0.0, "labelBDe": "Geheimgang → Bibliothek",
+      "roomB": 0, "xB": 5.7, "yB": 0.0, "labelBDe": "Geheimgang → Bibliothek",
       "ghostCanUse": false, "startsOpen": false, "startsUnlocked": true
     },
     {
