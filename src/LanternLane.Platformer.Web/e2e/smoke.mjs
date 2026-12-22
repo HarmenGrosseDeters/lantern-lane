@@ -59,13 +59,50 @@ await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: 'networkidle' });
 await page.waitForFunction(() => !!window.LanternPlatformer?.getSnapshot?.(), { timeout: 30000 });
 await page.waitForTimeout(800);
 
+const takeShot = async (filepath) => {
+    await page.evaluate(() => {
+        if (window.__smokeOrigRaf) return;
+        window.__smokeOrigRaf = window.requestAnimationFrame.bind(window);
+        window.__smokeOrigCaf = window.cancelAnimationFrame.bind(window);
+        const queued = new Map();
+        let nextId = 1;
+        window.__smokeRafQueue = queued;
+        window.requestAnimationFrame = (cb) => {
+            const id = nextId++;
+            queued.set(id, cb);
+            return -id;
+        };
+        window.cancelAnimationFrame = (id) => {
+            if (id < 0) queued.delete(-id);
+            else window.__smokeOrigCaf(id);
+        };
+    });
+    await page.waitForTimeout(80);
+    try {
+        await page.screenshot({ path: filepath, animations: 'disabled', timeout: 60000 });
+    } finally {
+        await page.evaluate(() => {
+            const origRaf = window.__smokeOrigRaf;
+            const origCaf = window.__smokeOrigCaf;
+            const queued = window.__smokeRafQueue;
+            if (!origRaf) return;
+            window.requestAnimationFrame = origRaf;
+            window.cancelAnimationFrame = origCaf;
+            window.__smokeOrigRaf = null;
+            window.__smokeOrigCaf = null;
+            window.__smokeRafQueue = null;
+            for (const cb of queued.values()) origRaf(cb);
+        });
+    }
+};
+
 // 1. Dustwick scrolling approach (sloped ramps + wall-jump chimney + BOSS → gate)
 const startSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
 await page.keyboard.down('KeyD');
 await page.waitForTimeout(650);
 await page.keyboard.up('KeyD');
 const runSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '01_dustwick_approach.png') });
+await takeShot(join(shotDir, '01_dustwick_approach.png'));
 
 // 2. Skip to Dustwick arena + demo carve & shatter
 await page.locator('#btn-pf-skip').click();
@@ -73,7 +110,7 @@ await page.waitForTimeout(500);
 await page.evaluate(() => window.LanternPlatformer.demoCarveAndShatter());
 await page.waitForTimeout(900);
 const dustSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '02_dustwick_arena.png') });
+await takeShot(join(shotDir, '02_dustwick_arena.png'));
 
 // 3. Frostbell Clock Tower (ConvexHull2 shield + clocktower backdrop)
 await page.locator('[data-boss="frostbell"]').click();
@@ -81,7 +118,7 @@ await page.waitForTimeout(250);
 await page.locator('#btn-pf-skip').click();
 await page.waitForTimeout(800);
 const frostSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '03_frostbell_clocktower.png') });
+await takeShot(join(shotDir, '03_frostbell_clocktower.png'));
 
 // 4. Hushmire Conservatory (MarchingQuads shadow-mist + conservatory backdrop)
 await page.locator('[data-boss="hushmire"]').click();
@@ -89,7 +126,7 @@ await page.waitForTimeout(250);
 await page.locator('#btn-pf-skip').click();
 await page.waitForTimeout(800);
 const hushSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '04_hushmire_conservatory.png') });
+await takeShot(join(shotDir, '04_hushmire_conservatory.png'));
 
 // 5. Emberwisp Boiler Cellar (valves + boiler backdrop)
 await page.locator('[data-boss="emberwisp"]').click();
@@ -97,7 +134,7 @@ await page.waitForTimeout(250);
 await page.locator('#btn-pf-skip').click();
 await page.waitForTimeout(800);
 const emberSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '05_emberwisp_boiler.png') });
+await takeShot(join(shotDir, '05_emberwisp_boiler.png'));
 
 // 6. The Collector Grand Belfry (finale boss combining ALL mechanics + PolygonFont2d sigil)
 await page.locator('[data-boss="collector"]').click();
@@ -105,7 +142,7 @@ await page.waitForTimeout(250);
 await page.locator('#btn-pf-skip').click();
 await page.waitForTimeout(900);
 const colSnap = await page.evaluate(() => window.LanternPlatformer.getSnapshot());
-await page.screenshot({ path: join(shotDir, '06_collector_belfry.png') });
+await takeShot(join(shotDir, '06_collector_belfry.png'));
 
 await browser.close();
 server.close();

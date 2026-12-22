@@ -45,6 +45,43 @@ const browser = await chromium.launch({
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
 });
 
+const takeShot = async (page, filepath) => {
+    await page.evaluate(() => {
+        if (window.__smokeOrigRaf) return;
+        window.__smokeOrigRaf = window.requestAnimationFrame.bind(window);
+        window.__smokeOrigCaf = window.cancelAnimationFrame.bind(window);
+        const queued = new Map();
+        let nextId = 1;
+        window.__smokeRafQueue = queued;
+        window.requestAnimationFrame = (cb) => {
+            const id = nextId++;
+            queued.set(id, cb);
+            return -id;
+        };
+        window.cancelAnimationFrame = (id) => {
+            if (id < 0) queued.delete(-id);
+            else window.__smokeOrigCaf(id);
+        };
+    });
+    await page.waitForTimeout(80);
+    try {
+        await page.screenshot({ path: filepath, animations: "disabled", timeout: 60000 });
+    } finally {
+        await page.evaluate(() => {
+            const origRaf = window.__smokeOrigRaf;
+            const origCaf = window.__smokeOrigCaf;
+            const queued = window.__smokeRafQueue;
+            if (!origRaf) return;
+            window.requestAnimationFrame = origRaf;
+            window.cancelAnimationFrame = origCaf;
+            window.__smokeOrigRaf = null;
+            window.__smokeOrigCaf = null;
+            window.__smokeRafQueue = null;
+            for (const cb of queued.values()) origRaf(cb);
+        });
+    }
+};
+
 const errors = [];
 try {
     // 1. Clean mode (NO ?debug=1): verify zero diagnostics visible.
@@ -57,7 +94,7 @@ try {
     await pClean.waitForTimeout(1200);
     const debugInClean = await pClean.locator("#hunt-debug").count();
     if (debugInClean !== 0) throw new Error(`Expected no #hunt-debug without ?debug=1, found ${debugInClean}`);
-    await pClean.screenshot({ path: path.join(outDir, "hunt_clean.png") });
+    await takeShot(pClean, path.join(outDir, "hunt_clean.png"));
     await ctxClean.close();
 
     // 2. Debug mode (?debug=1): drag to aim lantern beam across furniture and capture metrics.
@@ -81,7 +118,7 @@ try {
 
     const stats = await pDbg.evaluate(() => window.__huntStats);
     const debugText = await pDbg.locator("#hunt-debug").textContent();
-    await pDbg.screenshot({ path: path.join(outDir, "hunt_debug.png") });
+    await takeShot(pDbg, path.join(outDir, "hunt_debug.png"));
     await ctxDbg.close();
 
     if (!stats || stats.byteLength <= 52 || stats.visVerts < 6 || stats.samples < 3) {
