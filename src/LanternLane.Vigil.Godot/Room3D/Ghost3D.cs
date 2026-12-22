@@ -43,13 +43,7 @@ public sealed partial class Ghost3D : Node3D
         new(Math.Cos(heading) * forward - Math.Sin(heading) * left, Math.Sin(heading) * forward + Math.Cos(heading) * left, up);
 
     /// <summary>The face turns a little towards the camera, so that it can be read from every side.</summary>
-    private Vector3d Face(double forward, double left, double up)
-    {
-        double a = heading + Math.IEEERemainder(-Math.PI / 2 - heading, Math.PI * 2) * 0.42;
-        double c = Math.Cos(a), s = Math.Sin(a), nod = 0.30;
-        double f = forward * Math.Cos(nod) - up * Math.Sin(nod), u = forward * Math.Sin(nod) + up * Math.Cos(nod);
-        return new Vector3d(c * f - s * left, s * f + c * left, u);
-    }
+    private Vector3d Face(double forward, double left, double up) => GhostFace.Frame(heading)(forward, left, up);
 
     private const double Hood = 0.36, Skull = 0.21;
 
@@ -102,31 +96,9 @@ public sealed partial class Ghost3D : Node3D
             float a = (float)Math.Clamp((1.62 - p.Length) / 0.55, 0.0, 1);
             return new Color(1, 1, 1, 0.98f * a);
         });
-        var black = new Color(0.004f, 0.012f, 0.03f);
-        var shine = new Color(0.75f, 1.0f, 1.0f);
-        Socket(0.088, 0.03, 0.058, 0.080);
-        Socket(-0.088, 0.03, 0.054, 0.076);
-        Socket(0.0, -0.14, 0.055, 0.100);
+        GhostFace.Draw(dark, eyes, skull, 1, Face, GhostFace.Calm);
         veil.Commit(veilMesh);
         dark.Commit(darkMesh);
         eyes.Commit(eyeMesh);
-
-        void Socket(double left, double up, double rx, double rz)
-        {
-            // laid on the front of the skull, just outside the sheet
-            Vector3d On(double l, double u, double r)
-            {
-                double y = left + l, z = up + u;
-                double x = Math.Sqrt(Math.Max(0.001, 0.0484 - Math.Min(y * y + z * z * 0.6, 0.046)));
-                return skull + Face(x + r, y, z);
-            }
-            const int n = 10;
-            for (int i = 0; i < n; i++)
-            {
-                double a = Math.PI * 2 * i / n, b = Math.PI * 2 * (i + 1) / n;
-                dark.Tri(On(0, 0, 0.055), On(Math.Cos(a) * rx, Math.Sin(a) * rz, 0.045), On(Math.Cos(b) * rx, Math.Sin(b) * rz, 0.045), Face(1, 0, 0), black);
-                if (up > 0) eyes.Tri(On(0, -0.01, 0.07), On(Math.Cos(a) * 0.014, -0.01 + Math.Sin(a) * 0.018, 0.07), On(Math.Cos(b) * 0.014, -0.01 + Math.Sin(b) * 0.018, 0.07), Face(1, 0, 0), shine);
-            }
-        }
     }
 }

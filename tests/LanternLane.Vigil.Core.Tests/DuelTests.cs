@@ -409,4 +409,64 @@ public class DuelTests
             Assert.True(w <= adapting * 0.65, $"always {h} wins {w}, adapting {adapting}");
         }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StrokeBegunWhileBusy_StartsWhenTheHunterIsFree(bool keepHolding)
+    {
+        var (s, _) = Fight(new(9, 2), new(9, 11));
+        var aim = new Vector2d(9, 4);
+        s.Step(new DuelInput(Vector2d.Zero, aim, Parry: true));
+        while (s.StateTime < DuelSimulation.ParryTotal - 0.08) s.Step(new DuelInput(Vector2d.Zero, aim));
+        Assert.Equal(HunterState.Parry, s.State);
+        bool swung = false;
+        for (int i = 0; i < 60; i++)
+        {
+            s.Step(new DuelInput(Vector2d.Zero, aim, CutHeld: i == 0 || keepHolding && i < 20));
+            swung |= s.Events.Any(e => e.Kind == DuelEventKind.CutSwing);
+        }
+        Assert.True(swung);
+    }
+
+    [Fact]
+    public void Blade_GoesThroughAGhostInTheDark_AndHitsAHeldOneTwiceAsHard()
+    {
+        double Lost(bool shutter, bool held, bool cut)
+        {
+            var (s, g) = Fight(new(9, 6), new(9, 7.4));
+            g.Armour = null;
+            if (held) { g.Mood = GhostMood.Stunned; g.Timer = -5; }
+            DuelInput In(bool strike, bool draw) => new(Vector2d.Zero, g.Position, Strike: strike, CutHeld: draw, ShutterHeld: shutter);
+            s.Step(In(!cut, cut));
+            Run(s, 0.6, () => In(false, false));
+            return g.MaxHp - g.Hp;
+        }
+        foreach (bool cut in new[] { false, true })
+        {
+            double open = Lost(false, false, cut);
+            Assert.True(open > 5);
+            Assert.Equal(0, Lost(true, false, cut));
+            Assert.Equal(open * DuelSimulation.HeldFactor, Lost(false, true, cut), 6);
+            Assert.True(DuelSimulation.HeldFactor > 1.5);
+        }
+    }
+
+    [Fact]
+    public void Lurker_IsExposedWhenItsShadowIsPulledAway()
+    {
+        (GhostMood Mood, bool Solid) After(bool moveTheLight)
+        {
+            var (s, g) = Fight(PillarSW + new Vector2d(0, -2), new(16, 11));
+            var l = new DuelGhost { Id = 2, Kind = GhostKind.Lurker, Radius = 0.42, MaxHp = 46, Hp = 46, Position = PillarSW + new Vector2d(0, 2.2), InDark = true, Cooldown = 60, Knows = s.Hunter };
+            s.Ghosts.Add(l);
+            Run(s, 0.2, () => new DuelInput(Vector2d.Zero, PillarSW));
+            Assert.False(s.IsSolid(l));
+            if (moveTheLight) s.Hunter = l.Position + new Vector2d(3, 0);
+            Run(s, 0.1, () => new DuelInput(Vector2d.Zero, PillarSW));
+            return (l.Mood, s.IsSolid(l));
+        }
+        Assert.Equal((GhostMood.Exposed, true), After(true));
+        Assert.Equal((GhostMood.Hunt, false), After(false));
+    }
 }

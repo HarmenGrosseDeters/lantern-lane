@@ -44,6 +44,8 @@ public static class StoneMason
         public bool AllSides;
         public Func<Vector3d, Vector3d>? Place;
         public Color? SideColour;
+        /// <summary>Own colour for the side above the edge a to b, for example a fresh cut.</summary>
+        public Func<Vector2d, Vector2d, Color?>? Side;
     }
 
     public static void Block(MeshBin bin, GeneralPolygon2d gp, double h0, double h1, Color col, Cut cut, int seed)
@@ -116,7 +118,7 @@ public static class StoneMason
                 return place(new Vector3d(p.x, p.y, q.y));
             }
             var outward = Dir(new Vector3d(n.x, n.y, 0));
-            var side = cut.SideColour;
+            var side = cut.Side?.Invoke(a, b) ?? cut.SideColour;
             foreach (var t in face.Triangles)
             {
                 var q = (face.Positions[t.a] + face.Positions[t.b] + face.Positions[t.c]) / 3;

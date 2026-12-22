@@ -1,7 +1,6 @@
 using g3;
-using LanternLane.Vigil.Core.Duel;
 
-namespace LanternLane.Vigil.Core.Tests;
+namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
 /// Players made of rules. They see an attack 0.2 s after it starts and miss their moment by up to 0.05 s. The simple ones repeat one

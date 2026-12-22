@@ -49,13 +49,13 @@ public partial class Courtyard3D : Node3D
         var plan = ChapelLayout.BuildFullChapel();
         level = new VigilLevelGeometry(plan.OuterBoundary, plan.Obstacles, 0.48);
 
-        stone = Shade("stone");
-        wall = Shade("stone");
+        stone = Stage.Shade("stone");
+        wall = Stage.Shade("stone");
         wall.SetShaderParameter("cutaway", true);
-        spirit = Shade("spirit");
-        shine = Shade("shine");
-        glow = Shade("glow");
-        brightGlow = Shade("glow");
+        spirit = Stage.Shade("spirit");
+        shine = Stage.Shade("shine");
+        glow = Stage.Shade("glow");
+        brightGlow = Stage.Shade("glow");
         brightGlow.SetShaderParameter("strength", 2.2f);
 
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -89,8 +89,6 @@ public partial class Courtyard3D : Node3D
 
     private int triangles;
 
-    private static ShaderMaterial Shade(string name) => new() { Shader = GD.Load<Shader>($"res://Room3D/{name}.gdshader") };
-
     private void Put(MeshBin bin, Material m)
     {
         triangles += bin.TriangleCount;
@@ -109,20 +107,7 @@ public partial class Courtyard3D : Node3D
 
     private void AimCamera(Vector2d target)
     {
-        const double tilt = 50 * Math.PI / 180, far = 23;
-        cam.Position = MeshBin.ToGodot(new Vector3d(target.x, target.y - Math.Cos(tilt) * far, Math.Sin(tilt) * far));
-        cam.LookAt(MeshBin.ToGodot(target, 0.3), Vector3.Up);
-    }
-
-    /// <summary>
-    /// Where the mouse points: the view ray cut with a level plane. At chest height, pointing at a figure on the screen aims at
-    /// the figure; on the floor plane the aim would go past it, because the camera is tilted.
-    /// </summary>
-    public static Vector2d MouseAt(Camera3D cam, Vector2 screen, double height = 0.9)
-    {
-        var o = cam.ProjectRayOrigin(screen);
-        var d = cam.ProjectRayNormal(screen);
-        return MeshBin.ToGame(o - d * ((o.Y - (float)height) / d.Y));
+        Stage.Look(cam, target, 23);
     }
 
     private void BuildCasters()
@@ -140,36 +125,7 @@ public partial class Courtyard3D : Node3D
 
     private void BuildLights()
     {
-        var view = GetViewport();
-        view.PositionalShadowAtlasSize = 4096;
-        view.PositionalShadowAtlas16Bits = false;
-        view.SetPositionalShadowAtlasQuadrantSubdiv(0, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
-        view.SetPositionalShadowAtlasQuadrantSubdiv(1, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
-        view.Msaa3D = Viewport.Msaa.Msaa4X;
-
-        var env = new global::Godot.Environment
-        {
-            BackgroundMode = global::Godot.Environment.BGMode.Color,
-            BackgroundColor = new Color(0.006f, 0.008f, 0.016f),
-            AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = new Color(0.52f, 0.60f, 0.78f),
-            AmbientLightEnergy = 0.20f,
-            TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
-            TonemapExposure = 1.0f,
-            GlowEnabled = true,
-            GlowIntensity = 0.55f,
-            GlowBloom = 0.02f
-        };
-        AddChild(new WorldEnvironment { Environment = env });
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-38, -32, 0), LightColor = new Color(0.62f, 0.74f, 1f), LightEnergy = 0.20f, ShadowEnabled = false });
-
-        var warm = new Color(1f, 0.66f, 0.34f);
-        halo = new OmniLight3D { LightColor = warm, LightEnergy = 1.5f, OmniRange = 9, OmniAttenuation = 1.1f, ShadowEnabled = true, ShadowBias = 0.02f, ShadowNormalBias = 0, ShadowBlur = 0.7f };
-        cone = new SpotLight3D { LightColor = warm, LightEnergy = 7f, SpotRange = 15, SpotAttenuation = 0.9f, SpotAngle = 40, SpotAngleAttenuation = 0.8f, ShadowEnabled = true, ShadowBias = 0.02f, ShadowNormalBias = 0, ShadowBlur = 0.7f };
-        ghostLight = new OmniLight3D { LightColor = new Color(0.30f, 0.75f, 1f), LightEnergy = 1.5f, OmniRange = 4.5f, OmniAttenuation = 1.2f };
-        AddChild(halo);
-        AddChild(cone);
-        AddChild(ghostLight);
+        (halo, cone, ghostLight) = Stage.Lights(this);
         AddChild(new OmniLight3D { Position = MeshBin.ToGodot(ShrineAt, 1.5), LightColor = new Color(1f, 0.58f, 0.30f), LightEnergy = 1.5f, OmniRange = 5.5f, OmniAttenuation = 1.2f });
     }
 
@@ -274,8 +230,8 @@ public partial class Courtyard3D : Node3D
             double a = i * Math.PI / 18;
             var g = at + new Vector2d(Math.Cos(a), Math.Sin(a)) * 3;
             var s = cam.UnprojectPosition(MeshBin.ToGodot(g, 0.9));
-            floor = Math.Max(floor, Off(MouseAt(cam, s, 0)));
-            chest = Math.Max(chest, Off(MouseAt(cam, s)));
+            floor = Math.Max(floor, Off(Stage.MouseAt(cam, s, 0)));
+            chest = Math.Max(chest, Off(Stage.MouseAt(cam, s)));
             double Off(Vector2d p) => Math.Abs(Math.IEEERemainder(Math.Atan2(p.y - at.y, p.x - at.x) - a, Math.PI * 2)) * 180 / Math.PI;
         }
         GD.Print($"aimcheck: largest aiming error at 3 m: {floor:0.0} degrees with the floor plane, {chest:0.000} with the plane at chest height");

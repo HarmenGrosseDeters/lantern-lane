@@ -53,7 +53,8 @@ public sealed partial class DuelSimulation
     private Vector2d dodgeDir;
     private double dodgeRest;
     private double stepLength;
-    private bool cutWasHeld;
+    private bool cutWasHeld, cutWanted;
+    private double cutWantedAge;
     private int nextPiece = 1;
     private uint dice;
 
@@ -155,12 +156,16 @@ public sealed partial class DuelSimulation
         bool released = cutWasHeld && !input.CutHeld;
         bool pressed = !cutWasHeld && input.CutHeld;
         cutWasHeld = input.CutHeld;
+        // a stroke begun while the hunter is still busy starts as soon as they are free
+        cutWantedAge += Dt;
+        if (pressed) (cutWanted, cutWantedAge) = (true, 0);
+        if (!input.CutHeld && cutWantedAge > 0.14) cutWanted = false;
 
         switch (State)
         {
             case HunterState.Free:
                 speed = saltDrawing ? 4.7 : 4.3;
-                Begin(move, pressed, input.Aim);
+                Begin(move, cutWanted, input.Aim);
                 break;
             case HunterState.DrawCut:
                 speed = 1.7;
@@ -239,14 +244,21 @@ public sealed partial class DuelSimulation
         }
         else if (cutPressed)
         {
+            cutWanted = false;
             CutFrom = CutTo = Reach(aim - Hunter);
             Enter(HunterState.DrawCut);
         }
     }
 
+    /// <summary>A chop without a drawn stroke has less force.</summary>
+    public const double ChopFactor = 0.6;
+
+    private bool chop;
+
     private void LooseCut()
     {
-        if ((CutTo - CutFrom).Length < 0.40)
+        chop = (CutTo - CutFrom).Length < 0.40;
+        if (chop)
         {
             // no stroke drawn: a straight chop away from the hunter
             CutFrom = Aim * 0.35;
@@ -336,7 +348,7 @@ public sealed partial class DuelSimulation
             }
             if (length > 0.12)
             {
-                Hew(g, 17 * Math.Min(1, length / (1.6 * g.Radius)));
+                Hew(g, (chop ? 17 * ChopFactor : 17) * Math.Min(1, length / (1.6 * g.Radius)));
                 Pause = 0.09;
             }
         }

@@ -51,12 +51,25 @@ public sealed partial class Hunter3D : Node3D
         return new Vector3d(p.x, p.y, up);
     }
 
+    /// <summary>
+    /// A point of the body: above the belt it turns with the torso and leans with it, and the whole body sinks when the knees bend.
+    /// </summary>
+    private Vector3d Body(double right, double forward, double up)
+    {
+        double high = Math.Clamp((up - 0.5) / 0.4, 0, 1), a = heading + pose.Twist * high, over = Math.Max(0, up - 0.45);
+        var f = new Vector2d(Math.Cos(a), Math.Sin(a));
+        Vector2d f0 = new(Math.Cos(heading), Math.Sin(heading)), r0 = new(f0.y, -f0.x);
+        var p = pos + f * forward + new Vector2d(f.y, -f.x) * right + f0 * ((lean + pose.LeanForward) * over) + r0 * (pose.LeanRight * over) + f0 * pose.Shift;
+        double tip = 1 - 0.35 * (pose.LeanForward * pose.LeanForward + pose.LeanRight * pose.LeanRight);
+        return new Vector3d(p.x, p.y, up <= 0.45 ? up * (1 - pose.Crouch) : 0.45 * (1 - pose.Crouch) + (up - 0.45) * tip);
+    }
+
     private Vector3d Collar(Vector2d p)
     {
         // the collar lies around the shoulders; below it the cloth starts out hanging straight down the back
         double a = p.x * 4.4;
         double r = 0.215 - p.y * 0.14;
-        return Local(Math.Sin(a) * r * 1.25, lean * 0.42 - Math.Cos(a) * r * 0.85, neck.z - 0.10 + p.y * 0.9);
+        return Body(Math.Sin(a) * r * 1.25, -Math.Cos(a) * r * 0.85, 1.02 + p.y * 0.9);
     }
 
     public void Step(double dt, Vector2d position, Vector2d velocity, Vector2d aimDir)
@@ -65,6 +78,7 @@ public sealed partial class Hunter3D : Node3D
         pos = position;
         vel = velocity;
         aim = aimDir;
+        pose = HunterPose.Blend(pose, goal, 1 - Math.Exp(-rate * dt));
         double want = Math.Atan2(aim.y, aim.x);
         double turn = Math.IEEERemainder(want - heading, Math.PI * 2);
         heading += turn * (1 - Math.Exp(-14 * dt));
@@ -95,11 +109,11 @@ public sealed partial class Hunter3D : Node3D
     private void Pose()
     {
         double bob = vel.Length > 0.3 ? 0.035 * Math.Abs(Math.Sin(step[0] * Math.PI) + Math.Sin(step[1] * Math.PI)) : 0.012 * Math.Sin(clock * 2.2);
-        neck = Local(0, lean * 0.55, 1.12 + bob);
+        neck = Body(0, 0, 1.12 + bob);
         body.Clear();
-        body.Add(new(Local(0, lean * 0.35 + 0.02, 0.92 + bob), 0.235));
-        body.Add(new(Local(0, lean * 0.2 + 0.02, 0.68 + bob), 0.225));
-        body.Add(new(Local(0, 0.02, 0.44), 0.215));
+        body.Add(new(Body(0, 0.02, 0.92 + bob), 0.235));
+        body.Add(new(Body(0, 0.02, 0.68 + bob), 0.225));
+        body.Add(new(Body(0, 0.02, 0.44), 0.215));
         Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight);
     }
 
@@ -107,12 +121,12 @@ public sealed partial class Hunter3D : Node3D
     {
         bin.Clear();
         fire.Clear();
-        var hip = Local(0, 0.01, 0.60);
+        var hip = Body(0, 0.01, 0.60);
         for (int i = 0; i < 2; i++)
         {
             double s = i == 0 ? -1 : 1;
             double lift = step[i] < 1 ? 0.13 * Math.Sin(step[i] * Math.PI) : 0;
-            var h = Local(0.09 * s, 0, 0.58);
+            var h = Body(0.09 * s, 0, 0.58);
             var f = new Vector3d(foot[i].x, foot[i].y, 0.07 + lift);
             var knee = Bend(h, f, 0.29, 0.29, Local(0.09 * s, 1.2, 0.4));
             Tube(h, knee, 0.095, 0.07, DarkRed);
@@ -120,7 +134,7 @@ public sealed partial class Hunter3D : Node3D
             var toe = f + (Local(0, 0.16, 0) - Local(0, 0, 0)) + new Vector3d(0, 0, -0.03);
             Tube(f + new Vector3d(0, 0, -0.01), toe, 0.065, 0.045, Leather);
         }
-        var chest = neck - new Vector3d(0, 0, 0.16);
+        var chest = Body(0, 0, 0.96);
         // coat skirt, belt, chest
         Tube(hip - new Vector3d(0, 0, 0.24), hip + new Vector3d(0, 0, 0.12), 0.25, 0.165, Red, 9);
         Tube(hip + new Vector3d(0, 0, 0.10), hip + new Vector3d(0, 0, 0.17), 0.178, 0.178, Leather, 9);
@@ -128,8 +142,9 @@ public sealed partial class Hunter3D : Node3D
         Tube(chest, neck + new Vector3d(0, 0, 0.02), 0.205, 0.10, Red, 9);
 
         // lantern arm
-        var fwd = Local(0, 1, 0) - Local(0, 0, 0);
-        var right = Local(1, 0, 0) - Local(0, 0, 0);
+        double turned = heading + pose.Twist;
+        var fwd = new Vector3d(Math.Cos(turned), Math.Sin(turned), 0);
+        var right = new Vector3d(fwd.y, -fwd.x, 0);
         var top = Lantern + new Vector3d(0, 0, 0.20);
         var shoulder = chest - right * 0.20 + new Vector3d(0, 0, 0.06);
         var elbow = Bend(shoulder, top, 0.29, 0.29, shoulder - right * 0.6 - new Vector3d(0, 0, 0.6));
@@ -137,14 +152,13 @@ public sealed partial class Hunter3D : Node3D
         Tube(elbow, top, 0.062, 0.045, Red);
         DrawLantern();
 
-        // blade arm: the sword is carried low, point behind
+        // blade arm: hand and edge are given by the pose
         var sh2 = chest + right * 0.20 + new Vector3d(0, 0, 0.06);
-        var hand = Local(0.36, lean + 0.02 + 0.03 * Math.Sin(clock * 2.2), 0.58);
-        var el2 = Bend(sh2, hand, 0.29, 0.29, sh2 + right * 0.5 - fwd * 0.7);
+        var hand = Hand;
+        var el2 = Bend(sh2, hand, 0.33, 0.33, sh2 + right * 0.5 - fwd * 0.7);
         Tube(sh2, el2, 0.075, 0.062, Red);
         Tube(el2, hand, 0.062, 0.045, Leather);
-        var along = (Local(0.20, -0.95, -0.26) - Local(0, 0, 0)).Normalized;
-        Blade(hand, along, right);
+        Blade(hand, Along, right);
 
         // mantle and hood with a dark opening
         Tube(chest + new Vector3d(0, 0, -0.02), neck + new Vector3d(0, 0, 0.05), 0.285, 0.12, Red, 9);
@@ -156,8 +170,20 @@ public sealed partial class Hunter3D : Node3D
         fire.Commit(fireMesh);
     }
 
+    private Vector3d Hand => Body(pose.Hand.x, pose.Hand.y + (acting ? 0 : 0.03 * Math.Sin(clock * 2.2)), pose.Hand.z);
+    private Vector3d Along
+    {
+        get
+        {
+            var o = Local(0, 0, 0);
+            var d = (Local(pose.Blade.x, pose.Blade.y, pose.Blade.z) - o).Normalized;
+            return Math.Abs(d.z) > 0.985 ? (d + new Vector3d(0.12, 0.05, 0)).Normalized : d;
+        }
+    }
+
     private void DrawLantern()
     {
+        if (Dim) { Tube(Lantern - new Vector3d(0, 0, 0.13), Lantern + new Vector3d(0, 0, 0.12), 0.10, 0.10, Iron, 6); Ring(bin, Lantern + new Vector3d(0, 0, 0.12), Lantern + new Vector3d(0, 0, 0.18), 0.10, 0.015, Iron, 6); return; }
         var c = Lantern;
         var up = new Vector3d(0, 0, 1);
         Ring(fire, c - up * 0.095, c, 0.045, 0.075, new Color(1f, 0.72f, 0.30f), 6);
