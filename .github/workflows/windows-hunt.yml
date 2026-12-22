@@ -98,31 +98,34 @@ jobs:
             }
           }
 
+          Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_v2_controls.json' (Join-Path $outDir 'villa_v2_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
 
           @(
-            'Lantern Lane — Villa Hunt (Grey Test, Windows x64)',
+            'Lantern Lane — Villa Hunt v2 (Grey Test, Windows x64)',
             'Extract the entire zip folder (keep data_* next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
+            'Press Esc -> "Switch to Villa v1" to compare with Villa Hunt v1 anytime.',
             '',
-            '1 Player:',
-            '  A / D          Walk (S drops down through stairs)',
-            '  Space          Jump',
+            '1 Player (v2):',
+            '  A / D          Walk',
+            '  W / S          Walk diagonal stairs up/down, enter back rooms & secret passages (W), drop through trapdoor (S)',
+            '  Space          Jump (broken floorboard gap & trunk under high lamp)',
             '  Mouse          Aim lantern beam',
-            '  Hold Left MB   Narrow beam (reveals & frightens ghost within 15 units)',
+            '  Hold Left MB   Narrow beam (blocked by closed doors; reveals & frightens ghost within 15 units)',
             '  Hold Right MB  Raise Thermometer (4 distance steps, no direction)',
-            '  E              Light lamp, set/pick up trap (2 s), or tell partner to pull chamber lever at gate',
+            '  E              Open/close doors, slide scratched wardrobe/bookcase (1.5 s), unlatch trapdoor, light lamp, set/pick up trap (2 s), gate',
             '  Q              Partner waits here (blocks exit + Ear Trumpet) or comes along',
             '',
             '2 Players (same PC):',
-            '  P1             A / D, Space, E, Mouse + LMB + RMB',
-            '  P2             Arrow keys (press any arrow to join), Enter = hook lever, Right Shift = use',
+            '  P1             A / D, W / S, Space, E, Mouse + LMB + RMB',
+            '  P2             Arrow keys (press any arrow to join; Up/Down stairs & doors), Right Ctrl = jump, Enter = hook, Right Shift = use',
             '',
             'Other:',
             '  F11            Toggle fullscreen',
-            '  Esc            Pause menu',
+            '  Esc            Pause menu (includes Switch to Villa v1 / v2)',
             '  R              Restart (new seed)',
             '  F3             Toggle FPS / latency readout',
-            '  villa_controls.json next to LanternLaneHunt.exe lets you rebind keys.'
+            '  villa_v2_controls.json and villa_controls.json next to LanternLaneHunt.exe let you rebind keys.'
           ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
 
           Write-Host 'Exported top-level contents:'

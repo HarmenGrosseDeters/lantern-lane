@@ -149,12 +149,13 @@ public sealed partial class VillaGameRoot : Node2D
         vb.AddThemeConstantOverride("separation", 12);
         card.AddChild(vb);
 
-        var title = new Label { Text = "II", HorizontalAlignment = HorizontalAlignment.Center };
-        title.AddThemeFontSizeOverride("font_size", 32);
+        var title = new Label { Text = "VILLA HUNT v1", HorizontalAlignment = HorizontalAlignment.Center };
+        title.AddThemeFontSizeOverride("font_size", 26);
         vb.AddChild(title);
 
         vb.AddChild(MakePauseButton("Resume (Esc)", () => SetPaused(false)));
         vb.AddChild(MakePauseButton("Restart (R)", RestartRun));
+        vb.AddChild(MakePauseButton("Switch to Villa v2", () => GetTree().ChangeSceneToFile("res://Scenes/VillaV2Main.tscn")));
         vb.AddChild(MakePauseButton("Fullscreen (F11)", ToggleFullscreen));
         vb.AddChild(MakePauseButton("Quit", () => GetTree().Quit()));
     }
