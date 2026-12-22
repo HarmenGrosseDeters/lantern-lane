@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Data\controls.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Data\villa_controls.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

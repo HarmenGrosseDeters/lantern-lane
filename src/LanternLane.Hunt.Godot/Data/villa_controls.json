@@ -1,0 +1,17 @@
+{
+  "left": "A",
+  "right": "D",
+  "jump": "Space",
+  "dropDown": "S",
+  "use": "E",
+  "partnerToggle": "Q",
+  "p2Left": "Left",
+  "p2Right": "Right",
+  "p2Jump": "Up",
+  "p2DropDown": "Down",
+  "p2Hook": "Enter",
+  "p2Use": "RightShift",
+  "fullscreen": "F11",
+  "pause": "Escape",
+  "restart": "R"
+}

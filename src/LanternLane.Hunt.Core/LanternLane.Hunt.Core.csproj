@@ -13,6 +13,8 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\settings.json" />
     <EmbeddedResource Include="Data\room1.json" />
+    <EmbeddedResource Include="Data\villa_settings.json" />
+    <EmbeddedResource Include="Data\villa_room.json" />
   </ItemGroup>
 
   <ItemGroup>
