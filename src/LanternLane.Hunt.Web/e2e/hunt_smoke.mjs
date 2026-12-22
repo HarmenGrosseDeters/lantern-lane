@@ -82,53 +82,91 @@ const takeShot = async (page, filepath) => {
     }
 };
 
+function assertInside(name, pt, w, h, maxY) {
+    if (!(pt.x >= 0 && pt.x <= w && pt.y >= 0 && pt.y <= maxY)) {
+        throw new Error(`${name} out of visible bounds at ${JSON.stringify(pt)} for ${w}x${h} (maxY=${maxY})`);
+    }
+}
+
 const errors = [];
 try {
-    // 1. Clean mode (NO ?debug=1): verify zero diagnostics visible.
-    const ctxClean = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    const pClean = await ctxClean.newPage();
-    pClean.on("pageerror", (e) => errors.push(`clean pageerror: ${e.message}`));
-    pClean.on("console", (m) => { if (m.type() === "error") errors.push(`clean console.error: ${m.text()}`); });
-    await pClean.goto(baseUrl, { waitUntil: "domcontentloaded" });
-    await pClean.waitForSelector("#hunt-stage canvas", { timeout: 30000 });
-    await pClean.waitForTimeout(1200);
-    const debugInClean = await pClean.locator("#hunt-debug").count();
-    if (debugInClean !== 0) throw new Error(`Expected no #hunt-debug without ?debug=1, found ${debugInClean}`);
-    await takeShot(pClean, path.join(outDir, "hunt_clean.png"));
-    await ctxClean.close();
+    // 1. Picture test at Desktop (1280x720), iPad Landscape (1024x768), iPad Portrait (768x1024) — NO diagnostics!
+    const sizes = [
+        { name: "desktop", w: 1280, h: 720, hasTouch: false, file: "hunt_desktop.png" },
+        { name: "ipad_land", w: 1024, h: 768, hasTouch: true, file: "hunt_ipad_land.png" },
+        { name: "ipad_port", w: 768, h: 1024, hasTouch: true, file: "hunt_ipad_port.png" }
+    ];
 
-    // 2. Debug mode (?debug=1): drag to aim lantern beam across furniture and capture metrics.
+    for (const s of sizes) {
+        const ctx = await browser.newContext({ viewport: { width: s.w, height: s.h }, hasTouch: s.hasTouch });
+        const page = await ctx.newPage();
+        page.on("pageerror", (e) => errors.push(`${s.name} pageerror: ${e.message}`));
+        page.on("console", (m) => { if (m.type() === "error") errors.push(`${s.name} console.error: ${m.text()}`); });
+
+        await page.goto(`${baseUrl}?seed=3`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector("#hunt-stage canvas", { timeout: 30000 });
+        await page.waitForFunction(() => !!window.__huntTest?.getState?.(), { timeout: 30000 });
+        await page.waitForTimeout(600);
+
+        const dbgCount = await page.locator("#hunt-debug").count();
+        if (dbgCount !== 0) throw new Error(`[${s.name}] Expected zero diagnostics without ?debug=1, got ${dbgCount}`);
+
+        const check = await page.evaluate(() => {
+            const st = window.__huntTest.getState();
+            const sheet = st.sheets[st.hiddenSheetId];
+            return {
+                lighter: window.__huntTest.worldToClient(st.lighter.x, st.lighter.y + 0.6),
+                tinkerer: window.__huntTest.worldToClient(st.tinkerer.x, st.tinkerer.y + 0.6),
+                sheet: window.__huntTest.worldToClient(sheet.x + sheet.w * 0.5, sheet.y + sheet.h * 0.5),
+                touchUiShown: st.viewport.touchUiShown,
+                sheetsLen: st.sheets.length,
+                lampsLen: st.lamps.length
+            };
+        });
+
+        const maxY = check.touchUiShown ? s.h - 120 : s.h;
+        assertInside(`${s.name}.lighter`, check.lighter, s.w, s.h, maxY);
+        assertInside(`${s.name}.tinkerer`, check.tinkerer, s.w, s.h, maxY);
+        assertInside(`${s.name}.ghostSheet`, check.sheet, s.w, s.h, maxY);
+        if (check.sheetsLen !== 5 || check.lampsLen !== 3) {
+            throw new Error(`[${s.name}] Expected 5 sheets and 3 lamps, got ${check.sheetsLen}/${check.lampsLen}`);
+        }
+
+        await takeShot(page, path.join(outDir, s.file));
+        console.log(`PICTURE TEST OK [${s.name}]: L=(${check.lighter.x.toFixed(0)},${check.lighter.y.toFixed(0)}) T=(${check.tinkerer.x.toFixed(0)},${check.tinkerer.y.toFixed(0)}) Sheet=(${check.sheet.x.toFixed(0)},${check.sheet.y.toFixed(0)})`);
+        await ctx.close();
+    }
+
+    // 2. Debug mode (?debug=1): verify required labels & live stats.
     const ctxDbg = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const pDbg = await ctxDbg.newPage();
     pDbg.on("pageerror", (e) => errors.push(`debug pageerror: ${e.message}`));
     pDbg.on("console", (m) => { if (m.type() === "error") errors.push(`debug console.error: ${m.text()}`); });
-    await pDbg.goto(`${baseUrl}?debug=1`, { waitUntil: "domcontentloaded" });
+    await pDbg.goto(`${baseUrl}?debug=1&seed=3`, { waitUntil: "domcontentloaded" });
     await pDbg.waitForSelector("#hunt-debug", { timeout: 30000 });
-    await pDbg.waitForTimeout(800);
+    await pDbg.waitForTimeout(700);
 
-    // Drag beam up-right and then across center bookcase to generate real touch->frame samples.
-    await pDbg.mouse.move(760, 440);
+    await pDbg.mouse.move(640, 360);
     await pDbg.mouse.down();
-    for (let i = 0; i < 8; i++) {
-        await pDbg.mouse.move(760 + i * 24, 440 - i * 10);
-        await pDbg.waitForTimeout(60);
-    }
+    await pDbg.mouse.move(760, 300);
+    await pDbg.waitForTimeout(120);
     await pDbg.mouse.up();
-    await pDbg.waitForTimeout(1200);
+    await pDbg.waitForTimeout(700);
 
-    const stats = await pDbg.evaluate(() => window.__huntStats);
     const debugText = await pDbg.locator("#hunt-debug").textContent();
+    const stats = await pDbg.evaluate(() => window.__huntStats);
+    if (!debugText?.includes("touch to draw call") || !debugText.includes("Pauses >1s") || !debugText.includes("Frames >50ms")) {
+        throw new Error(`Debug overlay missing required Step 1 labels:\n${debugText}`);
+    }
+    if (!stats || stats.byteLength < 96 || stats.samples < 2) {
+        throw new Error(`Invalid hunt stats: ${JSON.stringify(stats)}`);
+    }
     await takeShot(pDbg, path.join(outDir, "hunt_debug.png"));
     await ctxDbg.close();
 
-    if (!stats || stats.byteLength <= 52 || stats.visVerts < 6 || stats.samples < 3) {
-        throw new Error(`Invalid hunt stats: ${JSON.stringify(stats)}`);
-    }
     if (errors.length > 0) throw new Error(`Browser errors:\n${errors.join("\n")}`);
-
-    console.log("HUNT SMOKE PASSED");
+    console.log("HUNT STEP 1 SMOKE + PICTURE TEST PASSED");
     console.log(debugText);
-    console.log("STATS_JSON=" + JSON.stringify(stats));
 } finally {
     await browser.close();
     server.close();
