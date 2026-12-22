@@ -453,7 +453,7 @@ public sealed partial class ManorRoomView : Control
     private void DrawRewards(CanvasItem c)
     {
         if (roomId != sim.Layout.BelfryGiftRoomId) return;
-        if (!sim.BelfryTrapCollected && art.Get("trap_bellnet") is { } trap)
+        if (sim.BelfryTrapWaiting && art.Get("trap_bellnet") is { } trap)
         {
             var p = P(sim.Layout.BelfryRewardTrapX, 0.95 + Math.Sin(t * 2.0) * 0.08);
             c.DrawTextureRect(trap, new Rect2(p.X - 44f, p.Y - 44f, 88f, 88f), false);
@@ -727,7 +727,7 @@ public sealed partial class ManorRoomView : Control
         if (!sim.CollectedStars[roomId]) DrawStarGlow(c, room);
         if (roomId == sim.Layout.BelfryGiftRoomId)
         {
-            if (!sim.BelfryTrapCollected) ManorUi.DrawGlow(c, P(sim.Layout.BelfryRewardTrapX, 0.95), 90f, new Color(1f, 0.74f, 0.28f, 0.40f));
+            if (sim.BelfryTrapWaiting) ManorUi.DrawGlow(c, P(sim.Layout.BelfryRewardTrapX, 0.95), 90f, new Color(1f, 0.74f, 0.28f, 0.40f));
             if (sim.BelfryGiftOpened) DrawGiftSparkle(c);
             DrawFireworks(c);
             if (!sim.BelfryGiftOpened) ManorUi.DrawGlow(c, P(sim.Layout.BelfryGiftX, 0.8), 130f, new Color(1f, 0.74f, 0.30f, 0.32f + 0.10f * (float)Math.Sin(t * 3.0)));

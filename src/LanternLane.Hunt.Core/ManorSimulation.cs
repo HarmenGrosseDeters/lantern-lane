@@ -179,6 +179,8 @@ public sealed class ManorSimulation
     public double BelfryLeverHeldTimer { get; private set; }
     public bool BelfryGateBolted { get; private set; }
     public bool BelfryTrapCollected { get; private set; }
+    /// <summary>The second trap lies in the bell tower. During the party nobody needs it, so it is not there.</summary>
+    public bool BelfryTrapWaiting => !BelfryTrapCollected && !FreeRoam;
     public bool BelfryGiftOpened { get; private set; }
     public bool GiftLetterRequested { get; set; }
     /// <summary>Seconds since the gift was opened, or below zero: after that rockets rise over the town for a while.</summary>
@@ -972,7 +974,7 @@ public sealed class ManorSimulation
         // 1. Belfry rewards inside Glockenturm (Room 8): Christmas Gift Box & 2nd Trap!
         if (c.RoomId == Layout.BelfryGiftRoomId)
         {
-            if (!BelfryTrapCollected && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange)
+            if (BelfryTrapWaiting && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange)
             {
                 BelfryTrapCollected = true;
                 TrapsCarried = Math.Min(Settings.MaxTraps, TrapsCarried + 1);
@@ -2527,7 +2529,7 @@ public sealed class ManorSimulation
     {
         if (c.RoomId == Layout.BelfryGiftRoomId)
         {
-            if (!BelfryTrapCollected && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange) return "Zweite Falle nehmen";
+            if (BelfryTrapWaiting && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange) return "Zweite Falle nehmen";
             if (Math.Abs(c.X - Layout.BelfryGiftX) <= Settings.InteractRange) return BelfryGiftOpened ? "Brief noch einmal lesen" : "Geschenk öffnen";
         }
         if (c.RoomId == Layout.BelfryLeverRoomId && IsRoomOpenThisNight(Layout.BelfryGiftRoomId)

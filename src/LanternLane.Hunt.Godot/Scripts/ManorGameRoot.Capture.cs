@@ -461,7 +461,7 @@ public sealed partial class ManorGameRoot
         VillaV2PlayerInput p1;
         if (sim.Player1.RoomId == tower)
         {
-            double x = !sim.BelfryTrapCollected ? sim.Layout.BelfryRewardTrapX : sim.Layout.BelfryGiftX;
+            double x = sim.BelfryTrapWaiting ? sim.Layout.BelfryRewardTrapX : sim.Layout.BelfryGiftX;
             p1 = Math.Abs(sim.Player1.X - x) > 0.8 ? new VillaV2PlayerInput(MoveX: Math.Sign(x - sim.Player1.X))
                 : new VillaV2PlayerInput(UsePressed: press && !sim.BelfryGiftOpened);
         }

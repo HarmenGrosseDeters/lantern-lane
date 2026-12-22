@@ -334,6 +334,13 @@ public sealed class ManorTests
             sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: open ? 1.0 : 0.0, UsePressed: t == 0 || open && t % 20 == 0)), computeRenderVisibility: false);
         }
         Assert.Equal(8, sim.Player1.RoomId);
+        // The second trap is of no use without a ghost: it is neither offered nor picked up.
+        int traps = sim.TrapsCarried;
+        sim.Player1.X = sim.Layout.BelfryRewardTrapX;
+        Assert.DoesNotContain(sim.BuildPrompts(sim.Player1), p => p.TextDe == "Zweite Falle nehmen");
+        sim.StepFixed(P1(new VillaV2PlayerInput(UsePressed: true)), computeRenderVisibility: false);
+        Assert.False(sim.BelfryTrapCollected);
+        Assert.Equal(traps, sim.TrapsCarried);
         sim.Player1.X = sim.Layout.BelfryGiftX;
         sim.StepFixed(P1(new VillaV2PlayerInput(UsePressed: true)), computeRenderVisibility: false);
         Assert.True(sim.BelfryGiftOpened);
