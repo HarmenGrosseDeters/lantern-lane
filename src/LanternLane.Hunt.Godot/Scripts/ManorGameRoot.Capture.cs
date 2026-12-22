@@ -144,6 +144,7 @@ public sealed partial class ManorGameRoot
             ("25_victory.jpg", () => { CheckSaveProgressTriggers(); outcomeAge = 9; }),
             ("26_missed_ghost_angry.jpg", () => { NewNight(1); var g = sim.Spots[sim.CurrentSpotId]; Put(g.RoomId, g.X + (g.X > 14 ? -4 : 4), g.X + (g.X > 14 ? -7 : 7)); for (int i = 0; i < 2400 && sim.GhostPhase != VillaGhostPhase.Hunting; i++) Step(1, new VillaV2PlayerInput(MoveX: sim.Player1.RoomId == sim.GhostRoomId ? 0 : 0, AimX: sim.GhostX, AimY: 1.3, HasAim: true, BeamHeld: true)); Step(20, default); }),
             ("27_loss.jpg", () => { for (int i = 0; i < 60 * 900 && sim.Outcome == VillaRoundOutcome.InProgress; i++) Step(1, new VillaV2PlayerInput(AimX: sim.GhostX, AimY: 1.3, HasAim: true, BeamHeld: i % 90 < 45)); outcomeAge = 9; }),
+            ("28_ghost_peeks.jpg", () => { NewNight(2); Put(0, 12.5, 15); for (int i = 0; i < 60 * 600 && sim.GhostPeekRoomId != 0; i++) Step(1, default); Step(24, default); }),
             ("30_two_players_split.jpg", () => { NewNight(5); Step2(1, 1.0); Put(0, 13, 9); sim.Player2.RoomId = 4; sim.Player2.X = 14; Step2(6, -1.0, new VillaV2PlayerInput(AimX: 21, AimY: 2.2, HasAim: true, BeamHeld: true)); }),
             ("31_two_players_together.jpg", () => { Put(0, 17, 13); Step2(8, -1.0, new VillaV2PlayerInput(MoveX: -1, AimX: 4, AimY: 1.6, HasAim: true)); }),
             ("32_map.jpg", () => { sim.LeavePlayer2(); for (int r = 0; r < 7; r++) sim.VisitedRooms[r] = true; foreach (var l in sim.Links) if (l.Kind is "SecretPassage" or "Trapdoor") l.IsOpen = true; showMap = true; }),

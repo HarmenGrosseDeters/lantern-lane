@@ -809,6 +809,7 @@ public sealed partial class ManorRoomView : Control
             ManorUi.Star(c, P(room.StarX, room.StarY + Math.Sin(t * 1.8) * 0.12), 25f, new Color(1f, 0.86f, 0.34f), (float)Math.Sin(t * 1.3) * 0.2f);
         if (sim.FreeRoam && roomId == 0) DrawParty(c);
 
+        DrawPeek(c);
         DrawRope(c);
         DrawGhost(c);
         if (Here(sim.Player2)) DrawHero(c, sim.Player2, false);
@@ -903,6 +904,20 @@ public sealed partial class ManorRoomView : Control
             c.DrawTextureRect(net, new Rect2(-r, -r, r * 2f, r * 2f), false, new Color(1f, 0.94f, 0.82f, 0.62f));
             c.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
         }
+    }
+
+    /// <summary>A pale, small ghost leans out of the doorway while he looks who is there.</summary>
+    private void DrawPeek(CanvasItem c)
+    {
+        if (sim.GhostPeekRoomId != roomId || art.Get("ghost_" + sim.CurrentNight.GhostKey) is not { } tex) return;
+        float inward = sim.GhostPeekX < sim.Layout.RoomWidth * 0.5 ? 1f : -1f;
+        var p = P(sim.GhostPeekX, 1.9) + new Vector2(inward * (6f + 10f * (float)Math.Sin(t * 2.6)), (float)Math.Sin(t * 3.7) * 5f);
+        const float h = 118f;
+        float w = h * tex.GetWidth() / tex.GetHeight();
+        ManorUi.DrawGlow(c, p, 92f, new Color(0.42f, 0.74f, 0.92f, 0.30f));
+        c.DrawSetTransform(p, inward * (0.16f + 0.06f * (float)Math.Sin(t * 2.6)), Vector2.One);
+        c.DrawTextureRect(tex, new Rect2(-w * 0.5f, -h * 0.5f, w, h), false, new Color(0.86f, 0.96f, 1f, 0.62f + 0.10f * (float)Math.Sin(t * 5.1)));
+        c.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     private Vector2[]? RopePoints()
@@ -1099,10 +1114,12 @@ public sealed partial class ManorRoomView : Control
             if (l.Kind == "Trapdoor" && (!open || !l.IsOpen)) continue;
             if (l.Kind == "Dumbwaiter") continue; // the key hints name both directions
             double x = l.EndpointX(roomId);
-            float a = ManorUi.Quantize((float)Math.Clamp((6.5 - Near(x)) / 2.5, 0.0, 1.0));
+            const float a = 1f; // always there: children look for the way at a glance
             bool up = sim.Rooms[other].FloorLevel > sim.Rooms[roomId].FloorLevel;
             var top = art.SignOf(l.Id, roomId) is { } at ? RoomRect().Position + at
                 : P(x, 0) + new Vector2(0, l.Kind == "Trapdoor" && roomId == l.RoomA ? -150f : -262f);
+
+            if (top.X < -30f || top.X > Size.X + 30f) continue; // half of a split screen shows only its own part of the room
 
             if (l.Kind == "Stairs" && open)
             {
@@ -1111,9 +1128,8 @@ public sealed partial class ManorRoomView : Control
                 ManorUi.Arrow(c, q + new Vector2(0, 2f), up ? Vector2.Up : Vector2.Down, 17f, new Color(0.05f, 0.04f, 0.04f, 0.65f));
                 ManorUi.Arrow(c, q, up ? Vector2.Up : Vector2.Down, 13f, new Color(1f, 0.86f, 0.48f, 0.45f + 0.55f * a));
             }
-            if (a < 0.05f) continue;
             string text = open ? sim.Rooms[other].NameDe : "Heute zu";
-            const int size = 31;
+            const int size = 36;
             float w = ManorUi.Width(ManorUi.Title, text, size) + 66f;
             float cx = KeepIn(top.X, w);
             var r = new Rect2(cx - w * 0.5f, top.Y - 25f, w, 50f);
@@ -1125,7 +1141,7 @@ public sealed partial class ManorRoomView : Control
                 c.DrawLine(new Vector2(hx, r.Position.Y - 20f), new Vector2(hx, r.Position.Y + 6f), new Color(0.46f, 0.42f, 0.40f, a), 2f);
             }
             ManorUi.Board(c, r, "sign", open ? new Color(1f, 1f, 1f, a) : new Color(0.62f, 0.64f, 0.76f, a));
-            ManorUi.Text(c, new Vector2(cx, top.Y + size * 0.34f), text, size, new Color(1f, 0.90f, 0.66f, a), centered: true, font: ManorUi.Title, outline: true);
+            ManorUi.Text(c, new Vector2(cx, top.Y + size * 0.34f), text, size, new Color(1f, 0.96f, 0.82f, a), centered: true, font: ManorUi.Title, outline: true);
         }
     }
 

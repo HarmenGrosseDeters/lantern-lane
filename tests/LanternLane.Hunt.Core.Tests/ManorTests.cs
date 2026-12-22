@@ -654,6 +654,100 @@ public sealed class ManorTests
         return inp;
     }
 
+    [Fact]
+    public void Ghost_PeeksThroughTheDoor_AndTurnsBackFromLightOrAChildInHisWay()
+    {
+        int peeks = 0, entered = 0, chasedByLight = 0, blocked = 0;
+        for (int seed = 0; seed < 24; seed++)
+        {
+            for (int how = 0; how < 3; how++) // 0 = keep still, 1 = shine at the doorway, 2 = stand in it
+            {
+                var sim = new ManorSimulation(seed: 700 + seed, nightNumber: 2);
+                sim.Player1.X = 14; sim.Player2.X = 14;
+                for (int t = 0; t < 60 * 240 && sim.GhostPeekRoomId < 0; t++) sim.StepFixed(default, computeRenderVisibility: false);
+                if (sim.GhostPeekRoomId < 0) continue;
+                Assert.Equal(0, sim.GhostPeekRoomId);
+                Assert.NotEqual(0, sim.GhostRoomId); // still outside
+                Assert.False(sim.GetSensorView().GhostVisibleNow);
+                int turns = sim.GhostRerouteCount;
+                double door = sim.GhostPeekX, inward = door < 14 ? 1 : -1;
+                if (how == 0) peeks++;
+                if (how == 1) sim.Player1.X = door + inward * 6;
+                if (how == 2) sim.Player1.X = door + inward * 1.5;
+                sim.Player2.X = 14;
+                bool came = false;
+                for (int t = 0; t < 180; t++)
+                {
+                    sim.StepFixed(P1(how == 1 ? new VillaV2PlayerInput(AimX: door, AimY: 1.5, HasAim: true, BeamHeld: true) : default), computeRenderVisibility: false);
+                    came |= sim.GhostRoomId == 0;
+                }
+                if (how == 0 && came) entered++;
+                if (how > 0)
+                {
+                    Assert.Equal(turns + 1, sim.GhostRerouteCount);
+                    Assert.False(came, $"seed {seed}: he came in although he was {(how == 1 ? "in the light" : "blocked")}");
+                    Assert.Equal(-1, sim.GhostPeekRoomId);
+                    if (how == 1) chasedByLight++; else blocked++;
+                }
+            }
+        }
+        output.WriteLine($"peeks {peeks}, came in {entered}, chased by light {chasedByLight}, blocked {blocked}");
+        Assert.True(peeks >= 12 && entered >= peeks * 3 / 4 && chasedByLight >= 12 && blocked >= 12);
+    }
+
+    [Fact]
+    public void Ghost_AnswersWhoListens_AndLeavesALitHidingPlace()
+    {
+        var sim = new ManorSimulation(seed: 5, nightNumber: 2);
+        for (int t = 0; t < 150; t++) sim.StepFixed(P1(new VillaV2PlayerInput(InstrumentHeld: true)), computeRenderVisibility: false);
+        Assert.Equal(1, sim.GhostAnswerCount);
+        Assert.True(sim.Time - sim.LastSound.Time < 1.0);
+
+        int fled = 0;
+        for (int seed = 0; seed < 20; seed++)
+        {
+            sim.Reset(800 + seed, nightNumber: 1);
+            var hide = sim.Spots[sim.CurrentSpotId];
+            var lamp = sim.Lamps.Where(l => l.RoomId == hide.RoomId).OrderBy(l => Math.Abs(l.X - hide.X)).First();
+            if (sim.GhostIsMovingCalm || Math.Abs(lamp.X - hide.X) > 3.0) continue;
+            lamp.Lit = true;
+            for (int t = 0; t < 60 * 5; t++) sim.StepFixed(default, computeRenderVisibility: false);
+            Assert.Equal(1, sim.GhostLightFleeCount);
+            for (int t = 0; t < 60 * 30 && sim.GhostIsMovingCalm; t++) sim.StepFixed(default, computeRenderVisibility: false);
+            Assert.NotEqual(hide.Id, sim.CurrentSpotId);
+            fled++;
+        }
+        Assert.True(fled >= 5, $"only {fled} cases");
+    }
+
+    /// <summary>One trap and a lantern at one place for five minutes must stay far worse than searching (the hint bot wins every round).</summary>
+    [Fact]
+    public void WaitingAtOnePlace_IsMuchWorseThanSearching()
+    {
+        const int rounds = 40;
+        foreach (var (hide, trap) in new[] { (4, 5), (4, 3), (7, 6), (16, 15) }) // the best places a waiting child can choose
+        {
+            int night = hide == 16 ? 2 : 1, won = 0;
+            Parallel.For(0, rounds, i =>
+            {
+                var sim = new ManorSimulation(seed: 500 + i, nightNumber: night);
+                var a = sim.Spots[hide]; var b = sim.Spots[trap];
+                double x = Math.Clamp(a.X + Math.Sign(a.X - b.X) * 4.5, 1.5, 26.5);
+                b.HasTrap = true;
+                sim.Player1.RoomId = sim.Player2.RoomId = a.RoomId;
+                sim.Player1.X = sim.Player2.X = x;
+                for (int t = 0; t < 60 * 300 && sim.Outcome == VillaRoundOutcome.InProgress; t++)
+                {
+                    if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar) { Interlocked.Increment(ref won); break; }
+                    if (sim.GhostPhase == VillaGhostPhase.Calm) b.HasTrap = true;
+                    sim.StepFixed(P1(new VillaV2PlayerInput(AimX: a.X, AimY: 1.2, HasAim: true, BeamHeld: true)), computeRenderVisibility: false);
+                }
+            });
+            output.WriteLine($"waiting at {hide} with the trap at {trap}: {won}/{rounds}");
+            Assert.True(won <= rounds / 2, $"waiting at spot {hide} catches him in {won} of {rounds} rounds");
+        }
+    }
+
     /// <summary>
     /// No door hangs in the air: every way out of every room has its place in the painting, stands on the floor
     /// (never above the line where the floor begins, never far below the line the children walk on), and the children

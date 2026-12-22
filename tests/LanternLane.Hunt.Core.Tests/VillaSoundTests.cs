@@ -117,6 +117,39 @@ public class VillaSoundTests
     }
 
     [Fact]
+    public void GhostVoice_HasManyMoods_AndPlaysEveryTakeBeforeOneComesAgain()
+    {
+        // Five minutes of each night, a child that listens now and then: what does one hear?
+        for (int night = 1; night <= 5; night++)
+        {
+            var sim = new ManorSimulation(seed: 60 + night, nightNumber: night);
+            var eng = new VillaSoundEngine();
+            eng.Reset(night);
+            var heard = new List<string>();
+            for (int t = 0; t < 60 * 300; t++)
+            {
+                sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(InstrumentHeld: t % 900 < 200), default), computeRenderVisibility: false);
+                eng.Update(sim.BuildSoundFrameState());
+                foreach (var v in eng.Voices)
+                    if (v.Kind is VillaSoundKind.GhostVoice or VillaSoundKind.GhostCalmSigh) heard.Add(v.ClipName);
+                eng.Voices.Clear();
+            }
+            Assert.True(heard.Count > 25, $"night {night}: only {heard.Count} ghost sounds");
+            for (int i = 1; i < heard.Count; i++) Assert.NotEqual(heard[i - 1], heard[i]);
+            Assert.True(heard.Distinct().Count() >= 16, $"night {night}: only {heard.Distinct().Count()} different ghost sounds");
+            int moods = heard.Select(h => h[..h.LastIndexOf('_')]).Distinct().Count();
+            Assert.True(moods >= 6, $"night {night}: only {moods} moods");
+            // No take takes over: none is heard more than twice as often as its share.
+            foreach (var g in heard.GroupBy(h => h[..h.LastIndexOf('_')]))
+            {
+                var counts = g.GroupBy(h => h).Select(c => c.Count()).ToArray();
+                Assert.True(counts.Max() - (counts.Length == 1 ? 1 : counts.Min()) <= 1, $"night {night}: {g.Key} repeats itself");
+            }
+            output.WriteLine($"night {night}: {heard.Count} ghost sounds, {heard.Distinct().Count()} different, {moods} moods");
+        }
+    }
+
+    [Fact]
     public void AttenuationPanMufflingDuckingAndVariants_MatchExactSpec()
     {
         // 1. Exact distance dB curve: 0 @ 3, -9 @ 15, -16 @ 30, -22 @ 45, -28 @ 60+

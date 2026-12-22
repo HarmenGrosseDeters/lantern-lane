@@ -74,3 +74,81 @@ Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"
 | `star_chime.wav` | Star found | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `catch_fanfare.wav` | Ghost caught: short fanfare | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `page_turn.wav` | Page of the letter, map or album turns | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_1.wav` | Ghost giggles, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_2.wav` | Ghost giggles, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_3.wav` | Ghost giggles, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_4.wav` | Ghost giggles, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_5.wav` | Ghost giggles, take 5 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_giggle_6.wav` | Ghost giggles, take 6 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_hum_1.wav` | Ghost hums a little tune, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_hum_2.wav` | Ghost hums a little tune, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_hum_3.wav` | Ghost hums a little tune, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_hum_4.wav` | Ghost hums a little tune, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_hum_5.wav` | Ghost hums a little tune, take 5 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_curious_1.wav` | Ghost is curious (hm?), take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_curious_2.wav` | Ghost is curious (hm?), take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_curious_3.wav` | Ghost is curious (hm?), take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_curious_4.wav` | Ghost is curious (hm?), take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_startled_1.wav` | Ghost is startled, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_startled_2.wav` | Ghost is startled, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_startled_3.wav` | Ghost is startled, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_startled_4.wav` | Ghost is startled, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_whisper_1.wav` | Ghost whispers, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_whisper_2.wav` | Ghost whispers, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_whisper_3.wav` | Ghost whispers, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_whisper_4.wav` | Ghost whispers, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tease_1.wav` | Ghost teases (nä-nä-nä), take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tease_2.wav` | Ghost teases (nä-nä-nä), take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tease_3.wav` | Ghost teases (nä-nä-nä), take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tease_4.wav` | Ghost teases (nä-nä-nä), take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_yawn_1.wav` | Ghost yawns, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_yawn_2.wav` | Ghost yawns, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_yawn_3.wav` | Ghost yawns, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_sneeze_1.wav` | Ghost sneezes, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_sneeze_2.wav` | Ghost sneezes, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_sneeze_3.wav` | Ghost sneezes, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_knock_1.wav` | Ghost knocks on wood, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_knock_2.wav` | Ghost knocks on wood, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_knock_3.wav` | Ghost knocks on wood, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_knock_4.wav` | Ghost knocks on wood, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_grumble_1.wav` | Angry ghost grumbles, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_grumble_2.wav` | Angry ghost grumbles, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_grumble_3.wav` | Angry ghost grumbles, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_grumble_4.wav` | Angry ghost grumbles, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_struggle_1.wav` | Ghost pulls on the rope of light, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_struggle_2.wav` | Ghost pulls on the rope of light, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_struggle_3.wav` | Ghost pulls on the rope of light, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_struggle_4.wav` | Ghost pulls on the rope of light, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_fright_more_1.wav` | Frightened ghost shrieks, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_fright_more_2.wav` | Frightened ghost shrieks, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_fright_more_3.wav` | Frightened ghost shrieks, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_aww_1.wav` | Ghost is disappointed, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_aww_2.wav` | Ghost is disappointed, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_aww_3.wav` | Ghost is disappointed, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_boo_1.wav` | Buh!, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_boo_2.wav` | Buh!, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_boo_3.wav` | Buh!, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tiptoe_1.wav` | Ghost on tiptoe, close by, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tiptoe_2.wav` | Ghost on tiptoe, close by, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tiptoe_3.wav` | Ghost on tiptoe, close by, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `ghost_tiptoe_4.wav` | Ghost on tiptoe, close by, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_pans_1.wav` | Pans clink in the hiding place, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_pans_2.wav` | Pans clink in the hiding place, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_glass_1.wav` | Glasses clink, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_glass_2.wav` | Glasses clink, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_book_1.wav` | Book falls, pages, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_book_2.wav` | Book falls, pages, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_chain_1.wav` | Chains rattle, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_chain_2.wav` | Chains rattle, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_leaves_1.wav` | Leaves rustle, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_leaves_2.wav` | Leaves rustle, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_cloth_1.wav` | Curtain or bed cloth moves, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_cloth_2.wav` | Curtain or bed cloth moves, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_steam_1.wav` | Steam hisses, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_steam_2.wav` | Steam hisses, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_gears_1.wav` | Gears click, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_gears_2.wav` | Gears click, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_wood_1.wav` | Old wood creaks and knocks, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_wood_2.wav` | Old wood creaks and knocks, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_metal_1.wav` | Oven door clangs, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `touch_metal_2.wav` | Oven door clangs, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |

@@ -152,7 +152,11 @@ public sealed partial class ManorGameRoot
             float half = dir == Vector2.Zero ? (float)Math.PI : 0.85f;
             c.DrawArc(m - dir * 30f, r, ang - half, ang + half, 22, new Color(col.R, col.G, col.B, a * (1f - k * 0.25f)), 6f, true);
         }
-        string what = snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => here ? "Ein Rascheln" : "Ein Seufzen" };
+        string what = snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => sim.LastSoundMood switch
+        {
+            GhostMood.Hum => "Er summt", GhostMood.Giggle => "Er kichert", GhostMood.Curious => "Hm?", GhostMood.Startled => "Er quiekt", GhostMood.Whisper => "Er flüstert",
+            GhostMood.Tease => "Nä-nä-nä!", GhostMood.Yawn => "Er gähnt", GhostMood.Sneeze => "Hatschi!", GhostMood.Knock => "Es klopft", _ => here ? "Ein Rascheln" : "Ein Seufzen"
+        } };
         string where = here ? "hier im Raum" : (vy, hx) switch
         {
             ( < 0, < 0) => "oben links", ( < 0, > 0) => "oben rechts", ( < 0, _) => "über euch",

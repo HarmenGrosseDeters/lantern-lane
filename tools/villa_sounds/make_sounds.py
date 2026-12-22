@@ -160,6 +160,219 @@ def ghost_breath(rng):
     return loop(room(rng, air + 0.75 * hum, 0.7, 0.3, 2200, circle=True), -17)
 
 
+# The ghosts' many moods. Each has several takes; k is the number of the take, the rest comes from the seed.
+
+def haunt(rng, v, sec=0.8, wet=0.45, dark=3000, peak=-4):
+    """Doubles the voice with a wandering echo (two throats at once), then puts it into an old house."""
+    n = np.arange(len(v))
+    lag = (0.013 + 0.004 * np.sin(TAU * (rng.uniform(0.5, 1.1) * n / SR + rng.uniform()))) * SR
+    return finish(room(rng, 0.72 * v + 0.5 * np.interp(n - lag, n, v, left=0), sec, wet, dark), peak)
+
+
+def syllables(rng, parts, vowel, breath=0.14, vibrato=0.01, gap=0.02):
+    """Short sung syllables: parts are (length, start pitch, end pitch, loudness)."""
+    out = []
+    for sec, a, b, loud in parts:
+        f1, f2 = (q * rng.uniform(0.94, 1.06) for q in vowel)
+        v = voice(rng, sec, [(0, a * 0.92), (sec * 0.25, a), (sec, b)], [(0, f1 * 0.9, f2), (sec, f1, f2 * 0.96)], breath=breath, vibrato=vibrato, vib_hz=6)
+        out += [v * loud * envelope(sec, [(0, 0), (sec * 0.18, 1), (sec * 0.55, 0.75), (sec, 0)]), np.zeros(int(gap * SR))]
+    return np.concatenate(out)
+
+
+def ghost_giggle(rng, k):
+    n = [3, 4, 5, 6, 4, 7][k]
+    base, slope = [(560, 0.95), (640, 0.93), (520, 1.05), (690, 0.95), (430, 0.94), (600, 1.03)][k]
+    vowel = [(320, 2250), (300, 2400), (480, 1750), (310, 2300), (480, 900), (340, 2100)][k]
+    parts = []
+    for i in range(n):
+        f = base * slope ** i * rng.uniform(0.97, 1.03)
+        parts.append((rng.uniform(0.10, 0.13) * (1.25 if i == n - 1 else 1), f * 1.10, f * 0.90, 1 - 0.09 * i))
+    return haunt(rng, syllables(rng, parts, vowel, breath=0.26, gap=rng.uniform(0.02, 0.05)), 0.6, 0.38, 3800)
+
+
+def ghost_hum(rng, k):  # hums a little tune with a closed mouth
+    tune = [(0, 3, 5, 3), (7, 5, 3, 0), (0, 3, 7, 5, 3), (5, 3, 5, 0), (3, 7, 10, 7)][k]
+    base, step = [300, 280, 320, 340, 260][k], [0.42, 0.5, 0.34, 0.46, 0.4][k]
+    sec = step * len(tune) + 0.5
+    pitch = []
+    for i, q in enumerate(tune):
+        f = base * 2 ** (q / 12)
+        pitch += [(i * step + 0.07, f), ((i + 1) * step - 0.05, f * 0.995)]
+    v = voice(rng, sec, pitch, [(0, 270, 780), (sec, 290, 700)], breath=0.05, tilt=2.0, vibrato=0.014, vib_hz=5.2)
+    loud = np.minimum(1, 0.55 + 0.45 * np.abs(np.sin(np.pi * times(sec) / step)) ** 0.5)
+    return haunt(rng, v * loud * envelope(sec, [(0, 0), (0.12, 1), (sec - 0.6, 0.9), (sec, 0)]), 0.9, 0.5, 2600)
+
+
+def ghost_curious(rng, k):  # "hm?", "oh?"
+    a, b, sec = [(300, 470, 0.42), (350, 600, 0.36), (260, 430, 0.55), (390, 560, 0.5)][k]
+    vowel = [[(0, 280, 900), (sec, 300, 1000)], [(0, 500, 950), (sec, 420, 1200)], [(0, 290, 800), (sec, 300, 900)], [(0, 600, 1300), (sec, 380, 1900)]][k]
+    v = voice(rng, sec, [(0, a), (sec * 0.45, a * 0.96), (sec, b)], vowel, breath=0.14, vibrato=0.006)
+    return haunt(rng, v * envelope(sec, [(0, 0), (0.05, 0.9), (sec * 0.8, 1), (sec, 0)]), 0.6, 0.38)
+
+
+def ghost_startled(rng, k):  # a gasp and a tiny "ih!"
+    gasp = shaped_noise(rng, int(0.16 * SR), band(1100, 3600)) * np.linspace(0, 1, int(0.16 * SR)) ** 2 * 0.22
+    f, sec = [(620, 0.20), (740, 0.16), (540, 0.28), (680, 0.24)][k]
+    v = voice(rng, sec, [(0, f * 0.8), (sec * 0.35, f * 1.25), (sec, f)], [(0, 330, 2100), (sec, 340, 2300)], breath=0.12, vibrato=0.03, vib_hz=14)
+    return haunt(rng, np.concatenate([gasp, v * envelope(sec, [(0, 0), (0.015, 1), (sec * 0.6, 0.8), (sec, 0)])]), 0.5, 0.36, 3800)
+
+
+def ghost_whisper(rng, k):  # no voice, only air: "psst", "huuu", "kommt her"
+    parts = [[(0.05, 1800, 0.7), (0.34, 5200, 1.0)], [(0.75, 620, 1.0)], [(0.13, 900, 1), (0.05, 0, 0), (0.12, 1500, 0.8), (0.05, 0, 0), (0.30, 1900, 0.9)],
+             [(0.30, 760, 0.9), (0.07, 0, 0), (0.42, 1250, 1.0)]][k]
+    out = []
+    for sec, f, loud in parts:
+        n = int(sec * SR)
+        out.append(np.zeros(n) if f == 0 else shaped_noise(rng, n, band(f * 0.75, f * 1.35)) * loud * np.sin(np.pi * np.arange(n) / n) ** 0.7)
+    return haunt(rng, np.concatenate(out), 0.8, 0.5, 4500, -6)
+
+
+def ghost_tease(rng, k):  # the "nae nae nae nae nae" that every child knows
+    tune = [(7, 4, 9, 7, 4), (7, 7, 4, 9, 7, 4), (4, 4, 0), (7, 4, 7, 4)][k]
+    base = [330, 360, 420, 390][k]
+    parts = [(0.19 if i < len(tune) - 1 else 0.34, base * 2 ** (q / 12), base * 2 ** (q / 12) * 0.98, 1) for i, q in enumerate(tune)]
+    return haunt(rng, syllables(rng, parts, (640, 1750), breath=0.08, vibrato=0.012, gap=0.03), 0.6, 0.4, 3600)
+
+
+def ghost_yawn(rng, k):
+    sec, f = [(1.7, 300), (2.1, 260), (1.4, 340)][k]
+    v = voice(rng, sec, [(0, f), (sec * 0.35, f * 1.45), (sec, f * 0.62)], [(0, 320, 900), (sec * 0.4, 720, 1150), (sec, 330, 760)], breath=0.26, vibrato=0.014)
+    return haunt(rng, v * envelope(sec, [(0, 0), (sec * 0.3, 0.9), (sec * 0.7, 0.8), (sec, 0)]), 0.9, 0.5)
+
+
+def ghost_sneeze(rng, k):
+    f = [430, 500, 380][k]
+    ha = [syllables(rng, [(0.20 + 0.05 * i, f * (1 + 0.12 * i), f * (1.15 + 0.12 * i), 0.4 + 0.15 * i)], (640, 1300), breath=0.5, gap=0.10) for i in range([2, 3, 1][k])]
+    n = int(0.16 * SR)
+    burst = shaped_noise(rng, n, band(2300, 6000)) * np.exp(-np.arange(n) / SR * 22) * 0.5
+    tschi = syllables(rng, [(0.26, f * 1.7, f * 1.1, 1.0)], (310, 2300), breath=0.3)
+    tschi[:n] += burst[: len(tschi)]
+    return haunt(rng, np.concatenate(ha + [tschi]), 0.7, 0.42, 4200)
+
+
+def ghost_knock(rng, k):  # knuckles on old wood
+    beats = [(0, 0.22, 0.44), (0, 0.30, 0.45), (0, 0.2, 0.32, 0.44, 0.75, 0.97), (0, 0.5)][k]
+    out = np.zeros(int((beats[-1] + 0.5) * SR))
+    f = [190, 160, 230, 130][k]
+    for i, b in enumerate(beats):
+        g = f * rng.uniform(0.97, 1.03)
+        put(out, modes(0.3, [(g, 1, 0.16), (g * 2.3, 0.5, 0.09), (g * 4.1, 0.3, 0.05), (g * 7.3, 0.2, 0.03)]), b, rng.uniform(0.8, 1))
+    return finish(room(rng, out, 0.7, 0.4, 2600), -4)
+
+
+def ghost_grumble(rng, k):  # cross, but like a cross cat
+    sec, f = [(0.8, 170), (1.0, 150), (0.7, 200), (1.2, 165)][k]
+    v = voice(rng, sec, [(0, f), (sec * 0.3, f * 1.25), (sec, f * 0.8)], [(0, 380, 850), (sec * 0.5, 520, 980), (sec, 360, 760)], breath=0.2, vibrato=0.03, vib_hz=9)
+    rough = 0.62 + 0.38 * np.sin(TAU * rng.uniform(24, 34) * times(sec))
+    return haunt(rng, v * rough * envelope(sec, [(0, 0), (0.08, 1), (sec * 0.7, 0.85), (sec, 0)]), 0.6, 0.35, 2400)
+
+
+def ghost_struggle(rng, k):  # pulls on the rope of light: "nnngh"
+    sec, f = [(0.7, 420), (0.9, 380), (0.55, 520), (0.8, 460)][k]
+    v = voice(rng, sec, [(0, f * 0.85), (sec * 0.6, f * 1.2), (sec, f * 1.05)], [(0, 300, 1200), (sec, 360, 1500)], breath=0.12, vibrato=0.045, vib_hz=rng.uniform(10, 15))
+    return haunt(rng, v * envelope(sec, [(0, 0), (0.06, 0.8), (sec * 0.7, 1), (sec, 0)]), 0.4, 0.3, 3400)
+
+
+def ghost_fright_more(rng, k):
+    sec, f = [(0.62, 520), (0.9, 470), (0.7, 640)][k]
+    v = voice(rng, sec, [(0, f), (0.12, f * 1.3), (sec * 0.6, f * [2.0, 1.6, 1.35][k]), (sec, f * 1.3)], [(0, 520, 1500), (sec * 0.4, 420, 2100), (sec, 360, 1800)],
+              breath=0.08, vibrato=0.04, vib_hz=[12, 9, 15][k])
+    return haunt(rng, v * envelope(sec, [(0, 0), (0.03, 1), (sec * 0.7, 0.85), (sec, 0)]), 0.6, 0.4, 3800)
+
+
+def ghost_aww(rng, k):  # what a pity
+    sec, f = [(0.9, 440), (1.2, 390), (0.75, 480)][k]
+    v = voice(rng, sec, [(0, f), (sec * 0.2, f * 1.08), (sec, f * 0.55)], [(0, 640, 1080), (sec, 420, 800)], breath=0.13, vibrato=0.018)
+    return haunt(rng, v * envelope(sec, [(0, 0), (0.08, 1), (sec * 0.6, 0.8), (sec, 0)]), 0.7, 0.42)
+
+
+def ghost_boo(rng, k):
+    sec, f = [(0.6, 330), (0.8, 290), (0.5, 380)][k]
+    v = voice(rng, sec, [(0, f * 0.7), (0.08, f * 1.15), (sec, f * 0.8)], [(0, 260, 600), (0.1, 330, 760), (sec, 310, 700)], breath=0.1, vibrato=0.02)
+    return haunt(rng, v * envelope(sec, [(0, 0), (0.02, 1), (sec * 0.6, 0.85), (sec, 0)]), 0.7, 0.42)
+
+
+def ghost_tiptoe(rng, k):  # bare feet on tiptoe, close by
+    out = np.zeros(int(0.5 * SR))
+    for i in range(2):
+        n = int(0.09 * SR)
+        pat = shaped_noise(rng, n, band(180, 900 + 150 * k)) * np.exp(-np.arange(n) / SR * 55)
+        put(out, pat, i * rng.uniform(0.17, 0.22), 1 - 0.25 * i)
+    return finish(room(rng, out, 0.3, 0.2, 2500), -7)
+
+
+# What he touches in his hiding place.
+
+def touch_pans(rng, k):
+    out = np.zeros(int(0.9 * SR))
+    for b in np.sort(rng.uniform(0, 0.4, 3 + k)):
+        f = rng.uniform(520, 1150)
+        put(out, modes(0.45, [(f, 1, 0.42), (f * 2.76, 0.5, 0.25), (f * 5.4, 0.25, 0.12)]), b, rng.uniform(0.4, 1))
+    return finish(room(rng, out, 0.5, 0.25, 4500), -6)
+
+
+def touch_glass(rng, k):
+    out = np.zeros(int(0.8 * SR))
+    for b in np.sort(rng.uniform(0, 0.35, 4 + k)):
+        f = rng.uniform(1900, 3600)
+        put(out, modes(0.4, [(f, 1, 0.3), (f * 1.52, 0.4, 0.18), (f * 2.4, 0.2, 0.1)]), b, rng.uniform(0.4, 1))
+    return finish(room(rng, out, 0.5, 0.22, 6000), -8)
+
+
+def touch_book(rng, k):
+    n = int(0.28 * SR)
+    pages = shaped_noise(rng, n, band(1500, 5200)) * (0.4 + 0.6 * slow(rng, n, 9)) * np.sin(np.pi * np.arange(n) / n) * 0.16
+    thud = modes(0.3, [(95 + 20 * k, 1, 0.16), (210, 0.5, 0.1), (430, 0.25, 0.05)])
+    return finish(room(rng, np.concatenate([pages, thud] if k == 0 else [thud, pages]), 0.5, 0.25, 3000), -6)
+
+
+def touch_chain(rng, k):
+    out = np.zeros(int(0.9 * SR))
+    for b in np.sort(rng.uniform(0, 0.55, 11)):
+        f = rng.uniform(1300, 2900)
+        put(out, modes(0.14, [(f, 1, 0.09), (f * 1.83, 0.6, 0.06), (f * 2.9, 0.4, 0.04)]), b, rng.uniform(0.3, 1))
+    return finish(room(rng, out, 0.6, 0.3, 5000), -7)
+
+
+def rustle(rng, sec, lo, hi, grain):
+    n = int(sec * SR)
+    return shaped_noise(rng, n, band(lo, hi)) * slow(rng, n, grain, 0.05, 1) ** 2 * np.sin(np.pi * np.arange(n) / n)
+
+
+def touch_leaves(rng, k):
+    return finish(room(rng, rustle(rng, 0.8 + 0.2 * k, 1900, 6500, 26), 0.4, 0.2, 5500), -8)
+
+
+def touch_cloth(rng, k):
+    return finish(room(rng, rustle(rng, 0.7 + 0.25 * k, 350, 1900, 7), 0.4, 0.2, 2600), -7)
+
+
+def touch_steam(rng, k):
+    n = int((0.7 + 0.3 * k) * SR)
+    return finish(room(rng, shaped_noise(rng, n, band(2600, 7500)) * np.minimum(1, np.arange(n) / 900) * np.exp(-np.arange(n) / n * 4), 0.5, 0.3, 6000), -9)
+
+
+def touch_gears(rng, k):
+    out = np.zeros(int(0.9 * SR))
+    for i in range(5 + 2 * k):
+        put(out, modes(0.1, [(820, 1, 0.05), (1730, 0.7, 0.035), (3100, 0.4, 0.02)]), i * (0.11 - 0.02 * k), 1 if i % 2 == 0 else 0.6)
+    return finish(room(rng, out, 0.6, 0.3, 4000), -7)
+
+
+def touch_wood(rng, k):  # a lid, a wardrobe door, a chair
+    n = int((0.45 + 0.2 * k) * SR)
+    f = 95 + 60 * slow(rng, n, 4)
+    slips = np.maximum(0, np.sin(np.cumsum(TAU * f / SR))) ** 14
+    creak = filtered(slips * (0.5 + rng.standard_normal(n) * 0.2), band(380, 1500)) * np.sin(np.pi * np.arange(n) / n)
+    knock = modes(0.25, [(170, 1, 0.12), (390, 0.5, 0.07), (800, 0.25, 0.04)]) * np.max(np.abs(creak)) * 1.6
+    return finish(room(rng, np.concatenate([creak, knock]), 0.5, 0.28, 2800), -6)
+
+
+def touch_metal(rng, k):
+    f = [240, 310][k]
+    return finish(room(rng, modes(0.9, [(f, 1, 0.7), (f * 2.4, 0.6, 0.45), (f * 4.6, 0.35, 0.25), (f * 7.1, 0.2, 0.12)]), 0.6, 0.3, 4000), -6)
+
+
 # ---------------------------------------------------------------- things in the house
 
 def lamp_out_puff(rng):
@@ -491,6 +704,11 @@ def music_ending(rng):  # Jingle Bells, one beat = one quarter
 
 SOUNDS = {
     "ghost_sigh_1": lambda r: ghost_sigh(r, 0), "ghost_sigh_2": lambda r: ghost_sigh(r, 1), "ghost_sigh_3": lambda r: ghost_sigh(r, 2),
+    **{f"{f.__name__}_{k + 1}": (lambda r, f=f, k=k: f(r, k)) for f, takes in (
+        (ghost_giggle, 6), (ghost_hum, 5), (ghost_curious, 4), (ghost_startled, 4), (ghost_whisper, 4), (ghost_tease, 4), (ghost_yawn, 3), (ghost_sneeze, 3),
+        (ghost_knock, 4), (ghost_grumble, 4), (ghost_struggle, 4), (ghost_fright_more, 3), (ghost_aww, 3), (ghost_boo, 3), (ghost_tiptoe, 4),
+        (touch_pans, 2), (touch_glass, 2), (touch_book, 2), (touch_chain, 2), (touch_leaves, 2), (touch_cloth, 2), (touch_steam, 2), (touch_gears, 2),
+        (touch_wood, 2), (touch_metal, 2)) for k in range(takes)},
     **{f.__name__: f for f in (
         ghost_fright, ghost_hunt_over, ghost_breath, lamp_out_puff, lamp_lit, flame_lost, bookcase_scrape, partner_hop, page_turn, star_chime,
         catch_fanfare, critter_cat, critter_mouse, critter_owl, amb_room1_clock, amb_room2_wind, amb_room3_rain, amb_hearth, amb_boiler,
