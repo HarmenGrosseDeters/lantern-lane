@@ -1,0 +1,16 @@
+{
+  "left": "A",
+  "right": "D",
+  "jump": "Space",
+  "use": "E",
+  "swap": "Q",
+  "mouseWheelSwaps": true,
+  "p2Left": "Left",
+  "p2Right": "Right",
+  "p2Jump": "Up",
+  "p2Hook": "Enter",
+  "p2Use": "RightShift",
+  "fullscreen": "F11",
+  "pause": "Escape",
+  "restart": "R"
+}

@@ -1,0 +1,122 @@
+name: Windows Hunt Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'src/LanternLane.Hunt.Core/**'
+      - 'src/LanternLane.Hunt.Godot/**'
+      - '.github/workflows/windows-hunt.yml'
+  pull_request:
+    paths:
+      - 'src/LanternLane.Hunt.Core/**'
+      - 'src/LanternLane.Hunt.Godot/**'
+      - '.github/workflows/windows-hunt.yml'
+
+jobs:
+  export-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository with geometry3Sharp submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Godot 4.8 Mono and export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'godot-4.8'
+          New-Item -ItemType Directory -Force -Path $tools | Out-Null
+
+          $editorZip = Join-Path $tools 'godot_mono_win64.zip'
+          $tplZip = Join-Path $tools 'godot_mono_templates.zip'
+
+          Write-Host 'Downloading Godot 4.8 Mono editor...'
+          curl.exe -sSL -o $editorZip 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_mono_win64.zip'
+          Expand-Archive -Path $editorZip -DestinationPath $tools -Force
+
+          $tplDir = Join-Path $env:APPDATA 'Godot\export_templates\4.8.stable.mono'
+          New-Item -ItemType Directory -Force -Path $tplDir | Out-Null
+          Write-Host 'Downloading Godot 4.8 Mono export templates...'
+          curl.exe -sSL -o $tplZip 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable/Godot_v4.8-stable_mono_export_templates.tpz'
+          $tplExtract = Join-Path $tools 'tpl'
+          Expand-Archive -Path $tplZip -DestinationPath $tplExtract -Force
+          Copy-Item -Path (Join-Path $tplExtract 'templates\*') -Destination $tplDir -Recurse -Force
+          Write-Host 'Templates installed:'
+          Get-ChildItem $tplDir | Select-Object -ExpandProperty Name
+
+          $consoleExe = Get-ChildItem -Path $tools -Recurse -Filter 'Godot_v4.8-stable_mono_win64_console.exe' | Select-Object -First 1
+          if (-not $consoleExe) { throw 'Could not find Godot console executable!' }
+          "GODOT_EXE=$($consoleExe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build LanternLane.Hunt.Godot (Release)
+        shell: pwsh
+        run: dotnet build src/LanternLane.Hunt.Godot/LanternLane.Hunt.Godot.csproj -c Release
+
+      - name: Export Windows x64 executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outDir = Join-Path $PWD 'build\LanternLaneHunt-Windows-x64'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+          $outExe = Join-Path $outDir 'LanternLaneHunt.exe'
+
+          & $env:GODOT_EXE --headless --path 'src\LanternLane.Hunt.Godot' --import --quit
+          & $env:GODOT_EXE --headless --path 'src\LanternLane.Hunt.Godot' --export-release 'Windows Desktop' $outExe
+
+          if (-not (Test-Path $outExe)) {
+            throw "Export failed: $outExe not found!"
+          }
+          Copy-Item 'src\LanternLane.Hunt.Godot\Data\controls.json' (Join-Path $outDir 'controls.json') -Force
+
+          @(
+            'Lantern Lane Hunt (Step 1b - Windows x64)',
+            'Double-click LanternLaneHunt.exe to play.',
+            '',
+            '1 Player:',
+            '  A / D       Walk',
+            '  Space       Jump',
+            '  Mouse       Aim active child',
+            '  Left Click  Hold narrow beam (Lighter) or shoot hook (Tinkerer)',
+            '  E           Light lamp / toggle door',
+            '  Q / Wheel   Swap child',
+            '',
+            '2 Players (same PC):',
+            '  P1 Lighter  A / D, Space, E, Mouse + Left Click',
+            '  P2 Tinkerer Arrow keys + Enter (press any arrow key to join)',
+            '',
+            'Other:',
+            '  F11         Toggle fullscreen',
+            '  Esc         Pause menu',
+            '  R           Restart (new seed)',
+            '  F3          Toggle FPS / latency readout',
+            '  controls.json next to LanternLaneHunt.exe lets you rebind keys.'
+          ) | Set-Content (Join-Path $outDir 'README.txt') -Encoding UTF8
+
+          Get-ChildItem $outDir -Recurse | Select-Object FullName, Length
+
+      - name: Zip Windows build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = Join-Path $PWD 'build\LanternLaneHunt-Windows-x64'
+          $zip = Join-Path $PWD 'build\LanternLaneHunt-Windows-x64.zip'
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$src\*" -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Select-Object FullName, Length
+
+      - name: Upload LanternLaneHunt-Windows-x64.zip
+        uses: actions/upload-artifact@v7
+        with:
+          name: LanternLaneHunt-Windows-x64
+          path: build/LanternLaneHunt-Windows-x64.zip
+          if-no-files-found: error

@@ -89,7 +89,23 @@ public sealed class HuntSimulation
     private double hookHoldTimer;
     private bool prevTinkererAction;
     private bool prevLighterAction;
+    private bool prevLighterUse;
+    private bool prevTinkererUse;
     private bool prevSwap;
+
+    // Previous-tick snapshots for smooth 120 / 144 Hz rendering interpolation
+    public double PrevLighterX { get; private set; }
+    public double PrevLighterY { get; private set; }
+    public double PrevLighterAim { get; private set; }
+    public double PrevTinkererX { get; private set; }
+    public double PrevTinkererY { get; private set; }
+    public double PrevTinkererAim { get; private set; }
+    public double PrevGhostX { get; private set; }
+    public double PrevGhostY { get; private set; }
+    public double PrevHookTipX { get; private set; }
+    public double PrevHookTipY { get; private set; }
+    public double[] PrevSheetPulled { get; private set; } = Array.Empty<double>();
+    public double[] PrevSheetBreath { get; private set; } = Array.Empty<double>();
 
     // Timers / determinism
     public int Seed { get; private set; }
@@ -220,7 +236,30 @@ public sealed class HuntSimulation
         victoryLampTimer = 0;
         victoryLampIndex = 0;
 
+        prevLighterUse = false;
+        prevTinkererUse = false;
+        PrevSheetPulled = new double[Sheets.Length];
+        PrevSheetBreath = new double[Sheets.Length];
+        CapturePrevState();
         RecomputeVisibility();
+    }
+
+    private void CapturePrevState()
+    {
+        PrevLighterX = Lighter.X; PrevLighterY = Lighter.Y; PrevLighterAim = Lighter.AimAngleRad;
+        PrevTinkererX = Tinkerer.X; PrevTinkererY = Tinkerer.Y; PrevTinkererAim = Tinkerer.AimAngleRad;
+        PrevGhostX = GhostX; PrevGhostY = GhostY;
+        PrevHookTipX = HookTipX; PrevHookTipY = HookTipY;
+        if (PrevSheetPulled.Length != Sheets.Length)
+        {
+            PrevSheetPulled = new double[Sheets.Length];
+            PrevSheetBreath = new double[Sheets.Length];
+        }
+        for (int i = 0; i < Sheets.Length; i++)
+        {
+            PrevSheetPulled[i] = Sheets[i].PulledFraction;
+            PrevSheetBreath[i] = Sheets[i].BreathOffset;
+        }
     }
 
     private static void ResetChild(ChildState c, double x, double y, int facing, double aim)
@@ -235,6 +274,7 @@ public sealed class HuntSimulation
     public void StepFixed(HuntFrameInput input)
     {
         long t0 = Stopwatch.GetTimestamp();
+        CapturePrevState();
         double dt = Settings.FixedDt;
         Tick++;
         Time += dt;
@@ -285,6 +325,10 @@ public sealed class HuntSimulation
         prevLighterAction = lIn.ActionPressed;
         bool tinkererActEdge = tIn.ActionPressed && !prevTinkererAction;
         prevTinkererAction = tIn.ActionPressed;
+        bool lighterUseEdge = lIn.UsePressed && !prevLighterUse;
+        prevLighterUse = lIn.UsePressed;
+        bool tinkererUseEdge = tIn.UsePressed && !prevTinkererUse;
+        prevTinkererUse = tIn.UsePressed;
 
         StepChildPhysics(Lighter, lIn, isLighter: true, dt);
         StepChildPhysics(Tinkerer, tIn, isLighter: false, dt);
@@ -293,12 +337,16 @@ public sealed class HuntSimulation
         if (Lighter.FocusHeld || lIn.HasAim)
             ApplyBeamAimAssist();
 
-        // Lighter lights nearby unlit lamps.
-        if (lighterActEdge && GhostPhase is not (GhostPhase.Caught or GhostPhase.Complete))
-            TryLightNearestLamp();
+        if (GhostPhase is not (GhostPhase.Caught or GhostPhase.Complete))
+        {
+            // Keep ActionPressed lighting lamps for Step 1 Web/tests; E (UsePressed) uses nearby lamps AND door!
+            if (lighterActEdge) TryLightNearestLamp();
+            if (lighterUseEdge) TryUseNearby(Lighter, canLightLamp: true);
+            if (tinkererUseEdge) TryUseNearby(Tinkerer, canLightLamp: false);
+        }
 
-        // Tinkerer casts/retracts hook on a line.
-        StepHook(tinkererActEdge, dt);
+        // Tinkerer casts/retracts hook on a line (SmartHook aims at nearest reachable target in facing direction for 2P).
+        StepHook(tinkererActEdge, tIn.SmartHook, dt);
 
         // Sheets animate open/closed & only the ghost's sheet breathes.
         StepSheets(dt);
@@ -461,7 +509,142 @@ public sealed class HuntSimulation
         }
     }
 
-    private void StepHook(bool actionEdge, double dt)
+    private void TryUseNearby(ChildState c, bool canLightLamp)
+    {
+        double cx = c.X;
+        double cy = c.Y + Settings.PlayerHeight * 0.65;
+        if (canLightLamp)
+        {
+            LampState? bestLamp = null;
+            double bestD2 = Settings.LampInteractRange * Settings.LampInteractRange;
+            foreach (var lamp in Lamps)
+            {
+                if (lamp.Lit) continue;
+                double dx = lamp.X - cx;
+                double dy = lamp.Y - cy;
+                double d2 = dx * dx + (dy * 0.65) * (dy * 0.65);
+                if (d2 <= bestD2) { bestD2 = d2; bestLamp = lamp; }
+            }
+            if (bestLamp != null)
+            {
+                bestLamp.Lit = true;
+                EventMask |= 1 << 2;
+                return;
+            }
+        }
+
+        double doorX = Room.Door.X + Room.Door.W * 0.5;
+        double doorY = Math.Clamp(cy, Room.Door.Y, Room.Door.Y + Room.Door.H);
+        if (Dist(cx, cy, doorX, doorY) <= Settings.DoorInteractRange)
+        {
+            DoorClosed = !DoorClosed;
+            EventMask |= 1 << 1;
+        }
+    }
+
+    /// <summary>Returns the nearest sensible reachable hook target in the direction Tinkerer faces (for 2P arrow-key play).</summary>
+    public HuntTargetHint FindSmartHookTarget()
+    {
+        double hx = Tinkerer.X;
+        double hy = Tinkerer.Y + Settings.PlayerHeight * 0.62;
+        double maxR = Settings.HookRange;
+        double fSign = Tinkerer.Facing >= 0 ? 1.0 : -1.0;
+
+        bool InFront(double tx) => (tx - hx) * fSign >= -0.85;
+
+        // 1. Tired ghost takes highest priority when in front and in hook range.
+        if (GhostPhase == GhostPhase.Tired && InFront(GhostX) && Dist(hx, hy, GhostX, GhostY) <= maxR + Settings.HookHitRadius * 0.5)
+            return new HuntTargetHint(HuntTargetKind.Ghost, 0, GhostX, GhostY);
+
+        // 2. Otherwise pick nearest reachable dust sheet or door in the direction Tinkerer faces.
+        HuntTargetHint best = new(HuntTargetKind.None, -1, hx + fSign * 2.0, hy);
+        double bestDist = maxR + Settings.HookHitRadius * 0.5;
+
+        double doorX = Room.Door.X + Room.Door.W * 0.5;
+        double doorY = Math.Clamp(hy, Room.Door.Y + 0.8, Room.Door.Y + Room.Door.H - 0.8);
+        if (InFront(doorX))
+        {
+            double dd = Dist(hx, hy, doorX, doorY);
+            if (dd <= bestDist)
+            {
+                bestDist = dd;
+                best = new HuntTargetHint(HuntTargetKind.Door, 0, doorX, doorY);
+            }
+        }
+
+        foreach (var s in Sheets)
+        {
+            if (!InFront(s.CenterX)) continue;
+            double sd = Dist(hx, hy, s.CenterX, s.CenterY);
+            if (sd <= bestDist)
+            {
+                bestDist = sd;
+                best = new HuntTargetHint(HuntTargetKind.Sheet, s.Id, s.CenterX, s.CenterY);
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Returns the reachable target under the pointer for subtle hover highlighting in Godot (zero rules in renderer).</summary>
+    public HuntTargetHint GetReachableTarget(double worldX, double worldY)
+    {
+        var active = ActiveChild == 0 ? Lighter : Tinkerer;
+        double ax = active.X;
+        double ay = active.Y + Settings.PlayerHeight * 0.65;
+        const double pickPad = 1.15;
+
+        if (ActiveChild == 0 || Player2Active)
+        {
+            // Lighter can highlight reachable unlit lamps (E) and visible ghost (beam).
+            foreach (var lamp in Lamps)
+            {
+                if (lamp.Lit) continue;
+                double dx = lamp.X - ax, dy = lamp.Y - ay;
+                bool inReach = dx * dx + (dy * 0.65) * (dy * 0.65) <= Settings.LampInteractRange * Settings.LampInteractRange;
+                if (inReach && Dist(worldX, worldY, lamp.X, lamp.Y) <= pickPad)
+                    return new HuntTargetHint(HuntTargetKind.Lamp, lamp.Id, lamp.X, lamp.Y);
+            }
+        }
+
+        // Visible ghost under pointer when within beam/hook range.
+        bool tinkererActive = ActiveChild == 1 && !Player2Active;
+        bool ghostRelevant = tinkererActive
+            ? GhostPhase == GhostPhase.Tired
+            : GhostPhase is GhostPhase.Revealed or GhostPhase.Fleeing or GhostPhase.Cornered or GhostPhase.Tired;
+        if (ghostRelevant)
+        {
+            double reach = tinkererActive ? Settings.HookRange + 0.5 : Settings.BeamRange;
+            if (Dist(ax, ay, GhostX, GhostY) <= reach && Dist(worldX, worldY, GhostX, GhostY) <= Settings.GhostRadius + pickPad * 0.8)
+                return new HuntTargetHint(HuntTargetKind.Ghost, 0, GhostX, GhostY);
+        }
+
+        // Door under pointer when within E range (Lighter/Tinkerer) or hook range (Tinkerer).
+        double doorX = Room.Door.X + Room.Door.W * 0.5;
+        bool onDoor = Math.Abs(worldX - doorX) <= 1.0 && worldY >= Room.Door.Y - 0.3 && worldY <= Room.Door.Y + Room.Door.H + 0.3;
+        if (onDoor)
+        {
+            double doorReach = (ActiveChild == 1 && !Player2Active) ? Settings.HookRange + 0.5 : Settings.DoorInteractRange;
+            double dyDoor = Math.Clamp(ay, Room.Door.Y, Room.Door.Y + Room.Door.H);
+            if (Dist(ax, ay, doorX, dyDoor) <= doorReach)
+                return new HuntTargetHint(HuntTargetKind.Door, 0, doorX, Math.Clamp(worldY, Room.Door.Y, Room.Door.Y + Room.Door.H));
+        }
+
+        // Sheets under pointer when Tinkerer can hook them.
+        if (ActiveChild == 1 && !Player2Active)
+        {
+            foreach (var s in Sheets)
+            {
+                bool onSheet = worldX >= s.X - 0.45 && worldX <= s.X + s.W + 0.45 &&
+                               worldY >= s.Y - 0.25 && worldY <= s.Y + s.H + 0.45;
+                if (onSheet && Dist(ax, ay, s.CenterX, s.CenterY) <= Settings.HookRange + Settings.HookHitRadius * 0.5)
+                    return new HuntTargetHint(HuntTargetKind.Sheet, s.Id, s.CenterX, s.CenterY);
+            }
+        }
+
+        return new HuntTargetHint(HuntTargetKind.None, -1, 0, 0);
+    }
+
+    private void StepHook(bool actionEdge, bool smartHook, double dt)
     {
         if (hookCooldownTimer > 0) hookCooldownTimer = Math.Max(0.0, hookCooldownTimer - dt);
 
@@ -474,8 +657,20 @@ public sealed class HuntSimulation
             HookTipY = handY;
             if (actionEdge && hookCooldownTimer <= 0 && GhostPhase is not (GhostPhase.Caught or GhostPhase.Complete))
             {
-                HookDirX = Math.Cos(Tinkerer.AimAngleRad);
-                HookDirY = Math.Sin(Tinkerer.AimAngleRad);
+                if (smartHook)
+                {
+                    var tgt = FindSmartHookTarget();
+                    double dx = tgt.X - handX;
+                    double dy = tgt.Y - handY;
+                    double d = Math.Sqrt(dx * dx + dy * dy);
+                    if (d > 1e-4) { HookDirX = dx / d; HookDirY = dy / d; Tinkerer.AimAngleRad = Math.Atan2(dy, dx); }
+                    else { HookDirX = Tinkerer.Facing >= 0 ? 1.0 : -1.0; HookDirY = 0.0; }
+                }
+                else
+                {
+                    HookDirX = Math.Cos(Tinkerer.AimAngleRad);
+                    HookDirY = Math.Sin(Tinkerer.AimAngleRad);
+                }
                 HookState = HookState.Extending;
                 HookTargetId = -1;
             }
