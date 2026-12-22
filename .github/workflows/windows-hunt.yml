@@ -102,21 +102,23 @@ jobs:
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds' (Join-Path $outDir 'Sounds') -Recurse -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds\SOUNDS.md' (Join-Path $outDir 'SOUNDS.md') -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Art' (Join-Path $outDir 'Art') -Recurse -Force
 
           @(
-            'Lantern Lane — Villa Hunt v2 (Grey Test + Spatial Audio, Windows x64)',
-            'Extract the entire zip folder (keep data_* next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
+            'Lantern Lane — Villa Hunt v2 (Forest Exterior Start + Spatial Audio, Windows x64)',
+            'Extract the entire zip folder (keep data_*, Art/, and Sounds/ next to LanternLaneHunt.exe), then double-click LanternLaneHunt.exe.',
+            'You start at night on the mossy forest path in front of the villa — walk to the arched wooden door and press E or W to enter.',
             'Use headphones for the best spatial audio and for the F4 Listening Test.',
             'Press Esc -> "Switch to Villa v1" to compare with Villa Hunt v1 anytime.',
             '',
             '1 Player (v2):',
             '  A / D          Walk (wood, carpet, stairs footsteps)',
-            '  W / S          Walk diagonal stairs up/down, enter back rooms & secret passages (W), drop through trapdoor (S)',
+            '  W / S          Walk diagonal stairs up/down, enter front door / back rooms / secret passages (W), drop through trapdoor (S)',
             '  Space          Jump (broken floorboard gap & trunk under high lamp)',
             '  Mouse          Aim lantern beam',
             '  Hold Left MB   Narrow beam (blocked by closed doors; reveals & frightens ghost within 15 units)',
             '  Hold Right MB  Raise Thermometer (1/2/4/8 glass ticks/s) + Partner Ear Trumpet (-12 dB ducking & floor-pitched breathing)',
-            '  E              Open/close doors, slide scratched wardrobe/bookcase (1.5 s), unlatch trapdoor, light lamp, set/pick up trap (2 s), gate',
+            '  E              Enter villa front door, open/close doors, slide scratched wardrobe/bookcase (1.5 s), unlatch trapdoor, light lamp, set/pick up trap (2 s), gate',
             '  Q              Partner waits here (blocks exit + Ear Trumpet) or comes along',
             '',
             '2 Players (same PC):',
@@ -168,7 +170,10 @@ jobs:
             throw "Smoke test output did not contain SMOKE_OK: $smokeText"
           }
           if ($smokeText -notmatch 'loadedClips=55') {
-            throw "Exported build did not load all 55 WAV clips from pck: $smokeText"
+            throw "Exported build did not load all 55 WAV clips: $smokeText"
+          }
+          if ($smokeText -notmatch 'exteriorArtLoaded=1' -or $smokeText -notmatch 'exteriorEntered=1') {
+            throw "Exported build did not load exterior forest villa art or enter door: $smokeText"
           }
 
       - name: Upload LanternLaneHunt-Windows-x64.zip
