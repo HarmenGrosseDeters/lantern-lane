@@ -181,6 +181,11 @@ public sealed class ManorSimulation
     public bool BelfryTrapCollected { get; private set; }
     public bool BelfryGiftOpened { get; private set; }
     public bool GiftLetterRequested { get; set; }
+    /// <summary>Seconds since the gift was opened, or below zero: after that rockets rise over the town for a while.</summary>
+    public double FireworksAge { get; private set; } = -1.0;
+    public const double FireworksSec = 90.0;
+    /// <summary>When rocket <paramref name="k"/> bursts, in seconds after the gift was opened.</summary>
+    public static double FireworkBurstAt(int k) => 0.9 + k * 1.25 + 0.45 * (k * 0.618034 % 1.0);
 
     /// <summary>After the last ghost: the children walk freely through the villa, no ghost, no danger.</summary>
     public bool FreeRoam { get; private set; }
@@ -339,6 +344,7 @@ public sealed class ManorSimulation
         BelfryGateBolted = false;
         BelfryTrapCollected = false;
         GiftLetterRequested = false;
+        FireworksAge = -1.0;
         FreeRoam = false;
         HoldsDone = 0;
         RecentColdStep = -1;
@@ -673,6 +679,7 @@ public sealed class ManorSimulation
 
         // Harmless living-house critters (cat, mouse, owl with clearly distinct sounds!)
         StepCritters(dt);
+        StepFireworks(dt);
 
         // Update footprints fade
         for (int i = Footprints.Count - 1; i >= 0; i--)
@@ -697,6 +704,17 @@ public sealed class ManorSimulation
 
         if (computeRenderVisibility) RecomputeVisibility();
         LastStepMs = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+    }
+
+    private void StepFireworks(double dt)
+    {
+        if (FireworksAge < 0) return;
+        double before = FireworksAge;
+        FireworksAge += dt;
+        int k = Math.Max(0, (int)((before - 1.5) / 1.25));
+        for (; FireworkBurstAt(k) <= FireworksAge; k++)
+            if (FireworkBurstAt(k) > before) EmitAudioEvent(VillaSoundEngine.EventFirework, Layout.BelfryGiftRoomId, 21.0, 9.0, k);
+        if (FireworksAge > FireworksSec) FireworksAge = -1.0;
     }
 
     private void StepCritters(double dt)
@@ -966,6 +984,7 @@ public sealed class ManorSimulation
             {
                 BelfryGiftOpened = true;
                 GiftLetterRequested = true;
+                FireworksAge = 0.0;
                 EmitAudioEvent(VillaV2Simulation.EventGhostCaught, c.RoomId, Layout.BelfryGiftX, 1.0);
                 SetFeedback("Ein Geschenk für euch!", 4.5);
                 return;
@@ -2509,7 +2528,7 @@ public sealed class ManorSimulation
         if (c.RoomId == Layout.BelfryGiftRoomId)
         {
             if (!BelfryTrapCollected && Math.Abs(c.X - Layout.BelfryRewardTrapX) <= Settings.InteractRange) return "Zweite Falle nehmen";
-            if (Math.Abs(c.X - Layout.BelfryGiftX) <= Settings.InteractRange) return "Geschenk öffnen";
+            if (Math.Abs(c.X - Layout.BelfryGiftX) <= Settings.InteractRange) return BelfryGiftOpened ? "Brief noch einmal lesen" : "Geschenk öffnen";
         }
         if (c.RoomId == Layout.BelfryLeverRoomId && IsRoomOpenThisNight(Layout.BelfryGiftRoomId)
             && Math.Abs(c.X - Layout.BelfryLeverX) <= Settings.InteractRange + 0.4)

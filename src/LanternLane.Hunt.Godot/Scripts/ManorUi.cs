@@ -241,6 +241,19 @@ public static class ManorUi
         return lines;
     }
 
+    /// <summary>Wraps like <see cref="Wrap"/>, but makes the lines about equally long, so that no single word is left on the last one.</summary>
+    public static List<string> WrapEven(string s, int size, float maxWidth)
+    {
+        var best = Wrap(s, size, maxWidth);
+        for (float w = maxWidth - 20f; best.Count > 1 && w > maxWidth * 0.45f; w -= 20f)
+        {
+            var next = Wrap(s, size, w);
+            if (next.Count > best.Count) break;
+            best = next;
+        }
+        return best;
+    }
+
     private static bool IsMouse(string key) => key is "Linksklick" or "Rechtsklick";
     private static bool IsArrow(string key) => key is "←" or "→" or "↑" or "↓";
 

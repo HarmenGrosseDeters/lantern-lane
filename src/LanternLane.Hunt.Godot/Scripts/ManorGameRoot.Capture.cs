@@ -147,11 +147,25 @@ public sealed partial class ManorGameRoot
             ("28_ghost_peeks.jpg", () => { NewNight(2); Put(0, 12.5, 15); for (int i = 0; i < 60 * 600 && sim.GhostPeekRoomId != 0; i++) Step(1, default); Step(24, default); }),
             ("30_two_players_split.jpg", () => { NewNight(5); Step2(1, 1.0); Put(0, 13, 9); sim.Player2.RoomId = 4; sim.Player2.X = 14; Step2(6, -1.0, new VillaV2PlayerInput(AimX: 21, AimY: 2.2, HasAim: true, BeamHeld: true)); }),
             ("31_two_players_together.jpg", () => { Put(0, 17, 13); Step2(8, -1.0, new VillaV2PlayerInput(MoveX: -1, AimX: 4, AimY: 1.6, HasAim: true)); }),
+            ("29_two_players_tug.jpg", () =>
+            {
+                NewNight(1); SetTrapNextToGhost();
+                sim.Player2.RoomId = sim.GhostRoomId == 0 ? 1 : 0; sim.Player2.X = 9;
+                for (int i = 0; i < 900 && !(sim.TugEngaged && sim.TugProgressSec > 1.6); i++)
+                    sim.StepFixed(new VillaV2FrameInput(sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar ? Tug() : Beam(), default, Player2Active: true), computeRenderVisibility: false);
+            }),
             ("32_map.jpg", () => { sim.LeavePlayer2(); for (int r = 0; r < 7; r++) sim.VisitedRooms[r] = true; foreach (var l in sim.Links) if (l.Kind is "SecretPassage" or "Trapdoor") l.IsOpen = true; showMap = true; }),
             ("33_album_empty.jpg", () => { showMap = false; saveData = new ManorSaveData(); saveData.MarkNightCompleted(1, 5); showAlbum = true; }),
             ("34_pause.jpg", () => { showAlbum = false; SetPaused(true); }),
             ("35_quit_question.jpg", () => { pauseMainBox.Visible = false; quitConfirmBox.Visible = true; }),
             ("40_gift_letter.jpg", () => { SetPaused(false); NewNight(5); Put(8, 15.4, 12); sim.GiftLetterRequested = true; }),
+            ("44_gift_opened.jpg", () =>
+            {
+                Put(8, sim.Layout.BelfryGiftX - 1.0, 12);
+                Step(1, new VillaV2PlayerInput(UsePressed: true));
+                sim.GiftLetterRequested = false;
+                Step(60 * 6 + 46, new VillaV2PlayerInput(AimX: 26, AimY: 5, HasAim: true));
+            }),
             ("41_finale_page.jpg", () => { sim.GiftLetterRequested = false; for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 5); for (int r = 0; r < 9; r++) saveData.MarkStarCollected(r, 9); sim.ApplySaveData(saveData); CatchForPicture(); outcomeAge = 9; }),
             ("42_party.jpg", () => { victoryOverlayDismissed = true; sim.BeginCelebration(); Step(60, new VillaV2PlayerInput(AimX: 10, AimY: 3, HasAim: true)); }),
             ("43_album_full.jpg", () => { showAlbum = true; }),
@@ -201,12 +215,14 @@ public sealed partial class ManorGameRoot
     }
 
     // -------------------------------------------------------------------------
-    // Offline recording with sound (--record-manor=<dir> [--record-seconds=120])
+    // Offline recording with sound (--record-manor=<dir> [--record-seconds=120] [--record-two-players])
     // Pictures @ 20 fps (3 sim ticks per video frame) + exact 44100 Hz stereo WAV!
     // -------------------------------------------------------------------------
 
     private int recordSeconds = 120;
     private bool recordFinale;
+    private bool recordTwoPlayers;
+    private double recordFinaleSec, recordLetterSec;
 
     private void StepRecordMode()
     {
@@ -319,7 +335,8 @@ public sealed partial class ManorGameRoot
                     sim.BeginCelebration();
                 }
             }
-            sim.StepFixed(default, computeRenderVisibility: false);
+            sim.StepFixed(recordFinale ? WalkToGift() : default, computeRenderVisibility: false);
+            CheckSaveProgressTriggers();
             UpdateMusicTrack();
             audio.StepSimulationAudio(sim.BuildSoundFrameState());
             return;
@@ -406,10 +423,56 @@ public sealed partial class ManorGameRoot
             }
         }
 
+        if (recordTwoPlayers) input = input with { Player2 = SecondPlayer(), Player2Active = true };
         sim.StepFixed(input, computeRenderVisibility: false);
         CheckSaveProgressTriggers();
         UpdateMusicTrack();
         audio.StepSimulationAudio(sim.BuildSoundFrameState());
+    }
+
+    /// <summary>Second player of the recording: searches the room next door, and comes to help once the ghost is caught.</summary>
+    private VillaV2PlayerInput SecondPlayer()
+    {
+        if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar)
+            return sim.SteerChildTo(sim.Player2, sim.GhostRoomId, Math.Clamp(sim.GhostX - 4.0, 2.0, 26.0), allowSecrets: true);
+        int leg = (int)(sim.Time / 9.0);
+        var open = sim.Rooms.Where(r => sim.IsRoomOpenThisNight(r.Id) && r.Id != sim.Layout.BelfryGiftRoomId).ToArray();
+        double x = 6.0 + leg * 7 % 16;
+        int room = open[leg * 2 % open.Length].Id;
+        if (sim.Player2.RoomId == room && Math.Abs(sim.Player2.X - x) < 1.2) return new VillaV2PlayerInput(InstrumentHeld: true);
+        return sim.SteerChildTo(sim.Player2, room, x, allowSecrets: true);
+    }
+
+    /// <summary>After ten seconds of party: up to the clock loft, through the gate (one pulls the lever) and to the gift.</summary>
+    private VillaV2FrameInput WalkToGift()
+    {
+        recordFinaleSec += 1.0 / 60.0;
+        if (sim.GiftLetterRequested)
+        {
+            recordLetterSec += 1.0 / 60.0;
+            if (recordLetterSec > 6.0) sim.GiftLetterRequested = false;
+            return default;
+        }
+        if (recordFinaleSec < 10.0) return new VillaV2FrameInput(default, default, recordTwoPlayers);
+        int loft = sim.Layout.BelfryLeverRoomId, tower = sim.Layout.BelfryGiftRoomId;
+        var gate = sim.Links[sim.Layout.BelfryGateLinkId];
+        bool press = (int)(recordFinaleSec * 60.0) % 30 == 0;
+
+        VillaV2PlayerInput p1;
+        if (sim.Player1.RoomId == tower)
+        {
+            double x = !sim.BelfryTrapCollected ? sim.Layout.BelfryRewardTrapX : sim.Layout.BelfryGiftX;
+            p1 = Math.Abs(sim.Player1.X - x) > 0.8 ? new VillaV2PlayerInput(MoveX: Math.Sign(x - sim.Player1.X))
+                : new VillaV2PlayerInput(UsePressed: press && !sim.BelfryGiftOpened);
+        }
+        else if (sim.Player1.RoomId == loft && Math.Abs(sim.Player1.X - gate.EndpointX(loft)) < 1.0) p1 = new VillaV2PlayerInput(UsePressed: press);
+        else p1 = sim.SteerChildTo(sim.Player1, loft, gate.EndpointX(loft), allowSecrets: true);
+
+        VillaV2PlayerInput p2 = default;
+        if (recordTwoPlayers)
+            p2 = sim.Player2.RoomId == loft && Math.Abs(sim.Player2.X - sim.Layout.BelfryLeverX) < 1.0 ? new VillaV2PlayerInput(HookPressed: press && !sim.BelfryGateBolted)
+                : sim.SteerChildTo(sim.Player2, loft, sim.Layout.BelfryLeverX, allowSecrets: true);
+        return new VillaV2FrameInput(p1, p2, recordTwoPlayers);
     }
 
     private void WritePcm16(BinaryWriter bw, float[] interleaved, int frames)

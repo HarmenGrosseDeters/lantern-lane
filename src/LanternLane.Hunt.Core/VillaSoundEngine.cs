@@ -47,6 +47,7 @@ public enum VillaSoundKind
     CritterMouse,
     CritterOwl,
     StarChime,
+    Firework,
     CatchFanfare,
     PageTurn,
     GhostVoice,
@@ -170,6 +171,8 @@ public sealed class VillaSoundEngine
     public const int EventGhostVoice = 1 << 28;
     /// <summary>The ghost touches its hiding place; Aux is an index into <see cref="TouchKinds"/>.</summary>
     public const int EventGhostTouch = 1 << 29;
+    /// <summary>A rocket bursts over the town, far away.</summary>
+    public const int EventFirework = 1 << 30;
 
     public static readonly IReadOnlyList<string> TouchKinds = ["wood", "pans", "glass", "book", "chain", "leaves", "cloth", "steam", "gears", "metal"];
 
@@ -193,6 +196,7 @@ public sealed class VillaSoundEngine
         [GhostMood.Boo] = (Takes("ghost_boo", 3), 1.0)
     };
     private static readonly string[][] TouchClips = TouchKinds.Select(k => Takes("touch_" + k, 2)).ToArray();
+    private static readonly string[] FireworkClips = Takes("firework", 4);
     private static readonly string[] TiptoeClips = Takes("ghost_tiptoe", 4);
     private static readonly string[] FrightClips = ["ghost_fright.wav", .. Takes("ghost_fright_more", 3)];
 
@@ -201,7 +205,7 @@ public sealed class VillaSoundEngine
     [
         "amb_hearth.wav", "amb_boiler.wav", "amb_library.wav", "amb_clockloft.wav", "amb_tower.wav",
         "star_chime.wav", "catch_fanfare.wav", "page_turn.wav",
-        .. MoodClips.Values.SelectMany(m => m.Clips), .. TouchClips.SelectMany(c => c), .. TiptoeClips, .. FrightClips.Skip(1)
+        .. MoodClips.Values.SelectMany(m => m.Clips), .. TouchClips.SelectMany(c => c), .. TiptoeClips, .. FrightClips.Skip(1), .. FireworkClips
     ];
 
     /// <summary>Room sound for the word in the layout file.</summary>
@@ -803,6 +807,11 @@ public sealed class VillaSoundEngine
             case EventStar:
                 SpawnVoice(VillaSoundKind.StarChime, "star_chime.wav",
                     VillaSoundBus.Sfx, ev.X, ev.Y, ev.Layer, baseGainDb: -3.0, spatial: true);
+                break;
+
+            case EventFirework:
+                SpawnVoice(VillaSoundKind.Firework, PickVariant(VillaSoundKind.Firework, FireworkClips),
+                    VillaSoundBus.Room, ev.X, ev.Y, ev.Layer, baseGainDb: -5.0, spatial: true, pitch: 0.94 + NextDouble() * 0.12);
                 break;
 
             case EventCritterCat:

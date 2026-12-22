@@ -152,3 +152,7 @@ Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"
 | `touch_wood_2.wav` | Old wood creaks and knocks, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `touch_metal_1.wav` | Oven door clangs, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `touch_metal_2.wav` | Oven door clangs, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `firework_1.wav` | Rocket bursts far away over the town, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `firework_2.wav` | Rocket bursts far away over the town, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `firework_3.wav` | Rocket bursts far away over the town, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `firework_4.wav` | Rocket bursts far away over the town, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
