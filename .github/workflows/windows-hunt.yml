@@ -100,6 +100,7 @@ jobs:
 
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_v2_controls.json' (Join-Path $outDir 'villa_v2_controls.json') -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Data\villa_controls.json' (Join-Path $outDir 'villa_controls.json') -Force
+          Copy-Item 'src\LanternLane.Hunt.Godot\Sounds' (Join-Path $outDir 'Sounds') -Recurse -Force
           Copy-Item 'src\LanternLane.Hunt.Godot\Sounds\SOUNDS.md' (Join-Path $outDir 'SOUNDS.md') -Force
 
           @(

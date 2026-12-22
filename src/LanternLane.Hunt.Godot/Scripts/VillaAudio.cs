@@ -47,16 +47,15 @@ public sealed partial class VillaAudio : Node
 
         foreach (string name in VillaSoundEngine.GetAllReferencedClipFiles())
         {
+            string diskPath = System.IO.Path.Combine(exeSounds, name);
+            if (System.IO.File.Exists(diskPath) && Mixer.LoadWavBytes(name, System.IO.File.ReadAllBytes(diskPath)))
+                continue;
+
             string resPath = $"res://Sounds/{name}";
             if (global::Godot.FileAccess.FileExists(resPath))
             {
                 byte[] bytes = global::Godot.FileAccess.GetFileAsBytes(resPath);
-                if (bytes.Length > 44 && Mixer.LoadWavBytes(name, bytes)) continue;
-            }
-            string diskPath = System.IO.Path.Combine(exeSounds, name);
-            if (System.IO.File.Exists(diskPath))
-            {
-                Mixer.LoadWavBytes(name, System.IO.File.ReadAllBytes(diskPath));
+                if (bytes.Length > 44) Mixer.LoadWavBytes(name, bytes);
             }
         }
     }
