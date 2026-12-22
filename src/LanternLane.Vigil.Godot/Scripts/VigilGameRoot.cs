@@ -7,13 +7,20 @@ namespace LanternLane.Vigil.Godot;
 
 /// <summary>
 /// Standalone Godot 4.8 .NET 10 entry node for Lantern Lane — Vigil.
-/// Wires the pure deterministic <see cref="VigilSimulation"/> to <see cref="VigilPolygonRenderer"/>,
-/// <see cref="VigilCamera2d"/>, <see cref="VigilAudio"/>, <see cref="VigilHud"/>, and combat screen FX.
+/// Wires <see cref="VigilSimulation"/> to <see cref="VigilPolygonRenderer"/>,
+/// <see cref="VigilShardPhysics2d"/> (<see cref="PhysicsServer2D"/> convex shards),
+/// <see cref="VigilVfxSystem"/> (geometric sparks &amp; dash afterimages),
+/// <see cref="VigilAudio"/> (spatial stereo + directional ghost whispers),
+/// <see cref="VigilCamera2d"/>, <see cref="VigilHud"/>, and automatic JSON Savegames.
 /// </summary>
 public partial class VigilGameRoot : Node2D
 {
+    private const string SaveFilePath = "user://vigil_save.json";
+
     private VigilSimulation sim = null!;
     private VigilPolygonRenderer renderer = null!;
+    private VigilShardPhysics2d shardPhysics = null!;
+    private VigilVfxSystem vfx = new();
     private VigilCamera2d cam = null!;
     private VigilAudio audio = null!;
     private VigilHud hud = null!;
@@ -24,16 +31,26 @@ public partial class VigilGameRoot : Node2D
     private float parryFlashFx;
     private float nearMissFx;
     private float hurtFlashFx;
+    private float saveToastTimer;
 
     private double accumulator;
     private bool captureMode;
     private int captureWaitFrames;
+    private bool arenaPracticeMode;
 
     public override void _Ready()
     {
         sim = new VigilSimulation(ChapelLayout.BuildFullChapel());
 
-        renderer = new VigilPolygonRenderer { Sim = sim };
+        shardPhysics = new VigilShardPhysics2d();
+        AddChild(shardPhysics);
+
+        renderer = new VigilPolygonRenderer
+        {
+            Sim = sim,
+            ShardPhysics = shardPhysics,
+            Vfx = vfx
+        };
         AddChild(renderer);
 
         cam = new VigilCamera2d { TargetPos = VigilPolygonRenderer.WorldToPx(sim.Player.Position) };
@@ -68,11 +85,20 @@ public partial class VigilGameRoot : Node2D
             renderer.ShowDebug = true;
             hud.ShowDebug = true;
         }
+        else
+        {
+            TryLoadSaveFile();
+        }
     }
 
     public override void _Input(InputEvent @event)
     {
         inputLayer.HandleFreehandInput(@event, ScreenToWorld);
+        if (@event is InputEventKey ke && ke.Pressed && !ke.Echo && ke.Keycode == Key.F4)
+        {
+            arenaPracticeMode = !arenaPracticeMode;
+            RestartRun(resetSave: false);
+        }
     }
 
     public override void _Process(double delta)
@@ -80,6 +106,8 @@ public partial class VigilGameRoot : Node2D
         if (captureMode)
         {
             sim.Step(new VigilInput(new Vector2d(1, 0), new Vector2d(1, 0.2)));
+            vfx.Update(sim.Config.FixedDt, sim);
+            shardPhysics.Sync(sim);
             SyncVisuals(delta);
             if (--captureWaitFrames <= 0)
             {
@@ -100,11 +128,18 @@ public partial class VigilGameRoot : Node2D
         {
             renderer.ShowDebug = !renderer.ShowDebug;
             hud.ShowDebug = renderer.ShowDebug;
+            audio.PlayUiChime(renderer.ShowDebug);
         }
         if (inputLayer.HelpTogglePressed)
+        {
             hud.ShowHelp = !hud.ShowHelp;
+            audio.PlayUiChime(hud.ShowHelp);
+        }
+        if (input.CycleTrapPressed || input.SwapRelicIndex >= 0 || input.ToggleDifficultyPressed)
+            audio.PlayUiChime(true);
+
         if (inputLayer.RestartPressed)
-            RestartRun();
+            RestartRun(resetSave: Input.IsKeyPressed(Key.Shift));
 
         double fixedDt = sim.Config.FixedDt;
         bool consumedEdge = false;
@@ -117,46 +152,65 @@ public partial class VigilGameRoot : Node2D
             consumedEdge = true;
 
             sim.Step(stepInput);
+            vfx.Update(fixedDt, sim);
             DispatchFrameEvents();
         }
 
+        shardPhysics.Sync(sim);
+        audio.UpdateSpatialAmbience(sim);
         SyncVisuals(clamped);
     }
 
-    private void RestartRun()
+    private void RestartRun(bool resetSave)
     {
-        sim = new VigilSimulation(ChapelLayout.BuildFullChapel());
+        if (resetSave && global::Godot.FileAccess.FileExists(SaveFilePath))
+            DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(SaveFilePath));
+
+        vfx.Clear();
+        shardPhysics.ClearAllShards();
+        renderer.ResetGhostVisualPool();
+
+        var bp = arenaPracticeMode ? ChapelLayout.BuildCombatTestArena() : ChapelLayout.BuildFullChapel();
+        sim = new VigilSimulation(bp);
+        if (!arenaPracticeMode && !resetSave)
+            TryLoadSaveFile();
+
         renderer.Sim = sim;
         hud.Sim = sim;
         cam.TargetPos = VigilPolygonRenderer.WorldToPx(sim.Player.Position);
         cam.SnapToTarget();
+        sim.SetBanner(arenaPracticeMode ? "Duell-Arena (Parry-Training) · [F4] Zurück zur Kapelle" : "Die Alte Kapelle · [F4] Duell-Arena", 3.0);
     }
 
     private void DispatchFrameEvents()
     {
         var events = sim.FrameEvents;
+        var listener = sim.Player.Position;
         for (int i = 0; i < events.Count; i++)
         {
             var ev = events[i];
-            audio.PlayEvent(ev.Kind);
+            audio.PlayEventAt(ev.Kind, ev.Position, listener);
+            vfx.OnEvent(ev);
+
             switch (ev.Kind)
             {
                 case VigilEventKind.PerfectParry:
                 case VigilEventKind.ProjectileReflected:
                     parryFlashFx = 1.0f;
-                    cam.AddTrauma(0.55f);
-                    cam.AddZoomPunch(0.08f);
+                    cam.AddTrauma(0.58f);
+                    cam.AddZoomPunch(0.09f);
                     break;
                 case VigilEventKind.RiposteStrike:
                 case VigilEventKind.ArmorShattered:
                 case VigilEventKind.PillarShattered:
                 case VigilEventKind.GhostBanished:
-                    cam.AddTrauma(0.62f);
-                    cam.AddZoomPunch(0.06f);
+                case VigilEventKind.BossPhase2:
+                    cam.AddTrauma(0.65f);
+                    cam.AddZoomPunch(0.07f);
                     break;
                 case VigilEventKind.NearMissDodge:
                     nearMissFx = 1.0f;
-                    cam.AddZoomPunch(0.04f);
+                    cam.AddZoomPunch(0.05f);
                     break;
                 case VigilEventKind.PlayerHurt:
                 case VigilEventKind.PlayerDefeated:
@@ -167,7 +221,43 @@ public partial class VigilGameRoot : Node2D
                 case VigilEventKind.HitGhost:
                     cam.AddTrauma(0.24f);
                     break;
+                case VigilEventKind.GameSaved:
+                    if (!arenaPracticeMode)
+                    {
+                        WriteSaveFile();
+                        saveToastTimer = 2.4f;
+                    }
+                    break;
             }
+        }
+    }
+
+    private void WriteSaveFile()
+    {
+        try
+        {
+            using var f = global::Godot.FileAccess.Open(SaveFilePath, global::Godot.FileAccess.ModeFlags.Write);
+            f?.StoreString(sim.ExportSaveJson());
+        }
+        catch
+        {
+            // Keep game uninterrupted if sandbox blocks user:// writes
+        }
+    }
+
+    private void TryLoadSaveFile()
+    {
+        try
+        {
+            if (!global::Godot.FileAccess.FileExists(SaveFilePath)) return;
+            using var f = global::Godot.FileAccess.Open(SaveFilePath, global::Godot.FileAccess.ModeFlags.Read);
+            string? json = f?.GetAsText();
+            if (!string.IsNullOrWhiteSpace(json) && sim.ApplySaveJson(json))
+                sim.SetBanner("Spielstand geladen · [Shift+R] Neuer Durchlauf", 3.2);
+        }
+        catch
+        {
+            // Ignore corrupt/unreadable save
         }
     }
 
@@ -177,6 +267,7 @@ public partial class VigilGameRoot : Node2D
         parryFlashFx = MathF.Max(0f, parryFlashFx - fdt * 3.8f);
         nearMissFx = MathF.Max(0f, nearMissFx - fdt * 3.2f);
         hurtFlashFx = MathF.Max(0f, hurtFlashFx - fdt * 3.5f);
+        if (saveToastTimer > 0f) saveToastTimer = MathF.Max(0f, saveToastTimer - fdt);
 
         vignetteMat.SetShaderParameter("parry_flash", parryFlashFx);
         vignetteMat.SetShaderParameter("nearmiss_echo", nearMissFx);
@@ -186,8 +277,9 @@ public partial class VigilGameRoot : Node2D
         cam.TargetPos = VigilPolygonRenderer.WorldToPx(sim.Player.Position + lookAhead);
 
         renderer.PreviewSaltStroke = inputLayer.PreviewSaltStroke;
-        renderer.SyncLightNodes();
+        renderer.SyncDynamicNodes();
         renderer.QueueRedraw();
+        hud.SaveIndicatorAlpha = MathF.Min(1f, saveToastTimer);
         hud.Refresh();
     }
 

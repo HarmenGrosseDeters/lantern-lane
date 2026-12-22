@@ -74,10 +74,15 @@ public enum VigilEventKind
     AnchorSprung,
     BellLureRung,
     MirrorPlaced,
+    MirrorRotated,
     ProjectileReflected,
+    WraithTeleported,
+    TeleportBlocked,
+    BossMirrorsSummoned,
     ShortcutOpened,
     PickupCollected,
     ShrineRested,
+    GameSaved,
     BossPhase2,
     Victory
 }

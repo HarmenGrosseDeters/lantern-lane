@@ -134,6 +134,26 @@ public sealed class VigilGeometryOracleTests
         }
     }
 
+    [Fact]
+    public void SvgPolygonLoader_ParsesPolygonAndPathCommandsIntoQualityMesh()
+    {
+        const string svg = """
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+              <path d="M 10 10 L 90 10 V 50 H 50 V 90 H 10 Z" />
+              <polygon points="0,0 40,0 40,40 0,40" />
+            </svg>
+            """;
+
+        var rings = SvgPolygonLoader.ParseSvgMarkup(svg, scale: 0.02, flipY: true);
+        Assert.Equal(2, rings.Count);
+        Assert.All(rings, r => Assert.True(r.SignedArea > 0.0));
+
+        var mesh = SvgPolygonLoader.BuildMeshFromSvg(svg, scale: 0.02, simplifyTolerance: 0.005, minAngle: 22.0, maxArea: 0.08);
+        Assert.True(mesh.TriangleCount >= 8);
+        Assert.Equal(0, mesh.CountFlippedTriangles());
+        Assert.True(mesh.RestSignedArea() > 0.0);
+    }
+
     private static void AssertStrictlyConvexCcw(Polygon2d poly)
     {
         int n = poly.VertexCount;

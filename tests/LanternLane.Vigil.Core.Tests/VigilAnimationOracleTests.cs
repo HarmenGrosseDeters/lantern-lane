@@ -121,9 +121,28 @@ public sealed class VigilAnimationOracleTests
         Assert.Equal(0, ribbon.CountFlippedTriangles());
     }
 
+    [Fact]
+    public void TwoBoneSkinnedLimb2d_ContinuousLbsNeverFlipsAcrossExtremeJointBends()
+    {
+        var limb = new TwoBoneSkinnedLimb2d(0.34, 0.32, rootRadius: 0.088, jointRadius: 0.072, tipRadius: 0.056);
+        var root = new Vector2d(1.0, 2.0);
+        var joint = root + new Vector2d(0.34, 0.0);
+
+        // Sweep lower bone from straight (0 deg) through 90 deg, 135 deg, up to extreme 170 deg hairpin fold
+        foreach (double deg in new[] { 0.0, 30.0, 75.0, 110.0, 145.0, 170.0, -45.0, -120.0, -165.0 })
+        {
+            double rad = deg * Math.PI / 180.0;
+            var end = joint + new Vector2d(Math.Cos(rad) * 0.32, Math.Sin(rad) * 0.32);
+            bool clean = limb.Apply(root, joint, end);
+            Assert.True(clean, $"Expected flip-free LBS mesh at bend {deg} deg");
+            Assert.Equal(0, limb.Mesh.CountFlippedTriangles());
+            Assert.True(limb.Mesh.SignedArea() > 0.0);
+        }
+    }
+
     private static void AssertAllPartsValid(ProceduralRig2d rig)
     {
-        Assert.True(rig.RenderParts.Count >= 10);
+        Assert.True(rig.RenderParts.Count >= 9);
         foreach (var part in rig.RenderParts)
         {
             Assert.True(part.Mesh.TriangleCount > 0, $"Part {part.PartId} has no triangles");

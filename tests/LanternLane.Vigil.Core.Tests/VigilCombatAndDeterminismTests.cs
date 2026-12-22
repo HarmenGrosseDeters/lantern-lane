@@ -303,6 +303,7 @@ public sealed class VigilCombatAndDeterminismTests
         Assert.True(sawPhase2, "Expected Sexton Boss Phase 2 transition below 55% HP");
         Assert.True(boss.BossPhase2);
         Assert.False(boss.HasArmorShell);
+        Assert.True(sim.MirrorPrisms.Count >= 3, "Expected Boss Phase 2 to summon 2 ethereal mirrors in addition to permanent mirror");
         Assert.NotEmpty(sim.Shards);
 
         // Finish off the boss -> Voronoi banishment + Victory!
@@ -317,5 +318,109 @@ public sealed class VigilCombatAndDeterminismTests
 
         Assert.False(boss.IsAlive);
         Assert.True(sim.VictoryAchieved);
+    }
+
+    [Fact]
+    public void MirrorWraith_TeleportsWhenCornered_AndSaltSealBlocksTeleport()
+    {
+        var sim = new VigilSimulation(ChapelLayout.BuildFullChapel());
+        var wraith = sim.Ghosts.First(g => g.Archetype == GhostArchetype.MirrorWraith);
+        wraith.State = GhostAiState.Approach;
+        wraith.TeleportCooldown = 0.0;
+
+        // 1. Place Wraith inside a closed Salt Seal -> teleport attempt must be BLOCKED!
+        var sealSegs = SaltSealGeometry.BuildRuneHexSegments(wraith.Position, 2.2);
+        var cells = SaltSealGeometry.ExtractClosedSeals(sealSegs);
+        sim.SaltSeals.Add(new SaltSealZone { Id = 777, Cell = cells[0], LifeRemaining = 10.0, MaxLife = 10.0 });
+        var pinnedPos = wraith.Position;
+        sim.Player.Position = wraith.Position + new Vector2d(-2.2, 0.0);
+
+        bool sawBlocked = false;
+        for (int i = 0; i < 6; i++)
+        {
+            sim.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+            sawBlocked |= sim.FrameEvents.Any(e => e.Kind == VigilEventKind.TeleportBlocked);
+        }
+        Assert.True(sawBlocked, "Expected Salt Seal to block MirrorWraith teleport");
+        Assert.True((wraith.Position - pinnedPos).Length < 1.5);
+
+        // 2. Clear Salt Seal and cooldown -> cornered Wraith now shadow-steps away leaving mirror shards!
+        sim.SaltSeals.Clear();
+        wraith.TeleportCooldown = 0.0;
+        wraith.State = GhostAiState.Approach;
+        sim.Player.Position = wraith.Position + new Vector2d(-2.2, 0.0);
+        var beforeBlink = wraith.Position;
+
+        bool sawTeleport = false;
+        for (int i = 0; i < 6; i++)
+        {
+            sim.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+            sawTeleport |= sim.FrameEvents.Any(e => e.Kind == VigilEventKind.WraithTeleported);
+        }
+        Assert.True(sawTeleport, "Expected unwarded MirrorWraith to teleport when cornered");
+        Assert.True((wraith.Position - beforeBlink).Length > 4.0);
+        Assert.NotEmpty(sim.Shards);
+    }
+
+    [Fact]
+    public void MirrorPrism_RotatesOnInteract_AndSaveGameRoundTripsProgression()
+    {
+        var sim = new VigilSimulation(ChapelLayout.BuildFullChapel());
+        var mirror = sim.MirrorPrisms[0];
+        var normalBefore = mirror.Normal;
+
+        sim.Player.Position = mirror.Position + new Vector2d(-1.0, -1.0);
+        Assert.NotNull(sim.GetNearbyInteractPrompt());
+
+        sim.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0), InteractPressed: true));
+        Assert.Contains(sim.FrameEvents, e => e.Kind == VigilEventKind.MirrorRotated);
+        Assert.True((mirror.Normal - normalBefore).Length > 0.35);
+
+        // Progress chapel state (unlock trap, relic, shatter gravestone, open shortcut gate) -> Export -> Apply to fresh sim!
+        sim.Player.UnlockTrap(TrapKind.MirrorPrism);
+        sim.Player.CollectRelic(RelicKind.EchoLens);
+        sim.Level.ShatterObstacle(200, new Vector2d(11.4, 4.2));
+        sim.Level.OpenShortcutGate(ChapelLayout.ShortcutGateObstacleId);
+        sim.Levers[0].Pulled = true;
+        sim.Difficulty = DifficultyPreset.Generous;
+
+        string json = sim.ExportSaveJson();
+        var loaded = new VigilSimulation(ChapelLayout.BuildFullChapel());
+        Assert.True(loaded.ApplySaveJson(json));
+
+        Assert.Equal(DifficultyPreset.Generous, loaded.Difficulty);
+        Assert.Contains(TrapKind.MirrorPrism, loaded.Player.UnlockedTraps);
+        Assert.Contains(RelicKind.EchoLens, loaded.Player.EquippedRelics);
+        Assert.False(loaded.Level.Obstacles.Single(o => o.Id == 200).Active);
+        Assert.False(loaded.Level.Obstacles.Single(o => o.Id == ChapelLayout.ShortcutGateObstacleId).Active);
+        Assert.True(loaded.Levers[0].Pulled);
+
+        // Loaded NavMeshPath2d immediately reflects the saved open shortcut!
+        var path = loaded.Level.FindNavPath(new Vector2d(7.5, 8.0), new Vector2d(20.5, 8.5));
+        Assert.True(path.Ok && path.Length < 15.0);
+    }
+
+    [Fact]
+    public void VoronoiShards_BounceOffChapelWallsAndStayInsideRoom()
+    {
+        var sim = new VigilSimulation(ChapelLayout.BuildCombatTestArena());
+        var shards = sim.Level.ShatterObstacle(301, new Vector2d(8.0, 8.0), shardCount: 6, seed: 77);
+        // Launch shards fast toward the west outer wall (x = 0)
+        foreach (var sh in shards)
+        {
+            sh.Position = new Vector2d(0.6, 8.0);
+            sh.Velocity = new Vector2d(-18.0, 1.5);
+        }
+        sim.Shards.AddRange(shards);
+
+        for (int i = 0; i < 30; i++)
+            sim.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+
+        Assert.NotEmpty(sim.Shards);
+        foreach (var sh in sim.Shards)
+        {
+            Assert.True(sim.Level.OuterBoundary.Contains(sh.Position),
+                $"Shard escaped outer wall boundary: {sh.Position}");
+        }
     }
 }

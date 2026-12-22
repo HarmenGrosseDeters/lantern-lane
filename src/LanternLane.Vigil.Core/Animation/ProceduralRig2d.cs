@@ -89,16 +89,14 @@ public sealed class ProceduralRig2d
     private readonly VerletChain2d cloakRight;
     private readonly VerletChain2d lanternChain;
 
-    // Layer 1 QualityMesh2-triangulated polygon parts (reused in-place per frame)
+    // Layer 1 QualityMesh2-triangulated polygon parts + true 2-Bone LBS skinned limbs
     private readonly PolygonMesh2d torsoMesh;
     private readonly PolygonMesh2d hoodMesh;
     private readonly PolygonMesh2d bladeMesh;
-    private readonly PolygonMesh2d upperArmMesh;
-    private readonly PolygonMesh2d lowerArmMesh;
-    private readonly PolygonMesh2d lanternUpperMesh;
-    private readonly PolygonMesh2d lanternLowerMesh;
-    private readonly PolygonMesh2d leftLegMesh;
-    private readonly PolygonMesh2d rightLegMesh;
+    private readonly TwoBoneSkinnedLimb2d weaponArmLbs;
+    private readonly TwoBoneSkinnedLimb2d lanternArmLbs;
+    private readonly TwoBoneSkinnedLimb2d leftLegLbs;
+    private readonly TwoBoneSkinnedLimb2d rightLegLbs;
 
     public IReadOnlyList<SkinnedPartDraw> RenderParts => renderParts;
     private readonly List<SkinnedPartDraw> renderParts = new(12);
@@ -135,12 +133,10 @@ public sealed class ProceduralRig2d
         hoodMesh = catalog.GetMeshClone("hunter_hood");
         bladeMesh = catalog.GetMeshClone("hunter_blade");
 
-        upperArmMesh = PolygonMeshBuilder.BuildCapsuleLimb(ArmUpperLen, 0.085, 0.068, capSegments: 4);
-        lowerArmMesh = PolygonMeshBuilder.BuildCapsuleLimb(ArmLowerLen, 0.068, 0.055, capSegments: 4);
-        lanternUpperMesh = PolygonMeshBuilder.BuildCapsuleLimb(ArmUpperLen, 0.082, 0.066, capSegments: 4);
-        lanternLowerMesh = PolygonMeshBuilder.BuildCapsuleLimb(ArmLowerLen, 0.066, 0.054, capSegments: 4);
-        leftLegMesh = PolygonMeshBuilder.BuildCapsuleLimb(LegUpperLen + LegLowerLen, 0.085, 0.062, capSegments: 4);
-        rightLegMesh = PolygonMeshBuilder.BuildCapsuleLimb(LegUpperLen + LegLowerLen, 0.085, 0.062, capSegments: 4);
+        weaponArmLbs = new TwoBoneSkinnedLimb2d(ArmUpperLen, ArmLowerLen, rootRadius: 0.088, jointRadius: 0.072, tipRadius: 0.056);
+        lanternArmLbs = new TwoBoneSkinnedLimb2d(ArmUpperLen, ArmLowerLen, rootRadius: 0.084, jointRadius: 0.068, tipRadius: 0.054);
+        leftLegLbs = new TwoBoneSkinnedLimb2d(LegUpperLen, LegLowerLen, rootRadius: 0.086, jointRadius: 0.070, tipRadius: 0.058);
+        rightLegLbs = new TwoBoneSkinnedLimb2d(LegUpperLen, LegLowerLen, rootRadius: 0.086, jointRadius: 0.070, tipRadius: 0.058);
 
         Update(1.0 / 60.0, startPos, Vector2d.Zero, dir, RigPoseState.Idle, 0.0, comboSign: 1);
     }
@@ -428,30 +424,26 @@ public sealed class ProceduralRig2d
         renderParts.Add(new SkinnedPartDraw("cloak_right", cloakRight.BuildRibbonMesh(0.24, 0.14, subdivisions: 6), -0.34));
         renderParts.Add(new SkinnedPartDraw("cloak_center", cloakCenter.BuildRibbonMesh(0.38, 0.46, subdivisions: 8), -0.30));
 
-        // Legs
-        TransformLimbMesh(leftLegMesh, LeftHip, LeftFoot);
-        TransformLimbMesh(rightLegMesh, RightHip, RightFoot);
-        renderParts.Add(new SkinnedPartDraw("leg_left", leftLegMesh, -0.20));
-        renderParts.Add(new SkinnedPartDraw("leg_right", rightLegMesh, -0.19));
+        // Continuous 2-Bone LBS skinned legs (hip -> knee -> foot)
+        leftLegLbs.Apply(LeftHip, LeftKnee, LeftFoot);
+        rightLegLbs.Apply(RightHip, RightKnee, RightFoot);
+        renderParts.Add(new SkinnedPartDraw("leg_left", leftLegLbs.Mesh, -0.20));
+        renderParts.Add(new SkinnedPartDraw("leg_right", rightLegLbs.Mesh, -0.19));
 
         // Torso & Hood
         TransformRigidPart(torsoMesh, Torso, bodyAngle - Math.PI * 0.5, scaleX: 1.0 / Math.Sqrt(stretch), scaleY: stretch);
         TransformRigidPart(hoodMesh, Head, aimAngle - Math.PI * 0.5, scaleX: 1.0, scaleY: 1.0);
         renderParts.Add(new SkinnedPartDraw("torso", torsoMesh, 0.0));
 
-        // Lantern Arm + Hanging Lantern Chain
-        TransformLimbMesh(lanternUpperMesh, LanternShoulder, LanternElbow);
-        TransformLimbMesh(lanternLowerMesh, LanternElbow, LanternHand);
-        renderParts.Add(new SkinnedPartDraw("arm_lantern_upper", lanternUpperMesh, 0.05));
-        renderParts.Add(new SkinnedPartDraw("arm_lantern_lower", lanternLowerMesh, 0.06));
+        // Continuous 2-Bone LBS Lantern Arm + Hanging Lantern Chain
+        lanternArmLbs.Apply(LanternShoulder, LanternElbow, LanternHand);
+        renderParts.Add(new SkinnedPartDraw("arm_lantern", lanternArmLbs.Mesh, 0.05));
         renderParts.Add(new SkinnedPartDraw("lantern_chain", lanternChain.BuildRibbonMesh(0.05, 0.04, subdivisions: 5), 0.08));
 
-        // Weapon Arm + Silver Blade
-        TransformLimbMesh(upperArmMesh, WeaponShoulder, WeaponElbow);
-        TransformLimbMesh(lowerArmMesh, WeaponElbow, WeaponHand);
+        // Continuous 2-Bone LBS Weapon Arm + Silver Blade
+        weaponArmLbs.Apply(WeaponShoulder, WeaponElbow, WeaponHand);
         TransformRigidPart(bladeMesh, WeaponHand, BladeAngle, scaleX: 1.0, scaleY: 1.0);
-        renderParts.Add(new SkinnedPartDraw("arm_weapon_upper", upperArmMesh, 0.10));
-        renderParts.Add(new SkinnedPartDraw("arm_weapon_lower", lowerArmMesh, 0.11));
+        renderParts.Add(new SkinnedPartDraw("arm_weapon", weaponArmLbs.Mesh, 0.10));
         renderParts.Add(new SkinnedPartDraw("silver_blade", bladeMesh, 0.15));
 
         renderParts.Add(new SkinnedPartDraw("hood", hoodMesh, 0.20));
@@ -469,26 +461,6 @@ public sealed class ProceduralRig2d
             mesh.Positions[i] = new Vector2d(
                 origin.x + lx * cos - ly * sin,
                 origin.y + lx * sin + ly * cos);
-        }
-    }
-
-    private static void TransformLimbMesh(PolygonMesh2d mesh, Vector2d start, Vector2d end)
-    {
-        var delta = end - start;
-        double len = Math.Max(0.05, delta.Length);
-        double ang = Math.Atan2(delta.y, delta.x);
-        double restLen = Math.Max(0.05, mesh.RestPositions.Max(p => p.x));
-        double scaleX = len / restLen;
-        double cos = Math.Cos(ang);
-        double sin = Math.Sin(ang);
-        for (int i = 0; i < mesh.RestPositions.Length; i++)
-        {
-            var r = mesh.RestPositions[i];
-            double lx = r.x * scaleX;
-            double ly = r.y;
-            mesh.Positions[i] = new Vector2d(
-                start.x + lx * cos - ly * sin,
-                start.y + lx * sin + ly * cos);
         }
     }
 }

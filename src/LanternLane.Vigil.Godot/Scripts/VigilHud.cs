@@ -13,6 +13,7 @@ public partial class VigilHud : CanvasLayer
     public VigilSimulation Sim { get; set; } = null!;
     public bool ShowHelp { get; set; }
     public bool ShowDebug { get; set; }
+    public float SaveIndicatorAlpha { get; set; }
 
     private HudCanvas canvas = null!;
 
@@ -162,12 +163,18 @@ public partial class VigilHud : CanvasLayer
                     "Space / B: Ausweich-Dash (i-Frames + Near-Miss-Bonus)",
                     "F / RB: Laternen-Blitz (1 Öl, manifestiert im Lichtkegel)",
                     "Q: Gewählte Falle · Alt+LMB Ziehen: Freihand-Salzkreis",
-                    "Tab: Falle wechseln · E: Schrein / Hebel · 1-4: Relikte",
-                    "F2: Parry-Fenster (170ms/240ms) · F3: geometry3Sharp Debug"
+                    "Tab: Falle wechseln · E: Schrein / Hebel / Spiegel drehen",
+                    "1-4: Relikte · F2: Parry-Fenster · F3: g3-Debug · F4: Arena"
                 };
                 for (int i = 0; i < lines.Length; i++)
                     DrawString(font, new Vector2(hx + 14, hy + 26 + i * 24), lines[i], HorizontalAlignment.Left, -1,
                         i == 0 ? 14 : 12, i == 0 ? new Color(1.0f, 0.90f, 0.56f) : new Color(0.84f, 0.88f, 0.94f));
+            }
+
+            if (Hud.SaveIndicatorAlpha > 0.01f)
+            {
+                DrawString(font, new Vector2(vp.X - 180, vp.Y - 18), "● GESPEICHERT", HorizontalAlignment.Right, 160, 12,
+                    new Color(1.0f, 0.88f, 0.44f, Hud.SaveIndicatorAlpha));
             }
 
             if (Hud.ShowDebug)

@@ -210,11 +210,119 @@ public sealed class VigilSimulation
                 if (Level.OpenShortcutGate(lv.TargetGateObstacleId))
                 {
                     Emit(VigilEventKind.ShortcutOpened, lv.Position, "Abkürzungstor geöffnet!");
-                    SetBanner("Eisen-Abkürzungstor zum Vorhof-Schrein geöffnet!", 3.5);
+                    Emit(VigilEventKind.GameSaved, lv.Position, "Fortschritt gespeichert");
+                    SetBanner("Eisen-Abkürzungstor geöffnet! (Gespeichert)", 3.5);
                 }
                 return;
             }
         }
+
+        // Check Mirror Prisms -> rotate reflection normal by 30 degrees to aim reflected lantern beams!
+        for (int i = 0; i < MirrorPrisms.Count; i++)
+        {
+            var m = MirrorPrisms[i];
+            if ((Player.Position - m.Position).Length <= 2.4)
+            {
+                double ang = Math.Atan2(m.Normal.y, m.Normal.x) + Math.PI / 6.0;
+                m.Normal = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+                Emit(VigilEventKind.MirrorRotated, m.Position, "Spiegel gedreht");
+                SetBanner("Spiegel-Prisma um 30° gedreht!", 1.8);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Returns the nearest diegetic interaction or Riposte prompt for world-space UI rendering.</summary>
+    public (Vector2d WorldPos, string Label, bool IsRiposte)? GetNearbyInteractPrompt()
+    {
+        var rip = FindRiposteTarget();
+        if (rip != null)
+            return (rip.Position + new Vector2d(0, rip.Radius + 0.65), "[LMB] RIPOSTE!", true);
+
+        for (int i = 0; i < Shrines.Count; i++)
+            if ((Player.Position - Shrines[i].Position).Length <= Shrines[i].InteractRadius)
+                return (Shrines[i].Position + new Vector2d(0, 1.0), "[E] Rasten & Relikte", false);
+
+        for (int i = 0; i < Levers.Count; i++)
+            if (!Levers[i].Pulled && (Player.Position - Levers[i].Position).Length <= 2.2)
+                return (Levers[i].Position + new Vector2d(0, 0.9), "[E] Abkürzungstor öffnen", false);
+
+        for (int i = 0; i < MirrorPrisms.Count; i++)
+            if ((Player.Position - MirrorPrisms[i].Position).Length <= 2.4)
+                return (MirrorPrisms[i].Position + new Vector2d(0, 0.95), "[E] Spiegel drehen", false);
+
+        return null;
+    }
+
+    public string ExportSaveJson()
+    {
+        var boss = Ghosts.FirstOrDefault(g => g.Archetype == GhostArchetype.SextonBoss);
+        var data = new VigilSaveData
+        {
+            Difficulty = Difficulty,
+            UnlockedTraps = Player.UnlockedTraps.OrderBy(t => (int)t).ToList(),
+            SelectedTrap = Player.SelectedTrap,
+            CollectedRelics = new List<RelicKind>(Player.CollectedRelics),
+            EquippedRelics = new List<RelicKind>(Player.EquippedRelics),
+            DestroyedObstacleIds = Level.Obstacles.Where(o => !o.Active).Select(o => o.Id).ToList(),
+            PulledLeverIds = Levers.Where(l => l.Pulled).Select(l => l.Id).ToList(),
+            CollectedPickupIds = Pickups.Where(p => p.Collected).Select(p => p.Id).ToList(),
+            BossDefeated = boss != null && !boss.IsAlive
+        };
+        return data.ToJson();
+    }
+
+    public bool ApplySaveJson(string json)
+    {
+        var data = VigilSaveData.FromJson(json);
+        if (data == null) return false;
+
+        Difficulty = data.Difficulty;
+        foreach (var t in data.UnlockedTraps) Player.UnlockTrap(t);
+        if (Player.UnlockedTraps.Contains(data.SelectedTrap)) Player.SelectedTrap = data.SelectedTrap;
+
+        Player.CollectedRelics.Clear();
+        Player.EquippedRelics.Clear();
+        foreach (var r in data.CollectedRelics)
+            if (!Player.CollectedRelics.Contains(r)) Player.CollectedRelics.Add(r);
+        foreach (var r in data.EquippedRelics)
+            if (Player.CollectedRelics.Contains(r) && Player.EquippedRelics.Count < PlayerState.MaxRelicSockets)
+                Player.EquippedRelics.Add(r);
+
+        var destroyedSet = new HashSet<int>(data.DestroyedObstacleIds);
+        bool levelDirty = false;
+        for (int i = 0; i < Level.Obstacles.Count; i++)
+        {
+            if (destroyedSet.Contains(Level.Obstacles[i].Id) && Level.Obstacles[i].Active)
+            {
+                Level.Obstacles[i].Active = false;
+                Level.Obstacles[i].Integrity = 0;
+                levelDirty = true;
+            }
+        }
+        var pulledSet = new HashSet<int>(data.PulledLeverIds);
+        for (int i = 0; i < Levers.Count; i++)
+            if (pulledSet.Contains(Levers[i].Id)) Levers[i].Pulled = true;
+
+        var collectedSet = new HashSet<int>(data.CollectedPickupIds);
+        for (int i = 0; i < Pickups.Count; i++)
+            if (collectedSet.Contains(Pickups[i].Id)) Pickups[i].Collected = true;
+
+        if (data.BossDefeated)
+        {
+            var boss = Ghosts.FirstOrDefault(g => g.Archetype == GhostArchetype.SextonBoss);
+            if (boss != null)
+            {
+                boss.Hp = 0;
+                boss.State = GhostAiState.Banished;
+                VictoryAchieved = true;
+            }
+        }
+
+        if (levelDirty) Level.RebuildAll();
+        Player.RefillAtShrine();
+        RecomputeLight();
+        return true;
     }
 
     public void RestAtShrine(ShrineEntity shrine)
@@ -235,7 +343,8 @@ public sealed class VigilSimulation
         Projectiles.Clear();
         MirrorPrisms.RemoveAll(m => !m.Permanent);
         Emit(VigilEventKind.ShrineRested, shrine.Position, shrine.Name);
-        SetBanner("Am Schrein gerastet · Öl & Fallen aufgefüllt · [1-4] Relikte wechseln · [E] Aufstehen", 4.0);
+        Emit(VigilEventKind.GameSaved, shrine.Position, "Schrein gespeichert");
+        SetBanner("Am Schrein gerastet & gespeichert · [1-4] Relikte · [E] Aufstehen", 4.0);
     }
 
     private void RespawnAtShrine()
@@ -550,15 +659,37 @@ public sealed class VigilSimulation
             Emit(VigilEventKind.HitGhost, g.Position, $"-{dmg}");
         }
 
-        // Boss Phase 2 transition below 55% HP: dramatic Voronoi mantle burst!
+        // Boss Phase 2 transition below 55% HP: dramatic Voronoi mantle burst + summoned Ethereal Mirrors!
         if (g.Archetype == GhostArchetype.SextonBoss && !g.BossPhase2 && g.Hp > 0 && g.Hp <= g.MaxHp * 0.55)
         {
             g.BossPhase2 = true;
             if (g.HasArmorShell)
                 ShatterGhostArmorShell(g, Player.Position);
             g.ForceManifest(6.0);
+
+            // Summon 2 ethereal mirrors flanking the sanctuary center (player can bounce lantern or orbs off them!)
+            var leftMirrorPos = Level.ResolveCircleCollision(g.SpawnPos + new Vector2d(-4.8, 3.6), 0.5);
+            var rightMirrorPos = Level.ResolveCircleCollision(g.SpawnPos + new Vector2d(4.8, -3.6), 0.5);
+            MirrorPrisms.Add(new MirrorPrismEntity
+            {
+                Id = nextTrapEntityId++,
+                Position = leftMirrorPos,
+                Normal = new Vector2d(0.707, -0.707),
+                HalfWidth = 1.15,
+                LifeRemaining = 45.0
+            });
+            MirrorPrisms.Add(new MirrorPrismEntity
+            {
+                Id = nextTrapEntityId++,
+                Position = rightMirrorPos,
+                Normal = new Vector2d(-0.707, 0.707),
+                HalfWidth = 1.15,
+                LifeRemaining = 45.0
+            });
+
             Emit(VigilEventKind.BossPhase2, g.Position, "Phase II — Der Küster entfesselt seine Glocken!");
-            SetBanner("PHASE II · Der Küster wirft seinen Knochenmantel ab!", 3.2);
+            Emit(VigilEventKind.BossMirrorsSummoned, g.Position, "Äther-Spiegel beschworen");
+            SetBanner("PHASE II · Der Küster wirft seinen Mantel ab & beschwört Äther-Spiegel!", 3.6);
         }
 
         // Check Posture Break -> Voronoi armor shatter + Stagger window for Riposte!
@@ -889,6 +1020,7 @@ public sealed class VigilSimulation
 
             g.ActiveAttackSmear = null;
             if (g.AttackCooldown > 0.0) g.AttackCooldown = Math.Max(0.0, g.AttackCooldown - dt);
+            if (g.TeleportCooldown > 0.0) g.TeleportCooldown = Math.Max(0.0, g.TeleportCooldown - dt);
             if (g.BellInterestTimer > 0.0) g.BellInterestTimer = Math.Max(0.0, g.BellInterestTimer - dt);
             if (g.RepathTimer > 0.0) g.RepathTimer = Math.Max(0.0, g.RepathTimer - dt);
 
@@ -1031,6 +1163,23 @@ public sealed class VigilSimulation
                     g.StateTimer = 0.0;
                     break;
                 }
+
+                // MirrorWraith shadow-steps away when cornered — unless warded by a Salt Seal or Anchor Trap!
+                if (g.Archetype == GhostArchetype.MirrorWraith && distToPlayer < 3.6 && g.TeleportCooldown <= 0.0)
+                {
+                    if (g.IsInSaltSeal || g.TetheredAnchorId >= 0)
+                    {
+                        g.TeleportCooldown = 2.2;
+                        g.FlashWhiteTimer = 0.14;
+                        Emit(VigilEventKind.TeleportBlocked, g.Position, "Salzbann blockiert Teleport!");
+                        SetBanner("Salzkreis / Anker blockiert Spiegel-Teleport!", 2.0);
+                    }
+                    else if (TryTeleportMirrorWraith(g))
+                    {
+                        break;
+                    }
+                }
+
                 double desiredDist = g.Archetype == GhostArchetype.MirrorWraith ? 6.2 : 2.15;
                 if (distToPlayer > desiredDist)
                 {
@@ -1419,6 +1568,39 @@ public sealed class VigilSimulation
         }
     }
 
+    private bool TryTeleportMirrorWraith(GhostEntity g)
+    {
+        var away = g.Position - Player.Position;
+        double baseAng = away.LengthSquared > 1e-6 ? Math.Atan2(away.y, away.x) : 0.0;
+
+        // Deterministic candidate search away from player strictly inside WalkableMesh
+        double[] angleOffsets = { 0.0, 0.55, -0.55, 1.15, -1.15, 1.85, -1.85, Math.PI };
+        for (int k = 0; k < angleOffsets.Length; k++)
+        {
+            double a = baseAng + angleOffsets[k];
+            var cand = g.Position + new Vector2d(Math.Cos(a), Math.Sin(a)) * 6.0;
+            if (!Level.WalkableMesh.TryLocate(cand, out _)) continue;
+            if ((cand - Player.Position).Length < 4.5) continue;
+
+            // Leave 4 crystalline Voronoi mirror shards at departure point
+            var departPoly = g.GetWorldBodyPolygon();
+            var burst = Level.FracturePolygon(departPoly, g.Position, shardCount: 4,
+                seed: (int)(Tick ^ (uint)(g.Id * 193)), materialTag: "ectoplasm", speedScale: 3.4, lifeSec: 1.4);
+            Shards.AddRange(burst);
+
+            g.Position = cand;
+            g.Velocity = Vector2d.Zero;
+            g.NavPath.Clear();
+            g.RepathTimer = 0.0;
+            g.TeleportCooldown = 4.2;
+            g.TeleportBlinkVisualTimer = 0.45;
+            g.TrailingWisp.Reset(cand, -g.FacingDir);
+            Emit(VigilEventKind.WraithTeleported, cand, g.Name);
+            return true;
+        }
+        return false;
+    }
+
     private void StepShards(double dt)
     {
         for (int i = Shards.Count - 1; i >= 0; i--)
@@ -1436,7 +1618,20 @@ public sealed class VigilSimulation
                 s.Velocity *= 0.62;
                 s.AngularVelocity *= 0.62;
             }
-            s.Position += s.Velocity * dt;
+
+            var step = s.Velocity * dt;
+            var candidate = s.Position + step;
+            var resolved = Level.ResolveCircleCollision(candidate, 0.16);
+            if ((resolved - candidate).LengthSquared > 1e-6)
+            {
+                // Reflect shard velocity cleanly off the wall/pillar normal!
+                var n = (resolved - candidate).Normalized;
+                double vn = s.Velocity.Dot(n);
+                if (vn < 0.0)
+                    s.Velocity = (s.Velocity - 2.0 * vn * n) * 0.58;
+                s.AngularVelocity *= -0.75;
+            }
+            s.Position = resolved;
             s.Velocity *= 0.96;
             s.Angle += s.AngularVelocity * dt;
         }

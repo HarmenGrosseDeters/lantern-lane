@@ -91,6 +91,8 @@ public sealed class GhostEntity
     public WeaponSmearPolygon? ActiveAttackSmear { get; set; }
     public double AnimPhase { get; set; }
     public double FlashWhiteTimer { get; set; }
+    public double TeleportCooldown { get; set; }
+    public double TeleportBlinkVisualTimer { get; set; }
 
     public bool IsAlive => State != GhostAiState.Banished && Hp > 0;
     public bool IsInParryFlashWindow =>
@@ -235,6 +237,8 @@ public sealed class GhostEntity
         State = GhostAiState.Patrol;
         StateTimer = 0.0;
         AttackCooldown = 0.8;
+        TeleportCooldown = 0.0;
+        TeleportBlinkVisualTimer = 0.0;
         CurrentAttack = null;
         ActiveAttackSmear = null;
         NavPath.Clear();
@@ -246,6 +250,7 @@ public sealed class GhostEntity
     {
         AnimPhase += dt;
         if (FlashWhiteTimer > 0.0) FlashWhiteTimer = Math.Max(0.0, FlashWhiteTimer - dt);
+        if (TeleportBlinkVisualTimer > 0.0) TeleportBlinkVisualTimer = Math.Max(0.0, TeleportBlinkVisualTimer - dt);
 
         double facingAngle = Math.Atan2(FacingDir.y, FacingDir.x) - Math.PI * 0.5;
         double windup = State == GhostAiState.Windup && CurrentAttack != null

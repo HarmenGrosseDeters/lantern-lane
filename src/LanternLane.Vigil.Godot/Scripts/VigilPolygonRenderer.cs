@@ -8,9 +8,15 @@ namespace LanternLane.Vigil.Godot;
 
 /// <summary>
 /// 100% sprite-less Godot 4.8 polygon renderer for Lantern Lane — Vigil.
-/// Renders the 3/4 top-down chapel with Y-sorted extruded walls/pillars, Voronoi shards,
-/// live Visibility2d lantern cones (via ShaderMaterial Polygon2D), 4-layer procedural Hunter rig,
-/// MVC-deformed &amp; soft-blob ghosts, BezierCurve2 weapon smears, traps, and an [F3] geometry3Sharp debug overlay.
+/// Combines:
+/// <list type="bullet">
+///   <item>Y-sorted 3/4 extruded chapel stonework &amp; brittle fractureable pillars (<c>poly_surface.gdshader</c>),</item>
+///   <item>Dedicated per-ghost <see cref="MeshInstance2D"/> nodes running <c>ghost_ethereal.gdshader</c> with <c>UV.x = EdgeDistance</c>,</item>
+///   <item>Live <c>Visibility2d</c> additive lantern cone &amp; ambient halo (<c>lantern_visibility.gdshader</c>) + reflected mirror beams,</item>
+///   <item>Godot <see cref="PhysicsServer2D"/> Voronoi shard transforms (<see cref="VigilShardPhysics2d"/>),</item>
+///   <item>4-layer procedural Hunter rig (2-Bone LBS limbs + Verlet cloak &amp; lantern chain + Bezier smear),</item>
+///   <item>Geometric sparks, Shrine embers, Dodge Dash afterimages, diegetic world prompts, and <c>[F3]</c> g3 debug overlay.</item>
+/// </list>
 /// </summary>
 public partial class VigilPolygonRenderer : Node2D
 {
@@ -18,6 +24,8 @@ public partial class VigilPolygonRenderer : Node2D
     public const float WorldHeightPx = 34.0f * Ppu;
 
     public VigilSimulation Sim { get; set; } = null!;
+    public VigilShardPhysics2d? ShardPhysics { get; set; }
+    public VigilVfxSystem? Vfx { get; set; }
     public bool ShowDebug { get; set; }
     public IReadOnlyList<Vector2d> PreviewSaltStroke { get; set; } = Array.Empty<Vector2d>();
 
@@ -25,12 +33,23 @@ public partial class VigilPolygonRenderer : Node2D
     private Polygon2D ambientLightNode = null!;
     private ShaderMaterial coneMat = null!;
     private ShaderMaterial ambientMat = null!;
+    private Shader ghostShader = null!;
     private readonly List<Polygon2D> extraConeNodes = new();
+    private readonly Dictionary<int, GhostVisualNode> ghostVisuals = new();
+
+    private sealed class GhostVisualNode
+    {
+        public MeshInstance2D Node = null!;
+        public ArrayMesh Mesh = null!;
+        public ShaderMaterial Material = null!;
+    }
 
     public override void _Ready()
     {
         var surfaceShader = GD.Load<Shader>("res://Shaders/poly_surface.gdshader");
         Material = new ShaderMaterial { Shader = surfaceShader };
+
+        ghostShader = GD.Load<Shader>("res://Shaders/ghost_ethereal.gdshader");
 
         var lightShader = GD.Load<Shader>("res://Shaders/lantern_visibility.gdshader");
         coneMat = new ShaderMaterial { Shader = lightShader };
@@ -48,7 +67,20 @@ public partial class VigilPolygonRenderer : Node2D
     public static Vector2 WorldToPx(Vector2d w) => new((float)(w.x * Ppu), WorldHeightPx - (float)(w.y * Ppu));
     public static Vector2d PxToWorld(Vector2 px) => new(px.X / Ppu, (WorldHeightPx - px.Y) / Ppu);
 
-    public void SyncLightNodes()
+    public void ResetGhostVisualPool()
+    {
+        foreach (var gv in ghostVisuals.Values)
+            gv.Node.QueueFree();
+        ghostVisuals.Clear();
+    }
+
+    public void SyncDynamicNodes()
+    {
+        SyncLightNodes();
+        SyncGhostShaderMeshes();
+    }
+
+    private void SyncLightNodes()
     {
         var light = Sim.CurrentLight;
         var originPx = WorldToPx(light.Origin);
@@ -65,7 +97,6 @@ public partial class VigilPolygonRenderer : Node2D
         coneLightNode.Polygon = light.ConePolygons.Count > 0 ? ToPxArray(light.ConePolygons[0]) : Array.Empty<Vector2>();
         ambientLightNode.Polygon = light.AmbientPolygons.Count > 0 ? ToPxArray(light.AmbientPolygons[0]) : Array.Empty<Vector2>();
 
-        // If Clipper2 Intersection split the cone into multiple islands, render them via pooled extra Polygon2D nodes
         int extraNeeded = Math.Max(0, light.ConePolygons.Count - 1);
         while (extraConeNodes.Count < extraNeeded)
         {
@@ -74,9 +105,97 @@ public partial class VigilPolygonRenderer : Node2D
             extraConeNodes.Add(n);
         }
         for (int i = 0; i < extraConeNodes.Count; i++)
-        {
             extraConeNodes[i].Polygon = i < extraNeeded ? ToPxArray(light.ConePolygons[i + 1]) : Array.Empty<Vector2>();
+    }
+
+    /// <summary>
+    /// Updates dedicated per-ghost <see cref="MeshInstance2D"/> nodes running <c>ghost_ethereal.gdshader</c>
+    /// directly from each ghost's deformed <see cref="PolygonMesh2d"/> (CageDeformer2d / SoftBlobBody2d).
+    /// </summary>
+    private void SyncGhostShaderMeshes()
+    {
+        var activeIds = new HashSet<int>();
+        for (int i = 0; i < Sim.Ghosts.Count; i++)
+        {
+            var g = Sim.Ghosts[i];
+            if (!g.IsAlive) continue;
+            activeIds.Add(g.Id);
+
+            if (!ghostVisuals.TryGetValue(g.Id, out var gv))
+            {
+                var mat = new ShaderMaterial { Shader = ghostShader };
+                var mesh = new ArrayMesh();
+                var node = new MeshInstance2D { Mesh = mesh, Material = mat, ZIndex = 2 };
+                AddChild(node);
+                gv = new GhostVisualNode { Node = node, Mesh = mesh, Material = mat };
+                ghostVisuals[g.Id] = gv;
+            }
+
+            gv.Node.Visible = true;
+            float manifest = g.IsManifested ? 1.0f : (float)Math.Clamp(g.ManifestMeter, 0.0, 1.0);
+            gv.Material.SetShaderParameter("manifest_amount", manifest);
+            gv.Material.SetShaderParameter("flash_white", (float)Math.Clamp(g.FlashWhiteTimer / 0.14, 0.0, 1.0));
+            gv.Material.SetShaderParameter("parry_telegraph", g.IsInParryFlashWindow ? 1.0f : 0.0f);
+            gv.Material.SetShaderParameter("stagger_glow", g.State == GhostAiState.Staggered ? 1.0f : 0.0f);
+            gv.Material.SetShaderParameter("teleport_blink", (float)Math.Clamp(g.TeleportBlinkVisualTimer / 0.45, 0.0, 1.0));
+
+            (Color baseInner, Color baseRim) = GetGhostColors(g);
+            UpdateArrayMesh(gv.Mesh, g.BodyMesh, baseInner, baseRim);
         }
+
+        foreach (var kv in ghostVisuals)
+            if (!activeIds.Contains(kv.Key))
+                kv.Value.Node.Visible = false;
+    }
+
+    private static (Color Inner, Color Rim) GetGhostColors(GhostEntity g) => g.Archetype switch
+    {
+        GhostArchetype.LanternStalker => (new Color(0.14f, 0.48f, 0.62f), new Color(0.42f, 0.96f, 0.92f)),
+        GhostArchetype.ChainWarden => (new Color(0.24f, 0.28f, 0.46f), new Color(0.62f, 0.78f, 0.98f)),
+        GhostArchetype.MirrorWraith => (new Color(0.38f, 0.22f, 0.66f), new Color(0.84f, 0.64f, 1.0f)),
+        _ => g.BossPhase2
+            ? (new Color(0.56f, 0.14f, 0.30f), new Color(1.0f, 0.60f, 0.36f))
+            : (new Color(0.28f, 0.18f, 0.44f), new Color(0.76f, 0.84f, 1.0f))
+    };
+
+    private static void UpdateArrayMesh(ArrayMesh target, PolygonMesh2d src, Color innerColor, Color rimColor)
+    {
+        int tc = src.Triangles.Length;
+        if (tc == 0) return;
+
+        var verts = new Vector2[tc * 3];
+        var uvs = new Vector2[tc * 3];
+        var cols = new Color[tc * 3];
+        bool hasDist = src.EdgeDistance.Length == src.Positions.Length;
+
+        for (int i = 0; i < tc; i++)
+        {
+            var t = src.Triangles[i];
+            int o = i * 3;
+            verts[o] = WorldToPx(src.Positions[t.a]);
+            verts[o + 1] = WorldToPx(src.Positions[t.b]);
+            verts[o + 2] = WorldToPx(src.Positions[t.c]);
+
+            float da = hasDist ? (float)src.EdgeDistance[t.a] : 0.5f;
+            float db = hasDist ? (float)src.EdgeDistance[t.b] : 0.5f;
+            float dc = hasDist ? (float)src.EdgeDistance[t.c] : 0.5f;
+
+            uvs[o] = new Vector2(da, 0f);
+            uvs[o + 1] = new Vector2(db, 0f);
+            uvs[o + 2] = new Vector2(dc, 0f);
+
+            cols[o] = rimColor.Lerp(innerColor, da);
+            cols[o + 1] = rimColor.Lerp(innerColor, db);
+            cols[o + 2] = rimColor.Lerp(innerColor, dc);
+        }
+
+        target.ClearSurfaces();
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
+        target.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
     }
 
     public override void _Draw()
@@ -85,9 +204,12 @@ public partial class VigilPolygonRenderer : Node2D
 
         DrawChapelFloor();
         DrawGroundPropsAndTraps();
+        DrawDashAfterimages();
         DrawYSortedWorld();
         DrawReflectedMirrorBeams();
         DrawProjectiles();
+        DrawVfxSparksAndRings();
+        DrawWorldInteractPrompt();
         DrawFreehandSaltPreview();
 
         if (ShowDebug)
@@ -96,20 +218,18 @@ public partial class VigilPolygonRenderer : Node2D
 
     private void DrawChapelFloor()
     {
-        // Outer chapel floor slab
         var outerPx = ToPxArray(Sim.Level.OuterBoundary);
-        DrawColoredPolygon(outerPx, new Color(0.085f, 0.098f, 0.135f));
+        DrawColoredPolygon(outerPx, new Color(0.070f, 0.082f, 0.118f));
 
-        // Subtle room color tinting & gothic flagstone grid lines
         for (int ri = 0; ri < Sim.Rooms.Count; ri++)
         {
             var r = Sim.Rooms[ri];
             var col = ri switch
             {
-                0 => new Color(0.11f, 0.125f, 0.165f),
-                1 => new Color(0.095f, 0.105f, 0.145f),
-                2 => new Color(0.088f, 0.112f, 0.155f),
-                _ => new Color(0.115f, 0.095f, 0.135f)
+                0 => new Color(0.095f, 0.110f, 0.148f),
+                1 => new Color(0.082f, 0.092f, 0.130f),
+                2 => new Color(0.075f, 0.098f, 0.142f),
+                _ => new Color(0.102f, 0.082f, 0.122f)
             };
             var rect = new Rect2(
                 (float)(r.Bounds.Min.x * Ppu),
@@ -119,14 +239,32 @@ public partial class VigilPolygonRenderer : Node2D
             DrawRect(rect, col);
         }
 
-        // Subtle stone tile grid
-        var gridCol = new Color(0.16f, 0.18f, 0.24f, 0.32f);
-        for (int x = 0; x <= 48; x += 2)
-            DrawLine(WorldToPx(new Vector2d(x, 0)), WorldToPx(new Vector2d(x, 34)), gridCol, 1.0f);
-        for (int y = 0; y <= 34; y += 2)
-            DrawLine(WorldToPx(new Vector2d(0, y)), WorldToPx(new Vector2d(48, y)), gridCol, 1.0f);
+        // Architectural chapel floor inlays (Nave aisle carpet + Sanctuary Boss octagon sigil)
+        if (Sim.Rooms.Count >= 4)
+        {
+            // Ruined Nave central ceremonial runner
+            var naveRunner = new Rect2(
+                (float)(9.6 * Ppu),
+                WorldHeightPx - (float)(26.6 * Ppu),
+                (float)(14.4 * Ppu),
+                (float)(3.2 * Ppu));
+            DrawRect(naveRunner, new Color(0.16f, 0.11f, 0.15f, 0.55f));
+            DrawRect(naveRunner, new Color(0.45f, 0.36f, 0.24f, 0.40f), filled: false, width: 2.0f);
 
-        // Outer border trim
+            // Bell Sanctuary octagonal ritual floor ring around the Boss
+            var bossFloor = WorldToPx(new Vector2d(33.0, 8.0));
+            DrawPolyline(CloseLoop(MakeRegularPx(bossFloor, 5.2f * Ppu, 8)), new Color(0.48f, 0.36f, 0.32f, 0.36f), 3.0f);
+            DrawPolyline(CloseLoop(MakeRegularPx(bossFloor, 3.4f * Ppu, 8)), new Color(0.76f, 0.54f, 0.30f, 0.25f), 2.0f);
+        }
+
+        // Subtle stone flagstone grid
+        var gridCol = new Color(0.15f, 0.17f, 0.23f, 0.30f);
+        var bounds = Sim.Level.OuterBoundary.Bounds;
+        for (int x = (int)bounds.Min.x; x <= (int)bounds.Max.x; x += 2)
+            DrawLine(WorldToPx(new Vector2d(x, bounds.Min.y)), WorldToPx(new Vector2d(x, bounds.Max.y)), gridCol, 1.0f);
+        for (int y = (int)bounds.Min.y; y <= (int)bounds.Max.y; y += 2)
+            DrawLine(WorldToPx(new Vector2d(bounds.Min.x, y)), WorldToPx(new Vector2d(bounds.Max.x, y)), gridCol, 1.0f);
+
         DrawPolyline(CloseLoop(outerPx), new Color(0.28f, 0.31f, 0.40f), 3.0f);
     }
 
@@ -139,9 +277,9 @@ public partial class VigilPolygonRenderer : Node2D
             float fade = (float)Math.Clamp(s.LifeRemaining / 2.0, 0.25, 1.0);
             DrawShadedMesh(s.Cell.Mesh,
                 innerColor: new Color(0.85f, 0.94f, 1.0f, 0.16f * fade),
-                rimColor: new Color(0.95f, 0.98f, 1.0f, 0.55f * fade));
+                rimColor: new Color(0.95f, 0.98f, 1.0f, 0.58f * fade));
             var ring = CloseLoop(ToPxArray(s.Cell.OuterPolygon));
-            DrawPolyline(ring, new Color(0.92f, 0.96f, 1.0f, 0.85f * fade), 2.5f);
+            DrawPolyline(ring, new Color(0.92f, 0.96f, 1.0f, 0.88f * fade), 2.6f);
         }
 
         // 2. Iron Anchor Traps & Verlet Chains
@@ -165,7 +303,7 @@ public partial class VigilPolygonRenderer : Node2D
             }
         }
 
-        // 3. Bell Lures (expanding acoustic pulse rings)
+        // 3. Bell Lures
         for (int i = 0; i < Sim.BellLures.Count; i++)
         {
             var bell = Sim.BellLures[i];
@@ -179,30 +317,32 @@ public partial class VigilPolygonRenderer : Node2D
             }
         }
 
-        // 4. Mirror Prisms
+        // 4. Mirror Prisms (permanent, player-placed, and Boss Phase 2 summoned mirrors!)
         for (int i = 0; i < Sim.MirrorPrisms.Count; i++)
         {
             var m = Sim.MirrorPrisms[i];
             var seg = m.ToSegmentDef();
             var a = WorldToPx(seg.A);
             var b = WorldToPx(seg.B);
-            DrawLine(a, b, new Color(0.82f, 0.66f, 0.30f), 7.0f);
-            DrawLine(a, b, new Color(0.72f, 0.96f, 1.0f), 3.0f);
+            DrawLine(a, b, new Color(0.84f, 0.66f, 0.28f), 7.5f);
+            DrawLine(a, b, new Color(0.76f, 0.97f, 1.0f), 3.2f);
             var mid = (a + b) * 0.5f;
-            var nPx = new Vector2((float)seg.Normal.x, -(float)seg.Normal.y) * 14f;
-            DrawLine(mid, mid + nPx, new Color(0.96f, 0.90f, 0.55f, 0.7f), 1.5f);
+            var nPx = new Vector2((float)seg.Normal.x, -(float)seg.Normal.y) * 16f;
+            DrawLine(mid, mid + nPx, new Color(1.0f, 0.90f, 0.52f, 0.8f), 1.8f);
         }
 
-        // 5. Shrines
+        // 5. Shrines with Ori-style warm layered sanctuary halo
         for (int i = 0; i < Sim.Shrines.Count; i++)
         {
             var sh = Sim.Shrines[i];
             var p = WorldToPx(sh.Position);
-            float pulse = 0.85f + 0.15f * MathF.Sin((float)Sim.SimTime * 3.5f);
-            DrawCircle(p, 38f * pulse, new Color(1.0f, 0.78f, 0.30f, 0.14f));
+            float pulse = 0.88f + 0.12f * MathF.Sin((float)Sim.SimTime * 3.5f);
+            DrawCircle(p, 68f * pulse, new Color(1.0f, 0.74f, 0.28f, 0.08f));
+            DrawCircle(p, 38f * pulse, new Color(1.0f, 0.80f, 0.34f, 0.18f));
+            DrawPolyline(CloseLoop(MakeRegularPx(p, 30f, 8)), new Color(0.96f, 0.80f, 0.38f, 0.35f), 1.5f);
             DrawColoredPolygon(MakeRegularPx(p, 16f, 8), new Color(0.24f, 0.27f, 0.34f));
-            DrawColoredPolygon(MakeRegularPx(p, 9f * pulse, 6), new Color(1.0f, 0.86f, 0.44f));
-            DrawPolyline(CloseLoop(MakeRegularPx(p, 16f, 8)), new Color(0.96f, 0.80f, 0.38f, 0.85f), 2.0f);
+            DrawColoredPolygon(MakeRegularPx(p, 9f * pulse, 6), new Color(1.0f, 0.88f, 0.46f));
+            DrawPolyline(CloseLoop(MakeRegularPx(p, 16f, 8)), new Color(0.96f, 0.80f, 0.38f, 0.88f), 2.0f);
         }
 
         // 6. Shortcut Levers
@@ -215,23 +355,35 @@ public partial class VigilPolygonRenderer : Node2D
             DrawArc(p, 22f, 0, MathF.Tau, 18, new Color(col.R, col.G, col.B, 0.45f), 1.5f);
         }
 
-        // 7. Sparse World Pickups (Traps & Mechanical Relics)
+        // 7. Sparse World Pickups
         for (int i = 0; i < Sim.Pickups.Count; i++)
         {
             var pk = Sim.Pickups[i];
             if (pk.Collected) continue;
             var p = WorldToPx(pk.Position);
             float bob = MathF.Sin((float)Sim.SimTime * 3.2f + pk.Id) * 4f;
-            var col = pk.GrantsRelic.HasValue ? new Color(0.96f, 0.80f, 0.34f) : new Color(0.42f, 0.90f, 0.96f);
-            DrawCircle(p, 20f, new Color(col.R, col.G, col.B, 0.16f));
+            var col = pk.GrantsRelic.HasValue ? new Color(0.98f, 0.82f, 0.34f) : new Color(0.42f, 0.92f, 0.98f);
+            DrawCircle(p, 24f, new Color(col.R, col.G, col.B, 0.16f));
             DrawColoredPolygon(MakeRegularPx(p + new Vector2(0, bob), 10f, pk.GrantsRelic.HasValue ? 4 : 6), col);
-            DrawPolyline(CloseLoop(MakeRegularPx(p + new Vector2(0, bob), 10f, pk.GrantsRelic.HasValue ? 4 : 6)), Colors.White, 1.5f);
+            DrawPolyline(CloseLoop(MakeRegularPx(p + new Vector2(0, bob), 10f, pk.GrantsRelic.HasValue ? 4 : 6)), Colors.White, 1.6f);
+        }
+    }
+
+    private void DrawDashAfterimages()
+    {
+        if (Vfx == null) return;
+        for (int i = 0; i < Vfx.Afterimages.Count; i++)
+        {
+            var img = Vfx.Afterimages[i];
+            float a = img.Life / MathF.Max(0.01f, img.MaxLife);
+            var col = new Color(img.Tint.R, img.Tint.G, img.Tint.B, img.Tint.A * a);
+            for (int pi = 0; pi < img.Polygons.Count; pi++)
+                DrawColoredPolygon(img.Polygons[pi], col);
         }
     }
 
     private void DrawYSortedWorld()
     {
-        // Y-sorting in Godot screen space: lower world Y (= larger pixel Y) draws in front for 3/4 depth!
         var items = new List<(double SortKey, Action Draw)>(48);
 
         for (int i = 0; i < Sim.Level.Obstacles.Count; i++)
@@ -252,7 +404,7 @@ public partial class VigilPolygonRenderer : Node2D
         {
             var g = Sim.Ghosts[i];
             if (!g.IsAlive) continue;
-            items.Add((-g.Position.y, () => DrawGhost(g)));
+            items.Add((-g.Position.y, () => DrawGhostOverlays(g)));
         }
 
         items.Add((-Sim.Player.Position.y, DrawHunter));
@@ -268,67 +420,74 @@ public partial class VigilPolygonRenderer : Node2D
         var baseRing = ToPxArray(obs.Polygon.Outer);
         var topOffset = new Vector2(0, -liftPx);
 
-        // Ground shadow
         var shadowRing = new Vector2[baseRing.Length];
-        for (int i = 0; i < baseRing.Length; i++) shadowRing[i] = baseRing[i] + new Vector2(8f, 8f);
-        DrawColoredPolygon(shadowRing, new Color(0.01f, 0.015f, 0.03f, 0.48f));
+        for (int i = 0; i < baseRing.Length; i++) shadowRing[i] = baseRing[i] + new Vector2(9f, 9f);
+        DrawColoredPolygon(shadowRing, new Color(0.01f, 0.015f, 0.03f, 0.52f));
 
-        // 3/4 Front wall faces for south-facing edges
         var sideCol = obs.Kind switch
         {
-            ObstacleKind.BrittlePillar => new Color(0.24f, 0.22f, 0.25f),
-            ObstacleKind.ShortcutGate => new Color(0.28f, 0.22f, 0.18f),
-            _ => new Color(0.14f, 0.16f, 0.22f)
+            ObstacleKind.BrittlePillar => new Color(0.24f, 0.21f, 0.24f),
+            ObstacleKind.ShortcutGate => new Color(0.28f, 0.21f, 0.17f),
+            _ => new Color(0.13f, 0.15f, 0.21f)
         };
         int n = baseRing.Length;
         for (int i = 0; i < n; i++)
         {
             var a = baseRing[i];
             var b = baseRing[(i + 1) % n];
-            var quad = new[] { a, b, b + topOffset, a + topOffset };
-            DrawColoredPolygon(quad, sideCol);
+            DrawColoredPolygon(new[] { a, b, b + topOffset, a + topOffset }, sideCol);
         }
 
-        // Top polygon face shaded with QualityMesh2 edge distance!
         Color innerCol, rimCol;
         switch (obs.Kind)
         {
             case ObstacleKind.BrittlePillar:
-                innerCol = new Color(0.32f, 0.30f, 0.34f);
-                rimCol = new Color(0.56f, 0.49f, 0.42f);
+                innerCol = new Color(0.32f, 0.29f, 0.33f);
+                rimCol = new Color(0.58f, 0.50f, 0.42f);
                 break;
             case ObstacleKind.ShortcutGate:
-                innerCol = new Color(0.42f, 0.30f, 0.22f);
-                rimCol = new Color(0.84f, 0.62f, 0.32f);
+                innerCol = new Color(0.42f, 0.29f, 0.21f);
+                rimCol = new Color(0.86f, 0.64f, 0.32f);
                 break;
             default:
-                innerCol = new Color(0.19f, 0.22f, 0.29f);
-                rimCol = new Color(0.30f, 0.35f, 0.45f);
+                innerCol = new Color(0.18f, 0.21f, 0.28f);
+                rimCol = new Color(0.30f, 0.35f, 0.46f);
                 break;
         }
         DrawShadedMesh(obs.TopMesh, innerCol, rimCol, topOffset);
 
-        // Distinct glowing fracture veins on Brittle Pillars so players immediately recognize smashable stone!
         if (obs.Kind == ObstacleKind.BrittlePillar)
         {
             var c = WorldToPx(obs.Center) + topOffset;
-            var crackCol = new Color(0.98f, 0.72f, 0.32f, 0.85f);
-            DrawLine(c + new Vector2(-14, -8), c + new Vector2(4, 3), crackCol, 2.0f);
-            DrawLine(c + new Vector2(4, 3), c + new Vector2(15, -9), crackCol, 1.8f);
-            DrawLine(c + new Vector2(4, 3), c + new Vector2(-2, 16), crackCol, 1.8f);
+            var crackCol = new Color(1.0f, 0.74f, 0.32f, 0.90f);
+            DrawLine(c + new Vector2(-14, -8), c + new Vector2(4, 3), crackCol, 2.2f);
+            DrawLine(c + new Vector2(4, 3), c + new Vector2(15, -9), crackCol, 1.9f);
+            DrawLine(c + new Vector2(4, 3), c + new Vector2(-2, 16), crackCol, 1.9f);
         }
     }
 
     private void DrawVoronoiShard(FracturedShard2d sh)
     {
         float alpha = (float)Math.Clamp(sh.LifeRemaining / Math.Min(1.5, sh.MaxLife), 0.0, 1.0);
-        float cos = MathF.Cos((float)sh.Angle);
-        float sin = MathF.Sin((float)sh.Angle);
-        var centerPx = WorldToPx(sh.Position);
+
+        Vector2 centerPx;
+        float angleRad;
+        if (ShardPhysics != null && ShardPhysics.TryGetVisualTransform(sh.Id, out var physPos, out var physRot))
+        {
+            centerPx = physPos;
+            angleRad = -physRot;
+        }
+        else
+        {
+            centerPx = WorldToPx(sh.Position);
+            angleRad = (float)sh.Angle;
+        }
+
+        float cos = MathF.Cos(angleRad);
+        float sin = MathF.Sin(angleRad);
         var liftPx = new Vector2(0, -(float)(sh.Height * 24.0));
 
-        // Shadow on ground
-        DrawCircle(centerPx, 6f * alpha, new Color(0, 0, 0, 0.30f * alpha));
+        DrawCircle(centerPx, 6f * alpha, new Color(0, 0, 0, 0.32f * alpha));
 
         var pts = new Vector2[sh.LocalPolygon.VertexCount];
         for (int i = 0; i < pts.Length; i++)
@@ -341,115 +500,84 @@ public partial class VigilPolygonRenderer : Node2D
 
         Color fill = sh.MaterialTag switch
         {
-            "bone" => new Color(0.88f, 0.84f, 0.74f, alpha),
-            "ectoplasm" => new Color(0.42f, 0.92f, 0.96f, alpha * 0.85f),
-            _ => new Color(0.38f, 0.36f, 0.42f, alpha)
+            "bone" => new Color(0.90f, 0.85f, 0.74f, alpha),
+            "ectoplasm" => new Color(0.45f, 0.94f, 0.98f, alpha * 0.88f),
+            _ => new Color(0.40f, 0.37f, 0.43f, alpha)
         };
         DrawColoredPolygon(pts, fill);
-        DrawPolyline(CloseLoop(pts), new Color(1.0f, 0.92f, 0.72f, alpha * 0.75f), 1.4f);
+        DrawPolyline(CloseLoop(pts), new Color(1.0f, 0.92f, 0.74f, alpha * 0.78f), 1.4f);
     }
 
-    private void DrawGhost(GhostEntity g)
+    /// <summary>
+    /// Draws ghost ground shadow, Verlet trailing wisp, Voronoi bone armor shell, glowing eyes,
+    /// crisp 3-phase telegraph &amp; PARRY FLASH ring, active attack smear, and overhead HP/Posture bars.
+    /// The ghost's main body mesh itself is rendered by its dedicated <see cref="MeshInstance2D"/>
+    /// with <c>ghost_ethereal.gdshader</c> (synced in <see cref="SyncGhostShaderMeshes"/>)!
+    /// </summary>
+    private void DrawGhostOverlays(GhostEntity g)
     {
         var p = WorldToPx(g.Position);
         float manifest = g.IsManifested ? 1.0f : (float)Math.Clamp(g.ManifestMeter, 0.0, 1.0);
         float alpha = 0.36f + manifest * 0.62f;
 
-        // Ground shadow
-        DrawCircle(p + new Vector2(0, 12), (float)(g.Radius * Ppu * 0.75), new Color(0.01f, 0.02f, 0.05f, 0.36f * alpha));
+        DrawCircle(p + new Vector2(0, 12), (float)(g.Radius * Ppu * 0.75), new Color(0.01f, 0.02f, 0.05f, 0.38f * alpha));
 
-        // 1. Trailing Verlet wisp ribbon
+        // Trailing Verlet wisp ribbon
         var wispMesh = g.TrailingWisp.BuildRibbonMesh(g.Radius * 0.65, 0.08, subdivisions: 7);
         DrawShadedMesh(wispMesh,
             innerColor: new Color(0.26f, 0.62f, 0.82f, 0.42f * alpha),
             rimColor: new Color(0.58f, 0.92f, 1.0f, 0.16f * alpha));
 
-        // 2. Main MVC CageDeformer2d / SoftBlobBody2d polygon body
-        Color baseInner, baseRim;
-        switch (g.Archetype)
-        {
-            case GhostArchetype.LanternStalker:
-                baseInner = new Color(0.18f, 0.56f, 0.66f, alpha);
-                baseRim = new Color(0.48f, 0.96f, 0.92f, alpha);
-                break;
-            case GhostArchetype.ChainWarden:
-                baseInner = new Color(0.28f, 0.32f, 0.48f, alpha);
-                baseRim = new Color(0.65f, 0.76f, 0.96f, alpha);
-                break;
-            case GhostArchetype.MirrorWraith:
-                baseInner = new Color(0.42f, 0.28f, 0.68f, alpha);
-                baseRim = new Color(0.84f, 0.66f, 1.0f, alpha);
-                break;
-            default: // SextonBoss
-                baseInner = g.BossPhase2 ? new Color(0.58f, 0.18f, 0.34f, alpha) : new Color(0.30f, 0.22f, 0.46f, alpha);
-                baseRim = g.BossPhase2 ? new Color(1.0f, 0.62f, 0.38f, alpha) : new Color(0.74f, 0.82f, 1.0f, alpha);
-                break;
-        }
-
-        if (g.FlashWhiteTimer > 0.0)
-        {
-            baseInner = new Color(1.0f, 0.96f, 0.85f, 0.98f);
-            baseRim = Colors.White;
-        }
-
-        DrawShadedMesh(g.BodyMesh, baseInner, baseRim);
-
-        // 3. Voronoi-shatterable bone/iron armor shell overlay!
+        // Voronoi-shatterable bone/iron armor shell overlay
         if (g.HasArmorShell && g.ArmorShellMesh != null)
         {
             DrawShadedMesh(g.ArmorShellMesh,
-                innerColor: new Color(0.76f, 0.72f, 0.64f, 0.92f),
-                rimColor: new Color(0.96f, 0.92f, 0.82f, 0.95f));
+                innerColor: new Color(0.76f, 0.72f, 0.64f, 0.94f),
+                rimColor: new Color(0.98f, 0.94f, 0.84f, 0.98f));
         }
 
-        // Glowing eyes facing aim direction
+        // Eyes & crisp telegraph rings
         var eyeDir = new Vector2((float)g.FacingDir.x, -(float)g.FacingDir.y);
         var eyePerp = new Vector2(-eyeDir.Y, eyeDir.X);
-        var eyeCol = g.IsInParryFlashWindow ? new Color(1.0f, 0.95f, 0.55f) : (g.IsManifested ? new Color(1.0f, 0.82f, 0.36f) : new Color(0.55f, 0.96f, 1.0f));
-        DrawCircle(p + eyeDir * 10f + eyePerp * 6f, 3.2f, eyeCol);
-        DrawCircle(p + eyeDir * 10f - eyePerp * 6f, 3.2f, eyeCol);
+        var eyeCol = g.IsInParryFlashWindow ? new Color(1.0f, 0.96f, 0.55f) : (g.IsManifested ? new Color(1.0f, 0.84f, 0.36f) : new Color(0.55f, 0.96f, 1.0f));
+        DrawCircle(p + eyeDir * 10f + eyePerp * 6f, 3.4f, eyeCol);
+        DrawCircle(p + eyeDir * 10f - eyePerp * 6f, 3.4f, eyeCol);
 
-        // 4. Crisp 3-Phase Soulslite Attack Telegraph & PARRY FLASH!
         if (g.State == GhostAiState.Windup && g.CurrentAttack != null)
         {
             float windT = (float)Math.Clamp(g.StateTimer / Math.Max(0.05, g.CurrentAttack.WindupSec), 0.0, 1.0);
             float rad = (float)(g.Radius * Ppu * (1.75 - windT * 0.6));
             if (g.IsInParryFlashWindow)
             {
-                // Unmistakable bright golden-white PARRY NOW starburst!
-                DrawArc(p, rad, 0, MathF.Tau, 28, new Color(1.0f, 0.94f, 0.45f, 0.96f), 4.2f);
-                DrawLine(p + new Vector2(-22, 0), p + new Vector2(22, 0), Colors.White, 2.5f);
-                DrawLine(p + new Vector2(0, -22), p + new Vector2(0, 22), Colors.White, 2.5f);
+                DrawArc(p, rad, 0, MathF.Tau, 28, new Color(1.0f, 0.95f, 0.45f, 0.98f), 4.4f);
+                DrawLine(p + new Vector2(-24, 0), p + new Vector2(24, 0), Colors.White, 2.8f);
+                DrawLine(p + new Vector2(0, -24), p + new Vector2(0, 24), Colors.White, 2.8f);
             }
             else
             {
-                DrawArc(p, rad, 0, MathF.Tau, 24, new Color(0.96f, 0.36f, 0.42f, 0.55f + windT * 0.35f), 2.5f);
+                DrawArc(p, rad, 0, MathF.Tau, 24, new Color(0.96f, 0.34f, 0.42f, 0.58f + windT * 0.35f), 2.6f);
             }
         }
         else if (g.State == GhostAiState.Staggered)
         {
-            // Golden Riposte indicator ring!
-            DrawArc(p, (float)(g.Radius * Ppu * 1.35), 0, MathF.Tau, 28, new Color(1.0f, 0.84f, 0.25f, 0.95f), 3.4f);
+            DrawArc(p, (float)(g.Radius * Ppu * 1.38), 0, MathF.Tau, 28, new Color(1.0f, 0.86f, 0.25f, 0.96f), 3.6f);
         }
 
-        // 5. Active ghost BezierCurve2 attack smear polygon
         if (g.ActiveAttackSmear != null)
         {
             var smearPx = ToPxArray(g.ActiveAttackSmear.Polygon);
-            DrawColoredPolygon(smearPx, new Color(0.95f, 0.32f, 0.45f, (float)(0.42 * g.ActiveAttackSmear.Alpha)));
-            DrawPolyline(CloseLoop(smearPx), new Color(1.0f, 0.72f, 0.78f, (float)(0.85 * g.ActiveAttackSmear.Alpha)), 2.2f);
+            DrawColoredPolygon(smearPx, new Color(0.96f, 0.30f, 0.44f, (float)(0.44 * g.ActiveAttackSmear.Alpha)));
+            DrawPolyline(CloseLoop(smearPx), new Color(1.0f, 0.74f, 0.80f, (float)(0.88 * g.ActiveAttackSmear.Alpha)), 2.4f);
         }
 
-        // 6. Diegetic overhead HP / Posture / Ethereal indicator (non-boss)
         if (g.Archetype != GhostArchetype.SextonBoss)
         {
-            float bw = 46f;
-            var barTop = p + new Vector2(-bw * 0.5f, -(float)(g.Radius * Ppu) - 18f);
-            DrawRect(new Rect2(barTop, new Vector2(bw, 5f)), new Color(0.06f, 0.07f, 0.10f, 0.85f));
+            float bw = 48f;
+            var barTop = p + new Vector2(-bw * 0.5f, -(float)(g.Radius * Ppu) - 20f);
+            DrawRect(new Rect2(barTop, new Vector2(bw, 5f)), new Color(0.05f, 0.06f, 0.10f, 0.88f));
             DrawRect(new Rect2(barTop, new Vector2(bw * g.Hp / Math.Max(1, g.MaxHp), 5f)),
-                g.IsManifested ? new Color(0.92f, 0.32f, 0.36f) : new Color(0.45f, 0.75f, 0.90f));
-            // Posture bar below HP
-            DrawRect(new Rect2(barTop + new Vector2(0, 6f), new Vector2(bw, 3.5f)), new Color(0.06f, 0.07f, 0.10f, 0.85f));
+                g.IsManifested ? new Color(0.92f, 0.30f, 0.36f) : new Color(0.45f, 0.76f, 0.92f));
+            DrawRect(new Rect2(barTop + new Vector2(0, 6f), new Vector2(bw, 3.5f)), new Color(0.05f, 0.06f, 0.10f, 0.88f));
             DrawRect(new Rect2(barTop + new Vector2(0, 6f), new Vector2(bw * (float)Math.Clamp(g.Posture / g.MaxPosture, 0.0, 1.0), 3.5f)),
                 new Color(1.0f, 0.84f, 0.32f));
         }
@@ -461,10 +589,8 @@ public partial class VigilPolygonRenderer : Node2D
         var rig = pl.Rig;
         var p = WorldToPx(pl.Position);
 
-        // Ground shadow
-        DrawCircle(p + new Vector2(0, 8), 18f, new Color(0.01f, 0.015f, 0.03f, 0.48f));
+        DrawCircle(p + new Vector2(0, 8), 18f, new Color(0.01f, 0.015f, 0.03f, 0.50f));
 
-        // 4-Layer sprite-less procedural parts (Verlet Cloak, 2-Bone IK limbs, QualityMesh2 Torso/Hood/Blade)
         var parts = rig.RenderParts;
         for (int i = 0; i < parts.Count; i++)
         {
@@ -472,34 +598,34 @@ public partial class VigilPolygonRenderer : Node2D
             (Color inner, Color rim) = part.PartId switch
             {
                 "cloak_center" or "cloak_left" or "cloak_right" =>
-                    (new Color(0.16f, 0.21f, 0.32f), new Color(0.32f, 0.40f, 0.56f)),
+                    (new Color(0.15f, 0.20f, 0.31f), new Color(0.34f, 0.44f, 0.62f)),
                 "torso" =>
-                    (new Color(0.24f, 0.26f, 0.34f), new Color(0.55f, 0.50f, 0.42f)),
+                    (new Color(0.24f, 0.26f, 0.35f), new Color(0.60f, 0.54f, 0.44f)),
                 "hood" =>
-                    (new Color(0.18f, 0.23f, 0.34f), new Color(0.86f, 0.76f, 0.54f)),
+                    (new Color(0.18f, 0.23f, 0.35f), new Color(0.90f, 0.80f, 0.56f)),
                 "silver_blade" =>
-                    (new Color(0.85f, 0.90f, 0.98f), new Color(1.0f, 1.0f, 1.0f)),
+                    (new Color(0.86f, 0.92f, 1.0f), new Color(1.0f, 1.0f, 1.0f)),
                 "lantern_chain" =>
                     (new Color(0.76f, 0.62f, 0.30f), new Color(0.98f, 0.86f, 0.48f)),
                 _ =>
-                    (new Color(0.22f, 0.24f, 0.30f), new Color(0.42f, 0.46f, 0.56f))
+                    (new Color(0.22f, 0.25f, 0.32f), new Color(0.45f, 0.50f, 0.60f))
             };
             if (pl.Action == PlayerActionState.Dodge)
             {
-                inner = inner.Lerp(new Color(0.60f, 0.92f, 1.0f), 0.35f);
-                rim = new Color(0.78f, 0.98f, 1.0f);
+                inner = inner.Lerp(new Color(0.56f, 0.94f, 1.0f), 0.38f);
+                rim = new Color(0.80f, 0.98f, 1.0f);
             }
             else if (pl.Action == PlayerActionState.Hurt)
             {
-                inner = new Color(0.92f, 0.26f, 0.30f);
+                inner = new Color(0.94f, 0.24f, 0.30f);
             }
             DrawShadedMesh(part.Mesh, inner, rim);
         }
 
-        // Glowing brass Hunter Lantern at the end of the Verlet lantern chain!
+        // Glowing Hunter Lantern at tip of Verlet chain
         var lanternPx = WorldToPx(rig.LanternWorldPos);
-        DrawCircle(lanternPx, 13f, new Color(1.0f, 0.82f, 0.36f, 0.26f));
-        DrawColoredPolygon(MakeRegularPx(lanternPx, 5.5f, 6), new Color(1.0f, 0.92f, 0.55f));
+        DrawCircle(lanternPx, 15f, new Color(1.0f, 0.82f, 0.36f, 0.28f));
+        DrawColoredPolygon(MakeRegularPx(lanternPx, 5.5f, 6), new Color(1.0f, 0.93f, 0.56f));
 
         // Active Parry Guard Arc
         if (pl.ParryArcVisualTimer > 0.0 || pl.PerfectParryFlashTimer > 0.0)
@@ -507,24 +633,24 @@ public partial class VigilPolygonRenderer : Node2D
             float aimAng = MathF.Atan2(-(float)pl.AimDir.y, (float)pl.AimDir.x);
             bool perfectFlash = pl.PerfectParryFlashTimer > 0.0;
             var arcCol = perfectFlash
-                ? new Color(1.0f, 0.95f, 0.52f, 0.96f)
-                : new Color(0.86f, 0.92f, 1.0f, 0.80f);
-            DrawArc(p, perfectFlash ? 36f : 30f, aimAng - 1.15f, aimAng + 1.15f, 20, arcCol, perfectFlash ? 5.0f : 3.2f);
+                ? new Color(1.0f, 0.96f, 0.52f, 0.98f)
+                : new Color(0.86f, 0.94f, 1.0f, 0.82f);
+            DrawArc(p, perfectFlash ? 38f : 31f, aimAng - 1.18f, aimAng + 1.18f, 22, arcCol, perfectFlash ? 5.2f : 3.2f);
         }
 
-        // Exact BezierCurve2 Weapon Smear Polygon (100% identical to active combat hitbox!)
+        // Exact BezierCurve2 Weapon Smear Polygon
         if (pl.ActiveSmear != null)
         {
             var smearPx = ToPxArray(pl.ActiveSmear.Polygon);
             bool heavyOrRiposte = pl.Action == PlayerActionState.HeavyAttack || pl.Action == PlayerActionState.Riposte;
             var fill = heavyOrRiposte
-                ? new Color(1.0f, 0.84f, 0.36f, (float)(0.45 * pl.ActiveSmear.Alpha))
-                : new Color(0.82f, 0.92f, 1.0f, (float)(0.38 * pl.ActiveSmear.Alpha));
+                ? new Color(1.0f, 0.84f, 0.36f, (float)(0.48 * pl.ActiveSmear.Alpha))
+                : new Color(0.82f, 0.92f, 1.0f, (float)(0.40 * pl.ActiveSmear.Alpha));
             var edge = heavyOrRiposte
-                ? new Color(1.0f, 0.96f, 0.72f, (float)(0.95 * pl.ActiveSmear.Alpha))
-                : new Color(0.95f, 0.98f, 1.0f, (float)(0.90 * pl.ActiveSmear.Alpha));
+                ? new Color(1.0f, 0.96f, 0.72f, (float)(0.96 * pl.ActiveSmear.Alpha))
+                : new Color(0.96f, 0.98f, 1.0f, (float)(0.92 * pl.ActiveSmear.Alpha));
             DrawColoredPolygon(smearPx, fill);
-            DrawPolyline(CloseLoop(smearPx), edge, 2.4f);
+            DrawPolyline(CloseLoop(smearPx), edge, 2.5f);
         }
     }
 
@@ -535,8 +661,8 @@ public partial class VigilPolygonRenderer : Node2D
         {
             var a = WorldToPx(beams[i].Start);
             var b = WorldToPx(beams[i].End);
-            DrawLine(a, b, new Color(1.0f, 0.84f, 0.36f, 0.28f), 26.0f);
-            DrawLine(a, b, new Color(1.0f, 0.95f, 0.68f, 0.85f), 5.5f);
+            DrawLine(a, b, new Color(1.0f, 0.84f, 0.36f, 0.30f), 28.0f);
+            DrawLine(a, b, new Color(1.0f, 0.96f, 0.70f, 0.88f), 5.5f);
         }
     }
 
@@ -546,11 +672,49 @@ public partial class VigilPolygonRenderer : Node2D
         {
             var pr = Sim.Projectiles[i];
             var p = WorldToPx(pr.Position);
-            var col = pr.ReflectedByPlayer ? new Color(1.0f, 0.88f, 0.40f) : new Color(0.78f, 0.45f, 1.0f);
-            DrawCircle(p, 13f, new Color(col.R, col.G, col.B, 0.30f));
+            var col = pr.ReflectedByPlayer ? new Color(1.0f, 0.88f, 0.40f) : new Color(0.80f, 0.45f, 1.0f);
+            DrawCircle(p, 14f, new Color(col.R, col.G, col.B, 0.32f));
             DrawColoredPolygon(MakeRegularPx(p, 7.5f, 4), col);
-            DrawPolyline(CloseLoop(MakeRegularPx(p, 7.5f, 4)), Colors.White, 1.5f);
+            DrawPolyline(CloseLoop(MakeRegularPx(p, 7.5f, 4)), Colors.White, 1.6f);
         }
+    }
+
+    private void DrawVfxSparksAndRings()
+    {
+        if (Vfx == null) return;
+        for (int i = 0; i < Vfx.Rings.Count; i++)
+        {
+            var r = Vfx.Rings[i];
+            float t = 1f - (r.Life / MathF.Max(0.01f, r.MaxLife));
+            float rad = r.StartRadius + (r.EndRadius - r.StartRadius) * (1f - MathF.Pow(1f - t, 2f));
+            var col = new Color(r.Color.R, r.Color.G, r.Color.B, (1f - t) * 0.90f);
+            DrawArc(r.CenterPx, rad, 0, MathF.Tau, 32, col, r.Width * (1f - t * 0.5f));
+        }
+
+        for (int i = 0; i < Vfx.Sparks.Count; i++)
+        {
+            var s = Vfx.Sparks[i];
+            float a = s.Life / MathF.Max(0.01f, s.MaxLife);
+            var col = new Color(s.Color.R, s.Color.G, s.Color.B, s.Color.A * a);
+            var pts = MakeRotatedRegularPx(s.PosPx, s.Size * (0.4f + 0.6f * a), s.Sides, s.Angle);
+            DrawColoredPolygon(pts, col);
+        }
+    }
+
+    private void DrawWorldInteractPrompt()
+    {
+        var prompt = Sim.GetNearbyInteractPrompt();
+        if (!prompt.HasValue) return;
+        var (worldPos, label, isRiposte) = prompt.Value;
+        var p = WorldToPx(worldPos);
+        var font = ThemeDB.FallbackFont;
+        float w = label.Length * 7.8f + 22f;
+        var rect = new Rect2(p.X - w * 0.5f, p.Y - 22f, w, 24f);
+        DrawRect(rect, new Color(0.04f, 0.05f, 0.09f, 0.88f));
+        DrawRect(rect, isRiposte ? new Color(1.0f, 0.86f, 0.28f) : new Color(0.68f, 0.88f, 0.98f), filled: false, width: 1.6f);
+        DrawString(font, new Vector2(rect.Position.X + 8f, rect.Position.Y + 16f), label,
+            HorizontalAlignment.Center, w - 16f, 12,
+            isRiposte ? new Color(1.0f, 0.94f, 0.52f) : new Color(0.92f, 0.96f, 1.0f));
     }
 
     private void DrawFreehandSaltPreview()
@@ -563,7 +727,6 @@ public partial class VigilPolygonRenderer : Node2D
 
     private void DrawEngineeringOverlay()
     {
-        // 1. Walkable NavMesh CDT (NavMeshPath2d domain)
         var nav = Sim.Level.WalkableMesh;
         var navCol = new Color(0.20f, 0.85f, 0.55f, 0.24f);
         for (int t = 0; t < nav.Triangles.Count; t++)
@@ -577,7 +740,6 @@ public partial class VigilPolygonRenderer : Node2D
             DrawLine(c, a, navCol, 1.0f);
         }
 
-        // 2. Hertel-Mehlhorn ConvexPartition2d pieces on obstacles
         var hmCol = new Color(1.0f, 0.55f, 0.18f, 0.72f);
         for (int oi = 0; oi < Sim.Level.Obstacles.Count; oi++)
         {
@@ -587,11 +749,9 @@ public partial class VigilPolygonRenderer : Node2D
                 DrawPolyline(CloseLoop(ToPxArray(obs.ConvexPieces[ci])), hmCol, 1.6f);
         }
 
-        // 3. Full Visibility2d polygon outline
         if (Sim.CurrentLight.FullVisibility != null)
             DrawPolyline(CloseLoop(ToPxArray(Sim.CurrentLight.FullVisibility)), new Color(1.0f, 0.90f, 0.35f, 0.45f), 1.4f);
 
-        // 4. Ghost NavMeshPath2d funnel paths & Floater MVC Cages
         for (int i = 0; i < Sim.Ghosts.Count; i++)
         {
             var g = Sim.Ghosts[i];
@@ -616,7 +776,6 @@ public partial class VigilPolygonRenderer : Node2D
             }
         }
 
-        // 5. Hunter 2-Bone IK Skeleton overlay
         var rig = Sim.Player.Rig;
         var boneCol = new Color(0.35f, 1.0f, 0.55f, 0.95f);
         DrawBone(rig.Pelvis, rig.Torso, boneCol);
@@ -685,12 +844,15 @@ public partial class VigilPolygonRenderer : Node2D
         return loop;
     }
 
-    private static Vector2[] MakeRegularPx(Vector2 center, float radius, int sides)
+    private static Vector2[] MakeRegularPx(Vector2 center, float radius, int sides) =>
+        MakeRotatedRegularPx(center, radius, sides, -MathF.PI * 0.5f);
+
+    private static Vector2[] MakeRotatedRegularPx(Vector2 center, float radius, int sides, float angleOffset)
     {
         var pts = new Vector2[sides];
         for (int i = 0; i < sides; i++)
         {
-            float a = MathF.Tau * i / sides - MathF.PI * 0.5f;
+            float a = MathF.Tau * i / sides + angleOffset;
             pts[i] = center + new Vector2(MathF.Cos(a) * radius, MathF.Sin(a) * radius);
         }
         return pts;
