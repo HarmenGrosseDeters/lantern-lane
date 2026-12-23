@@ -148,14 +148,22 @@ public partial class DuelRoom3D : Node3D
         layer.AddChild(menu = new DuelMenu
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
-            Changed = () => { SaveProfile(); Stage.Quality(GetViewport(), profile.Fine); },
+            Changed = () => { SaveProfile(); ShowPicture(); },
             Choose = k => { Pause(false); if (villa) { Leave(k); return; } Go(Math.Min(k, DuelRooms.All.Count)); if (k > DuelRooms.All.Count) { teach = true; Begin(); } }
         });
-        Stage.Quality(GetViewport(), profile.Fine);
+        // pictures and films of a practice player are always the fine ones
+        ShowPicture();
         teach = demo == null ? profile.Farthest < DuelRooms.All.Count || elsewhere > DuelRooms.All.Count : demo == DuelBots.Newcomer;
         Begin();
         for (int i = 0; i < from; i++) { StepOnce(); StepOnce(); }
         if (shot != null) for (int i = 0; i < shotAt; i++) StepOnce();
+    }
+
+    private void ShowPicture()
+    {
+        Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
+        // light thrown back by stone is worked out once, when it is first wanted
+        if (Picture.Bounce && place != null && !place.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(place);
     }
 
     private static DuelProfile LoadProfile()
@@ -235,7 +243,7 @@ public partial class DuelRoom3D : Node3D
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
         Surfaces.Everywhere("vault", villa ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
-        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
+        ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         hunter.Visible = !hidden;
         foreach (var g in sim.Ghosts) Show(g);
@@ -256,7 +264,7 @@ public partial class DuelRoom3D : Node3D
         fight.Remove(place);
         place.QueueFree();
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
-        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
+        ShowPicture();
     }
 
     private void Show(DuelGhost g)

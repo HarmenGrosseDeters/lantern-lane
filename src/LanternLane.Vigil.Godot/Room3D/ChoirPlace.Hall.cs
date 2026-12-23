@@ -12,7 +12,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public sealed partial class ChoirPlace
 {
-    private const double BackWall = 15.4, FlightFace = 13.3, Landing = 1.05, Gallery = 3.0, HallHigh = 8.2;
+    private const double BackWall = 15.4, FlightFace = 13.3, Landing = 1.05, Gallery = 3.0, HallHigh = 9.3;
     private static readonly Color HallWood = new(0.50f, 0.50f, 0.52f), Clean = new(0.52f, 0.54f, 0.56f), DarkIron = new(0.55f, 0.55f, 0.60f);
     private readonly Dictionary<string, MeshBin> hall = new();
     private MeshBin Of(string skin) => hall.TryGetValue(skin, out var b) ? b : hall[skin] = new MeshBin();
@@ -126,11 +126,20 @@ public sealed partial class ChoirPlace
                 for (double x = box.Min.x + (layer % 2) * 0.38; x < box.Max.x; x += 0.76)
                 {
                     double here = 0.5 + 0.5 * StoneMason.Noise(x * 0.55 + a.y, z * 0.65, a.x + 9);
-                    if (rng.NextDouble() > blocks * (0.25 + 3.2 * here * here)) continue;
+                    var mid = new Vector2d(x + 0.36, z + 0.19);
+                    // the stones that carry something were never plastered: beside openings, at the corners and along the ground
+                    double near = open.Count == 0 ? 9 : open.Min(h => Math.Sqrt(h.Outer.DistanceSquared(mid)));
+                    bool carries = near < 0.62 && rng.NextDouble() < 0.80 || Math.Min(x + 0.36 - box.Min.x, box.Max.x - x - 0.36) < 0.60 && rng.NextDouble() < 0.72 || z < 0.45 && rng.NextDouble() < 0.62;
+                    if (!carries && rng.NextDouble() > blocks * (0.25 + 3.2 * here * here)) continue;
                     double w = 0.72 * (rng.NextDouble() < 0.3 ? 0.55 : 1);
                     var stone1 = Rect(x + 0.01, z + 0.01, x + w, z + 0.385);
-                    if (Clip(stone1, new[] { part }).Sum(c => c.Area) < stone1.Area * 0.995) continue;
-                    StoneMason.Block(bin, stone1, -0.05, 0.040 + 0.030 * rng.NextDouble(), Vary(colour, 0.05), Carved(0.12, 0.022, 0.008, place), mark++);
+                    // cut to fit where an opening or the edge of the wall takes a piece away
+                    foreach (var fits in Clip(stone1, new[] { part }))
+                    {
+                        if (fits.Area < stone1.Area * 0.3) continue;
+                        foreach (var s in fits.Area > stone1.Area * 0.995 ? new List<GeneralPolygon2d> { stone1 } : Offset(fits, -0.008))
+                            StoneMason.Block(bin, s, -0.05, 0.035 + 0.030 * rng.NextDouble(), Vary(Shade(colour, 1.04), 0.08), Carved(0.12, 0.022, 0.008, place), mark++);
+                    }
                 }
         }
         foreach (var h in open)
@@ -195,7 +204,7 @@ public sealed partial class ChoirPlace
     /// A pointed arch of ribs from a to b in the upright plane between them, <paramref name="rise"/> above the start in the middle. Above
     /// <paramref name="until"/> metres nothing is built: that part is never in the picture. With <paramref name="half"/> only the branch that starts at a.
     /// </summary>
-    private void Rib(MeshBin bin, Vector2d a, Vector2d b, double z, double rise, double thick, double wide, Color colour, double until = 7.2, bool half = false)
+    private void Rib(MeshBin bin, Vector2d a, Vector2d b, double z, double rise, double thick, double wide, Color colour, double until = 9.4, bool half = false)
     {
         var place = On(a, b, (b - a).Normalized.Perp);
         double w = (b - a).Length / 2;
@@ -648,7 +657,7 @@ public sealed partial class ChoirPlace
     {
         var bin = Of("rib");
         var dark = Shade(Gloom.Carved, 0.86);
-        // across the room: they leave the picture before they reach the middle
+        // across the room
         foreach (double y in new[] { 4.75, 7.45, 10.9 }) Rib(bin, new(0.12, y), new(east - 0.12, y), 2.94, 6.0, 0.34, 0.40, dark);
         // along the walls, over the windows and the arches
         foreach (double x in new[] { 0.10, east - 0.10 })
@@ -661,7 +670,7 @@ public sealed partial class ChoirPlace
         // the cells between them: a barrel along the room, crossed by one behind each window, wherever the picture may reach
         var cells = Of("rib");
         double[] bays = { 0.35, 4.75, 7.45, 10.75, BackWall };
-        const int along = 14, up = 13;
+        const int along = 14, up = 16;
         const double top = 1.30;
         for (int s = 0; s < 2; s++)
             for (int b = 0; b + 1 < bays.Length; b++)
@@ -670,7 +679,7 @@ public sealed partial class ChoirPlace
                 double Far(double t, double half) => half * (1 - Math.Cos(t)) / (1 - Math.Cos(top));
                 Vector3d At(int i, int j)
                 {
-                    double t = top * 0.80 * j / up, x = Far(t, 8.88), u = i <= along / 2 ? top * i / (along / 2) : top * (along - i) / (along / 2), y = i <= along / 2 ? bays[b] + Far(u, w) : bays[b + 1] - Far(u, w);
+                    double t = top * j / up, x = Far(t, 9.05), u = i <= along / 2 ? top * i / (along / 2) : top * (along - i) / (along / 2), y = i <= along / 2 ? bays[b] + Far(u, w) : bays[b + 1] - Far(u, w);
                     double z = 3.05 + Math.Max(6.0 * Math.Sin(t) / Math.Sin(top), 2.75 * Math.Sin(u) / Math.Sin(top)) + 0.10;
                     return new(s == 0 ? x : east - x, y, z + 0.03 * StoneMason.Noise(x * 1.3, y * 1.3, 4));
                 }
@@ -678,7 +687,6 @@ public sealed partial class ChoirPlace
                     for (int j = 0; j < up; j++)
                     {
                         Vector3d p = At(i, j), q = At(i + 1, j), r = At(i + 1, j + 1), v = At(i, j + 1);
-                        if (Math.Min(p.z, r.z) > 7.8) continue;
                         var inward = new Vector3d(9, (bays[b] + bays[b + 1]) / 2, 2) - p;
                         var c = Vary(Shade(Gloom.Stone, 0.80), 0.08);
                         cells.Tri(p, q, r, inward, c);
@@ -788,33 +796,16 @@ public sealed partial class ChoirPlace
         Put(bin, wall, before);
     }
 
-    /// <summary>Where the beams meet the ground the pointed windows lie on it as pale shapes, weak enough not to be taken for the lantern's light.</summary>
+    /// <summary>Where the beams meet the ground the windows lie on it, the more blurred the farther they were thrown. A shader asks for every place whether the way back goes through the glass.</summary>
     private void LightOnFloor(Vector3d way)
     {
-        var bin = new MeshBin();
-        double q = 0.055;
-        foreach (var w in westWindows)
-            foreach (double s in new[] { -0.5, 0.5 })
-            {
-                var light = Pointed(w.Middle + s * w.Half, w.Half / 2 - q, w.Foot + q, w.Spring - 0.12);
-                foreach (var (grow, share) in new[] { (0.16, 0.2), (0.12, 0.2), (0.08, 0.2), (0.04, 0.2), (0.0, 0.2) })
-                    foreach (var shape in Offset(light, grow))
-                    {
-                        var thrown = Poly(shape.Outer.Vertices.Select(v => { double f = v.y / -way.z; return new Vector2d(way.x * f, v.x + way.y * f); }).ToArray());
-                        foreach (var part in Clip(thrown, new[] { Room }))
-                        {
-                            var m = Triangulate(part);
-                            if (m == null) continue;
-                            foreach (var t in m.Triangles)
-                            {
-                                Vector3d P(int i) => new(m.Positions[i].x, m.Positions[i].y, 0.084);
-                                bin.Tri(P(t.a), P(t.b), P(t.c), new(0, 0, 1), new Color(Gloom.FogBright, (float)(0.11 * share)));
-                            }
-                        }
-                    }
-            }
-        // fog lies in front of the floor already; on a see-through sheet it would be counted once more for every layer
-        Put(bin, new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, DisableFog = true, CullMode = BaseMaterial3D.CullModeEnum.Disabled });
+        way = way.Normalized;
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Room3D/windowlight.gdshader") };
+        m.SetShaderParameter("windows", westWindows.Select(w => new Vector4((float)-w.Middle, (float)w.Half, (float)w.Foot, (float)w.Spring)).ToArray());
+        m.SetShaderParameter("way", MeshBin.ToGodot(way));
+        m.SetShaderParameter("tint", Gloom.FogBright);
+        var node = new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2(12, 13) }, Position = MeshBin.ToGodot(new Vector3d(6, 6.5, 0.084)), RotationDegrees = new Vector3(-90, 0, 0), MaterialOverride = m, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(node);
     }
 
     private void HallAir()
@@ -835,13 +826,13 @@ public sealed partial class ChoirPlace
         AddChild(Gloom.Seep(new(8.0, 12.85, 0.35), 1.2f, 1.9f));
         AddChild(Gloom.Seep(new(17.6, 2.5, 1.2), 0.7f, 3.0f));
         // dust
-        AddChild(new CpuParticles3D
+        AddChild(Picture.Dust(new CpuParticles3D
         {
             Amount = 160, Lifetime = 9, Preprocess = 9, Position = MeshBin.ToGodot(new Vector3d(7, 7.0, 2.2)), EmissionShape = CpuParticles3D.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(7f, 2.0f, 6),
             Gravity = new Vector3(0.012f, -0.008f, 0), InitialVelocityMin = 0.02f, InitialVelocityMax = 0.10f, Direction = new Vector3(1, 0.3f, 0.2f), Spread = 90,
             Mesh = new QuadMesh { Size = new Vector2(0.011f, 0.011f) },
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = new Color(0.86f, 0.90f, 0.62f, 0.35f) },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        }));
     }
 }
