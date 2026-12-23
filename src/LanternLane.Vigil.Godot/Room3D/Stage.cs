@@ -6,7 +6,12 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// <summary>What every room in this look shares: night, lantern light with exact shadows, camera and mouse.</summary>
 public static class Stage
 {
-    public static ShaderMaterial Shade(string name) => new() { Shader = GD.Load<Shader>($"res://Room3D/{name}.gdshader") };
+    public static ShaderMaterial Shade(string name)
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://Room3D/{name}.gdshader") };
+        if (StrongLight.Runs && name == "shine") m.SetShaderParameter("weight", StrongLight.Shine);
+        return m;
+    }
 
     /// <summary>Night, moon, the lantern (a glow all around and a beam) and one light for a ghost.</summary>
     public static (OmniLight3D Halo, SpotLight3D Cone, OmniLight3D Ghost) Lights(Node3D on)
@@ -30,7 +35,8 @@ public static class Stage
             GlowBloom = 0.02f
         };
         on.AddChild(new WorldEnvironment { Environment = env });
-        on.AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-38, -32, 0), LightColor = new Color(0.62f, 0.74f, 1f), LightEnergy = 0.20f, ShadowEnabled = false });
+        var moon = new DirectionalLight3D { RotationDegrees = new Vector3(-38, -32, 0), LightColor = new Color(0.62f, 0.74f, 1f), LightEnergy = 0.20f, ShadowEnabled = false };
+        on.AddChild(moon);
 
         var warm = new Color(1f, 0.66f, 0.34f);
         var halo = new OmniLight3D { LightColor = warm, LightEnergy = 1.5f, OmniRange = 9, OmniAttenuation = 1.1f, ShadowEnabled = true, ShadowBias = 0.02f, ShadowNormalBias = 0, ShadowBlur = 0.7f };
@@ -39,6 +45,7 @@ public static class Stage
         on.AddChild(halo);
         on.AddChild(cone);
         on.AddChild(ghostLight);
+        if (StrongLight.Runs) StrongLight.Dress(on, env, moon, halo, cone, ghostLight);
         return (halo, cone, ghostLight);
     }
 

@@ -1,7 +1,7 @@
 # Vigil: design sheets for ghosts and rooms
 
 For everybody who builds a ghost or a room for the new fight (`LanternLane.Vigil.Core/Duel`). The verger, the lurker and the choir are
-built; their numbers are the ones in the code. The other four ghosts and four rooms are **designs**: their numbers are starting
+built; their numbers are the ones in the code. The other ghosts and four rooms are **designs**: their numbers are starting
 values, and the practice players below decide whether they stay.
 
 Pictures and [`rooms.json`](rooms.json) come from `tools/vigil/design_sheets.py`. All lengths in metres, times in seconds, x to the
@@ -12,12 +12,12 @@ east, y to the north. Angles are counted from where the ghost looks, positive to
 | Tool of the hunter | Numbers | What it does |
 |---|---|---|
 | Strike | reach 1.80, arc 120°, wind-up 0.10, active 0.10, recovery 0.17, 7 damage | bounces off plate |
-| Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force |
+| Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force. A stroke that passes within 1.35 of a ghost is drawn across it (`Pulled`). When more than 0.15 m² of plate falls, the ghost reels for 1.5, at most every 10 |
 | Dodge | 0.24, safe for the first 0.20, rest 0.30 | |
-| Parry | catches for 0.18 of 0.62 | a caught blow opens the attacker for 1.15: the open side turns to the hunter; if a parry was expected, nothing opens |
+| Glare | bright for 0.14 of 0.62, then dark; cone of 64°, reach 5 from the lantern | blinds whoever strikes within 0.10 or is striking, if the cone reaches it and no stone is between (`GlareCone`, the drawn cone is the one that counts). The blow breaks off, the ghost covers its eyes for 0.20 and then stands open for 1.15. If it expected the glare, it shields its eyes and nothing opens. A glare for nothing leaves the hunter in the dark until 0.62 |
 | Lantern | stands 0.45 in front of the hunter at height 0.95; stone throws exact shadows | a ghost in the dark cannot be touched; the edge of a shadow is a wall for armoured ghosts; the shutter makes everything dark |
-| Flash | three parries charge the lantern (it begins with one); closing it for less than 0.25 lets the flash out; reach 7, dazzles for 1.8; then the lantern burns low for 5 | breaks off any blow of whoever stands in the light, plate or not; blows do not count double; a lurker leaps from anywhere while the lantern is low |
-| Sneaking | with the lantern closed 2.4 per second, unheard | opened after at least 0.8 and within 3.4 of a ghost that is searching, it opens like after a parry, once in 10; with a full charge it is dazzled for 3.1 instead |
+| Flash | three good glares charge the lantern (it begins with one); closing it for less than 0.25 lets the flash out; reach 7, dazzles for 1.8; then the lantern burns low for 5 | breaks off any blow of whoever stands in the light, plate or not; blows do not count double; a lurker leaps from anywhere while the lantern is low |
+| Sneaking | with the lantern closed 2.4 per second, unheard | opened after at least 0.8 and within 3.4 of a ghost that is searching, it opens like after a glare, once in 10; with a full charge it is dazzled for 3.1 instead. Only if two of the last three answers to its blows differed: whoever always does the same frightens nobody, and what happens in the dark does not count as an answer |
 | Salt | 17 of line, comes back with 2 per second, lies 12; whoever lets go within 1.6 of its end goes on with it | a closed ring (0.8 to 24 m²) holds ghosts; below 3.5 m² it has full force; walls and pillars count as part of the ring |
 
 A ghost that is held or stunned takes double damage. The hunter has 100 health, radius 0.34, and walks 4.3 per second.
@@ -44,7 +44,7 @@ DuelBots.Play(bot, seed, fight: s => new DuelSimulation(room, s, new[] { DuelGho
 ```
 
 First steps for a new ghost: a value in `GhostKind`, a `Step...` method beside `StepWarden`, and, where the table under "against" names something
-that is not a dodge or a parry (keeping your distance, standing behind a pillar), a new value in `Habit` that is noted in `NoteAnswer` or
+that is not a dodge or a glare (keeping your distance, standing behind a pillar), a new value in `Habit` that is noted in `NoteAnswer` or
 `EndAttack`.
 
 
@@ -52,7 +52,7 @@ that is not a dodge or a parry (keeping your distance, standing behind a pillar)
 |---|---|
 | standing still, only striking, only chopping | 0 of 60 |
 | clinging to the ghost and cutting (`Cling(false)`) | at most 10 % |
-| clinging and walking aside, no dodge, no parry (`Cling(true)`) | at most 50 % |
+| clinging and walking aside, no dodge, no glare (`Cling(true)`) | at most 50 % |
 | the same answer every time | at most 40 % |
 | adapting | 65 to 90 % |
 | the one tactic the sheet names as the answer | at least 70 % |
@@ -80,7 +80,7 @@ He puts out the lights. A sheet, a bell-shaped iron plate, and a long pole with 
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Sweep | pole back, level | 0.62 / 0.14 / 0.60 | 140°, reach 2.35 | 22 | |
-| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.35 | 28 | parry |
+| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.35 | 28 | glare |
 | Hook left | leans left, pole across the front | 0.66 / 0.14 / 0.60 | 120° around +62°, reach 2.65 | 22 | dodging to his left |
 | Hook right | leans right, pole trails behind | 0.66 / 0.14 / 0.60 | 120° around -62°, reach 2.65 | 22 | dodging to his right |
 | Blow down | stretches up, pole behind the head | 0.78 / 0.12 / 0.85 | 0.9 wide, 3.4 long, breaks pillars | 30 | stepping back |
@@ -95,7 +95,7 @@ A hunched thing on long limbs. In the dark only its eyes show.
   be hit then. Pull the shadow away from it and it hides its face for 0.75.
 - **Leap:** wind-up 0.72 (0.95 when there is no shadow left), 0.42 in the air at 13 per second falling to 8.5, touches within 0.80,
   20 damage. Lies open for 1.35 in the light, 0.7 in the dark. It jumps 11° to the side you usually dodge to.
-- **Answers:** a step aside, a parry, light, or a pillar cut down.
+- **Answers:** a step aside, a glare, light, or a pillar cut down.
 
 ---
 
@@ -117,8 +117,8 @@ Blind. A heavy woman of wax-coloured cloth with a hand bell as large as her head
 | Swing | bell far to one side, body turned | 0.55 / 0.14 / 0.60 | 150°, reach 1.7 | 20 | standing behind a pillar |
 | Double toll | bell over the head, one knee down | 0.90 and again after 0.45 / 0.80 / 1.10 | two rings | 18 each | dodging through the ring |
 
-- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20); parry the ring towards her, which stuns
-  her for 1.2. A salt ring around **you** stops the sound once and breaks.
+- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20). She is blind: neither the flash nor a glare from
+  the lantern does anything to her. A salt ring around **you** stops the sound once and breaks.
 - **Trick for the player:** a falling piece of pillar makes noise within 9. Cut one down and she goes there.
 - **Named tactic:** walk quietly, make a noise elsewhere, cut from behind.
 - **Look:** the ring lifts dust from the slabs. Her cloth trembles in step with the bell. Warm brass, no blue.
@@ -139,11 +139,11 @@ Thin and tall, a frame with panes on his back. Almost invisible in plain light: 
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Set a pane | draws a pane over his shoulder with both hands | 0.80 / - / 0.50 | 2.0 in front of him, across the line to you | - | |
-| Thrown splinter | one arm back, a glint in the hand | 0.60 / flies 9 per second / 0.50 | 0.16 wide, stops at panes and stone | 14 | parry (he throws two, 0.25 apart) |
+| Thrown splinter | one arm back, a glint in the hand | 0.60 / flies 9 per second / 0.50 | 0.16 wide, stops at panes and stone | 14 | glare (he throws two, 0.25 apart) |
 | Shoulder charge | frame turned to you, body low | 0.75 / 0.45 / 0.90 | 1.2 wide, 4 long; breaks his own panes | 26 | stepping back |
 
 - **Answers:** go round so that a pane stands between you and him, then strike; lure his charge through his own panes (stunned for 1.4);
-  parry a splinter back, which is always solid to him.
+  a glare through one of his own panes: the cone takes its colour and he is solid in it.
 - **Named tactic:** keep one pane whole and fight in its light.
 - **Look:** this is the place for stained glass: every pane throws its colour on the floor, as the choir's windows do.
 
@@ -163,7 +163,7 @@ Always two, small, in white. A glowing cord joins them. Alone they are harmless.
 |---|---|---|---|---|---|
 | Run | both crouch, cord goes tight and bright | 0.70 / until 2 past you / 0.80 | the cord between them, 0.2 wide | 12 | standing still behind a pillar: they go round it |
 | Snare | run in opposite circles around you | 0.60 / 1.6 / 0.90 | the loop closes from 2.4 to 0.6 | 18, holds 0.8 | dodging back |
-| Skip | cord hangs low, then swings up | 0.85 / 0.20 / 0.60 | the whole cord, 0.8 wide | 14 | parry |
+| Skip | cord hangs low, then swings up | 0.85 / 0.20 / 0.60 | the whole cord, 0.8 wide | 14 | glare |
 
 - **Answers:** cut the cord; dodge through it; make them wrap it around a pillar, where it is caught for 2.0 and they with it.
 - **Both in one salt ring:** full force whatever its size up to 8 m². That is worth a big ring.
@@ -186,11 +186,93 @@ A shapeless mountain of dripping candles, some of them burning. Slow, and the fl
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Pour | leans back, a bulge rises | 0.90 / 0.30 / 0.80 | 70°, 1 to 4 away; leaves wax | 10 | keeping your distance |
-| Press | widens and sinks | 0.70 / 0.16 / 0.90 | circle of 1.7 | 28 | parry |
+| Press | widens and sinks | 0.70 / 0.16 / 0.90 | circle of 1.7 | 28 | glare |
 | Blow out | draws all flames in, gets dark | 1.10 / 0.20 / 0.70 | cone 60°, 5 long: your lantern goes out for 2.0 | 0 | a shutter kept open |
 
 - **Answers:** close the shutter before "blow out"; melt a way before you need it; cut off the hardened segments.
 - **Named tactic:** fight along the edge and keep half of the floor clean.
+
+---
+
+## 7 The veiled one (design)
+
+A tall figure behind a wide fan of black cloth that it holds up against the light.
+
+- **Question:** from where does your light have to come?
+- **Body:** radius 0.48, health 90, 3.0 per second. Turns its fan towards the lantern (1.6 rad per second); the fan covers 130° in front.
+- **Light:** a glare counts only when the lantern stands outside the fan. From the front the fan flares up and nothing happens: the player
+  sees why. Blinded from the side it drops the fan for 1.6 and is open all round.
+- **Answers:** walk round it faster than it turns; let the lantern shine past a pillar at the last moment, so that it turns too late; cut the
+  fan (it is cloth: a stroke of 0.5 across it takes 60° off for good).
+
+| Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
+|---|---|---|---|---|---|
+| Fan blow | the fan closes and goes back | 0.65 / 0.14 / 0.70 | 100°, reach 2.1 | 18 | walking round the same side |
+| Swallow | the fan opens wide, everything behind it goes dark | 0.95 / 0.60 / 0.80 | cone 50°, 4 long: throws a shadow in which lurkers can stand | 0 | keeping your distance |
+
+- **Named tactic:** round it, glare from the side, cut.
+
+## 8 The stone saint (design)
+
+A figure from a niche. In plain light it walks. Caught in a glare it turns to stone where it stands.
+
+- **Question:** where do you want a pillar?
+- **Body:** radius 0.50, health 110, 2.4 per second. No plate.
+- **Light:** a glare turns it to stone for 5. As stone it cannot be hurt and is an obstacle like any pillar: it throws an exact shadow, holds the
+  others at its edge, and closes a salt ring. A drawn cut parts it like stone; what falls is taken from its health (60 per m²).
+- **Answers:** glare it between you and the verger, then use its shadow; or leave it unglared and strike it like any ghost.
+
+| Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
+|---|---|---|---|---|---|
+| Hammer of both fists | arms up, joined | 0.85 / 0.12 / 0.90 | circle of 0.9, 1.6 away | 26 | stepping back |
+| Shove | leans forward, palms out | 0.55 / 0.30 / 0.70 | 1.0 wide, 2.4 long, pushes 2.5 away | 8 | standing still behind a pillar |
+
+- **Named tactic:** turn it to stone where its shadow helps. It comes only together with others; alone it asks nothing.
+
+Both wait until the glare itself has been played and liked.
+
+---
+
+## Bosses and ordinary ghosts
+
+- **A boss is unique:** its own body, attacks and one idea, and nobody else in the game has them. Every boss passes the table above.
+- **Ordinary ghosts are a few returning kinds** (lurker, servers, veiled one, stone saint). The player should recognise them at once and enjoy
+  knowing them; what changes is the room and the company they come in.
+- **A boss's phases lie in different rooms.** At the end of a phase it flees and is met again later in the level.
+
+### How a boss flees
+
+1. **The end of a phase is a victory, not a rescue.** The health bar shows the phases as separate pieces. When a piece is empty the phase is won,
+   and one blow never takes from the next piece. So nobody is robbed of a kill that was already certain.
+2. **One movement and one sound that belong only to fleeing**, about 2 s, during which nobody can be hurt. It follows the rules for light and
+   takes a way that exists in the room: a door, a stair, a window.
+3. **It leaves something behind:** the way on, a full pouch and full health, and a new starting point. Whoever loses later starts at this point,
+   with the boss as it was then.
+4. **Wounds stay.** Plate that was cut off stays off, exactly as it was cut. Its figure shows it.
+5. **It can be delayed, never stopped.** In a closed salt ring or with its way blocked by a shadow it needs up to 3 s to break free, and the hunter
+   gets one more cut at its plate (not at the next piece of health). That is the reward for planning ahead.
+6. **It does not remember habits** from the last room, or the start of a phase would be unreadable.
+
+### The verger in three rooms (first case)
+
+| Phase | Room | State | New | Ends |
+|---|---|---|---|---|
+| 1 | entrance hall | full plate, 90 health | everything he does today, without the late sweep | up the stairs, dragging the pole |
+| 2 | gallery, long and narrow, windows on one side | what is left of the plate, 80 health, 15 % faster | the late sweep; puts out a lamp to let a lurker in | through a window, the lamp light goes out |
+| 3 | chapel | no plate: the rest falls at the door | attacks in pairs; stands between the hunter and the light | no way out: here he can be beaten |
+
+Weak point of this plan: a careful player who cuts the whole plate off in phase 1 makes phase 2 easier. That is wanted, but phase 2 must stay
+at most 90 % for the adapting player with no plate at all. Check it with that state too.
+
+### What the simulation lacks for this
+
+- **A state of a ghost that outlives a fight:** health per phase, plate polygon, which phase, which habits it has shown its counter to.
+  Today a `DuelSimulation` creates its ghosts and forgets them. Smallest step: a record `GhostState` that `DuelGhost` can be made from and
+  written to, saved in the profile as well (the plate as its vertices with full precision, so that the fight stays the same for the same input).
+- **An end of a fight without death:** a mood `Flees` with a goal and a way through the room, an event for it, and `Won` split into "phase won"
+  and "beaten". Practice players and tests ask for `Won` in many places.
+- **More than one room:** where the way leads and what was already done there. `DuelRooms` is a fixed list in one order.
+- **Health bar in pieces**, and damage that stops at the end of a piece.
 
 ---
 

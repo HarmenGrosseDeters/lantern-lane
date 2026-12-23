@@ -118,21 +118,25 @@ public sealed class BellRingerTests
         Assert.True(dodged);
         Assert.Equal(0, dodgeSim.HitsTaken);
 
-        // 5. Override check: parrying does NOT stop the sound ring and does NOT stun her
-        var parrySim = DuelSimulation.LowCrypt(crypt, seed: 1);
-        bell = parrySim.Ghosts[0];
+        // 5. Override check: lantern glare does NOT stop the sound ring and does NOT blind/open her
+        var glareSim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        bell = glareSim.Ghosts[0];
         bell.Position = new Vector2d(11.0, 12.2);
-        parrySim.Hunter = new Vector2d(8.4, 12.2);
-        parrySim.StartAttack(bell, GhostAttack.Toll);
-        bool parried = false;
-        Run(parrySim, 1.8, () =>
+        glareSim.Hunter = new Vector2d(8.4, 12.2);
+        glareSim.StartAttack(bell, GhostAttack.Toll);
+        bool glared = false;
+        int chargeBefore = glareSim.Charge;
+        var glareEvents = new List<DuelEvent>();
+        Run(glareSim, 1.8, () =>
         {
-            bool now = !parried && parrySim.SoundRings.Any(r => (parrySim.Hunter - r.Origin).Length - r.Radius < 0.55);
-            if (now) parried = true;
-            return new DuelInput(Vector2d.Zero, bell.Position, Parry: now);
-        });
-        Assert.Equal(1, parrySim.HitsTaken);
+            bool now = !glared && glareSim.SoundRings.Any(r => (glareSim.Hunter - r.Origin).Length - r.Radius < 0.55);
+            if (now) glared = true;
+            return new DuelInput(Vector2d.Zero, bell.Position, Glare: now);
+        }, () => glareEvents.AddRange(glareSim.Events));
+        Assert.Equal(1, glareSim.HitsTaken);
         Assert.NotEqual(GhostMood.Stunned, bell.Mood);
+        Assert.DoesNotContain(glareEvents, e => e.Kind is DuelEventKind.Glared or DuelEventKind.Opened or DuelEventKind.LanternCharged);
+        Assert.Equal(chargeBefore, glareSim.Charge);
     }
 
     [Fact]
@@ -290,15 +294,39 @@ public sealed class BellRingerTests
         Assert.True((bell.Knows - sim.Hunter).Length > 3.0, $"Blind Bell-Ringer should not see hunter in light (knows={bell.Knows}, hunter={sim.Hunter})");
         Assert.False(bell.InDark);
 
-        // 3. Holding shutter closed > 0.8s and opening right next to her (startle/glare) does NOTHING
+        // 3. Holding shutter closed > 0.8s and opening right next to her (startle/flash) does NOTHING
         Run(sim, 1.0, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
         bool startledOrDazzled = false;
         Run(sim, 0.25, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: false), () =>
         {
             if (sim.Events.Any(e => e.Kind is DuelEventKind.Startled or DuelEventKind.Dazzled)) startledOrDazzled = true;
         });
-        Assert.False(startledOrDazzled, "Lantern glare / shutter startle must do nothing to blind Bell-Ringer");
+        Assert.False(startledOrDazzled, "Lantern flash / shutter startle must do nothing to blind Bell-Ringer");
         Assert.NotEqual(GhostMood.Stunned, bell.Mood);
+
+        // 4. Lifting the lantern for a Glare at the exact right moment during BellSwing does NOTHING to her
+        var swingSim = CreateCrypt(seed: 4);
+        var swingBell = swingSim.Ghosts[0];
+        swingBell.Position = new Vector2d(14.0, 10.0);
+        swingBell.Heading = Math.PI;
+        swingSim.Hunter = new Vector2d(12.7, 10.0);
+        swingSim.StartAttack(swingBell, GhostAttack.BellSwing);
+        int swingChargeBefore = swingSim.Charge;
+        var swingEvents = new List<DuelEvent>();
+        bool firedGlare = false;
+        Run(swingSim, 1.0, () =>
+        {
+            bool rightMoment = !firedGlare && swingBell.Mood == GhostMood.Windup && swingBell.Attack != null &&
+                               swingBell.Timer >= swingBell.Attack.Windup - DuelSimulation.GlareMoment * 0.5;
+            if (rightMoment) firedGlare = true;
+            return new DuelInput(Vector2d.Zero, swingBell.Position, Glare: rightMoment);
+        }, () => swingEvents.AddRange(swingSim.Events));
+        Assert.True(firedGlare);
+        Assert.Equal(1, swingSim.HitsTaken);
+        Assert.DoesNotContain(swingEvents, e => e.Kind is DuelEventKind.Glared or DuelEventKind.Opened or DuelEventKind.LanternCharged or DuelEventKind.Braced);
+        Assert.Equal(swingChargeBefore, swingSim.Charge);
+        Assert.False(swingBell.Blinded);
+        Assert.NotEqual(GhostMood.Stunned, swingBell.Mood);
     }
 
     [Fact]

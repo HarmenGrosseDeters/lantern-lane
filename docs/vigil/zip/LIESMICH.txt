@@ -12,7 +12,7 @@ Windows warnt vor einem unbekannten Programm?
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
 
 Der Weg
-  Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Abwehren, Schnitt, Schatten, Salz, Schleichen, Blitz.
+  Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
   Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 
@@ -21,27 +21,41 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
   Maus                                zielen, die Laterne zeigt dorthin
   Linke Maustaste tippen              Hieb
   Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
-  Rechte Maustaste (oder E)           parieren
+  Rechte Maustaste                    blenden: ein heller Lichtkegel zur Maus. Im richtigen Augenblick trifft er seine Augen.
+                                      Zu früh: das Licht sinkt, und du stehst kurz im Dunkeln
   Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
-  Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest,
+  E (oder Umschalt)                   einmal drücken: im Laufen Salz streuen, noch einmal: aufhören;
+                                      ein geschlossener Ring hält den Geist fest,
                                       eine unterbrochene Linie lässt sich an ihrem Ende fortsetzen
-  Q antippen                          Blitz, wenn die Laterne geladen ist: er blendet alle, die im Licht stehen
-  Q halten                            Laterne schließen: leise schleichen, dicht bei ihm öffnen erschreckt ihn
+  Q                                   Laterne schließen, noch einmal: öffnen. Geschlossen schleichst du leise,
+                                      dicht bei ihm öffnen erschreckt ihn,
+                                      wenn du vorher auf zwei Arten geantwortet hast
+  Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger drücken: schließen)
+  Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
   Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Bild, Vollbild, beenden
   F11                                 Vollbild
 
 Wie man den Küster verletzt
-  Vorne hält seine Platte jeden Hieb auf. Wehre seinen Schlag mit der rechten Maustaste ab, wenn sich der Ring schließt.
-  Dann ist er kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
+  Vorne hält seine Platte jeden Hieb auf. Richte die Maus auf ihn und blende ihn mit der rechten Maustaste,
+  wenn sich der Ring schließt. Er hält den Arm vor die Augen, taumelt herum und ist kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
+
+  Oder schneide die Platte auf: Linke Maustaste neben ihm drücken, Maus quer über ihn ziehen, loslassen. Wo die Linie
+  golden ist, nimmt sie Eisen weg. Fällt ein Stück, taumelt er kurz: dann zwei, drei schnelle Hiebe in das Loch.
 
 Tipps
-  Jede Abwehr lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.
+  Jedes gute Blenden lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.
+  Pfeiler halten auch das Blendlicht auf, und eine geschlossene Laterne blendet niemanden.
   Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
   Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
   Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
 
 Es ruckelt?
   Esc, dann "Bild" von "fein" auf "einfach" stellen.
+
+Zwei Arten Licht
+  Esc, dann "Licht": "stark" zeigt Lichtstrahlen im Dunst, farbiges Licht unter den Fenstern und weichere Schatten.
+  Es braucht eine bessere Grafikkarte, "einfach" läuft auch auf schwachen Rechnern. Die Regeln sind gleich.
+  F3 zeigt, wie lange die Grafikkarte für ein Bild braucht. Unter 16 ms läuft es mit 60 Bildern je Sekunde.
 
 Es startet nicht, oder das Bild bleibt schwarz?
   Das Protokoll liegt hier (in die Adresszeile des Explorers kopieren):

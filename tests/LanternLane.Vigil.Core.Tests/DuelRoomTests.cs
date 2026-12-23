@@ -66,11 +66,15 @@ public class DuelRoomTests
     [Theory, MemberData(nameof(Rooms))]
     public void TheDoorWaitsForAllThatItAsksFor(int room)
     {
-        int of = DuelRooms.All[room].Enter(5).Lessons!.Progress?.Of ?? 1, learnt = 0, atDoor = -1;
+        // a hit takes one back, so it may have been done more often
+        int of = DuelRooms.All[room].Enter(5).Lessons!.Progress?.Of ?? 1, learnt = 0, back = 0, atDoor = -1;
+        (int Done, int Of)? was = null;
         DuelPupil.Play(room, 5, watch: (s, _) =>
         {
             learnt += s.Events.Count(e => e.Kind == DuelEventKind.Learned);
-            if (s.DoorOpen && atDoor < 0) atDoor = learnt;
+            if (was is { } w && s.Lessons!.Progress is { } now && now.Done < w.Done) back++;
+            was = s.Lessons!.Progress;
+            if (s.DoorOpen && atDoor < 0) atDoor = learnt - back;
         });
         Assert.Equal(of, atDoor);
     }

@@ -15,6 +15,7 @@ public sealed partial class ShadowCheck : Node3D
     private readonly OmniLight3D lamp;
     private readonly List<Vector2d> eyes = new();
     private readonly List<double> wrong = new();
+    private int foot;
     private long asked;
     private int phase;
     private Image? open;
@@ -56,7 +57,7 @@ public sealed partial class ShadowCheck : Node3D
         {
             wrong.Sort();
             double Pick(double q) => wrong.Count == 0 ? 0 : wrong[(int)Math.Min(wrong.Count - 1, wrong.Count * q)];
-            GD.Print($"shadowcheck: {eyes.Count} lamp places, {asked} pixels, {wrong.Count} ({100.0 * wrong.Count / asked:0.000} %) differ; distance to the edge of the rules' shadow: median {Pick(0.5) * 100:0.0} cm, 99 % {Pick(0.99) * 100:0.0} cm, largest {Pick(1) * 100:0.0} cm; one pixel is {Span / GetViewport().GetVisibleRect().Size.Y * 100:0.0} cm");
+            GD.Print($"shadowcheck: {eyes.Count} lamp places, {asked} pixels, {wrong.Count} ({100.0 * wrong.Count / asked:0.000} %) differ, {foot} more at the foot of a stone; distance to the edge of the rules' shadow: median {Pick(0.5) * 100:0.0} cm, 99 % {Pick(0.99) * 100:0.0} cm, largest {Pick(1) * 100:0.0} cm; one pixel is {Span / GetViewport().GetVisibleRect().Size.Y * 100:0.0} cm");
             GetTree().Quit();
             return;
         }
@@ -80,7 +81,11 @@ public sealed partial class ShadowCheck : Node3D
                 if (full < 0.05f) continue;
                 asked++;
                 bool bright = lit.GetPixel(x, y).G > full * 0.55f;
-                if (bright != vis.Polygon.Contains(p)) wrong.Add(Math.Sqrt(vis.Polygon.DistanceSquared(p)));
+                if (bright == vis.Polygon.Contains(p)) continue;
+                double off = Math.Sqrt(vis.Polygon.DistanceSquared(p));
+                // a thin line of light right behind the stone, which the stone that is drawn covers
+                if (off > 0.05 && level.Obstacles.Any(o => o.Active && o.Polygon.Outer.DistanceSquared(p) < 0.03 * 0.03)) foot++;
+                else wrong.Add(off);
             }
         }
 }

@@ -196,6 +196,7 @@ public sealed partial class ChoirPlace : Node3D
         double y = north + 0.18;
         var moon = new Vector3d(-0.10, -0.62, -0.60).Normalized;
         int tint = 0;
+        var beams = StrongLight.Runs ? new WindowBeams(windows.Min(w => w.Item1), windows.Max(w => w.Item2), y, moon) : null;
         foreach (var (x0, x1) in windows)
         {
             bool big = x1 - x0 > 2;
@@ -229,6 +230,7 @@ public sealed partial class ChoirPlace : Node3D
                     if (m == null) continue;
                     foreach (var t in m.Triangles)
                         glass.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(col.R * 0.75f, col.G * 0.75f, col.B * 0.75f));
+                    if (beams != null) foreach (var t in m.Triangles) beams.Pane(m.Positions[t.a], m.Positions[t.b], m.Positions[t.c], col);
                     var thrown = Poly(q.Outer.Vertices.Select(v => { var p = On(v); double f = p.z / -moon.z; return new Vector2d(p.x + moon.x * f, p.y + moon.y * f); }).ToArray());
                     foreach (var c in Clip(thrown, new[] { room }))
                     {
@@ -261,6 +263,7 @@ public sealed partial class ChoirPlace : Node3D
         Put(glass, glow);
         Put(lead, stone);
         Put(cast, shine);
+        if (beams != null) AddChild(beams.Haze());
         Vector3d On(Vector2d v) => new(v.x, y, v.y);
         Vector3d F(Vector2d v) => new(v.x, v.y, 0.085);
     }

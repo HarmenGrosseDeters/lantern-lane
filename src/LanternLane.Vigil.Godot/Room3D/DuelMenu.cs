@@ -34,6 +34,13 @@ public sealed partial class DuelMenu : Control
         Turn(Page.Main);
     }
 
+    /// <summary>The renderer cannot change while the game runs.</summary>
+    private void OtherLight()
+    {
+        OS.SetRestartOnExit(true, new[] { "--rendering-method", StrongLight.Runs ? "gl_compatibility" : "forward_plus", "--" });
+        GetTree().Quit();
+    }
+
     private void Turn(Page to, int at = 0)
     {
         (page, row, asks, wants, says) = (to, at, null, null, "");
@@ -47,6 +54,7 @@ public sealed partial class DuelMenu : Control
                 rows.Add(("Tasten ändern", "", () => Turn(Page.Keys)));
                 rows.Add(("Bild", Profile.Fine ? "fein" : "einfach, für schwache Rechner", () => { Profile.Fine = !Profile.Fine; Changed!(); Turn(Page.Main, 4); }));
                 rows.Add(("Vollbild", FullScreen ? "an" : "aus", () => { SwitchFullScreen(); Turn(Page.Main, 5); }));
+                rows.Add(("Licht", StrongLight.Runs ? "stark, das Spiel startet neu" : "einfach, das Spiel startet neu", OtherLight));
                 rows.Add(("Spiel beenden", "", () => GetTree().Quit()));
                 break;
             case Page.Rooms:
@@ -62,6 +70,7 @@ public sealed partial class DuelMenu : Control
                 break;
             default:
                 foreach (var (a, name, _) in DuelKeys.Defaults) rows.Add((name, Name(Profile.Keys[a]), () => { asks = a; wants = null; says = ""; }));
+                rows.Add(("Salz und Laterne", Profile.Keys.Hold ? "an, solange die Taste unten ist" : "einmal drücken: an, noch einmal: aus", () => { Profile.Keys.Hold = !Profile.Keys.Hold; Changed!(); Turn(Page.Keys, row); }));
                 rows.Add(("Alle auf Anfang setzen", "", () => { Profile.Keys.Reset(); Changed!(); Turn(Page.Keys, row); says = "Alle Tasten sind wie am Anfang."; }));
                 rows.Add(("Zurück", "", () => Turn(Page.Main, 3)));
                 break;

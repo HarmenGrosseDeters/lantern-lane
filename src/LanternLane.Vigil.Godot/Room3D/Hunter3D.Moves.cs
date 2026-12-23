@@ -32,7 +32,8 @@ public sealed partial class Hunter3D
 {
     private HunterPose pose = HunterPose.Rest, goal = HunterPose.Rest;
     private double rate = 9;
-    private bool acting;
+    private bool acting, raise;
+    private double lifted;
 
     /// <summary>The shutter of the lantern is closed.</summary>
     public bool Dim { get; set; }
@@ -45,6 +46,7 @@ public sealed partial class Hunter3D
     {
         double t = s.StateTime;
         Dim = s.ShutterClosed;
+        raise = s.Glaring;
         acting = s.State != HunterState.Free;
         Vector2d f = s.Aim, r = new(f.y, -f.x);
         switch (s.State)
@@ -93,9 +95,10 @@ public sealed partial class Hunter3D
                 Set(new(new(0.34, -0.20, 0.55), HunterPose.Point(-2.5, -0.1), 0, 0.75 * v.Dot(f), 0.75 * v.Dot(r), 0.42, 0), 30);
                 break;
             }
-            case HunterState.Parry:
-                if (t <= DuelSimulation.ParryWindow) Set(new(new(0.16, 0.42, 0.90), HunterPose.Point(1.25, 0.62), 0.25, 0.05, 0, 0.16, 0.02), 45);
-                else Set(new(new(0.26, 0.34, 0.70), HunterPose.Point(0.9, 0.15), 0.1, 0.12, 0, 0.10, 0), 10);
+            case HunterState.Glare:
+                // the sword goes back, the lantern arm comes up and forward; afterwards the hunter ducks in the dark
+                if (t <= DuelSimulation.GlareTime) Set(new(new(0.40, -0.22, 0.66), HunterPose.Point(-2.4, -0.25), -0.55, 0.10, 0, 0.06, 0.10), 45);
+                else Set(new(new(0.36, 0.05, 0.60), HunterPose.Point(-1.6, -0.1), -0.1, 0.25, 0, 0.26, -0.08), 12);
                 break;
             case HunterState.Hurt:
                 Set(new(new(0.52, -0.05, 0.86), HunterPose.Point(-1.5, 0.5), -0.6, -0.55, 0.15, 0.12, -0.12), 30);

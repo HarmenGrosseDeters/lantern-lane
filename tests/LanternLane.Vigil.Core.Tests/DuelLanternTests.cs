@@ -4,7 +4,7 @@ using Xunit;
 
 namespace LanternLane.Vigil.Core.Tests;
 
-/// <summary>The lantern: charged by parries, let out as a flash, or closed to sneak.</summary>
+/// <summary>The lantern: charged by good glares, let out as a flash, or closed to sneak.</summary>
 public class DuelLanternTests
 {
     private static DuelSimulation Fight(Vector2d hunter, params DuelGhost[] ghosts)
@@ -21,15 +21,15 @@ public class DuelLanternTests
         return all;
     }
 
-    private static DuelInput Still(DuelSimulation s, bool shut = false, bool parry = false) => new(Vector2d.Zero, s.Ghosts[0].Position, Parry: parry, ShutterHeld: shut);
+    private static DuelInput Still(DuelSimulation s, bool shut = false, bool glare = false) => new(Vector2d.Zero, s.Ghosts[0].Position, Glare: glare, ShutterHeld: shut);
 
-    private static void Parry(DuelSimulation s)
+    private static void Lift(DuelSimulation s)
     {
         var g = s.Ghosts[0];
         g.Position = s.Hunter + new Vector2d(0, 1.7);
         s.StartAttack(g, GhostAttack.Sweep);
         g.Expects = Habit.None;
-        Run(s, 70, i => Still(s, parry: i == 33));
+        Run(s, 70, i => Still(s, glare: i == 33));
         Run(s, 90, _ => { g.Cooldown = 99; return Still(s); });
     }
 
@@ -39,7 +39,7 @@ public class DuelLanternTests
         while (s.Charge < DuelSimulation.FullCharge)
         {
             int before = s.Charge;
-            Parry(s);
+            Lift(s);
             Assert.Equal(before + 1, s.Charge);
         }
         return s;
@@ -48,11 +48,11 @@ public class DuelLanternTests
     private static List<DuelEvent> Blink(DuelSimulation s, int steps = 6) => Run(s, steps + 2, i => Still(s, shut: i < steps));
 
     [Fact]
-    public void ParriesFillTheLantern_AndABlinkLetsTheFlashOut()
+    public void GlaresFillTheLantern_AndABlinkLetsTheFlashOut()
     {
         var s = Charged();
         Assert.Equal(0, s.HitsTaken);
-        Parry(s);
+        Lift(s);
         Assert.Equal(DuelSimulation.FullCharge, s.Charge); // no more than full
         Assert.Contains(Blink(s), e => e.Kind == DuelEventKind.LanternFlash);
         Assert.Equal(0, s.Charge);
@@ -105,6 +105,7 @@ public class DuelLanternTests
     {
         var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 8.2), new(9, 5)));
         var g = s.Ghosts[0];
+        Puzzle(s);
         Run(s, 10, _ => Still(s));
         var from = s.Hunter;
         Run(s, 60, _ => new DuelInput(new(-1, 0), g.Position, ShutterHeld: true));
@@ -118,6 +119,55 @@ public class DuelLanternTests
         Run(s, 100, _ => Still(s));
         Run(s, 60, _ => Still(s, shut: true));
         Assert.DoesNotContain(Run(s, 1, _ => Still(s)), x => x.Kind == DuelEventKind.Startled);
+    }
+
+    private static void Puzzle(DuelSimulation s)
+    {
+        s.Memory.Note(Habit.DodgeLeft);
+        s.Memory.Note(Habit.Glare);
+    }
+
+    /// <summary>Hiding is no free opening: it takes two different answers before.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(false, Habit.DodgeBack)]
+    [InlineData(false, Habit.DodgeBack, Habit.DodgeBack, Habit.DodgeBack)]
+    [InlineData(false, Habit.DodgeBack, Habit.None, Habit.DodgeBack)]
+    [InlineData(true, Habit.DodgeBack, Habit.DodgeBack, Habit.DodgeLeft)]
+    [InlineData(true, Habit.DodgeBack, Habit.None, Habit.Glare)]
+    public void OnlySomebodyHardToRead_FrightensTheSearcher(bool frightens, params Habit[] answers)
+    {
+        var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 7.5), new(9, 5)));
+        s.Ghosts[0].Cooldown = 9;
+        foreach (var h in answers) s.Memory.Note(h);
+        Run(s, 10, _ => Still(s));
+        Run(s, 60, _ => Still(s, shut: true));
+        var e = Run(s, 1, _ => Still(s));
+        Assert.Equal(frightens, e.Any(x => x.Kind == DuelEventKind.Startled));
+        Assert.Equal(!frightens, e.Any(x => x.Kind == DuelEventKind.Unmoved));
+        Assert.Equal(frightens, s.Ghosts[0].ThrownTo != null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatHappensInTheDark_IsNoAnswer(bool shut)
+    {
+        var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 7), new(9, 5)));
+        s.Memory.Note(Habit.DodgeBack);
+        s.StartAttack(s.Ghosts[0], GhostAttack.Sweep);
+        Run(s, 90, i => new DuelInput(new(1, 0), s.Ghosts[0].Position, Dodge: i == 30, ShutterHeld: shut));
+        Assert.Equal(!shut, s.Memory.Puzzled);
+    }
+
+    /// <summary>Always the same answer is no better with hiding than without, and whoever reads the ghost still gains.</summary>
+    [Fact]
+    public void Hiding_DoesNotSaveWhoeverAlwaysStepsBack()
+    {
+        int Won(DuelBots.Bot b, int n) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(b, (uint)i).Won);
+        foreach (var h in new[] { Habit.DodgeBack, Habit.DodgeLeft, Habit.DodgeRight })
+            Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Always(h)), 60), 0, 24);
+        Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Adapting), 60), 39, 54);
     }
 
     [Fact]
@@ -138,6 +188,7 @@ public class DuelLanternTests
         {
             var s = Charged();
             var g = s.Ghosts[0];
+            Puzzle(s);
             g.Position = s.Hunter + new Vector2d(0, 2.5);
             var e = Run(s, sneak ? 61 : 7, i => Still(s, shut: i < (sneak ? 60 : 6)));
             return Assert.Single(e, x => x.Kind == DuelEventKind.Dazzled).Amount;
@@ -177,14 +228,18 @@ public class DuelLanternTests
 
     /// <summary>Useful, but no way to win by itself.</summary>
     [Fact]
-    public void TheFlash_HelpsWhoeverParries_AndWinsNothingAlone()
+    public void TheFlash_HelpsWhoeverGlares_AndWinsNothingAlone()
     {
         int Won(DuelBots.Bot b, int n) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(b, (uint)i).Won);
-        int without = Won(DuelBots.Parrying, 80), with = Won(DuelBots.Flashing(DuelBots.Parrying), 80);
+        int without = Won(DuelBots.Glaring, 80), with = Won(DuelBots.Flashing(DuelBots.Sneaking(DuelBots.Glaring)), 80);
         Assert.True(with > without + 4, $"{with} against {without}");
         Assert.InRange(with, 0, 72);
-        Assert.InRange(Won(DuelBots.Flashing(DuelBots.Always(Habit.Parry)), 24), 0, 2);
+        Assert.InRange(Won(DuelBots.Always(Habit.Glare), 40), 0, 4);
+        // the bar for one repeated answer: 40 %
+        Assert.InRange(Won(DuelBots.Flashing(DuelBots.Always(Habit.Glare)), 60), 0, 24);
         Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Mash), 24), 0, 2);
-        Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Always(Habit.DodgeBack)), 40), 0, 18);
+        // two answers in turn may win more than one alone (at most 40 %), but clearly less than whoever reads him
+        int two = Won(DuelBots.Sneaking(DuelBots.Always(Habit.DodgeBack)), 80), reads = Won(DuelBots.Sneaking(DuelBots.Adapting), 80);
+        Assert.True(two + 8 < reads, $"{two} against {reads}");
     }
 }

@@ -74,7 +74,7 @@ public sealed class DuelGhost
     public double PinRest { get; set; }
     public SaltSeal? Seal { get; set; }
     public double Slow { get; set; }
-    /// <summary>A parry has thrown it round; it turns to this heading while it is stunned.</summary>
+    /// <summary>A glare or a cut has thrown it round; it turns to this heading while it is stunned.</summary>
     public double? ThrownTo { get; set; }
     /// <summary>How fast it turns to the hunter, in radians per second.</summary>
     public double TurnRate { get; init; } = 2.3;
@@ -82,17 +82,23 @@ public sealed class DuelGhost
     public double Pace { get; init; } = 1;
     /// <summary>It never moves from its place.</summary>
     public bool Still { get; init; }
-    /// <summary>It stands firm against every parry.</summary>
+    /// <summary>It shields its eyes from every glare in time.</summary>
     public bool Firm { get; init; }
     /// <summary>The hunter has begun a dodge out of the blow that is coming.</summary>
     public bool Escaped { get; set; }
     /// <summary>The lantern's flash has blinded it. It cannot act, but nothing holds it, so blows do not count double.</summary>
     public bool Dazzled { get; set; }
+    /// <summary>The glare has hit its eyes: it covers them while it reels.</summary>
+    public bool Blinded { get; set; }
+    /// <summary>It starts to reel round at this time.</summary>
+    public double ReelsFrom { get; set; }
     /// <summary>For so long after a fright a lantern without a charge does not startle it again.</summary>
     public double StartleRest { get; init; } = 10;
     /// <summary>Until then a lantern without a charge does not startle it again.</summary>
     public double StartledUntil { get; set; }
     public double Flash { get; set; }
+    /// <summary>Until then losing plate does not make it reel again.</summary>
+    public double SteadyUntil { get; set; }
 
     public Vector2d Knows { get; set; }
     public double KnowsAge { get; set; }

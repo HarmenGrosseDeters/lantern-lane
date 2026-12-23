@@ -13,6 +13,8 @@ public sealed partial class DuelSimulation
     public SaltSeal? Seal { get; private set; }
 
     private bool saltDrawing;
+    /// <summary>Salt is running now.</summary>
+    public bool Strewing => saltDrawing;
     private double saltRest;
 
     private void StepSalt(in DuelInput input)
