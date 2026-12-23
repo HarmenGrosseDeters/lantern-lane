@@ -37,6 +37,10 @@ public sealed partial class DuelEffects : Node3D
     }
 
     private static readonly Color Glow = new(1f, 0.86f, 0.52f);
+    private List<PolygonMesh2d> glare = new();
+    private double glareAge = 9;
+    private bool glareHit;
+    private static readonly Color White = new(1f, 0.97f, 0.86f);
     private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
 
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
@@ -51,7 +55,11 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.StoneShattered: Burst(e.At, 0.9, 60, Dust, 3.5, 1.1); break;
             case DuelEventKind.StoneFell: Burst(e.At, 0.2, 24, Dust, 2.2, 0.9); break;
             case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
-            case DuelEventKind.Parried: Burst(e.At + s.Aim * 0.5, 1.0, 40, Steel, 6, 0.35); rings.Add((e.At + s.Aim * 0.4, 0, 1.6, Steel)); break;
+            case DuelEventKind.Glared:
+                Lift(s);
+                glareHit = true;
+                Burst(e.At, 1.7, 30, White, 4, 0.4);
+                break;
             case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
             case DuelEventKind.LanternCharged: rings.Add((e.At, 0, 0.9, Glow)); break;
             case DuelEventKind.LanternFlash:
@@ -84,10 +92,19 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
+    /// <summary>The cone on the floor is the one the rules use, cut off by the pillars.</summary>
+    private void Lift(DuelSimulation s)
+    {
+        glare = s.GlareCone().Select(p => Triangulate(p)).OfType<PolygonMesh2d>().ToList();
+        (glareAge, glareHit) = (0, false);
+    }
+
     public void Step(double dt, DuelSimulation s)
     {
         clock += dt;
         flashAge += dt;
+        glareAge += dt;
+        if (s.Glaring) Lift(s);
         if (s.Pause <= 0)
         {
             // each step adds what the blade has swept so far; together they fade like one stroke
@@ -218,12 +235,12 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
-    /// <summary>A ring closes on the hunter while a blow is coming that would hit them; it turns gold when a parry catches it.</summary>
+    /// <summary>A ring closes on the hunter while a blow is coming that would hit them; it turns gold when the glare works.</summary>
     private void DrawMoment(DuelSimulation s, DuelGhost g)
     {
         if (g.Attack!.Shape == AttackShape.Leap || !s.WouldTouch(g)) return;
         double left = g.Attack.Windup - g.Timer;
-        bool now = left < DuelSimulation.ParryWindow - 0.02;
+        bool now = left < DuelSimulation.GlareTime + DuelSimulation.GlareMoment - 0.03;
         Band(Circle(s.Hunter, 0.46 + 2.0 * Math.Max(0, left - 0.06)), 0.13, now ? 0.05 : 0.022, now ? new Color(1f, 0.80f, 0.30f) : Fade(Steel, Math.Clamp(1.2 - left, 0.15, 0.85)));
     }
 
@@ -276,6 +293,14 @@ public sealed partial class DuelEffects : Node3D
         }
         if (flashAge < 0.6)
             foreach (var m in flashed) Fill(light, m, 0.09, Fade(Glow, 0.55 * Math.Pow(1 - flashAge / 0.6, 2)));
+        double glow = glareHit ? 1.3 * Math.Max(0, 1 - glareAge / 0.45) : Math.Max(0, 1 - glareAge / 0.14);
+        if (glow > 0)
+            foreach (var m in glare)
+            {
+                // on the floor, and as a sheet of light at the height of the lantern
+                Fill(light, m, 0.09, Fade(White, 0.42 * glow));
+                for (int i = 0; i < 3; i++) Fill(light, m, 0.55 + 0.3 * i, Fade(White, 0.07 * glow));
+            }
         bool full = s.Charge >= DuelSimulation.FullCharge;
         if (!s.ShutterClosed && !s.Lost)
             for (int i = 0; i < s.Charge; i++)

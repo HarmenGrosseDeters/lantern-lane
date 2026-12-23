@@ -75,7 +75,7 @@ public static class DuelBots
 
     /// <summary>
     /// Clings to the ghost and cuts through it. With <paramref name="walk"/> it steps aside from blows it has seen for 0.2 s, but never
-    /// dodges or parries.
+    /// dodges or glares.
     /// </summary>
     public static Bot Cling(bool walk) => (s, r, m) =>
     {
@@ -99,15 +99,18 @@ public static class DuelBots
     {
         var g = Target(s);
         if (g == null) return Idle(s, r, m);
-        var t = Threat(s, r, m, answer == Habit.Parry ? 0.09 : 0.10, byHeart: true);
+        var t = Threat(s, r, m, answer == Habit.Glare ? 0.09 : 0.10, byHeart: true);
         if (t != null)
         {
             var line = (s.Hunter - t.Position).Normalized;
             var move = answer switch { Habit.DodgeLeft => Left(line), Habit.DodgeRight => -1 * Left(line), _ => line };
-            return new(move, t.Position, Dodge: answer != Habit.Parry, Parry: answer == Habit.Parry);
+            return new(move, t.Position, Dodge: answer != Habit.Glare, Glare: answer == Habit.Glare);
         }
         return Fight(s, g, m, flank: false, chop);
     };
+
+    /// <summary>Lifts the lantern again and again without looking what comes, and strikes in between.</summary>
+    public static DuelInput GlareAll(DuelSimulation s, Random r, Dictionary<string, double> m) => Mash(s, r, m) with { Glare = true };
 
     private static DuelInput Fight(DuelSimulation s, DuelGhost g, Dictionary<string, double> m, bool flank, bool chop)
     {
@@ -164,21 +167,21 @@ public static class DuelBots
             int a = (int)m["answer"];
             // sides are seen from the ghost, as the hooks are
             var move = a switch { 1 => Left(line), 2 => -1 * Left(line), _ => line };
-            return new(move, t.Position, Dodge: a != 3, Parry: a == 3);
+            return new(move, t.Position, Dodge: a != 3, Glare: a == 3);
         }
         return Fight(s, g, m, flank: true, chop: true);
     }
 
-    /// <summary>Parries whatever can be parried well and dodges only the heavy blow and whoever expects the parry.</summary>
-    public static DuelInput Parrying(DuelSimulation s, Random r, Dictionary<string, double> m)
+    /// <summary>Blinds whatever strikes and dodges only the heavy blow and whoever expects the glare.</summary>
+    public static DuelInput Glaring(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
         var g = Target(s);
         if (g == null) return Idle(s, r, m);
         var t = Threat(s, r, m, 0.09);
         if (t == null) return Fight(s, g, m, flank: true, chop: true);
         var line = (s.Hunter - t.Position).Normalized;
-        bool parry = t.Expects != Habit.Parry && t.Attack!.Shape != AttackShape.Slam;
-        return new(Left(line) * (r.Next(2) * 2 - 1), t.Position, Dodge: !parry, Parry: parry);
+        bool glare = t.Expects != Habit.Glare && t.Attack!.Shape != AttackShape.Slam;
+        return new(Left(line) * (r.Next(2) * 2 - 1), t.Position, Dodge: !glare, Glare: glare);
     }
 
     /// <summary>Plays <paramref name="other"/> and lets the flash out when it is charged: into a heavy blow or when two ghosts stand in the light.</summary>
@@ -256,7 +259,7 @@ public static class DuelBots
             bool found = m["wait"] > 50 && m["wait"] % 13 == 0, wrong = m["wait"] < 40 && m["wait"] % 17 == 0;
             var away = (s.Hunter - s.Ghosts[0].Position).Normalized;
             return new(found && r.NextDouble() < 0.7 ? Left(away) : Vector2d.Zero, s.Ghosts[0].Position, BladeHeld: wrong,
-                Parry: found && lessons.Current == Lesson.Parry, Dodge: found && lessons.Current == Lesson.Dodge);
+                Glare: found && lessons.Current == Lesson.Glare, Dodge: found && lessons.Current == Lesson.Dodge);
         }
         m["wait"] = 0;
 
@@ -272,16 +275,16 @@ public static class DuelBots
             {
                 m["blow" + o.Id] = s.Attacks + 1;
                 m["miss"] = (r.NextDouble() - 0.5) * 0.18;
-                bool parry = Knows(Lesson.Parry), dodge = Knows(Lesson.Dodge);
+                bool glare = Knows(Lesson.Glare), dodge = Knows(Lesson.Dodge);
                 // hooks and the blow down invite a step aside, the rest either answer
-                m["reply"] = r.NextDouble() < 1 / 7.0 || !parry && !dodge ? 0 : parry && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
+                m["reply"] = r.NextDouble() < 1 / 7.0 || !glare && !dodge ? 0 : glare && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
             }
             double left = o.Attack!.Windup + (o.Kind == GhostKind.Lurker ? Math.Max(0, (o.Position - s.Hunter).Length - 0.9) / 12 : 0.02) - o.Timer;
             int reply = (int)m["reply"];
             if (reply == 0) break;
             var line = (s.Hunter - o.Position).Normalized;
             if (left > 0.10 + m["miss"]) return new(Vector2d.Zero, o.Position); // waits for the moment
-            return new(reply == 2 ? Left(line) : -1 * Left(line), o.Position, Parry: reply == 1, Dodge: reply > 1);
+            return new(reply == 2 ? Left(line) : -1 * Left(line), o.Position, Glare: reply == 1, Dodge: reply > 1);
         }
 
         if (lessons?.Current == Lesson.Salt && Knows(Lesson.Salt) && g.Seal == null)

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum DuelAction { Up, Down, Left, Right, Blade, Parry, Dodge, Salt, Lantern }
+public enum DuelAction { Up, Down, Left, Right, Blade, Glare, Dodge, Salt, Lantern }
 
 /// <summary>
 /// Which key does what. Keys go by their place on the keyboard and by the names Godot gives them ("W", "Space", "Mouse:Right"). No key
@@ -13,7 +13,7 @@ public sealed class DuelKeys
     public static readonly IReadOnlyList<(DuelAction Action, string Name, string Key)> Defaults = new[]
     {
         (DuelAction.Up, "nach oben gehen", "W"), (DuelAction.Left, "nach links gehen", "A"), (DuelAction.Down, "nach unten gehen", "S"), (DuelAction.Right, "nach rechts gehen", "D"),
-        (DuelAction.Blade, "Klinge: antippen Hieb, ziehen Schnitt", "Mouse:Left"), (DuelAction.Parry, "abwehren", "Mouse:Right"), (DuelAction.Dodge, "ausweichen", "Space"),
+        (DuelAction.Blade, "Klinge: antippen Hieb, ziehen Schnitt", "Mouse:Left"), (DuelAction.Glare, "blenden", "Mouse:Right"), (DuelAction.Dodge, "ausweichen", "Space"),
         (DuelAction.Salt, "Salz streuen", "E"), (DuelAction.Lantern, "Laterne schließen und öffnen, geladen: Blitz", "Q")
     };
 
@@ -79,7 +79,7 @@ public sealed class DuelKeys
     {
         if (!text.Contains('{')) return text;
         var way = new[] { DuelAction.Up, DuelAction.Left, DuelAction.Down, DuelAction.Right }.Select(a => name(keys[a])).ToArray();
-        return text.Replace("{move}", string.Join(way.All(w => w.Length == 1) ? " " : ", ", way)).Replace("{blade}", name(keys[DuelAction.Blade])).Replace("{parry}", name(keys[DuelAction.Parry]))
+        return text.Replace("{move}", string.Join(way.All(w => w.Length == 1) ? " " : ", ", way)).Replace("{blade}", name(keys[DuelAction.Blade])).Replace("{glare}", name(keys[DuelAction.Glare]))
             .Replace("{dodge}", name(keys[DuelAction.Dodge])).Replace("{salt}", name(keys[DuelAction.Salt])).Replace("{lantern}", name(keys[DuelAction.Lantern]))
             .Replace("{hold}", Hold ? " halten" : "").Replace("{release}", Hold ? " loslassen" : "");
     }
@@ -93,7 +93,7 @@ public sealed class DuelKeys
         var r = new DuelKeys();
         if (from.ValueKind != JsonValueKind.Object) return r;
         foreach (var (a, _, _) in Defaults)
-            if (from.TryGetProperty(a.ToString(), out var v) && v.ValueKind == JsonValueKind.String && CanUse(v.GetString())) r.keys[a] = v.GetString()!;
+            if ((from.TryGetProperty(a.ToString(), out var v) || a == DuelAction.Glare && from.TryGetProperty("Parry", out v)) && v.ValueKind == JsonValueKind.String && CanUse(v.GetString())) r.keys[a] = v.GetString()!;
         if (old && r.keys[DuelAction.Salt] == "Shift" && r.TakenBy("E", DuelAction.Salt) == null) r.keys[DuelAction.Salt] = "E";
         if (r.keys.Values.Distinct().Count() < r.keys.Count) r.Reset();
         return r;

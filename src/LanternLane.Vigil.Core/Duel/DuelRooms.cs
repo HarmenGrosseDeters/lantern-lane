@@ -15,7 +15,7 @@ public static class DuelRooms
     {
         new(Lesson.Light, "Die Vorhalle", s => Room(Lesson.Light, s, Hall(10, 8.5, (3.0, 4.4), (7.0, 4.4)), DuelGhost.Shade(new(3.0, 6.0), 1), DuelGhost.Shade(new(7.0, 6.0), 2))),
         new(Lesson.Dodge, "Die Glockenstube", s => Room(Lesson.Dodge, s, Hall(10, 9), DuelGhost.Guard(new(5, 6.4), new(5, 1.6), firm: true))),
-        new(Lesson.Parry, "Die Wachstube", s => Room(Lesson.Parry, s, Hall(10, 9), DuelGhost.Guard(new(5, 6.4), new(5, 1.6), turn: 6))),
+        new(Lesson.Glare, "Die Wachstube", s => Room(Lesson.Glare, s, Hall(10, 9), DuelGhost.Guard(new(5, 6.4), new(5, 1.6), turn: 6))),
         new(Lesson.Cut, "Der Lettner", s => Room(Lesson.Cut, s, Screen(), DuelGhost.Guard(new(5.25, 8.6), new(5.25, 1.6), plate: DuelGhost.ClosedPlate()))),
         new(Lesson.Shadow, "Der Kreuzgang", s => Room(Lesson.Shadow, s, Hall(12, 10, (3.5, 5.0), (8.5, 5.0)), DuelGhost.Guard(new(6, 7.8), new(6, 1.6), firm: true, turn: 6, pace: 0.5))),
         new(Lesson.Salt, "Die Sakristei", s => Room(Lesson.Salt, s, Hall(11, 10), DuelGhost.Guard(new(5.5, 6.6), new(5.5, 1.6), firm: true, turn: 6))),
@@ -72,7 +72,7 @@ public sealed class RoomTeacher : DuelTeacher
     public RoomTeacher(Lesson lesson)
     {
         Current = this.lesson = lesson;
-        of = lesson switch { Lesson.Dodge or Lesson.Parry => 3, Lesson.Light or Lesson.Salt or Lesson.Sneak => 2, _ => 1 };
+        of = lesson switch { Lesson.Dodge or Lesson.Glare => 3, Lesson.Light or Lesson.Salt or Lesson.Sneak => 2, _ => 1 };
     }
 
     public override (int Done, int Of)? Progress => of > 1 && !Over ? (done, of) : null;
@@ -89,8 +89,8 @@ public sealed class RoomTeacher : DuelTeacher
                     : ("{move}", "Hinter dem Pfeiler ist es dunkel: geh herum, bis dein Licht auf den Geist fällt");
             case Lesson.Dodge:
                 return ("{dodge} und Richtung", Waiting ? "Jetzt zur Seite!" : "Weich aus, wenn der Ring sich schließt");
-            case Lesson.Parry when g.ThrownTo != null: return ("{blade}", "Er ist offen: schlag in den goldenen Bogen");
-            case Lesson.Parry: return ("{parry}", Waiting ? "Jetzt!" : "Wehre seinen Schlag ab, wenn der Ring sich schließt");
+            case Lesson.Glare when g.ThrownTo != null: return ("{blade}", "Er ist offen: schlag in den goldenen Bogen");
+            case Lesson.Glare: return ("{glare}", Waiting ? GlareNow : "Maus auf ihn: blende ihn, wenn der Ring sich schließt");
             case Lesson.Cut when g.ThrownTo != null: return ("{blade}", blows == 0 ? "Schnell: zwei Hiebe in das Loch!" : "Noch einer!");
             case Lesson.Cut:
                 return ("{blade} halten, Maus ziehen", mistakeAge < 4 ? mistake
@@ -107,7 +107,7 @@ public sealed class RoomTeacher : DuelTeacher
                     : ("{move}", "Schleich dich dicht an ihn heran");
             default:
                 return s.Charge >= DuelSimulation.FullCharge ? ("{lantern} antippen", "Lass den Blitz heraus, wenn beide im Licht stehen")
-                    : ("{parry}", "Jede Abwehr lädt deine Laterne: drei Flammen sind voll");
+                    : ("{glare}", "Jedes Blenden zur rechten Zeit lädt die Laterne: drei Flammen sind voll");
         }
     }
 
@@ -120,7 +120,7 @@ public sealed class RoomTeacher : DuelTeacher
         return o == null ? null : (new(o.Center.x - 0.2, o.Polygon.Outer.Bounds.Min.y - 0.35), new(o.Center.x - 0.2, o.Polygon.Outer.Bounds.Max.y + 0.35));
     }
 
-    internal override double Patience => lesson is Lesson.Parry or Lesson.Cut ? 2.0 : 1;
+    internal override double Patience => lesson is Lesson.Glare or Lesson.Cut ? 2.0 : 1;
     internal override double MoreRest => 0.7;
     internal override bool SparesStone => true;
     internal override bool HoldsStill => lesson == Lesson.Salt && done == 0;
@@ -147,8 +147,8 @@ public sealed class RoomTeacher : DuelTeacher
             {
                 case DuelEventKind.GhostGone when lesson == Lesson.Light: done++; break;
                 case DuelEventKind.Evaded when lesson == Lesson.Dodge: done++; break;
-                case DuelEventKind.Opened when lesson == Lesson.Parry: opened++; break;
-                case DuelEventKind.Wound when lesson == Lesson.Parry && s.Ghosts[0].ThrownTo != null && opened > done: opened = ++done; break;
+                case DuelEventKind.Opened when lesson == Lesson.Glare: opened++; break;
+                case DuelEventKind.Wound when lesson == Lesson.Glare && s.Ghosts[0].ThrownTo != null && opened > done: opened = ++done; break;
                 // whoever is hit has not got the hang of it yet: luck alone opens no door
                 case DuelEventKind.HunterHurt when lesson == Lesson.Flash: s.LoseCharge(); break;
                 case DuelEventKind.HunterHurt when done > 0 && lesson != Lesson.Salt: before = --done; opened = Math.Min(opened, done); break;

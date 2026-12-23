@@ -3,7 +3,7 @@ using g3;
 namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>The first six are taught in this order inside the first fight; the small rooms teach all but <see cref="Come"/>.</summary>
-public enum Lesson { Come, Parry, Strike, Cut, Dodge, Salt, None, Light, Shadow, Sneak, Flash }
+public enum Lesson { Come, Glare, Strike, Cut, Dodge, Salt, None, Light, Shadow, Sneak, Flash }
 
 /// <summary>Somebody who watches the fight, shows what to do and holds the ghosts back meanwhile.</summary>
 public abstract class DuelTeacher
@@ -44,18 +44,25 @@ public abstract class DuelTeacher
     internal virtual (GhostAttack? Attack, bool Decided) Choose(DuelGhost g, double distance) => (null, false);
     internal abstract void Step(DuelSimulation s);
 
-    private const double HoldParry = 0.10, HoldDodge = 0.14;
+    private const double HoldGlare = 0.10, HoldDodge = 0.14;
     private readonly HashSet<Lesson> waited = new();
+    /// <summary>The button was right, but the mouse is not on the ghost.</summary>
+    protected bool Astray { get; private set; }
+    protected string GlareNow => Astray ? "Erst die Maus auf ihn, dann blenden" : "Jetzt! Maus auf ihn";
 
-    /// <summary>The first blow to parry and the first to dodge stand still at the right moment until the answer comes.</summary>
+    /// <summary>The first blow to blind and the first to dodge stand still at the right moment until the answer comes.</summary>
     internal bool Waits(DuelSimulation s, in DuelInput input)
     {
         Waiting = false;
-        if (Current is not (Lesson.Parry or Lesson.Dodge) || waited.Contains(Current)) return false;
+        if (Current is not (Lesson.Glare or Lesson.Dodge) || waited.Contains(Current)) return false;
         var g = s.Ghosts[0];
         if (g.Mood != GhostMood.Windup || s.Pause > 0 || s.State != HunterState.Free || g.Smashing) return false;
-        if (g.Attack!.Windup - g.Timer > (Current == Lesson.Parry ? HoldParry : HoldDodge) || !s.WouldTouch(g)) return false;
-        if (Current == Lesson.Parry ? input.Parry : input.Dodge)
+        if (g.Attack!.Windup - g.Timer > (Current == Lesson.Glare ? HoldGlare : HoldDodge) || !s.WouldTouch(g)) return false;
+        var to = g.Position - s.Hunter;
+        bool there = (input.Aim - s.Hunter).Normalized.Dot(to.Normalized) > 0.9;
+        // a glare past him would only teach that it does not work
+        if (Current == Lesson.Glare) Astray = !there && (Astray || input.Glare);
+        if (Current == Lesson.Glare ? input.Glare && there : input.Dodge)
         {
             waited.Add(Current);
             return false;
@@ -66,7 +73,7 @@ public abstract class DuelTeacher
 
 /// <summary>
 /// Teaches the fight inside the fight, one thing at a time. While it lasts the verger attacks slowly and only with the blow the lesson
-/// needs, nothing kills, and the first blow to parry and the first to dodge stand still at the right moment until the answer comes.
+/// needs, nothing kills, and the first blow to blind and the first to dodge stand still at the right moment until the answer comes.
 /// Afterwards it only gives a tip now and then.
 /// </summary>
 public sealed class DuelLessons : DuelTeacher
@@ -93,8 +100,8 @@ public sealed class DuelLessons : DuelTeacher
         {
             case Lesson.Come: return ("{move}", "Geh zu ihm");
             case Lesson.Strike when open: return ("{blade}", "Er ist offen: schlag in den goldenen Bogen");
-            case Lesson.Parry or Lesson.Strike:
-                return ("{parry}", Waiting ? "Jetzt!" : Current == Lesson.Parry ? "Wehre seinen Schlag ab, wenn der Ring sich schließt" : "Wehre ihn noch einmal ab, dann schlag zu");
+            case Lesson.Glare or Lesson.Strike:
+                return ("{glare}", Waiting ? GlareNow : Current == Lesson.Glare ? "Maus auf ihn: blende ihn, wenn der Ring sich schließt" : "Blende ihn noch einmal, dann schlag zu");
             case Lesson.Cut:
                 return ("{blade} halten, Maus ziehen", almostCut ? "Fast: zieh ganz hinüber, von Rand zu Rand" : "Drück neben ihm, zieh quer über ihn, lass los");
             case Lesson.Dodge:
@@ -108,8 +115,8 @@ public sealed class DuelLessons : DuelTeacher
 
     public override (Vector2d From, Vector2d To)? Example(DuelSimulation s) => Current == Lesson.Cut ? Across(s, s.Ghosts[0]) : null;
 
-    /// <summary>How much longer a parry opens him while that is being learnt.</summary>
-    internal override double Patience => Current is Lesson.Parry or Lesson.Strike ? 2.6 : 1;
+    /// <summary>How much longer a glare opens him while that is being learnt.</summary>
+    internal override double Patience => Current is Lesson.Glare or Lesson.Strike ? 2.6 : 1;
 
     /// <summary>The fight itself begins after the lessons.</summary>
     internal override double LeastHp(DuelGhost g) => Over ? double.MinValue : g.MaxHp * 0.82;
@@ -140,7 +147,7 @@ public sealed class DuelLessons : DuelTeacher
         foreach (var e in s.Events.ToList())
             switch (e.Kind)
             {
-                case DuelEventKind.Opened: done |= Current == Lesson.Parry; break;
+                case DuelEventKind.Opened: done |= Current == Lesson.Glare; break;
                 case DuelEventKind.Wound: done |= Current == Lesson.Strike && g.ThrownTo != null; break;
                 case DuelEventKind.ArmourFell: done |= Current == Lesson.Cut; break;
                 case DuelEventKind.ArmourCut: almostCut = true; break;
@@ -179,14 +186,17 @@ public static class DuelReasons
     {
         DuelEventKind.Clang => "Die Platte hält",
         DuelEventKind.Nothing => s.ShutterClosed ? "Ohne Licht triffst du nichts" : "Er steht im Dunkeln: erst muss dein Licht auf ihn fallen",
-        DuelEventKind.ParriedTooEarly => "Zu früh abgewehrt",
-        DuelEventKind.Opened => "Offen!",
+        DuelEventKind.GlaredTooEarly => "Zu früh geblendet: dein Licht war schon gesunken",
+        DuelEventKind.GlareShut => "Die Laterne ist zu",
+        DuelEventKind.GlareAstray => e.Amount > 0 ? "Der Pfeiler hält dein Licht auf" : "Vorbei geleuchtet: Maus auf ihn",
+        DuelEventKind.Opened => s.Ghosts.Any(g => g.Blinded) ? "Geblendet! Schlag zu!" : "Offen!",
         DuelEventKind.Staggered => "Offen! Schlag zu!",
         DuelEventKind.CutSwing when e.Amount > 0 => "Zu lange gewartet: der Schnitt ging von selbst los",
-        DuelEventKind.Braced => "Damit hat er gerechnet",
-        DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Abwehren",
-        DuelEventKind.Dazzled => "Geblendet!",
+        DuelEventKind.Braced => "Damit hat er gerechnet: Hand vor den Augen",
+        DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Blenden",
+        DuelEventKind.Dazzled => "Vom Blitz getroffen!",
         DuelEventKind.Startled => "Erschrocken!",
+        DuelEventKind.Unmoved => "Er erschrickt nur, wenn du vorher auf zwei Arten geantwortet hast",
         DuelEventKind.SealFizzled => "Der Ring war leer",
         DuelEventKind.SaltScattered => "Er hat die Linie zertreten",
         DuelEventKind.ChunkHit => "Der Stein trifft durch die Platte",

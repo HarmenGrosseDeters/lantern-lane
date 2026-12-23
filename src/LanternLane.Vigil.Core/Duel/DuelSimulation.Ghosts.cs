@@ -205,7 +205,7 @@ public sealed partial class DuelSimulation
         {
             case GhostMood.Stunned:
                 g.Velocity *= 0.85;
-                if (g.ThrownTo is { } round) Turn(g, round, 16);
+                if (g.ThrownTo is { } round && Time >= g.ReelsFrom) Turn(g, round, 16);
                 if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); g.ThrownTo = null; }
                 return;
 
@@ -344,7 +344,7 @@ public sealed partial class DuelSimulation
         g.Expects = Memory.Expect;
         var attack = g.Expects switch
         {
-            Habit.Parry => GhostAttack.LateSweep,
+            Habit.Glare => GhostAttack.LateSweep,
             Habit.DodgeLeft => GhostAttack.HookLeft,
             Habit.DodgeRight => GhostAttack.HookRight,
             Habit.DodgeBack => GhostAttack.Slam,
@@ -392,7 +392,7 @@ public sealed partial class DuelSimulation
         g.AttackDir = dir.Length > 1e-6 ? dir.Normalized : g.Facing;
         g.Mood = GhostMood.Windup;
         g.Timer = 0;
-        g.HasHit = g.Escaped = false;
+        g.HasHit = g.Escaped = g.Blinded = false;
         answer = Habit.None;
         hunterStood = Hunter;
         Tell(g.Kind == GhostKind.Lurker ? DuelEventKind.Crouch : DuelEventKind.Windup, g.Position, (int)attack.Shape);
@@ -411,7 +411,8 @@ public sealed partial class DuelSimulation
         g.Smashing = false;
         if (g.Escaped && !g.HasHit) Tell(DuelEventKind.Evaded, Hunter);
         g.Escaped = false;
-        Memory.Note(answer);
+        // what it could not see teaches it nothing, and does not make the hunter harder to read either
+        if (!ShutterClosed) Memory.Note(answer);
     }
 
     private Habit answer;
@@ -460,7 +461,7 @@ public sealed partial class DuelSimulation
     private void NoteAnswer(DuelGhost g)
     {
         if (State == HunterState.Dodge && answer == Habit.None) answer = Side(Hunter - g.Position, dodgeDir);
-        if (State == HunterState.Parry) answer = Habit.Parry;
+        if (State == HunterState.Glare) answer = Habit.Glare;
     }
 
     private void TryHit(DuelGhost g)
@@ -471,25 +472,6 @@ public sealed partial class DuelSimulation
             : Covers(Swing(g, a, g.Timer / a.Active), Hunter, HunterRadius * 0.85);
         NoteAnswer(g);
         if (!touches || g.HasHit || Lost) return;
-        if (State == HunterState.Parry && StateTime <= ParryWindow && Aim.Dot((g.Position - Hunter).Normalized) > 0)
-        {
-            g.HasHit = true;
-            Pause = 0.09;
-            Tell(DuelEventKind.Parried, Hunter);
-            ChargeLantern();
-            g.Velocity = (g.Position - Hunter).Normalized * 3.0;
-            Enter(HunterState.Free);
-            Safe = Math.Max(Safe, 0.15);
-            if (g.Kind == GhostKind.Warden)
-            {
-                // whoever is parried again and again stands firm: their amber eyes say so beforehand
-                bool braced = g.Firm || g.Expects == Habit.Parry;
-                EndAttack(g);
-                if (braced) Tell(DuelEventKind.Braced, g.Position);
-                else Open(g);
-            }
-            return;
-        }
         if (Safe > 0) return;
         g.HasHit = true;
         Hurt(g, a.Damage);

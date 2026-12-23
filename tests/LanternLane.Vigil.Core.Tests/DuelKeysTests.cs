@@ -10,7 +10,7 @@ public class DuelKeysTests
     {
         var k = new DuelKeys();
         Assert.Equal(DuelAction.Blade, k.For("Mouse:Left"));
-        Assert.Equal(DuelAction.Parry, k.For("Mouse:Right"));
+        Assert.Equal(DuelAction.Glare, k.For("Mouse:Right"));
         Assert.Equal(DuelAction.Salt, k.For("E"));
         Assert.Equal(DuelAction.Up, k.For("Up"));
         Assert.Null(k.For("Z"));
@@ -44,13 +44,13 @@ public class DuelKeysTests
     }
 
     [Theory, InlineData("Escape"), InlineData("F11"), InlineData("None"), InlineData(""), InlineData(null), InlineData("Mouse:WheelUp")]
-    public void SomeKeysAreKept(string? key) => Assert.False(DuelKeys.CanUse(key) || new DuelKeys().Set(DuelAction.Parry, key!));
+    public void SomeKeysAreKept(string? key) => Assert.False(DuelKeys.CanUse(key) || new DuelKeys().Set(DuelAction.Glare, key!));
 
     [Fact]
     public void EverythingComesBackFromTheFile()
     {
         var p = new DuelProfile { Room = 3, Farthest = 5, Fine = false };
-        p.Keys.Set(DuelAction.Parry, "F");
+        p.Keys.Set(DuelAction.Glare, "F");
         p.Keys.Set(DuelAction.Dodge, "Shift", swap: true);
         var q = DuelProfile.FromJson(p.ToJson());
         Assert.Equal((3, 5, false), (q.Room, q.Farthest, q.Fine));
@@ -66,7 +66,7 @@ public class DuelKeysTests
     {
         string old = "{\"Keys\":{\"Up\":\"W\",\"Parry\":\"" + parry + "\",\"Dodge\":\"Mouse:Middle\",\"Salt\":\"" + salt + "\",\"Lantern\":\"Q\"},\"Room\":4,\"Farthest\":6,\"Fine\":false}";
         var p = DuelProfile.FromJson(old);
-        Assert.Equal((parry, "Mouse:Middle", after), (p.Keys[DuelAction.Parry], p.Keys[DuelAction.Dodge], p.Keys[DuelAction.Salt]));
+        Assert.Equal((parry, "Mouse:Middle", after), (p.Keys[DuelAction.Glare], p.Keys[DuelAction.Dodge], p.Keys[DuelAction.Salt]));
         Assert.Equal((4, 6, false, false), (p.Room, p.Farthest, p.Fine, p.Keys.Hold));
         // whoever then puts it back on Shift keeps it there
         p.Keys.Set(DuelAction.Salt, "Shift", swap: true);

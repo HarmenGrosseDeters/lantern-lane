@@ -48,7 +48,7 @@ public sealed partial class DuelHud : Control
         {
             DuelEventKind.LearnedHabit => (Habit)(int)e.Amount switch
             {
-                Habit.Parry => "Er wartet auf deine Parade",
+                Habit.Glare => "Er rechnet mit deinem Licht",
                 Habit.DodgeLeft or Habit.DodgeRight => "Er kennt deine Seite",
                 _ => "Er weiß, dass du zurückweichst"
             },
@@ -100,7 +100,7 @@ public sealed partial class DuelHud : Control
         Candle(new Vector2(34, size.Y - 40), 260, (float)(Math.Max(0, Sim.Hp) / DuelSimulation.FullHp), (float)(Math.Max(0, shownHp) / DuelSimulation.FullHp), wax, new Color(1f, 0.62f, 0.22f));
         Candle(new Vector2(34, size.Y - 20), 170, (float)(Sim.Salt / DuelSimulation.SaltFull), 0, new Color(0.80f, 0.86f, 0.95f), null);
 
-        // the charge of the lantern: one flame for each parry
+        // the charge of the lantern: one flame for each good glare
         for (int i = 0; i < DuelSimulation.FullCharge; i++)
         {
             var at = new Vector2(330 + i * 24, size.Y - 32);
@@ -245,7 +245,8 @@ public sealed partial class DuelHud : Control
     private void Text(string s, Vector2 at, int size, Color c, bool centre)
     {
         if (centre) at.X -= font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X / 2;
-        DrawString(font, at + new Vector2(1.5f, 1.5f), s, HorizontalAlignment.Left, -1, size, new Color(0, 0, 0, 0.8f * c.A));
+        // a dark edge all around: these words also stand on the bright cone of a glare
+        DrawStringOutline(font, at, s, HorizontalAlignment.Left, -1, size, 7, new Color(0.02f, 0.02f, 0.05f, 0.85f * c.A));
         DrawString(font, at, s, HorizontalAlignment.Left, -1, size, c);
     }
 }

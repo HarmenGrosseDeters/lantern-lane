@@ -6,7 +6,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// One playable fight. <see cref="DuelSimulation"/> decides everything in flat space, 60 steps a second; this shows it. Start:
-/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|parry|newcomer|lantern|sneak|pupil] [--room=1..9] [--show=cut|shadow|salt] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
+/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|glare|newcomer|lantern|sneak|pupil] [--room=1..9] [--show=cut|shadow|salt|glare] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
 /// </summary>
 public partial class DuelRoom3D : Node3D
 {
@@ -31,7 +31,7 @@ public partial class DuelRoom3D : Node3D
     private const double Distance = 22;
 
     private Vector2d look, shake;
-    private double shaking, accumulator, lamp = 1, flash, spent, stepping;
+    private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private int frame, steps, drawn;
     private uint seed = 1;
     private bool paused, log;
@@ -79,7 +79,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Parrying), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), _ => DuelBots.Adapting };
         }
         stone = Stage.Shade("stone");
         rock = Stage.Shade("stone");
@@ -202,7 +202,7 @@ public partial class DuelRoom3D : Node3D
         switch (profile.Keys.For(key))
         {
             case DuelAction.Blade: blade = true; break;
-            case DuelAction.Parry: parry = true; break;
+            case DuelAction.Glare: parry = true; break;
             case DuelAction.Dodge: dodge = true; break;
         }
     }
@@ -218,7 +218,7 @@ public partial class DuelRoom3D : Node3D
         double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
         grip.Step(Down(DuelAction.Salt), Down(DuelAction.Lantern), profile.Keys.Hold, sim);
         var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Stage.MouseAt(cam, GetViewport().GetMousePosition()),
-            Dodge: dodge, Parry: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
+            Dodge: dodge, Glare: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
     }
@@ -242,10 +242,11 @@ public partial class DuelRoom3D : Node3D
             double kick = e.Kind switch
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
-                DuelEventKind.Parried => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
+                DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
+            if (e.Kind == DuelEventKind.Glared) glare = 1;
             if (e.Kind == DuelEventKind.LurkerCame) Show(sim.Ghosts[^1]);
             if (log && e.Kind != DuelEventKind.Step) GD.Print($"event {sim.Time:0.00} {e.Kind} {e.Amount:0.0} at {e.At.x:0.0} {e.At.y:0.0}, hunter {sim.Hunter.x:0.0} {sim.Hunter.y:0.0}, stroke {sim.CutFrom} {sim.CutTo}");
         }
@@ -256,9 +257,10 @@ public partial class DuelRoom3D : Node3D
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
         look += (Middle() - look) * (1 - Math.Exp(-3.0 * dt));
         // each charge makes the lantern brighter; after the flash it burns low and recovers in the last second
-        double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
+        double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Sunk ? 0.04 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
         lamp += (burns - lamp) * (1 - Math.Exp(-16 * dt));
         flash *= Math.Exp(-6 * dt);
+        glare = sim.Glaring ? 1 : glare * Math.Exp(-7 * dt);
         // when something lands, the figures stand still for a moment
         if (held || sim.Lessons is { Waiting: true }) return;
         hunter.Act(sim);
@@ -316,11 +318,11 @@ public partial class DuelRoom3D : Node3D
         effects.Draw(sim);
 
         var eye = sim.Eye;
-        halo.Position = cone.Position = MeshBin.ToGodot(eye, Hunter3D.LanternHeight);
+        halo.Position = cone.Position = MeshBin.ToGodot(eye, hunter.Lantern.z);
         cone.LookAt(MeshBin.ToGodot(eye + sim.Aim * 5, 0.55), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
-        cone.LightEnergy = (float)(6 * lamp);
+        cone.LightEnergy = (float)(6 * lamp + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
         ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
