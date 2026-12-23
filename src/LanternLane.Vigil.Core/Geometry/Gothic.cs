@@ -34,6 +34,12 @@ public sealed record StoneHouseStyle
     public bool Pinnacles { get; init; }
     /// <summary>Share of the windows with a light behind them.</summary>
     public double LitWindows { get; init; } = 0.15;
+    /// <summary>Single blocks standing out of the wall up to this height, on a plinth; 0 leaves the wall flat.</summary>
+    public double Courses { get; init; }
+    /// <summary>Share of the blocks that are built; a wall whose picture already shows its joints needs only a few that stand out.</summary>
+    public double Protruding { get; init; } = 1;
+    /// <summary>Some windows are walled up, some shuttered, some boarded.</summary>
+    public bool Varied { get; init; }
 }
 
 /// <summary>Pointed windows, arches, buttresses and spires as facets, to set on houses or to stand by themselves.</summary>
@@ -212,6 +218,60 @@ public static class Gothic
     }
 
     /// <summary>
+    /// Courses of single blocks on the face of a wall, from the floor to <paramref name="height"/>: every block stands out by one to
+    /// three centimetres behind a small bevel, the joints between them stay back, and here and there a corner is broken off. No
+    /// block reaches into one of the <paramref name="openings"/> (u0, v0, u1, v1).
+    /// </summary>
+    public static void Ashlar(List<HouseFacet> to, WallFrame f, double length, double height, IReadOnlyList<(double U0, double V0, double U1, double V1)> openings, Random random, double course = 0.3, double block = 0.6, double share = 1)
+    {
+        const double joint = 0.018, bevel = 0.022;
+        var n = new Vector3d(f.Out.x, f.Out.y, 0);
+        var along = new Vector3d(f.Along.x, f.Along.y, 0);
+        for (int row = 0; row * course < height - 0.05; row++)
+        {
+            double v0 = row * course + joint / 2, v1 = Math.Min(height, (row + 1) * course) - joint / 2;
+            for (double start = -random.NextDouble() * block; start < length;)
+            {
+                double wide = block * (0.6 + 0.8 * random.NextDouble());
+                var spans = new List<(double A, double B)> { (Math.Max(0, start) + joint / 2, Math.Min(length, start + wide) - joint / 2) };
+                start += wide;
+                foreach (var o in openings)
+                    if (o.V0 < v1 && o.V1 > v0)
+                        spans = spans.SelectMany(x => new[] { (x.A, Math.Min(x.B, o.U0)), (Math.Max(x.A, o.U1), x.B) }).ToList();
+                foreach (var (a, b) in spans)
+                {
+                    if (b - a < 0.09 || v1 - v0 < 0.09) continue;
+                    // the corners keep their stones
+                    if (share < 1 && a > 0.05 && b < length - 0.05 && random.NextDouble() >= share) continue;
+                    double proud = 0.01 + 0.02 * random.NextDouble();
+                    float shade = (float)(0.95 + 0.1 * random.NextDouble());
+                    var back = new List<Vector2d> { new(a, v0), new(b, v0), new(b, v1), new(a, v1) };
+                    if (random.NextDouble() < 0.16)
+                    {
+                        // a broken corner: cut off
+                        int c = random.Next(4);
+                        double cut = Math.Min(b - a, v1 - v0) * (0.25 + 0.3 * random.NextDouble());
+                        Vector2d here = back[c], prev = back[(c + 3) % 4], next = back[(c + 1) % 4];
+                        back[c] = here + (prev - here).Normalized * cut;
+                        back.Insert(c + 1, here + (next - here).Normalized * cut);
+                    }
+                    var mid = back.Aggregate(Vector2d.Zero, (sum, p) => sum + p) / back.Count;
+                    var front = back.Select(p => p + new Vector2d(Math.Sign(mid.x - p.x) * Math.Min(bevel, Math.Abs(mid.x - p.x)), Math.Sign(mid.y - p.y) * Math.Min(bevel, Math.Abs(mid.y - p.y)))).ToList();
+                    for (int i = 1; i + 1 < front.Count; i++)
+                        to.Add(new HouseFacet(f.At(front[0].x, front[0].y, proud), f.At(front[i].x, front[i].y, proud), f.At(front[i + 1].x, front[i + 1].y, proud), n, HousePart.Stone, shade));
+                    for (int i = 0; i < back.Count; i++)
+                    {
+                        int j = (i + 1) % back.Count;
+                        var e = (back[j] - back[i]).Normalized;
+                        var side = along * e.y + new Vector3d(0, 0, -e.x) + n;
+                        Quad(to, f.At(back[i].x, back[i].y, 0), f.At(back[j].x, back[j].y, 0), f.At(front[j].x, front[j].y, proud), f.At(front[i].x, front[i].y, proud), side, HousePart.Stone, shade);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>
     /// A house of dressed stone on a floor plan: the roof from <see cref="HouseBuilder"/>, and on every outer wall that is at least a
     /// bay wide rows of pointed windows, a ledge at each storey and buttresses at the corners.
     /// </summary>
@@ -240,11 +300,26 @@ public static class Gothic
             for (double u = 0.2; u < len - 0.1; u += 0.55)
                 Block(house.Facets, f, u - 0.06, u + 0.06, top - 0.42, top - 0.22, 0, 0.14, HousePart.Stone, 1.05f);
             int bays = (int)Math.Floor(len / s.Bay);
+            var openings = new List<(double, double, double, double)>();
             for (int k = 0; k < bays; k++)
             {
                 double u = len * (k + 0.5) / bays;
                 for (double z = 0; z + 2.2 < top; z += s.Storey)
-                    Window(house.Facets, f, u, z + 0.85, s.WindowWidth, Math.Min(s.Storey - 1.35, top - z - 1.3), random.NextDouble() < s.LitWindows);
+                {
+                    double sill = z + 0.85, high = Math.Min(s.Storey - 1.35, top - z - 1.3), half = s.WindowWidth / 2;
+                    bool isLit = random.NextDouble() < s.LitWindows;
+                    Window(house.Facets, f, u, sill, s.WindowWidth, high, isLit);
+                    openings.Add((u - half - 0.16, sill - 0.13, u + half + 0.16, sill + Math.Max(high, s.WindowWidth) + 0.14));
+                    if (s.Varied && !isLit) Close(house.Facets, f, u, sill, s.WindowWidth, high, random);
+                }
+            }
+            if (s.Courses > 0)
+            {
+                Block(house.Facets, f, -0.08, len + 0.08, 0, 0.42, 0, 0.09, HousePart.Stone, 0.95f);
+                Block(house.Facets, f, -0.1, len + 0.1, 0.42, 0.5, 0, 0.12, HousePart.Stone, 1.15f);
+                openings.Add((-1, -1, len + 1, 0.5));
+                for (double z = s.Storey; z < s.Courses; z += s.Storey) openings.Add((-1, z - 0.1, len + 1, z + 0.1));
+                Ashlar(house.Facets, f, len, Math.Min(s.Courses, top - 0.45), openings, random, share: s.Protruding);
             }
             var before = (a - ring[(i + ring.Length - 1) % ring.Length]).Normalized;
             if (s.Buttresses && len > 1.5 && before.Dot(f.Along) < 0.85)
@@ -283,6 +358,34 @@ public static class Gothic
             house.ChimneyTop ??= new Vector3d(at.x, at.y, to + 0.5);
         }
         return house;
+    }
+
+    /// <summary>What became of some windows: walled up, one or two shutters before them, or boards nailed across.</summary>
+    private static void Close(List<HouseFacet> to, WallFrame f, double u, double sill, double width, double height, Random random)
+    {
+        double half = width / 2, straight = Math.Max(0.3, height - width * 0.6);
+        switch (random.Next(7))
+        {
+            case 0:
+                for (double v = sill; v < sill + straight - 0.05; v += 0.2)
+                    Block(to, f, u - half + 0.02, u + half - 0.02, v + 0.015, Math.Min(v + 0.2, sill + straight), 0, 0.095 + 0.02 * random.NextDouble(), HousePart.Stone, (float)(0.75 + 0.3 * random.NextDouble()));
+                break;
+            case 1:
+                for (int side = random.Next(2) == 0 ? -1 : 1, k = 0; k < 1 + random.Next(2); k++, side = -side)
+                {
+                    double a = side < 0 ? u - half : u + 0.02;
+                    Block(to, f, a, a + half - 0.02, sill, sill + straight, 0.13, 0.17, HousePart.Door);
+                    foreach (double v in new[] { sill + 0.12, sill + straight - 0.2 }) Block(to, f, a, a + half - 0.02, v, v + 0.07, 0.17, 0.19, HousePart.Timber);
+                }
+                break;
+            case 2:
+                for (int k = 0; k < 3; k++)
+                {
+                    double v = sill + 0.12 + k * straight / 3, tilt = 0.16 * (random.NextDouble() - 0.5);
+                    Extrude(to, f, new Vector2d[] { new(u - half - 0.08, v - tilt), new(u + half + 0.08, v + tilt), new(u + half + 0.08, v + tilt + 0.11), new(u - half - 0.08, v - tilt + 0.11) }, 0.13, 0.16, HousePart.Door);
+                }
+                break;
+        }
     }
 
     private static void Quad(List<HouseFacet> to, Vector3d a, Vector3d b, Vector3d c, Vector3d d, Vector3d outward, HousePart part, float shade)
