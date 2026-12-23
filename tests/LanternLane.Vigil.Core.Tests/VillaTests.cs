@@ -214,6 +214,195 @@ public sealed class VillaTests
         Assert.True(twoRule.MeanMs < 0.5, $"2-light cached rule step exceeded 0.5 ms limit: {twoRule.MeanMs:0.000} ms");
     }
 
+    [Fact]
+    public void Glare_AtRightMoment_OpensGhostInVilla()
+    {
+        var sim = new VillaSimulation(seed: 1, lightMode: VillaLightMode.TwoLights);
+        // Entrance Hall guard is awake and runs through DuelSimulation
+        var guard = sim.Ghosts.First(s => s.Spawn.Room == VillaRoomId.EntranceHall && s.Ghost.Kind == GhostKind.Warden).Ghost;
+        // Disable other ghosts to isolate the glare exchange cleanly
+        foreach (var other in sim.Ghosts.Where(s => s.Ghost != guard)) other.Ghost.Mood = GhostMood.Gone;
+
+        sim.Hunter = new Vector2d(30.0, 12.0);
+        guard.Position = new Vector2d(30.0, 13.7);
+        guard.Heading = -Math.PI / 2;
+        guard.Cooldown = 99;
+
+        sim.Step(new DuelInput(Vector2d.Zero, guard.Position));
+        sim.Duel.StartAttack(guard, GhostAttack.Sweep);
+        int chargeBefore = sim.Charge;
+        int waitTicks = (int)Math.Round((guard.Attack!.Windup - 0.10) / VillaSimulation.Dt);
+        var seen = new List<DuelEvent>();
+
+        for (int i = 0; i < waitTicks; i++)
+        {
+            sim.Step(new DuelInput(Vector2d.Zero, guard.Position));
+            seen.AddRange(sim.DuelEvents);
+        }
+        // Glare at the right moment!
+        sim.Step(new DuelInput(Vector2d.Zero, guard.Position, Glare: true));
+        seen.AddRange(sim.DuelEvents);
+        for (int i = 0; i < 28; i++)
+        {
+            sim.Step(new DuelInput(Vector2d.Zero, guard.Position));
+            seen.AddRange(sim.DuelEvents);
+        }
+
+        Assert.Contains(seen, e => e.Kind == DuelEventKind.Glared);
+        Assert.Contains(seen, e => e.Kind == DuelEventKind.Opened);
+        Assert.DoesNotContain(seen, e => e.Kind == DuelEventKind.HunterHurt);
+        Assert.True(guard.Blinded);
+        Assert.Equal(GhostMood.Stunned, guard.Mood);
+        Assert.True(guard.Bare(sim.Hunter) >= 0.5, "Opened ghost should turn its bare side toward the hunter");
+        Assert.Equal(chargeBefore + 1, sim.Charge);
+    }
+
+    [Fact]
+    public void AllKeys_MatchTheChoir()
+    {
+        var choirKeys = new DuelKeys();
+        var villaKeys = new DuelKeys();
+        var choirSim = new DuelSimulation(seed: 1);
+        var villaSim = new VillaSimulation(seed: 1);
+        var choirGrip = new DuelGrip();
+        var villaGrip = new DuelGrip();
+        var aim = new Vector2d(30.0, 10.0);
+
+        // 1. Every DuelAction default binding and alternate binding matches the choir 1-for-1
+        foreach (var action in Enum.GetValues<DuelAction>())
+        {
+            Assert.Equal(choirKeys[action], villaKeys[action]);
+            Assert.Equal(choirKeys.All(action).ToArray(), villaKeys.All(action).ToArray());
+        }
+
+        // 2. Verify VillaInput.Read produces the exact same DuelInput as DuelRoom3D's Choir mapping for every key & grip mode
+        var probes = new (string[] Held, bool Blade, bool Glare, bool Dodge, bool Hold)[]
+        {
+            (new[] { "W" }, false, false, false, false),
+            (new[] { "Up", "D" }, false, false, false, false),
+            (new[] { "S", "Left" }, false, false, false, false),
+            (new[] { "Mouse:Left" }, true, false, false, false),
+            (Array.Empty<string>(), false, true, false, false),
+            (new[] { "Space" }, false, false, true, false),
+            (new[] { "E" }, false, false, false, false),        // toggle salt on
+            (Array.Empty<string>(), false, false, false, false), // salt stays on in toggle mode
+            (new[] { "Shift" }, false, false, false, false),    // alternate salt key toggles off
+            (new[] { "Q" }, false, false, false, false),        // toggle lantern shutter closed
+            (Array.Empty<string>(), false, false, false, false), // shutter stays closed in toggle mode
+            (new[] { "Q" }, false, false, false, false),        // toggle lantern shutter open
+            (new[] { "E", "Q" }, false, false, false, true),    // hold mode: both active while held
+            (Array.Empty<string>(), false, false, false, true)  // hold mode: both released immediately
+        };
+
+        foreach (var (held, blade, glare, dodge, hold) in probes)
+        {
+            choirKeys.Hold = villaKeys.Hold = hold;
+            bool IsHeld(string k) => held.Contains(k);
+
+            // Choir reference mapping (identical to DuelRoom3D.ReadPlayer)
+            bool ChoirDown(DuelAction a) => choirKeys.All(a).Any(IsHeld);
+            double ChoirWay(DuelAction plus, DuelAction minus) => (ChoirDown(plus) ? 1 : 0) - (ChoirDown(minus) ? 1 : 0);
+            choirGrip.Step(ChoirDown(DuelAction.Salt), ChoirDown(DuelAction.Lantern), choirKeys.Hold, choirSim);
+            var expected = new DuelInput(
+                new Vector2d(ChoirWay(DuelAction.Right, DuelAction.Left), ChoirWay(DuelAction.Up, DuelAction.Down)),
+                aim,
+                Dodge: dodge,
+                Glare: glare,
+                SaltHeld: choirGrip.Salt,
+                ShutterHeld: choirGrip.Shut,
+                BladeHeld: blade || ChoirDown(DuelAction.Blade));
+
+            var actual = VillaInput.Read(villaKeys, villaGrip, villaSim.Duel, IsHeld, aim, blade, glare, dodge);
+            Assert.Equal(expected, actual);
+        }
+    }
+
+    [Fact]
+    public void KuesterDarkExits_AndSwitchableCandleAndLampStates_ExistWithoutBossBehaviour()
+    {
+        var sim = new VillaSimulation(seed: 1, lightMode: VillaLightMode.TwoLights);
+
+        // Entrance Hall and Gallery each have a dedicated dark way out outside the 9x9 fighting clearing
+        var hallExit = Assert.Single(sim.Layout.KuesterDarkExits, e => e.Room == VillaRoomId.EntranceHall);
+        var galleryExit = Assert.Single(sim.Layout.KuesterDarkExits, e => e.Room == VillaRoomId.Gallery);
+        Assert.False(sim.Layout.GetRoom(VillaRoomId.EntranceHall).FightClearing.Intersects(hallExit.RecessBounds));
+        Assert.False(sim.Layout.GetRoom(VillaRoomId.Gallery).FightClearing.Intersects(galleryExit.RecessBounds));
+        Assert.True(sim.Geometry.MovementLevel.FindNavPath(sim.Layout.HunterStart, hallExit.Position).Ok);
+        Assert.True(sim.Geometry.MovementLevel.FindNavPath(sim.Layout.GetRoom(VillaRoomId.Gallery).Center, galleryExit.Position).Ok);
+
+        // Every candle and lamp has an explicit on/off state that toggles cleanly
+        var switchable = sim.Layout.RoomLights.Where(l => l.IsSwitchable).ToList();
+        Assert.True(switchable.Count >= 14, $"Expected every candle & lamp to have switchable state, found {switchable.Count}");
+        foreach (var fixture in switchable)
+        {
+            Assert.Equal(fixture.DefaultOn, sim.IsLightOn(fixture.Id));
+            Assert.True(sim.SetLightOn(fixture.Id, false));
+            Assert.False(sim.IsLightOn(fixture.Id));
+            Assert.True(sim.ToggleLight(fixture.Id));
+            Assert.True(sim.IsLightOn(fixture.Id));
+        }
+
+        // Natural moonlight is not a switchable candle/lamp
+        var moon = Assert.Single(sim.Layout.RoomLights, l => l.Kind == VillaLightKind.Moonlight);
+        Assert.False(moon.IsSwitchable);
+        Assert.False(sim.SetLightOn(moon.Id, false));
+    }
+
+    [Fact]
+    public void Choir_PlaysIdenticallyForSameSeedAndInputs()
+    {
+        var a = DuelBots.Play(DuelBots.Adapting, seed: 11, limit: 60);
+        var b = DuelBots.Play(DuelBots.Adapting, seed: 11, limit: 60);
+        Assert.Equal(a.Won, b.Won);
+        Assert.Equal(a.Lost, b.Lost);
+        Assert.Equal(a.Hp, b.Hp);
+        Assert.Equal(a.Time, b.Time);
+        Assert.Equal(a.Hits, b.Hits);
+        Assert.Equal(a.Attacks, b.Attacks);
+    }
+
+    [Fact]
+    public void Benchmark_AllGhostsAwake_RuleStepUnderHalfMillisecond()
+    {
+        // Warm up JIT & solvers
+        MeasureAllAwake(ticks: 120);
+        var allAwake = MeasureAllAwake(ticks: 2400);
+        output.WriteLine($"[Villa Benchmark 60x40m ALL 11 GHOSTS AWAKE, 2 lights] mean={allAwake.MeanMs:0.000} ms  p95={allAwake.P95Ms:0.000} ms  max={allAwake.MaxMs:0.000} ms");
+        Assert.True(allAwake.MeanMs < 0.5, $"All-ghosts-awake rule step exceeded 0.5 ms limit: {allAwake.MeanMs:0.000} ms");
+    }
+
+    private static (double MeanMs, double P95Ms, double MaxMs) MeasureAllAwake(int ticks)
+    {
+        var sim = new VillaSimulation(seed: 19, lightMode: VillaLightMode.TwoLights, hearthAffectsRules: true);
+        sim.WakeAllGhosts();
+        Assert.All(sim.Ghosts, st => Assert.True(st.Awake));
+
+        var waypoints = VillaBots.BuildWaypoints(VillaRoute.EastRouteB, sim.Layout);
+        int wp = 0, cutPhase = 0;
+        Vector2d cs = default, ce = default;
+
+        var samples = new double[ticks];
+        var sw = new Stopwatch();
+        for (int i = 0; i < ticks; i++)
+        {
+            if (sim.Won || sim.Lost)
+            {
+                sim = new VillaSimulation(seed: (uint)(19 + i), lightMode: VillaLightMode.TwoLights, hearthAffectsRules: true);
+                sim.WakeAllGhosts();
+                wp = 0;
+                cutPhase = 0;
+            }
+            var inp = VillaBots.StepRouteAgent(sim, waypoints, ref wp, cutChandelier: false, ref cutPhase, ref cs, ref ce);
+            sw.Restart();
+            sim.Step(inp, computeDarkPolygons: false);
+            sw.Stop();
+            samples[i] = sw.Elapsed.TotalMilliseconds;
+        }
+
+        Array.Sort(samples);
+        return (samples.Average(), samples[(int)(ticks * 0.95)], samples[^1]);
+    }
+
     private static (double MeanMs, double P95Ms, double MaxMs) MeasureSteps(
         VillaLightMode mode,
         bool computeDarkPolygons,

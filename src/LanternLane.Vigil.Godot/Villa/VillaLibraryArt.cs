@@ -22,6 +22,7 @@ public sealed partial class VillaLibraryArt : Node3D
     private readonly Material shineMat;
     private readonly StandardMaterial3D shadowOnlyMat;
     private readonly Dictionary<int, Node3D> dynamicPillars = new();
+    private readonly Dictionary<int, List<Node3D>> switchableLights = new();
 
     private static readonly Color SlateFloor = new(0.28f, 0.28f, 0.38f);
     private static readonly Color SlateHighlight = new(0.42f, 0.46f, 0.62f);
@@ -66,6 +67,17 @@ public sealed partial class VillaLibraryArt : Node3D
         BuildLibraryPillars();
     }
 
+    private void RegisterLightNode(int lightId, Node3D node)
+    {
+        if (!switchableLights.TryGetValue(lightId, out var list))
+        {
+            list = new List<Node3D>();
+            switchableLights[lightId] = list;
+        }
+        list.Add(node);
+        node.Visible = sim.IsLightOn(lightId);
+    }
+
     public override void _Process(double delta)
     {
         // Keep cuttable library pillars synced with simulation
@@ -73,6 +85,13 @@ public sealed partial class VillaLibraryArt : Node3D
         {
             if (dynamicPillars.TryGetValue(obs.Def.Id, out var node))
                 node.Visible = obs.Active;
+        }
+
+        // Keep every desk candle and hanging brass lantern synced to simulation on/off state
+        foreach (var (id, nodes) in switchableLights)
+        {
+            bool on = sim.IsLightOn(id);
+            foreach (var n in nodes) n.Visible = on;
         }
     }
 
@@ -319,7 +338,6 @@ public sealed partial class VillaLibraryArt : Node3D
     {
         var woodBin = new MeshBin();
         var propBin = new MeshBin();
-        var glowBin = new MeshBin();
         var castBin = new MeshBin();
 
         // Sloped reading desks with open parchment tomes, warm desk candle, and terrestrial globe (Prop #3)
@@ -341,9 +359,13 @@ public sealed partial class VillaLibraryArt : Node3D
             VillaGreyWorld.AddBox(propBin, null, c.x - 0.30, c.y - 0.18, c.x - 0.02, c.y + 0.18, 0.98, 1.02, Parchment, false);
             VillaGreyWorld.AddBox(propBin, null, c.x + 0.02, c.y - 0.18, c.x + 0.30, c.y + 0.18, 0.98, 1.02, Parchment, false);
 
-            // Desk taper candle
+            // Desk taper candle (flame synced to LibraryDeskLampWest=23 / LibraryDeskLampEast=24)
             VillaGreyWorld.AddBox(propBin, null, b.Max.x - 0.24, b.Max.y - 0.24, b.Max.x - 0.14, b.Max.y - 0.14, 0.92, 1.16, Parchment, false);
-            VillaGreyWorld.AddBox(glowBin, null, b.Max.x - 0.22, b.Max.y - 0.22, b.Max.x - 0.16, b.Max.y - 0.16, 1.16, 1.28, AmberLantern, false);
+            var flameBin = new MeshBin();
+            VillaGreyWorld.AddBox(flameBin, null, b.Max.x - 0.22, b.Max.y - 0.22, b.Max.x - 0.16, b.Max.y - 0.16, 1.16, 1.28, AmberLantern, false);
+            var flameNode = flameBin.Node(glowMat);
+            AddChild(flameNode);
+            RegisterLightNode(c.x < 10.0 ? 23 : 24, flameNode);
 
             // Brass terrestrial globe standing beside west reading desk (or stacked books beside east desk)
             if (c.x < 10.0)
@@ -370,7 +392,6 @@ public sealed partial class VillaLibraryArt : Node3D
 
         AddChild(woodBin.Node(wallMat));
         AddChild(propBin.Node(wallMat));
-        AddChild(glowBin.Node(glowMat));
         var caster = castBin.Node(shadowOnlyMat);
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         AddChild(caster);
@@ -379,17 +400,28 @@ public sealed partial class VillaLibraryArt : Node3D
     private void BuildHangingLanterns()
     {
         var ironBin = new MeshBin();
-        var lanternGlow = new MeshBin();
-        // Two pairs of hanging brass lanterns framing the vaulted reading nave (from room_library.jpg)
-        var spots = new[] { new Vector2d(4.6, 25.5), new Vector2d(15.0, 25.5), new Vector2d(4.6, 34.5), new Vector2d(15.0, 34.5) };
-        foreach (var p in spots)
+        // Two pairs of hanging brass lanterns framing the vaulted reading nave (from room_library.jpg), each bound to its simulation light ID
+        var fixtures = new (int Id, Vector2d Pos)[]
+        {
+            (26, new Vector2d(4.6, 25.5)),
+            (27, new Vector2d(15.0, 25.5)),
+            (28, new Vector2d(4.6, 34.5)),
+            (29, new Vector2d(15.0, 34.5))
+        };
+        foreach (var (id, p) in fixtures)
         {
             VillaGreyWorld.AddBeam(ironBin, new Vector3d(p.x, p.y, 4.6), new Vector3d(p.x, p.y, 3.25), 0.03, DarkOak);
             VillaGreyWorld.AddBox(ironBin, null, p.x - 0.22, p.y - 0.22, p.x + 0.22, p.y + 0.22, 3.16, 3.28, Brass, false);
             VillaGreyWorld.AddBox(ironBin, null, p.x - 0.18, p.y - 0.18, p.x + 0.18, p.y + 0.18, 2.74, 2.84, Brass, false);
-            VillaGreyWorld.AddBox(lanternGlow, null, p.x - 0.14, p.y - 0.14, p.x + 0.14, p.y + 0.14, 2.84, 3.16, AmberLantern, false);
+
+            var glowSingle = new MeshBin();
+            VillaGreyWorld.AddBox(glowSingle, null, p.x - 0.14, p.y - 0.14, p.x + 0.14, p.y + 0.14, 2.84, 3.16, AmberLantern, false);
+            var glowNode = glowSingle.Node(glowMat);
+            AddChild(glowNode);
+            RegisterLightNode(id, glowNode);
+
             // Warm non-shadow ambient pool illuminating the carved oak shelves, books, and ladders
-            AddChild(new OmniLight3D
+            var lampLight = new OmniLight3D
             {
                 Position = MeshBin.ToGodot(p, 2.95),
                 LightColor = new Color(1.0f, 0.72f, 0.36f),
@@ -397,10 +429,11 @@ public sealed partial class VillaLibraryArt : Node3D
                 OmniRange = 9.5f,
                 OmniAttenuation = 1.15f,
                 ShadowEnabled = false
-            });
+            };
+            AddChild(lampLight);
+            RegisterLightNode(id, lampLight);
         }
         AddChild(ironBin.Node(wallMat));
-        AddChild(lanternGlow.Node(glowMat));
     }
 
     private void BuildLibraryPillars()

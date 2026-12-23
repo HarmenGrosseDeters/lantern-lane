@@ -63,7 +63,9 @@ public enum VillaLightKind
     Chandelier,
     Moonlight,
     Hearth,
-    GalleryCandle
+    GalleryCandle,
+    WallLamp,
+    ChapelCandle
 }
 
 public sealed record VillaRoomLightDef(
@@ -74,7 +76,18 @@ public sealed record VillaRoomLightDef(
     Vector2d Origin,
     double Range,
     double Height,
-    int SequenceOrder = 0);
+    int SequenceOrder = 0,
+    bool IsSwitchable = true,
+    bool DefaultOn = true,
+    bool AffectsRules = true);
+
+/// <summary>A dark recessed way out for the Kuester in the Entrance Hall and Gallery (geometry/marker only; no boss behaviour).</summary>
+public sealed record VillaDarkExit(
+    string Name,
+    VillaRoomId Room,
+    Vector2d Position,
+    Vector2d Facing,
+    AxisAlignedBox2d RecessBounds);
 
 public sealed record VillaGhostSpawn(
     int Id,
@@ -87,6 +100,8 @@ public sealed record VillaGhostSpawn(
 /// Full 60 x 40 m single-floor connected Villa floor plan with six rooms,
 /// two routes to the House Chapel (West: Conservatory -> Library; East: Kitchen -> Gallery),
 /// one behind-only shortcut gate from the House Chapel back to the Entrance Hall,
+/// dark exits in Entrance Hall and Gallery for future Kuester encounters,
+/// switchable on/off states for every candle and lamp,
 /// and guaranteed >= 9 x 9 m combat clearings in every combat room.
 /// </summary>
 public sealed class VillaLayout
@@ -98,11 +113,13 @@ public sealed class VillaLayout
     public IReadOnlyList<VillaRoomDef> Rooms { get; }
     public IReadOnlyList<VillaObstacleDef> Obstacles { get; }
     public IReadOnlyList<VillaRoomLightDef> RoomLights { get; }
+    public IReadOnlyList<VillaDarkExit> KuesterDarkExits { get; }
     public IReadOnlyList<VillaGhostSpawn> GhostSpawns { get; }
 
     public Vector2d HunterStart { get; }
     public Vector2d ChandelierPos { get; }
     public int ChandelierAnchorId { get; }
+    public int ChandelierLightId { get; }
     public int ShortcutGateId { get; }
     public Vector2d ShortcutLatchPos { get; }
     public double ShortcutLatchRadius { get; }
@@ -113,10 +130,12 @@ public sealed class VillaLayout
         IReadOnlyList<VillaRoomDef> rooms,
         IReadOnlyList<VillaObstacleDef> obstacles,
         IReadOnlyList<VillaRoomLightDef> roomLights,
+        IReadOnlyList<VillaDarkExit> kuesterDarkExits,
         IReadOnlyList<VillaGhostSpawn> ghostSpawns,
         Vector2d hunterStart,
         Vector2d chandelierPos,
         int chandelierAnchorId,
+        int chandelierLightId,
         int shortcutGateId,
         Vector2d shortcutLatchPos,
         double shortcutLatchRadius,
@@ -126,10 +145,12 @@ public sealed class VillaLayout
         Rooms = rooms;
         Obstacles = obstacles;
         RoomLights = roomLights;
+        KuesterDarkExits = kuesterDarkExits;
         GhostSpawns = ghostSpawns;
         HunterStart = hunterStart;
         ChandelierPos = chandelierPos;
         ChandelierAnchorId = chandelierAnchorId;
+        ChandelierLightId = chandelierLightId;
         ShortcutGateId = shortcutGateId;
         ShortcutLatchPos = shortcutLatchPos;
         ShortcutLatchRadius = shortcutLatchRadius;
@@ -399,23 +420,66 @@ public sealed class VillaLayout
         AddRect("ChapelAltarWest", VillaRoomId.HouseChapel, VillaPropKind.AltarRail, ObstacleKind.SolidWall, 21.2, 37.8, 24.2, 38.8, 1.1);
         AddRect("ChapelAltarEast", VillaRoomId.HouseChapel, VillaPropKind.AltarRail, ObstacleKind.SolidWall, 35.8, 37.8, 38.8, 38.8, 1.1);
 
-        // ---------------- Room Light Fixtures ----------------
+        // ---------------- Room Light Fixtures (every candle & lamp has an explicit on/off state) ----------------
+        const int chandelierLightId = 1;
         var roomLights = new List<VillaRoomLightDef>
         {
-            new(1, "FoyerChandelier", VillaRoomId.EntranceHall, VillaLightKind.Chandelier, new Vector2d(30.0, 14.5), 11.5, 3.1),
-            new(2, "LibraryMoonlight", VillaRoomId.Library, VillaLightKind.Moonlight, new Vector2d(9.8, 38.6), 12.0, 2.8),
-            new(3, "KitchenHearth", VillaRoomId.Kitchen, VillaLightKind.Hearth, new Vector2d(56.8, 10.0), 14.5, 1.2),
-            new(10, "GalleryCandle1", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 22.8), 6.2, 1.8, SequenceOrder: 0),
-            new(11, "GalleryCandle2", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(42.0, 26.4), 6.2, 1.8, SequenceOrder: 1),
-            new(12, "GalleryCandle3", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 30.2), 6.2, 1.8, SequenceOrder: 2),
-            new(13, "GalleryCandle4", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(42.0, 34.0), 6.2, 1.8, SequenceOrder: 3),
-            new(14, "GalleryCandle5", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 37.4), 6.2, 1.8, SequenceOrder: 4)
+            // Entrance Hall: cuttable chandelier + two wall lamps
+            new(chandelierLightId, "FoyerChandelier", VillaRoomId.EntranceHall, VillaLightKind.Chandelier, new Vector2d(30.0, 14.5), 11.5, 3.1, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(20, "FoyerLampWest", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(21.4, 10.5), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(21, "FoyerLampEast", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(38.6, 10.5), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+
+            // Conservatory: entry wall lamp
+            new(22, "ConservatoryLamp", VillaRoomId.Conservatory, VillaLightKind.WallLamp, new Vector2d(18.2, 14.6), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+
+            // Library: natural moonlight window (not a candle/lamp) + two desk candles + four hanging brass lanterns
+            new(2, "LibraryMoonlight", VillaRoomId.Library, VillaLightKind.Moonlight, new Vector2d(9.8, 38.6), 12.0, 2.8, IsSwitchable: false, DefaultOn: true, AffectsRules: true),
+            new(23, "LibraryDeskLampWest", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(2.6, 31.2), 4.8, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(24, "LibraryDeskLampEast", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(18.2, 31.2), 4.8, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(26, "LibraryLanternSW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 25.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(27, "LibraryLanternSE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 25.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(28, "LibraryLanternNW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 34.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(29, "LibraryLanternNE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 34.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+
+            // Kitchen: active second-light hearth + wall lamp
+            new(3, "KitchenHearth", VillaRoomId.Kitchen, VillaLightKind.Hearth, new Vector2d(56.8, 10.0), 14.5, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(25, "KitchenLamp", VillaRoomId.Kitchen, VillaLightKind.WallLamp, new Vector2d(41.8, 14.6), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+
+            // Gallery: 5 sequential wind-snuffed wall candles
+            new(10, "GalleryCandle1", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 22.8), 6.2, 1.8, SequenceOrder: 0, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(11, "GalleryCandle2", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(42.0, 26.4), 6.2, 1.8, SequenceOrder: 1, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(12, "GalleryCandle3", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 30.2), 6.2, 1.8, SequenceOrder: 2, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(13, "GalleryCandle4", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(42.0, 34.0), 6.2, 1.8, SequenceOrder: 3, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+            new(14, "GalleryCandle5", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 37.4), 6.2, 1.8, SequenceOrder: 4, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
+
+            // House Chapel: two altar candles beside the Door to the Kuester
+            new(30, "ChapelAltarCandleWest", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(24.0, 38.2), 5.2, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(31, "ChapelAltarCandleEast", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(36.0, 38.2), 5.2, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false)
+        };
+
+        // ---------------- Dark ways out for future Kuester encounters (Entrance Hall & Gallery, no boss behaviour) ----------------
+        var kuesterDarkExits = new List<VillaDarkExit>
+        {
+            // Shadowed under-stair alcove in the Entrance Hall (outside the 9x9+ fighting clearing)
+            new(
+                "EntranceHallDarkExit",
+                VillaRoomId.EntranceHall,
+                Position: new Vector2d(21.6, 22.0),
+                Facing: new Vector2d(1.0, -0.35).Normalized,
+                RecessBounds: new AxisAlignedBox2d(new Vector2d(20.6, 21.3), new Vector2d(22.6, 22.7))),
+            // Shadowed north service alcove at the far end of the Gallery (outside the 9x9+ fighting clearing)
+            new(
+                "GalleryDarkExit",
+                VillaRoomId.Gallery,
+                Position: new Vector2d(53.4, 38.8),
+                Facing: new Vector2d(0.0, -1.0),
+                RecessBounds: new AxisAlignedBox2d(new Vector2d(52.0, 38.2), new Vector2d(54.8, 39.9)))
         };
 
         // ---------------- Existing Ghost Spawns (Warden, Guard, Lurker, Shade) ----------------
         var spawns = new List<VillaGhostSpawn>
         {
-            // Entrance Hall: aggressive enough that standing still at spawn loses
+            // Entrance Hall: awake from start so standing still never wins
             new(1, VillaRoomId.EntranceHall, "guard", new Vector2d(30.0, 14.5), new Vector2d(30.0, 5.2)),
             new(2, VillaRoomId.EntranceHall, "shade", new Vector2d(26.5, 11.5), new Vector2d(30.0, 5.2)),
 
@@ -444,21 +508,29 @@ public sealed class VillaLayout
             rooms,
             obstacles,
             roomLights,
+            kuesterDarkExits,
             spawns,
             hunterStart: new Vector2d(30.0, 4.2),
             chandelierPos: new Vector2d(30.0, 14.5),
             chandelierAnchorId: chandelierAnchorId,
+            chandelierLightId: chandelierLightId,
             shortcutGateId: shortcutGateId,
             shortcutLatchPos: new Vector2d(30.0, 29.0),
             shortcutLatchRadius: 2.1,
             kuesterDoorPos: new Vector2d(30.0, 39.4));
     }
 
-    public static DuelGhost SpawnGhost(VillaGhostSpawn spawn) => spawn.Archetype switch
+    public static DuelGhost SpawnGhost(VillaGhostSpawn spawn, VillaRoomDef? room = null)
     {
-        "warden" => DuelGhost.Warden(spawn.Position, spawn.PatrolTarget, spawn.Id),
-        "lurker" => DuelGhost.Lurker(spawn.Position, spawn.PatrolTarget, spawn.Id),
-        "shade" => DuelGhost.Shade(spawn.Position, spawn.Id),
-        _ => DuelGhost.Guard(spawn.Position, spawn.PatrolTarget, spawn.Id, firm: true)
-    };
+        var g = spawn.Archetype switch
+        {
+            "warden" => DuelGhost.Warden(spawn.Position, spawn.PatrolTarget, spawn.Id),
+            "lurker" => DuelGhost.Lurker(spawn.Position, spawn.PatrolTarget, spawn.Id),
+            "shade" => DuelGhost.Shade(spawn.Position, spawn.Id),
+            _ => DuelGhost.Guard(spawn.Position, spawn.PatrolTarget, spawn.Id, firm: false)
+        };
+        g.HomeBounds = room?.Bounds;
+        g.Asleep = spawn.Room != VillaRoomId.EntranceHall;
+        return g;
+    }
 }

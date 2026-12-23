@@ -39,17 +39,22 @@ public sealed partial class VillaRoom3D : Node3D
     private Label hudTitle = null!;
     private Label hudStatus = null!;
     private Label hudPerf = null!;
+    private DuelEffects effects = null!;
+    private DuelSounds sounds = null!;
 
     private Vector2d look;
     private double accumulator;
-    private double lamp = 1.0;
+    private double lamp = 1.0, glare;
     private double ruleStepMsSum;
     private int ruleStepCount;
     private double fpsSmooth = 60.0;
     private bool showPerf;
 
-    // Input latches
-    private bool strikePressed, dodgePressed, parryPressed;
+    // Shared keys & grip matching Choir (DuelRoom3D)
+    private const string ProfileFile = "user://duel_profile.json";
+    private DuelProfile profile = new();
+    private DuelGrip grip = new();
+    private bool bladePressed, dodgePressed, glarePressed;
     private bool twoLights = true;
     private bool decorateLibrary = true;
     private VillaRoute? demoRoute;
@@ -85,6 +90,7 @@ public sealed partial class VillaRoom3D : Node3D
     public override void _Ready()
     {
         ParseArgs();
+        profile = LoadProfile();
 
         stone = Stage.Shade("stone");
         floorMat = Stage.Shade("stone");
@@ -110,10 +116,18 @@ public sealed partial class VillaRoom3D : Node3D
 
         cam = new Camera3D { Fov = 19, Near = 1, Far = 95 };
         AddChild(cam);
-        Stage.Quality(GetViewport(), fine: false);
+        sounds = new DuelSounds();
+        AddChild(sounds);
+        Stage.Quality(GetViewport(), fine: profile.Fine && benchFile == null && recordDir == null);
 
         BuildHud();
         StartVilla();
+    }
+
+    private static DuelProfile LoadProfile()
+    {
+        using var f = global::Godot.FileAccess.Open(ProfileFile, global::Godot.FileAccess.ModeFlags.Read);
+        return DuelProfile.FromJson(f?.GetAsText());
     }
 
     private void ParseArgs()
@@ -138,6 +152,8 @@ public sealed partial class VillaRoom3D : Node3D
     {
         var mode = twoLights ? VillaLightMode.TwoLights : VillaLightMode.OneLight;
         sim = new VillaSimulation(seed: 1, lightMode: mode, hearthAffectsRules: twoLights);
+        grip = new DuelGrip();
+        bladePressed = dodgePressed = glarePressed = false;
 
         world = new VillaGreyWorld(sim, floorMat, wallMat, glowMat, shineMat, twoLights, decorateLibrary);
         AddChild(world);
@@ -150,6 +166,9 @@ public sealed partial class VillaRoom3D : Node3D
 
         hunter = new Hunter3D(stone, glowMat, sim.Hunter);
         AddChild(hunter);
+
+        effects = new DuelEffects(stone);
+        AddChild(effects);
 
         wardens.Clear();
         lurkers.Clear();
@@ -191,7 +210,6 @@ public sealed partial class VillaRoom3D : Node3D
 
     private void AddLibraryStyleSampleIfPresent()
     {
-        // Hook populated by VillaLibraryArt in Step 3; gracefully skipped in pure grey benchmark mode
         var artType = typeof(VillaRoom3D).Assembly.GetType("LanternLane.Vigil.Godot.Villa.VillaLibraryArt");
         if (artType != null)
         {
@@ -233,19 +251,31 @@ public sealed partial class VillaRoom3D : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is InputEventKey { Pressed: true, Echo: false } k)
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F3 }) { showPerf = !showPerf; hudPerf.Visible = showPerf; return; }
+        if (DuelMenu.Pressed(e) is not { } key) return;
+        if (key == "Escape") { GetTree().Quit(); return; }
+        if (key == "R") { GetTree().ReloadCurrentScene(); return; }
+        switch (profile.Keys.For(key))
         {
-            if (k.PhysicalKeycode == Key.Escape) { GetTree().Quit(); return; }
-            if (k.PhysicalKeycode == Key.R) { GetTree().ReloadCurrentScene(); return; }
-            if (k.PhysicalKeycode == Key.F3) { showPerf = !showPerf; hudPerf.Visible = showPerf; }
-            if (k.PhysicalKeycode == Key.Space) dodgePressed = true;
-            if (k.PhysicalKeycode == Key.Q || k.PhysicalKeycode == Key.F) parryPressed = true;
+            case DuelAction.Blade: bladePressed = true; break;
+            case DuelAction.Glare: glarePressed = true; break;
+            case DuelAction.Dodge: dodgePressed = true; break;
         }
-        else if (e is InputEventMouseButton { Pressed: true } mb)
+    }
+
+    private void StepVillaOnce(in DuelInput inp)
+    {
+        sim.Step(inp, computeDarkPolygons: false);
+        foreach (var ev in sim.DuelEvents)
         {
-            if (mb.ButtonIndex == MouseButton.Left) strikePressed = true;
-            if (mb.ButtonIndex == MouseButton.Right) parryPressed = true;
+            effects.Tell(sim.Duel, ev, wardens.Count == 0 ? default : wardens.MinBy(w => (w.State.Ghost.Position - ev.At).Length).Show.Tip);
+            sounds.Tell(ev, sim.Hunter);
+            if (ev.Kind == DuelEventKind.Glared) glare = 1;
         }
+        effects.Step(VillaSimulation.Dt, sim.Duel);
+        sounds.Step(VillaSimulation.Dt, sim.Duel);
+        glare *= Math.Exp(-8 * VillaSimulation.Dt);
     }
 
     public override void _Process(double delta)
@@ -289,7 +319,7 @@ public sealed partial class VillaRoom3D : Node3D
         {
             var inp = demoRoute.HasValue ? ReadDemoInput() : ReadPlayerInput();
             StepWatch.Restart();
-            sim.Step(inp, computeDarkPolygons: false);
+            StepVillaOnce(inp);
             StepWatch.Stop();
             ruleStepMsSum += StepWatch.Elapsed.TotalMilliseconds;
             ruleStepCount++;
@@ -301,17 +331,15 @@ public sealed partial class VillaRoom3D : Node3D
 
     private void ProcessBenchmark(double delta)
     {
-        // Step 1 rule tick per rendered frame for 300 frames across Kitchen + Entrance Hall
         if (benchFrames == 0)
         {
-            // Place hunter inside Kitchen so 2-light hearth shadow casting is actively rendered too
             sim.Hunter = new Vector2d(48.0, 10.0);
             look = sim.Hunter;
         }
 
         var inp = ReadDemoInput();
         StepWatch.Restart();
-        sim.Step(inp, computeDarkPolygons: false);
+        StepVillaOnce(inp);
         StepWatch.Stop();
         ruleStepMsSum += StepWatch.Elapsed.TotalMilliseconds;
         ruleStepCount++;
@@ -365,8 +393,6 @@ public sealed partial class VillaRoom3D : Node3D
 
     private void ProcessVideoRecord()
     {
-        // 60 seconds at 10 fps = 600 captured frames (6 x 60Hz rule steps per captured frame = exact 60.0s real-time)
-        // Visits all 6 rooms: Entrance Hall -> Conservatory -> Library (style sample) -> House Chapel -> Gallery -> Kitchen -> Chapel exit
         const int totalFrames = 600;
         if (recordFrame == 0)
         {
@@ -377,18 +403,18 @@ public sealed partial class VillaRoom3D : Node3D
             Directory.CreateDirectory(recordDir!);
             demoWaypoints = new[]
             {
-                new Vector2d(30.0, 14.5), // Entrance Hall + Chandelier
+                new Vector2d(30.0, 14.5),
                 new Vector2d(19.5, 14.6),
-                new Vector2d(10.0, 10.0), // Conservatory (Glass + Lightning)
+                new Vector2d(10.0, 10.0),
                 new Vector2d(9.8, 19.5),
-                new Vector2d(9.8, 30.0),  // Library (Finished Style Sample)
+                new Vector2d(9.8, 30.0),
                 new Vector2d(19.5, 33.6),
-                sim.Layout.ShortcutLatchPos, // Open behind-only shortcut
-                new Vector2d(30.0, 34.0), // House Chapel
+                sim.Layout.ShortcutLatchPos,
+                new Vector2d(30.0, 34.0),
                 new Vector2d(40.5, 33.6),
-                new Vector2d(50.0, 30.0), // Gallery (Candle gusts)
+                new Vector2d(50.0, 30.0),
                 new Vector2d(50.2, 19.5),
-                new Vector2d(50.2, 10.0), // Kitchen (Hearth)
+                new Vector2d(50.2, 10.0),
                 new Vector2d(40.5, 14.6),
                 new Vector2d(30.0, 14.5),
                 new Vector2d(30.0, 34.0),
@@ -400,7 +426,7 @@ public sealed partial class VillaRoom3D : Node3D
         for (int s = 0; s < 6; s++)
         {
             var inp = ReadDemoInput();
-            sim.Step(inp, computeDarkPolygons: false);
+            StepVillaOnce(inp);
         }
 
         SyncVisuals(VillaSimulation.Dt * 6.0);
@@ -436,7 +462,6 @@ public sealed partial class VillaRoom3D : Node3D
             VillaRoomId.Gallery => new Vector2d(50.2, 35.0),
             _ => sim.Layout.KuesterDoorPos
         };
-        // Recreate Hunter3D cleanly at the teleport target so cloth & feet never stretch across rooms
         if (hunter != null)
         {
             hunter.QueueFree();
@@ -460,28 +485,9 @@ public sealed partial class VillaRoom3D : Node3D
 
     private DuelInput ReadPlayerInput()
     {
-        Vector2d move = Vector2d.Zero;
-        if (Input.IsPhysicalKeyPressed(Key.W) || Input.IsPhysicalKeyPressed(Key.Up)) move.y += 1;
-        if (Input.IsPhysicalKeyPressed(Key.S) || Input.IsPhysicalKeyPressed(Key.Down)) move.y -= 1;
-        if (Input.IsPhysicalKeyPressed(Key.D) || Input.IsPhysicalKeyPressed(Key.Right)) move.x += 1;
-        if (Input.IsPhysicalKeyPressed(Key.A) || Input.IsPhysicalKeyPressed(Key.Left)) move.x -= 1;
-
         var aim = Stage.MouseAt(cam, GetViewport().GetMousePosition());
-        bool cutHeld = Input.IsMouseButtonPressed(MouseButton.Left) && Input.IsPhysicalKeyPressed(Key.Shift);
-        bool saltHeld = Input.IsPhysicalKeyPressed(Key.E);
-        bool shutterHeld = Input.IsPhysicalKeyPressed(Key.Ctrl);
-
-        var inp = new DuelInput(
-            move,
-            aim,
-            Strike: strikePressed && !cutHeld,
-            CutHeld: cutHeld,
-            Dodge: dodgePressed,
-            Parry: parryPressed,
-            SaltHeld: saltHeld,
-            ShutterHeld: shutterHeld);
-
-        strikePressed = dodgePressed = parryPressed = false;
+        var inp = VillaInput.Read(profile.Keys, grip, sim.Duel, DuelMenu.Held, aim, bladePressed, glarePressed, dodgePressed);
+        bladePressed = dodgePressed = glarePressed = false;
         return inp;
     }
 
@@ -502,7 +508,6 @@ public sealed partial class VillaRoom3D : Node3D
     {
         world.Sync(dt);
 
-        // Smooth camera follow across 60 x 40 m floor plan (keep composed room framing during static tour/shot capture)
         if (tourDir == null && shotFile == null)
         {
             var desiredLook = sim.Hunter + sim.Aim * 1.5;
@@ -513,19 +518,20 @@ public sealed partial class VillaRoom3D : Node3D
             Stage.Look(cam, look, CameraDistance);
         }
 
-        // Update Hunter3D
-        hunter.Dim = sim.ShutterClosed;
+        // Update Hunter3D using DuelSimulation state directly (glare, strike, cut, dodge, dim)
+        hunter.Act(sim.Duel);
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         hunter.Draw();
 
-        // Update lights attached to hunter's lantern
-        lamp += ((sim.ShutterClosed ? 0.04 : 1.0) - lamp) * Math.Min(1.0, dt * 16.0);
+        // Update lights attached to hunter's lantern (including glare & sunk flame)
+        double burns = sim.ShutterClosed || sim.Lost || sim.Duel.Sunk ? 0.04 : sim.Low > 0 ? 0.35 : 0.90 + 0.13 * sim.Charge;
+        lamp += (burns - lamp) * Math.Min(1.0, dt * 16.0);
         var lPos = MeshBin.ToGodot(sim.Eye, Hunter3D.LanternHeight);
         halo.Position = lPos;
-        halo.LightEnergy = (float)(1.8 * lamp);
+        halo.LightEnergy = (float)(1.8 * lamp + 4.0 * glare);
         cone.Position = lPos;
         cone.LookAt(MeshBin.ToGodot(sim.Eye + sim.Aim * 4.0, 0.35), Vector3.Up);
-        cone.LightEnergy = (float)(6.8 * lamp);
+        cone.LightEnergy = (float)(6.8 * lamp + 12.0 * (sim.Duel.Glaring ? 1.0 : glare));
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.4, 1.5);
 
         // Update ghosts & collect nearest figures for stone.gdshader cutaway
@@ -583,39 +589,9 @@ public sealed partial class VillaRoom3D : Node3D
     private void DrawFloorOverlays()
     {
         sim.RefreshRenderShadows();
+        effects.Draw(sim.Duel);
         darkBin.Clear();
         fxBin.Clear();
-
-        foreach (var d in sim.Light.Dark)
-        {
-            if (Triangulate(d) is { } m)
-            {
-                var c = new Color(0.006f, 0.009f, 0.028f, 0.42f);
-                foreach (var t in m.Triangles)
-                {
-                    var p = m.Positions[t.a];
-                    var q = m.Positions[t.b];
-                    var r = m.Positions[t.c];
-                    darkBin.Tri(new(p.x, p.y, 0.045), new(q.x, q.y, 0.045), new(r.x, r.y, 0.045), new(0, 0, 1), c);
-                }
-            }
-        }
-
-        // Draw salt line / seal
-        var gold = new Color(1.0f, 0.84f, 0.45f, 0.85f);
-        for (int i = 1; i < sim.SaltLine.Count; i++)
-            DrawFloorRibbon(fxBin, sim.SaltLine[i - 1].At, sim.SaltLine[i].At, 0.045, 0.06, gold);
-
-        if (sim.Seal != null)
-        {
-            var ring = sim.Seal.Ring;
-            for (int i = 0; i < ring.VertexCount; i++)
-                DrawFloorRibbon(fxBin, ring[i], ring[(i + 1) % ring.VertexCount], 0.06, 0.07, gold);
-        }
-
-        // Draw active cut stroke preview
-        if (sim.State == HunterState.DrawCut)
-            DrawFloorRibbon(fxBin, sim.Hunter + sim.CutFrom, sim.Hunter + sim.CutTo, 0.04, 0.10, new Color(0.95f, 0.90f, 0.72f, 0.9f));
 
         // Draw Gallery gust visual sweep
         if (sim.ActiveGustPulse > 0.05 && sim.CurrentRoom == VillaRoomId.Gallery)
@@ -646,8 +622,8 @@ public sealed partial class VillaRoom3D : Node3D
 
         string state = sim.Won ? "GESCHAFFT — Tür zum Küster erreicht!"
             : sim.Lost ? "GEFALLEN — [R] neu beginnen"
-            : $"LP {sim.HunterHp:0}/{VillaSimulation.MaxHunterHp:0}  |  Kronleuchter: {(sim.ChandelierIntact ? "an (Kette schneidbar)" : "zerbrochen")}  |  Abkürzung: {(sim.ShortcutOpen ? "offen" : "von Kapelle öffnen")}  |  Galerie-Kerzen: {sim.GalleryCandlesRemaining}/5";
-        hudStatus.Text = state + "\nWASD Bewegen | LMB Schlag | Shift+LMB Schnitt | RMB/Q Parieren | Leertaste Ausweichen | E Salz | Strg Blende | F3 Messung";
+            : $"LP {sim.HunterHp:0}/{VillaSimulation.MaxHunterHp:0}  |  Ladung {sim.Charge}/{DuelSimulation.FullCharge}  |  Kronleuchter: {(sim.ChandelierIntact ? "an (Kette schneidbar)" : "zerbrochen")}  |  Abkürzung: {(sim.ShortcutOpen ? "offen" : "von Kapelle öffnen")}  |  Galerie-Kerzen: {sim.GalleryCandlesRemaining}/5";
+        hudStatus.Text = state + "\nWASD/Pfeile Bewegen | LMB tippen Hieb / ziehen Schnitt | RMB Blenden | Leertaste Ausweichen | E/Umschalt Salz | Q Laterne/Blitz | F3 Messung";
 
         if (showPerf)
         {

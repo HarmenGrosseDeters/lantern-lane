@@ -94,6 +94,12 @@ public sealed class SaltSeal
     public int Holds { get; set; }
 }
 
+/// <summary>Optional general hooks for larger multi-room levels, multiple light sources, and external geometry sync.</summary>
+public sealed record DuelHooks(
+    VigilLevelGeometry? Level = null,
+    Func<Vector2d, bool, LightField>? ComputeLight = null,
+    Action? OnGeometryChanged = null);
+
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
 {
     /// <summary>

@@ -150,11 +150,11 @@ public static class VillaBots
         ref Vector2d cutStart,
         ref Vector2d cutEnd)
     {
-        // Highest priority: parry or dodge any incoming enemy blow (including mid-leap Lurkers)
+        // Highest priority: glare or dodge any incoming enemy blow (including mid-leap Lurkers)
         var threat = sim.Ghosts
             .Where(s => s.Awake && s.Ghost.Alive &&
                         ((s.Ghost.Mood == GhostMood.Windup && s.Ghost.Attack != null) ||
-                         (s.Ghost.Mood == GhostMood.Attack && s.Ghost.Attack?.Shape == AttackShape.Leap && !s.Ghost.HasHit)))
+                         (s.Ghost.Mood == GhostMood.Attack && s.Ghost.Attack != null && !s.Ghost.HasHit)))
             .OrderBy(s => s.Ghost.Mood == GhostMood.Attack ? 0.0 : s.Ghost.Attack!.Windup - s.Ghost.Timer)
             .FirstOrDefault();
 
@@ -162,22 +162,38 @@ public static class VillaBots
         {
             var g = threat.Ghost;
             double dist = (g.Position - sim.Hunter).Length;
-            double left = g.Mood == GhostMood.Attack ? 0.05 : g.Attack!.Windup - g.Timer;
+            double left = g.Mood == GhostMood.Attack ? 0.02 : g.Attack!.Windup - g.Timer;
             bool isLeap = g.Attack!.Shape == AttackShape.Leap;
-            double dangerDist = isLeap ? 5.5 : g.Attack.Reach + 1.5;
-            double reactWindow = isLeap ? 0.24 : 0.20;
+            double dangerDist = isLeap ? 5.5 : g.Attack.Reach + 1.4;
 
             if (dist <= dangerDist)
             {
                 cutPhase = 0;
-                if (left <= reactWindow)
+                // Dodge leaps or when the ghost expects a glare (or already glared too recently)
+                if (isLeap)
                 {
-                    if (!isLeap)
-                        return new DuelInput(Vector2d.Zero, g.Position, Parry: true);
-                    var side = g.AttackDir.Perp;
-                    return new DuelInput(side, g.Position, Dodge: true);
+                    if (left <= 0.16)
+                    {
+                        var side = g.AttackDir.Perp;
+                        return new DuelInput(side, g.Position, Dodge: true);
+                    }
+                    return new DuelInput(Vector2d.Zero, g.Position);
                 }
-                // Wait cleanly for the parry/dodge window instead of locking into a strike/cut
+
+                bool canGlare = !sim.ShutterClosed && !sim.Duel.Sunk && !g.Firm &&
+                                g.Kind == GhostKind.Warden && g.Expects != Habit.Glare &&
+                                dist <= DuelSimulation.GlareReach - 0.3 &&
+                                sim.Light.IsLitByLantern(g.Position);
+                if (canGlare && left <= 0.14)
+                    return new DuelInput(Vector2d.Zero, g.Position, Glare: true);
+                if (!canGlare && left <= 0.16)
+                {
+                    var away = (sim.Hunter - g.Position).Length > 1e-4 ? (sim.Hunter - g.Position).Normalized : new Vector2d(1, 0);
+                    var dir = g.Attack.Shape == AttackShape.HookLeft ? -away.Perp :
+                              g.Attack.Shape == AttackShape.HookRight ? away.Perp :
+                              (away + away.Perp * ((sim.Duel.Attacks % 2 == 0) ? 0.85 : -0.85)).Normalized;
+                    return new DuelInput(dir, g.Position, Dodge: true);
+                }
                 return new DuelInput(Vector2d.Zero, g.Position);
             }
         }
@@ -204,19 +220,26 @@ public static class VillaBots
             var to = g.Position - sim.Hunter;
             double dist = to.Length;
 
-            // If ghost is armoured and not stunned/open, draw a blade cut across its plate
-            if (g.Armour != null && g.Bare(sim.Hunter) < 0.45 && dist <= 2.35 && sim.IsSolid(g) && g.Mood != GhostMood.Stunned && g.ThrownTo == null)
+            // If ghost is in dark, reposition around obstacles until light hits it
+            if (!sim.IsSolid(g))
             {
-                var perp = to.Length > 1e-4 ? to.Normalized.Perp * 0.95 : new Vector2d(0.95, 0);
+                var flank = to.Length > 1e-4 ? (to.Normalized.Perp * 0.85 + to.Normalized * 0.45).Normalized : new Vector2d(1, 0);
+                return new DuelInput(flank, g.Position);
+            }
+
+            // Strike immediately when bare or opened by glare/stagger
+            if (g.Bare(sim.Hunter) >= 0.5 && dist <= DuelSimulation.StrikeReach + g.Radius - 0.12)
+                return new DuelInput(Vector2d.Zero, g.Position, Strike: true);
+
+            // If armoured and not open, draw a blade cut across its plate when close and not winding up
+            if (g.Armour != null && dist <= 2.2 && !g.Busy && sim.State == HunterState.Free)
+            {
+                var perp = to.Length > 1e-4 ? to.Normalized.Perp * 0.90 : new Vector2d(0.90, 0);
                 cutStart = g.Position - perp;
                 cutEnd = g.Position + perp;
                 cutPhase = 1;
                 return new DuelInput(Vector2d.Zero, cutStart, CutHeld: true);
             }
-
-            // Strike when within reach and solid
-            if (dist <= VillaSimulation.StrikeReach + g.Radius - 0.12 && sim.IsSolid(g))
-                return new DuelInput(Vector2d.Zero, g.Position, Strike: true);
 
             // Approach via NavMesh
             var moveDir = NavigateDirection(sim, g.Position);

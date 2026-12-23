@@ -23,7 +23,7 @@ public sealed partial class VillaGreyWorld : Node3D
     private readonly StandardMaterial3D shadowOnlyMat;
 
     private readonly Dictionary<int, Node3D> obstacleNodes = new();
-    private readonly List<(Node3D Flame, OmniLight3D? Light)> galleryCandles = new();
+    private readonly Dictionary<int, Node3D> switchableFlames = new();
     private Node3D? chandelierHangNode;
     private Node3D? chandelierFallenNode;
     private Node3D? shortcutLatchNode;
@@ -249,7 +249,9 @@ public sealed partial class VillaGreyWorld : Node3D
         var anchor = sim.Geometry.FindObstacle(sim.Layout.ChandelierAnchorId)!;
         AddBeam(chBin, new Vector3d(cp.x, cp.y, 3.15), new Vector3d(anchor.Geometry.Center.x, anchor.Geometry.Center.y, 1.95), 0.05, new Color(0.75f, 0.65f, 0.38f));
         chandelierHangNode.AddChild(chBin.Node(wallMat));
-        chandelierHangNode.AddChild(chGlow.Node(glowMat));
+        var chGlowNode = chGlow.Node(glowMat);
+        chandelierHangNode.AddChild(chGlowNode);
+        switchableFlames[sim.Layout.ChandelierLightId] = chGlowNode;
 
         // Fallen chandelier rubble (hidden until cut)
         chandelierFallenNode = new Node3D { Name = "ChandelierFallen", Visible = false };
@@ -289,24 +291,42 @@ public sealed partial class VillaGreyWorld : Node3D
         // 4. Kitchen Hearth warm flame glow + shadow-casting 2nd light (when 2-light mode is enabled)
         var hearthGlow = new MeshBin();
         AddBox(hearthGlow, null, 57.3, 8.9, 57.7, 11.1, 0.15, 1.35, new Color(1.0f, 0.58f, 0.18f), false);
-        AddChild(hearthGlow.Node(glowMat));
+        var hearthGlowNode = hearthGlow.Node(glowMat);
+        AddChild(hearthGlowNode);
+        switchableFlames[3] = hearthGlowNode;
 
-        // 5. Gallery 5 sequential wall candle sconces
-        foreach (var cl in sim.Layout.RoomLights.Where(l => l.Kind == VillaLightKind.GalleryCandle).OrderBy(l => l.SequenceOrder))
+        // 5. Switchable candles and wall lamps across every room (Gallery candles, WallLamps, Chapel altar candles)
+        foreach (var cl in sim.Layout.RoomLights.Where(l => l.Kind is VillaLightKind.GalleryCandle or VillaLightKind.WallLamp or VillaLightKind.ChapelCandle).OrderBy(l => l.Id))
         {
+            if (DecorateLibrary && cl.Room == VillaRoomId.Library) continue;
             var sconce = new Node3D { Name = cl.Name };
             AddChild(sconce);
             var sBin = new MeshBin();
-            AddBox(sBin, null, cl.Origin.x - 0.14, cl.Origin.y - 0.14, cl.Origin.x + 0.14, cl.Origin.y + 0.14, 1.25, 1.65, new Color(0.62f, 0.55f, 0.35f), false);
+            double zBase = cl.Height - 0.35;
+            AddBox(sBin, null, cl.Origin.x - 0.13, cl.Origin.y - 0.13, cl.Origin.x + 0.13, cl.Origin.y + 0.13, zBase, cl.Height, new Color(0.56f, 0.50f, 0.36f), false);
             sconce.AddChild(sBin.Node(wallMat));
 
             var flameNode = new Node3D { Name = cl.Name + "_Flame" };
             sconce.AddChild(flameNode);
             var fBin = new MeshBin();
-            AddBox(fBin, null, cl.Origin.x - 0.09, cl.Origin.y - 0.09, cl.Origin.x + 0.09, cl.Origin.y + 0.09, 1.68, 2.02, new Color(1.0f, 0.80f, 0.36f), false);
+            AddBox(fBin, null, cl.Origin.x - 0.08, cl.Origin.y - 0.08, cl.Origin.x + 0.08, cl.Origin.y + 0.08, cl.Height + 0.02, cl.Height + 0.32, new Color(1.0f, 0.80f, 0.36f), false);
             flameNode.AddChild(fBin.Node(glowMat));
-            galleryCandles.Add((flameNode, null));
+            switchableFlames[cl.Id] = flameNode;
         }
+
+        // 5b. Grey recessed dark ways out for future Kuester encounters (Entrance Hall & Gallery, grey shapes only)
+        var exitFrame = new MeshBin();
+        var exitDark = new MeshBin();
+        foreach (var ex in sim.Layout.KuesterDarkExits)
+        {
+            var b = ex.RecessBounds;
+            var darkCol = new Color(0.05f, 0.05f, 0.07f);
+            var jambCol = new Color(0.32f, 0.32f, 0.36f);
+            AddBox(exitDark, null, b.Min.x + 0.12, b.Min.y + 0.12, b.Max.x - 0.12, b.Max.y - 0.12, 0.02, 2.35, darkCol, false);
+            AddBox(exitFrame, null, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.35, 2.68, jambCol, false);
+        }
+        AddChild(exitDark.Node(floorMat));
+        AddChild(exitFrame.Node(wallMat));
 
         // 6. Dynamic Room Lights (always <= 1 active extra shadow-casting light in 2-light mode so GPU shadow atlas stays sharp)
         chandelierLight = new OmniLight3D
@@ -404,10 +424,11 @@ public sealed partial class VillaGreyWorld : Node3D
         // Only keep the nearest room's secondary shadow-casting light enabled at a time so Godot renders 1 extra shadow map max
         var room = sim.CurrentRoom;
         if (chandelierLight != null)
-            chandelierLight.Visible = TwoLightVisuals && sim.ChandelierIntact && room == VillaRoomId.EntranceHall;
+            chandelierLight.Visible = TwoLightVisuals && sim.ChandelierIntact && sim.IsLightOn(sim.Layout.ChandelierLightId) && room == VillaRoomId.EntranceHall;
         if (hearthLight != null)
         {
-            hearthLight.Visible = room == VillaRoomId.Kitchen;
+            bool hearthOn = sim.IsLightOn(3);
+            hearthLight.Visible = hearthOn && room == VillaRoomId.Kitchen;
             hearthLight.ShadowEnabled = TwoLightVisuals && sim.HearthAffectsRules;
             hearthLight.LightEnergy = (TwoLightVisuals ? 3.8f : 1.6f) * (0.92f + 0.08f * (float)Math.Sin(clock * 11.0));
         }
@@ -420,8 +441,8 @@ public sealed partial class VillaGreyWorld : Node3D
             lightningLight.LightEnergy = sim.LightningActive ? 6.5f : 0.0f;
         }
 
-        for (int i = 0; i < galleryCandles.Count && i < sim.GalleryCandlesLit.Length; i++)
-            galleryCandles[i].Flame.Visible = sim.GalleryCandlesLit[i];
+        foreach (var (id, flame) in switchableFlames)
+            flame.Visible = sim.IsLightOn(id);
 
         if (galleryActiveLight != null)
         {

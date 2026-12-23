@@ -111,6 +111,29 @@ public sealed class VillaGeometry
         return true;
     }
 
+    /// <summary>Synchronizes obstacle wrappers and rebuilds the light visibility mesh after DuelSimulation mutates MovementLevel directly.</summary>
+    public void SyncFromMovementLevel()
+    {
+        bool lightDirty = false;
+        for (int i = 0; i < Obstacles.Count; i++)
+        {
+            var st = Obstacles[i];
+            var lo = MovementLevel.Obstacles.FirstOrDefault(o => o.Id == st.Def.Id);
+            if (lo == null) continue;
+            if (!ReferenceEquals(lo, st.Geometry))
+            {
+                Obstacles[i] = new VillaObstacleState(st.Def, lo);
+                if (st.Def.BlocksLight) lightDirty = true;
+            }
+            else if (st.Def.BlocksLight && !lo.Active)
+            {
+                lightDirty = true;
+            }
+        }
+        if (lightDirty)
+            RebuildLightVisibility();
+    }
+
     public void RebuildLightVisibility()
     {
         var holes = new List<GeneralPolygon2d>();
