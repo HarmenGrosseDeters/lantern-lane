@@ -31,6 +31,8 @@ uniform float depth = 1.0;
 uniform float dull = 0.8;
 uniform float metal = 0.0;
 uniform float wet = 0.0;
+// 1: a second look at the picture, shifted and a little larger, takes over in broad patches, so that what catches the eye does not return in rows
+uniform float scatter = 0.0;
 // 1: the picture as it is, 0: only the plain colours of the mesh
 uniform float painted = 1.0;
 // for stone whose own colours were chosen for another room
@@ -119,6 +121,14 @@ void fragment() {
 	vec2 ux = vec2(world.z, -world.y) / metres, uy = world.xz / metres, uz = vec2(world.x, -world.y) / metres;
 	vec3 skin = texture(paint, ux).rgb * share.x + texture(paint, uy).rgb * share.y + texture(paint, uz).rgb * share.z;
 	vec3 rx = texture(relief, ux).rgb, ry = texture(relief, uy).rgb, rz = texture(relief, uz).rgb;
+	if (scatter > 0.0) {
+		float other = scatter * smoothstep(0.44, 0.56, noise(world * 0.62 + 7.0));
+		vec2 vx = ux * 0.83 + vec2(0.41, 0.23), vy = uy * 0.83 + vec2(0.41, 0.23), vz = uz * 0.83 + vec2(0.41, 0.23);
+		skin = mix(skin, texture(paint, vx).rgb * share.x + texture(paint, vy).rgb * share.y + texture(paint, vz).rgb * share.z, other);
+		rx = mix(rx, texture(relief, vx).rgb, other);
+		ry = mix(ry, texture(relief, vy).rgb, other);
+		rz = mix(rz, texture(relief, vz).rgb, other);
+	}
 	float height = rx.b * share.x + ry.b * share.y + rz.b * share.z;
 	// a second, larger look at the same picture hides that it repeats
 	vec2 far = (share.y > 0.5 ? uy : share.x > 0.5 ? ux : uz) * 0.271 + 0.37;
