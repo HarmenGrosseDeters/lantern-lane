@@ -45,6 +45,24 @@ public sealed class MeshBin
 
     public void Tri(Vector3d a, Vector3d b, Vector3d c, Vector3d outward, Color col) => Tri(a, b, c, outward, col, col, col);
 
+    /// <summary>One smooth-shaded triangle with per-vertex normals and per-vertex colors, wound to match average vertex normal.</summary>
+    public void TriSmooth(Vector3d a, Vector3d b, Vector3d c, Vector3d na, Vector3d nb, Vector3d nc, Color ca, Color cb, Color cc)
+    {
+        var n = (b - a).Cross(c - a);
+        if (n.Length < 1e-12) return;
+        var avg = na + nb + nc;
+        if (avg.LengthSquared > 1e-12 && n.Dot(avg) < 0)
+        {
+            (b, c) = (c, b);
+            (nb, nc) = (nc, nb);
+            (cb, cc) = (cc, cb);
+        }
+        verts.Add(ToGodot(a)); verts.Add(ToGodot(c)); verts.Add(ToGodot(b));
+        normals.Add(ToGodot(na.Normalized)); normals.Add(ToGodot(nc.Normalized)); normals.Add(ToGodot(nb.Normalized));
+        colours.Add(ca); colours.Add(cc); colours.Add(cb);
+        if (Middle is { } m) for (int i = 0; i < 3; i++) middles.Add(new Vector2((float)m.x, (float)-m.y));
+    }
+
     public void Clear()
     {
         verts.Clear();
