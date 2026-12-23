@@ -107,6 +107,9 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--demo="))
                 demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), _ => DuelBots.Adapting };
         }
+        // the hall is a place of its own: neither the saved room nor one from the menu belongs inside its walls
+        if (elsewhere is { } other) (villa, room, chosen) = (false, Math.Min(other, DuelRooms.All.Count), true);
+        else if (villa) (room, chosen) = (DuelRooms.All.Count, true);
         stone = Stage.Shade("stone");
         rock = Stage.Shade("stone");
         rock.SetShaderParameter("rough", 1f);
@@ -146,10 +149,10 @@ public partial class DuelRoom3D : Node3D
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
             Changed = () => { SaveProfile(); Stage.Quality(GetViewport(), profile.Fine); },
-            Choose = k => { Pause(false); Go(Math.Min(k, DuelRooms.All.Count)); if (k > DuelRooms.All.Count) { teach = true; Begin(); } }
+            Choose = k => { Pause(false); if (villa) { Leave(k); return; } Go(Math.Min(k, DuelRooms.All.Count)); if (k > DuelRooms.All.Count) { teach = true; Begin(); } }
         });
         Stage.Quality(GetViewport(), profile.Fine);
-        teach = demo == null ? profile.Farthest < DuelRooms.All.Count : demo == DuelBots.Newcomer;
+        teach = demo == null ? profile.Farthest < DuelRooms.All.Count || elsewhere > DuelRooms.All.Count : demo == DuelBots.Newcomer;
         Begin();
         for (int i = 0; i < from; i++) { StepOnce(); StepOnce(); }
         if (shot != null) for (int i = 0; i < shotAt; i++) StepOnce();
@@ -179,6 +182,17 @@ public partial class DuelRoom3D : Node3D
     }
 
     /// <summary>To another room, and remember it as the place to go on.</summary>
+    /// <summary>Chosen in the hall's menu: that room is entered from then on, whatever the game was started with.</summary>
+    private static int? elsewhere;
+
+    private void Leave(int to)
+    {
+        elsewhere = to;
+        profile.Room = Math.Min(to, DuelRooms.All.Count);
+        SaveProfile();
+        GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
+    }
+
     private void Go(int to)
     {
         room = profile.Room = to;
@@ -209,6 +223,9 @@ public partial class DuelRoom3D : Node3D
         {
             slabs = Surfaces.Of("floor-slabs-plain", wet: 1, slabs: true);
             wall = Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.52f, 0.52f, 0.58f));
+            // wide piers: they open sooner and farther around a figure
+            wall.SetShaderParameter("clear_from", 0.3f);
+            wall.SetShaderParameter("clear_size", new Vector2(0.95f, 1.75f));
             cam.Environment = Gloom.Air();
             halo.LightColor = cone.LightColor = Gloom.Amber;
             halo.OmniAttenuation = 1.6f;
