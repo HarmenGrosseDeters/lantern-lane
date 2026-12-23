@@ -34,5 +34,3 @@ Es startet nicht, oder das Bild bleibt schwarz?
     LanternLaneVigil.exe --verbose --log-file protokoll.txt
   Bei Problemen mit der Grafik hilft vielleicht:
     LanternLaneVigil.exe --rendering-driver opengl3_angle
-
-Stand: Dieses Paket wurde noch nicht auf einem Windows-Rechner gestartet.

@@ -1,0 +1,119 @@
+name: Windows Vigil Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/LanternLane.Vigil.Core/**'
+      - 'src/LanternLane.Vigil.Godot/**'
+      - 'docs/vigil/zip/**'
+      - '.github/workflows/windows-vigil.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-vigil-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  export-and-start:
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Godot 4.8 .NET and its export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'godot'
+          $templates = Join-Path $env:APPDATA 'Godot\export_templates\4.8.stable.mono'
+          New-Item -ItemType Directory -Force -Path $tools, $templates | Out-Null
+          $from = 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable'
+          curl.exe -fsSL --retry 3 -o "$tools\editor.zip" "$from/Godot_v4.8-stable_mono_win64.zip"
+          curl.exe -fsSL --retry 3 -o "$tools\templates.zip" "$from/Godot_v4.8-stable_mono_export_templates.tpz"
+          tar -xf "$tools\editor.zip" -C $tools
+          tar -xf "$tools\templates.zip" -C $tools templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe templates/version.txt
+          Copy-Item "$tools\templates\*" $templates
+          $exe = Get-ChildItem $tools -Recurse -Filter '*_win64_console.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Godot not found' }
+          "GODOT_EXE=$($exe.FullName -replace '\\', '/')" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Export
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $project = 'src/LanternLane.Vigil.Godot'
+          $name = 'LanternLaneVigil-Windows-x64'
+          $folder = Join-Path $PWD "build\$name"
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          & $env:GODOT_EXE --headless --path $project --import
+          & $env:GODOT_EXE --headless --path $project --export-release 'Windows Desktop' "$folder\LanternLaneVigil.exe" 2>&1 | Tee-Object build\export.log
+          if ($LASTEXITCODE -ne 0) { throw "Export ended with $LASTEXITCODE" }
+          if (Select-String -Path build\export.log -Pattern 'ERROR:') { throw 'The export reported errors' }
+          foreach ($f in 'LanternLane.Vigil.Godot.dll', 'LanternLane.Vigil.Core.dll', 'geometry3Sharp.dll', 'hostfxr.dll') {
+            if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
+          }
+          Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
+          Compress-Archive -Path $folder -DestinationPath "build\$name.zip"
+
+      - name: Unpack and play one whole fight without a window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          Expand-Archive build\LanternLaneVigil-Windows-x64.zip $place
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--log-file', "$place\smoke.log", '--', "--smoke=$place\smoke.txt"
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content "$place\smoke.log"; throw 'It did not end within two minutes' }
+          Get-Content "$place\smoke.log"
+          if ($p.ExitCode -ne 0) { throw "It ended with $($p.ExitCode)" }
+          $said = Get-Content "$place\smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK duel' -or $said -notmatch 'won=True|lost=True') { throw 'The fight did not come to an end' }
+          if (Select-String -Path "$place\smoke.log" -Pattern 'ERROR|Exception') { throw 'Errors in the log' }
+
+      - name: Start with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          # no graphics card here: ANGLE draws through Direct3D's software device
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\window.log", '--', '--demo=adapting', '--seed=5', '--at=128', "--shot=$place\window.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\window.log"; throw 'It did not end within three minutes' }
+          Get-Content "$place\window.log"
+          if (-not (Test-Path "$place\window.png")) { throw 'No picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\window.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "$($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The picture is empty' }
+          if (Select-String -Path "$place\window.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: LanternLaneVigil-picture-and-logs
+          path: |
+            ${{ runner.temp }}/unpacked/*.png
+            ${{ runner.temp }}/unpacked/*.log
+            ${{ runner.temp }}/unpacked/*.txt
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LanternLaneVigil-Windows-x64
+          path: build/LanternLaneVigil-Windows-x64.zip
+          if-no-files-found: error

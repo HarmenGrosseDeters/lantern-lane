@@ -6,7 +6,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// One playable fight. <see cref="DuelSimulation"/> decides everything in flat space, 60 steps a second; this shows it. Start:
-/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|parry] [--show=cut|shadow|salt] [--seed=N] [--from=N] [--shot=file.png --at=N] [--log]
+/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|parry] [--show=cut|shadow|salt] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
 /// </summary>
 public partial class DuelRoom3D : Node3D
 {
@@ -39,7 +39,7 @@ public partial class DuelRoom3D : Node3D
     private DuelBots.Bot? demo;
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
-    private string? shot, show;
+    private string? shot, show, smoke;
     private int from, shotAt = 60;
 
     public override void _Ready()
@@ -51,6 +51,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a == "--log") log = true;
+            if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
                 demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, _ => DuelBots.Adapting };
@@ -242,6 +243,13 @@ public partial class DuelRoom3D : Node3D
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
         if (log && drawn % 120 == 0) GD.Print($"duel: {stepping / steps:0.0} ms per step, {(spent - stepping) / drawn:0.0} ms per drawing, {Engine.GetFramesPerSecond()} frames a second");
+        if (smoke != null && drawn == 6)
+        {
+            // one whole fight without a person, to see that an exported program works: rules, meshes, sounds and text
+            while (!sim.Won && !sim.Lost && sim.Time < 120) StepOnce();
+            System.IO.File.WriteAllText(smoke, $"SMOKE_OK duel won={sim.Won} lost={sim.Lost} time={sim.Time:0} attacks={sim.Attacks} triangles={place.Triangles} pieces={sim.Pieces.Count}\n");
+            GetTree().Quit();
+        }
         if (shot != null && drawn == 6)
         {
             GD.Print($"duel: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, time {sim.Time:0.00}, {sim.State}, {string.Join(", ", sim.Ghosts.Select(g => $"{g.Kind} {g.Mood} {g.Attack?.Shape}"))}");
