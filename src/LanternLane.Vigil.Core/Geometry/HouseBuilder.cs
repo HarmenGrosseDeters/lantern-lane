@@ -90,6 +90,21 @@ public static partial class HouseBuilder
     {
         if (b.Outline.Length < 3 || Area(b.Outline) <= 0) throw new ArgumentException("The outline must run counter-clockwise.");
         if (b.Holes.Any(h => h.Length < 3 || Area(h) >= 0)) throw new ArgumentException("Holes must run clockwise.");
+        var rings = b.Holes.Prepend(b.Outline).ToArray();
+        if (!double.IsFinite(b.WallHeight) || b.WallHeight <= 0 || !double.IsFinite(b.Slope) || b.Slope <= 0 || !double.IsFinite(b.Overhang) || b.Overhang < 0)
+            throw new ArgumentException("Wall height and slope must be positive, the overhang not negative.");
+        if (rings.Any(r => r.Any(p => !p.IsFinite))) throw new ArgumentException("A corner is not a finite number.");
+        if (b.Door >= b.Outline.Length) throw new ArgumentException("The door names a wall that does not exist.");
+        var walls = rings.SelectMany((r, k) => r.Select((p, i) => (Ring: k, I: i, N: r.Length, Wall: new Segment2d(p, r[(i + 1) % r.Length])))).ToArray();
+        if (walls.Any(w => w.Wall.Length < 0.01)) throw new ArgumentException("Two neighbouring corners lie in the same place.");
+        for (int i = 0; i < walls.Length; i++)
+            for (int j = i + 1; j < walls.Length; j++)
+            {
+                var (v, w) = (walls[i], walls[j]);
+                bool neighbours = v.Ring == w.Ring && (w.I == v.I + 1 || v.I == 0 && w.I == w.N - 1);
+                if (!neighbours && v.Wall.Intersects(w.Wall)) throw new ArgumentException("Two walls cross or touch.");
+            }
+        if (b.Holes.Any(h => !new Polygon2d(b.Outline).Contains(h[0]))) throw new ArgumentException("A hole lies outside the outline.");
     }
 
     private static double Area(Vector2d[] p)

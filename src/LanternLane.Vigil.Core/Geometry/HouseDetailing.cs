@@ -57,12 +57,13 @@ public static partial class HouseBuilder
     }
 
     /// <summary>A square rod from p to q, without its ends and its underside, which the camera never sees.</summary>
-    private static void Bar(BuiltBlock h, Vector3d p, Vector3d q, double wide, HousePart part, float shade = 1, Vector3f? tint = null)
+    private static void Bar(BuiltBlock h, Vector3d p, Vector3d q, double wide, HousePart part, float shade = 1, Vector3f? tint = null,
+        Vector3d? upright = null)
     {
         var d = q - p;
         if (d.Length < 1e-6) return;
         d.Normalize();
-        var side = Math.Abs(d.z) > 0.99 ? new Vector3d(1, 0, 0) : d.Cross(Up).Normalized;
+        var side = Math.Abs(d.z) > 0.99 ? upright ?? new Vector3d(1, 0, 0) : d.Cross(Up).Normalized;
         var up = side.Cross(d).Normalized;
         Vector3d s = side * (wide / 2), u = up * (wide / 2);
         var corners = new[] { -s - u, s - u, s + u, -s + u };
@@ -139,12 +140,14 @@ public static partial class HouseBuilder
 
                 // the timber frame: a sill over the stones, a plate under the eaves, posts between the bays
                 void Timber(double u0, double z0, double u1, double z1, double wide, double out_) =>
-                    Bar(h, f.P(u0, z0, out_), f.P(u1, z1, out_), wide, HousePart.Timber, (float)Between(0.85, 1.15), frame);
+                    Bar(h, f.P(u0, z0, out_), f.P(u1, z1, out_), wide, HousePart.Timber, (float)Between(0.85, 1.15), frame, f.U);
                 Timber(0, BaseTop + 0.04, len, BaseTop + 0.04, 0.13, 0.05);
                 Timber(0, plate, len, plate, 0.13, 0.05);
                 bool balcony = false;
+                // a wall shorter than a post is wide gets its posts in the middle
+                double edge = Math.Min(0.07, len / 2);
                 for (int k = 0; k <= bays; k++)
-                    Timber(Math.Clamp(k * bay, 0.07, len - 0.07), BaseTop, Math.Clamp(k * bay + Between(-0.02, 0.02), 0.07, len - 0.07), plate, k == 0 || k == bays ? 0.17 : 0.11, 0.05);
+                    Timber(Math.Clamp(k * bay, edge, len - edge), BaseTop, Math.Clamp(k * bay + Between(-0.02, 0.02), edge, len - edge), plate, k == 0 || k == bays ? 0.17 : 0.11, 0.05);
 
                 for (int k = 0; k < bays; k++)
                 {
@@ -193,11 +196,12 @@ public static partial class HouseBuilder
                         {
                             Timber(u0 + 0.1, z0, mid, z1, 0.09, 0.035);
                             Timber(mid, z0, mid, z1, 0.08, 0.03);
-                            Timber(u1 - 0.1, z0, mid, z1, 0.09, 0.035);
+                            // each strut in a plane of its own where they meet
+                            Timber(u1 - 0.1, z0, mid, z1, 0.09, 0.04);
                         }
                         Patch(h, f, u0, u1, under, detail, random);
                         if (random.NextDouble() < (detail.Trade == HouseTrade.Widow ? 0.9 : 0.5)) Broken(h, f, u0, u1, under, random);
-                        blank.Add((f, u0, u1));
+                        if (len > 0.2) blank.Add((f, u0, u1)); // nothing grows or leans on a sliver of a wall
                     }
                 }
 
@@ -243,7 +247,7 @@ public static partial class HouseBuilder
         else
             for (int row = 0; row < 3; row++)
                 for (int n = 0; n < 2 + row % 2; n++)
-                    Slab(h, f, pu + n * 0.13 - row % 2 * 0.05, pu + n * 0.13 + 0.115 - row % 2 * 0.05, pz + row * 0.075, pz + row * 0.075 + 0.06, 0.014, HousePart.Stone, (float)Between(0.8, 1.1), Brick, 0.006);
+                    Slab(h, f, pu + n * 0.13 - row % 2 * 0.05, pu + n * 0.13 + 0.115 - row % 2 * 0.05, pz + row * 0.075, pz + row * 0.075 + 0.06, 0.025, HousePart.Stone, (float)Between(0.8, 1.1), Brick, 0.006);
     }
 
     /// <summary>Dark runs of rain water below a sill.</summary>
@@ -275,7 +279,7 @@ public static partial class HouseBuilder
         for (double l = z - rz * 0.55; l < z + rz * 0.6; l += 0.085)
         {
             double half = rx * 0.75 * Math.Sqrt(Math.Max(0, 1 - (l - z) * (l - z) / (rz * rz)));
-            Flat(h, f.P(u - half, l, 0.022), f.P(u + half, l, 0.022), f.P(u + half, l + 0.035, 0.022), f.P(u - half, l + 0.035, 0.022), f.N, HousePart.Door, (float)Between(0.9, 1.3));
+            Flat(h, f.P(u - half, l, 0.029), f.P(u + half, l, 0.029), f.P(u + half, l + 0.035, 0.029), f.P(u - half, l + 0.035, 0.029), f.N, HousePart.Door, (float)Between(0.9, 1.3));
         }
         foreach (int k in new[] { random.Next(4), 4 + random.Next(5) })
         {
@@ -317,7 +321,7 @@ public static partial class HouseBuilder
             if (width < 0.12) continue;
             double angle = closed ? 0 : Between(0.05, 0.3);
             double reach = closed ? -side : side;
-            var from = f.P(closed ? (side < 0 ? u0 : u1) : hinge, 0, closed ? 0.1 : 0.09);
+            var from = f.P(closed ? (side < 0 ? u0 : u1) : hinge, 0, (closed ? 0.104 : 0.09) + (side > 0 ? 0.006 : 0));
             var along = f.U * (reach * Math.Cos(angle)) + f.N * Math.Sin(angle);
             var normal = f.N * Math.Cos(angle) - f.U * (reach * Math.Sin(angle));
             // now and then a hinge has given way and the shutter hangs askew
@@ -364,7 +368,8 @@ public static partial class HouseBuilder
             for (int k = 0; k < 3; k++)
             {
                 double a = k / 3.0, c = (k + 1) / 3.0;
-                Vector3d At_(double t) => f.P(mid + side * (half + 0.09) * (1 - t * 0.85), spring + (z1 + 0.1 - spring) * Math.Sin(t * Math.PI / 2), 0.09);
+                Vector3d At_(double t) => f.P(mid + side * (half + 0.09) * (1 - t * 0.85), spring + (z1 + 0.1 - spring) * Math.Sin(t * Math.PI / 2),
+                    0.09 + 0.004 * k + (side > 0 ? 0.002 : 0));
                 Bar(h, At_(a), At_(c), 0.15, HousePart.Stone, Grey());
             }
         Slab(h, f, mid - half - 0.22, mid + half + 0.22, z0 - 0.11, z0, 0.2, HousePart.Stone, 1.3f);
@@ -534,7 +539,7 @@ public static partial class HouseBuilder
                         while (z < plate + 0.05)
                         {
                             double nu = Math.Clamp(u + Between(-0.16, 0.16), 0.05, f.Length - 0.05), nz = z + Between(0.12, 0.2);
-                            Bar(h, f.P(u, z, 0.14), f.P(nu, nz, 0.14), 0.02, HousePart.Timber, 1, Bark);
+                            Bar(h, f.P(u, z, 0.144), f.P(nu, nz, 0.144), 0.02, HousePart.Timber, 1, Bark);
                             for (int leaf = 0; leaf < 6; leaf++)
                                 Sprig(h, f.P(Math.Clamp(nu + Between(-0.2, 0.2), 0.02, f.Length - 0.02), nz + Between(-0.15, 0.1), Between(0.145, 0.19)), Between(0.055, 0.1), f.N,
                                     detail.Trade == HouseTrade.Widow ? LeafDry : Leaf, random);
@@ -573,6 +578,8 @@ public static partial class HouseBuilder
                 if (gable) GableTimbers(h, new[] { a + lift, b + lift, c + lift }, n, detail);
                 continue;
             }
+            // dark boards under the shingles, or one looks through the joints between them
+            Add(h, a + lift - n * 0.01, b + lift - n * 0.01, c + lift - n * 0.01, n, HousePart.RoofDark, 0.5f);
             var along = new Vector3d(-n.y, n.x, 0).Normalized;
             double low = Math.Min(a.z, Math.Min(b.z, c.z)), high = Math.Max(a.z, Math.Max(b.z, c.z));
             for (int k = (int)Math.Floor(low / course + 1e-9); k * course < high - 1e-9; k++)
