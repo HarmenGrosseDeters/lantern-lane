@@ -106,6 +106,7 @@ public partial class DuelRoom3D : Node3D
         if (demo == null) profile = LoadProfile();
         if (demo == null && !chosen) room = profile.Room;
         layer.AddChild(hud = new DuelHud { Quiet = demo != null && demo != DuelBots.Newcomer && !pupils, Profile = profile, OnScreen = (p, h) => cam.UnprojectPosition(MeshBin.ToGodot(p, h)) });
+        layer.AddChild(new FrameTimes());
         layer.AddChild(menu = new DuelMenu
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
@@ -170,7 +171,7 @@ public partial class DuelRoom3D : Node3D
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
         place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
-        if (StrongLight.Runs) StrongLight.Bounce(place, GetWorld3D().Environment);
+        if (StrongLight.Runs) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));

@@ -46,7 +46,7 @@ public sealed class WindowBeams
         material.SetShaderParameter("place", new Vector4((float)left, (float)(right - left), (float)Low, (float)(High - Low)));
         material.SetShaderParameter("plane", (float)-plane);
         material.SetShaderParameter("moon", MeshBin.ToGodot(moon));
-        material.SetShaderParameter("strength", StrongLight.Try("beams", 20));
+        material.SetShaderParameter("strength", 20f);
         return new FogVolume
         {
             Shape = RenderingServer.FogVolumeShape.Box, Material = material,

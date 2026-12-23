@@ -34,6 +34,13 @@ public sealed partial class DuelMenu : Control
         Turn(Page.Main);
     }
 
+    /// <summary>The renderer cannot change while the game runs.</summary>
+    private void OtherLight()
+    {
+        OS.SetRestartOnExit(true, new[] { "--rendering-method", StrongLight.Runs ? "gl_compatibility" : "forward_plus", "--" });
+        GetTree().Quit();
+    }
+
     private void Turn(Page to, int at = 0)
     {
         (page, row, asks, wants, says) = (to, at, null, null, "");
@@ -47,6 +54,7 @@ public sealed partial class DuelMenu : Control
                 rows.Add(("Tasten ändern", "", () => Turn(Page.Keys)));
                 rows.Add(("Bild", Profile.Fine ? "fein" : "einfach, für schwache Rechner", () => { Profile.Fine = !Profile.Fine; Changed!(); Turn(Page.Main, 4); }));
                 rows.Add(("Vollbild", FullScreen ? "an" : "aus", () => { SwitchFullScreen(); Turn(Page.Main, 5); }));
+                rows.Add(("Licht", StrongLight.Runs ? "stark, das Spiel startet neu" : "einfach, das Spiel startet neu", OtherLight));
                 rows.Add(("Spiel beenden", "", () => GetTree().Quit()));
                 break;
             case Page.Rooms:

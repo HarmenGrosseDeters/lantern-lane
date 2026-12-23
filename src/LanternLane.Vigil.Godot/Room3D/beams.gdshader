@@ -5,7 +5,7 @@ uniform sampler2D panes : source_color, filter_linear, repeat_disable;
 uniform vec4 place;
 uniform float plane;
 uniform vec3 moon;
-uniform float strength = 30.0;
+uniform float strength = 20.0;
 
 void fog() {
 	vec3 p = WORLD_POSITION;

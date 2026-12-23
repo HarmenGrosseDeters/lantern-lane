@@ -29,6 +29,11 @@ Whoever goes straight to the verger gets the lessons inside the fight (`DuelLess
 
 The picture setting "fein" draws 1.5 times the points of the screen in each direction with an 8192 shadow map, "einfach" 0.85 times with 2048.
 
+There are two kinds of light. The plain one (`gl_compatibility`) is the usual one. The strong one (`StrongLight`, Forward+) adds haze in which
+beams stand, coloured beams under the windows (`WindowBeams`), softer shadows and weak bounced light (VoxelGI). "Licht" in the pause restarts
+the game with the other one, `--rendering-method forward_plus` starts it directly. F3 or `-- --frames` shows how long the graphics card needs
+for a picture.
+
 After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `glare`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
 `--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
 
@@ -68,6 +73,10 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 ## Measured on 2026-12-22 (software rendering, no graphics card)
 
 - Shadow: 24 lamp places, 1,066,344 pixels, 0.017 % differ, at most 1.4 cm from the edge in the rules (one pixel is 2.1 cm).
+- Strong light (2026-12-23, 3,041,400 pixels): 0.136 % differ, median 1.8 cm, 99 % within 12.3 cm, at most 18.7 cm. A lamp of 0.05 is why the
+  edge is soft; a larger one moves it (0.3: median 11 cm). The plain light in the same run: 0.018 %, at most 1.5 cm.
+- Bounced light takes 0.4 to 0.8 s to prepare for the choir, too long for a fight. A fallen pillar keeps its old share: at 40 times the
+  strength used, the picture differed by 73 of 255 at most, so at the strength used by about 2.
 - Aim at a figure 3 m away: up to 12.9 degrees off with the floor plane, 0 with the chest plane.
 - 105,000 triangles in 29 draw calls; two steps of both cloths and redrawing the figures take 3 ms per frame optimised.
 - Fight room in a Debug build, as started from the editor: 3.4 ms per step of rules and figures and 2.4 ms per drawing. The time on a real
