@@ -58,6 +58,7 @@ public sealed partial class ChoirPlace : Node3D
         if (!crypt) BuildWindow();
         if (door != null) BuildDoor();
         BuildGround();
+        if (tall) BuildShafts();
         Refresh();
     }
 
@@ -509,8 +510,6 @@ public sealed partial class ChoirPlace : Node3D
             if (!rubble.ContainsKey(p.Id) && !(p.Break != null && (solid.Any(b => b.Same(p.Break)) || jobs.TryGetValue(p.Break.ObstacleId, out var l) && l.Any(j => j.Break.SameStone(p.Break) && !j.Work.IsFaulted)))) rubble[p.Id] = BuildRubble(p);
     }
 
-    private static readonly double[] CryptDrums = { 0, 0.30, 0.76, 1.24, 1.70 };
-
     private sealed class Pillar
     {
         public required GeneralPolygon2d Shape;
@@ -529,30 +528,14 @@ public sealed partial class ChoirPlace : Node3D
         AddChild(node);
         var bin = new MeshBin();
         var at = VigilLevelGeometry.ComputeCentroid(whole[id].Outer);
-        if (crypt)
+        if (crypt && sim.Level.Obstacles.FirstOrDefault(o => o.Id == id)?.Kind == ObstacleKind.SolidWall)
         {
-            var obs = sim.Level.Obstacles.FirstOrDefault(o => o.Id == id);
-            if (obs?.Kind == ObstacleKind.SolidWall)
+            var tombDark = new Color(0.42f, 0.42f, 0.45f);
+            var lidGrey = new Color(0.68f, 0.67f, 0.65f);
+            foreach (var s in Offset(shape, 0.012))
             {
-                var tombDark = new Color(0.42f, 0.42f, 0.45f);
-                var lidGrey = new Color(0.68f, 0.67f, 0.65f);
-                foreach (var s in Offset(shape, 0.012))
-                {
-                    StoneMason.Block(bin, s, 0.0, 0.92, tombDark, new StoneMason.Cut { Bevel = 0.05, Relief = 0.014, Grain = 0.28, MaxArea = 0.03, Tilt = 0 }, 3500 + id);
-                    StoneMason.Block(bin, s, 0.92, 1.22, lidGrey, new StoneMason.Cut { Bevel = 0.06, Relief = 0.008, Grain = 0.20, MaxArea = 0.03, Tilt = 0 }, 3600 + id);
-                }
-            }
-            else
-            {
-                var col = new Color(0.66f, 0.65f, 0.64f);
-                var firstRing = whole[id].Outer;
-                var pale = new Color(1.10f, 0.96f, 0.80f);
-                for (int i = 0; i < CryptDrums.Length - 1; i++)
-                    foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, CryptDrums[i], CryptDrums[i + 1] - 0.01, Tone(id * 10 + i, col), new StoneMason.Cut
-                    {
-                        Bevel = 0.05, Relief = 0.012, Grain = 0.30, MaxArea = 0.020, Tilt = 0,
-                        Side = (a, b) => Math.Sqrt(firstRing.DistanceSquared((a + b) / 2)) > 0.05 ? pale : null
-                    }, 3000 + id * 10 + i);
+                StoneMason.Block(bin, s, 0.0, 0.92, tombDark, new StoneMason.Cut { Bevel = 0.05, Relief = 0.014, Grain = 0.28, MaxArea = 0.03, Tilt = 0 }, 3500 + id);
+                StoneMason.Block(bin, s, 0.92, 1.22, lidGrey, new StoneMason.Cut { Bevel = 0.06, Relief = 0.008, Grain = 0.20, MaxArea = 0.03, Tilt = 0 }, 3600 + id);
             }
             Put(bin, wall, node);
             Collide(node, shape);
@@ -591,11 +574,11 @@ public sealed partial class ChoirPlace : Node3D
         return new Pillar { Shape = shape, Node = node, At = at, Name = name, Caster = Cast(node, shape), Drums = r.Rest };
     }
 
-    private static MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
+    private MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
     {
         if (shape == null) return null;
         var cast = new MeshBin();
-        StoneMason.ShadowCaster(cast, shape, 4);
+        StoneMason.ShadowCaster(cast, shape, tall ? Foot : 4);
         var caster = cast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         node.AddChild(caster);
@@ -644,6 +627,7 @@ public sealed partial class ChoirPlace : Node3D
             (body.CollisionLayer, body.CollisionMask, body.Freeze) = (1, 1, false);
             body.LinearVelocity = MeshBin.ToGodot(v, 0.6 + 0.8 * dice.NextDouble());
             body.AngularVelocity = new Vector3((float)Roll(), (float)Roll(), (float)Roll()) * 3.5f;
+            if (b.Bite == null) heap.Add(new Lump { Body = body, Hull = p.Hull, Low = 0.10 + 0.14 * dice.NextDouble() });
         }
     }
 

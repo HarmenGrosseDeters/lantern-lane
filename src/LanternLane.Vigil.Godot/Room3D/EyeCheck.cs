@@ -1,6 +1,7 @@
 using Godot;
 using g3;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Geometry;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -23,7 +24,7 @@ public static class EyeCheck
             }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))))
             {
                 (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
-                double time = 0, hunterOut = 0, wardenOut = 0, lurkerOut = 0, hunterHid = 0, wardenHid = 0, strikeOut = 0, longest = 0;
+                double time = 0, hunterOut = 0, wardenOut = 0, lurkerOut = 0, hunterHid = 0, wardenHid = 0, opened = 0, strikeOut = 0, longest = 0;
                 List<double> error = new(), plain = new();
                 for (uint seed = 1; seed <= fights; seed++)
                 {
@@ -45,6 +46,7 @@ public static class EyeCheck
                         bool hid = Covered(s, cam.GlobalPosition, s.Hunter);
                         if (hid) hunterHid += dt;
                         run = hid ? run + dt : 0;
+                        if (eye.Deep && s.Level.Obstacles.Any(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && Sight.Hides(MeshBin.ToGame(cam.GlobalPosition), cam.GlobalPosition.Y, VigilLevelGeometry.ComputeCentroid(o.Polygon.Outer), ChoirPlace.Reach(o), ChoirPlace.Foot, s.Hunter, 0.9) > 0.5)) opened += dt;
                         longest = Math.Max(longest, run);
                         foreach (var g in s.Ghosts.Where(g => g.Alive))
                         {
@@ -66,7 +68,7 @@ public static class EyeCheck
                 }
                 error.Sort();
                 plain.Sort();
-                GD.Print($"view {(eye == Eye.Low ? "low " : "high")} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s), warden {wardenHid / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
+                GD.Print($"view {(eye == Eye.Low ? "low " : "high")} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s), warden {wardenHid / time:0.0%}; hunter behind an opened shaft {opened / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
             }
     }
 
@@ -90,7 +92,7 @@ public static class EyeCheck
         Vector2d c = MeshBin.ToGame(camera), d = p - c;
         double far = d.Length;
         // where the line of sight comes below the top of the pillars
-        double below = (camera.Y - 2.24) / (camera.Y - 0.9);
+        double below = (camera.Y - ChoirPlace.Foot) / (camera.Y - 0.9);
         for (double t = below; t < 1 - 0.2 / far; t += 0.05 / far)
             if (s.Level.Obstacles.Any(o => o.Active && o.Polygon.Outer.Contains(c + d * t))) return true;
         return false;

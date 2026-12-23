@@ -452,6 +452,7 @@ public partial class DuelRoom3D : Node3D
         var none = new Vector3(0, -100, 0);
         wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
+        place.Shafts(shot != null ? 1 : delta, cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;

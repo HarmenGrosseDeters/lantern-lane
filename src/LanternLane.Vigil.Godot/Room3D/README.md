@@ -40,6 +40,7 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | File | What it shows |
 |---|---|
 | `ChoirPlace` | floor, walls, windows, the door of a small room; pillars and rubble, rebuilt from the polygon of the rules after each cut |
+| `ChoirPlace.Shafts`, `Sight` (core) | the shafts, capitals and arch starts on the pillars for the flat camera, when they open for the view, and how they come down |
 | `StoneStock`, `StoneSolid` | what a heavy blow makes of a pillar, as closed solids, prepared for every place it can land |
 | `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
@@ -89,7 +90,7 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 - Bounced light takes 0.4 to 0.8 s to prepare for the choir, too long for a fight. A fallen pillar keeps its old share: at 40 times the
   strength used, the picture differed by 73 of 255 at most, so at the strength used by about 2.
 - Camera, whole fights of practice players (2026-12-23, `--headless ... -- --check-views=20`): numbers in the page above. The choir has
-  137 000 triangles and 61 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
+  150 000 triangles and 71 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
 - Breaking a pillar (2026-12-23, exported release build without a window, 4 cores, real time): the pieces come with the blow, 0 ms late in
   all chance hits of five fights; computed only when the ghost aimed they were up to 0.96 s late. `StoneStock` works out all 32 ways a pillar can break in
   about 11 s on one quiet thread when the first room opens. Bar set beforehand: at most 8 ms more in any picture than usual (2.2 to 2.6 ms).
