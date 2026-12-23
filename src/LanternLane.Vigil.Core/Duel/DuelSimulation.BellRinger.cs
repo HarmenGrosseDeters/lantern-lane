@@ -290,7 +290,7 @@ public sealed partial class DuelSimulation
                     if (r.SoundField != null && !r.SoundField.Contains(Hunter))
                     {
                         r.HasHitHunter = true;
-                        if (st != null && st.PendingHabit == Habit.None)
+                        if (st != null && st.PendingHabit == Habit.None && (attacker == null || !attacker.HasHit))
                             st.PendingHabit = Habit.BehindPillar;
                     }
                     // 2. Salt ring around the hunter absorbs the sound ring once and breaks
@@ -318,6 +318,7 @@ public sealed partial class DuelSimulation
                         r.HasHitHunter = true;
                         if (attacker != null)
                         {
+                            attacker.HasHit = true;
                             Hurt(attacker, r.Damage);
                             var pushDir = (Hunter - r.Origin).Length > 1e-6 ? (Hunter - r.Origin).Normalized : new Vector2d(1, 0);
                             // Total ~1.5 m radial pushback away from the bell without clipping walls

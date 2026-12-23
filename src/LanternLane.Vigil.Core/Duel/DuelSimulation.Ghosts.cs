@@ -27,10 +27,10 @@ public sealed partial class DuelSimulation
 
     private int lastAttacker;
 
-    private void Hear(Vector2d at, double range)
+    private void Hear(Vector2d at, double range, bool bellRingerOnly = false)
     {
         foreach (var g in Ghosts)
-            if (g.Alive && !g.Asleep && (g.Position - at).Length < range)
+            if (g.Alive && !g.Asleep && (!bellRingerOnly || g.Kind == GhostKind.BellRinger) && (g.Position - at).Length < range)
             {
                 g.Knows = at;
                 g.KnowsAge = 0;

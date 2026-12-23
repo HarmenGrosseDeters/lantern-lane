@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using g3;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Geometry;
@@ -539,6 +541,185 @@ public sealed class VillaTests
             for (int i = 0; i < 90; i++) sim.Step(new DuelInput(Vector2d.Zero, g.Position));
         }
         Assert.False(sim.Level.Obstacles.First(o => o.Id == p0.Id).Active, "In a 2-pillar room, the first pillar must still fall");
+    }
+
+    private sealed record GoldenBaseline(
+        string Name, uint Seed, double Limit, int Steps, bool Won, bool Lost,
+        double Hp, int Hits, int Attacks, int ActivePillars, int Stones, string Sha);
+
+    /// <summary>Deterministic bot that walks to the nearest brittle pillar and draws cuts through it.</summary>
+    private static DuelBots.Bot PillarCutter(bool shutterShut) => (s, _, _) =>
+    {
+        var p = s.Level.Obstacles
+            .Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar)
+            .MinBy(o => (o.Center - s.Hunter).Length);
+        if (p == null)
+            return new DuelInput(Vector2d.Zero, s.Hunter + new Vector2d(0, 1), ShutterHeld: shutterShut);
+        var d = p.Center - s.Hunter;
+        if (d.Length > 1.75)
+            return new DuelInput(d.Normalized, p.Center, ShutterHeld: shutterShut);
+        var perp = d.Length > 1e-6 ? d.Normalized.Perp : new Vector2d(0, 1);
+        bool drawing = s.State == HunterState.DrawCut;
+        var aim = p.Center + perp * (drawing ? 1.0 : -1.0);
+        bool hold = !drawing || s.StateTime < 0.08;
+        return new DuelInput(Vector2d.Zero, aim, CutHeld: hold, ShutterHeld: shutterShut);
+    };
+
+    /// <summary>
+    /// Compares old rooms step by step against stored golden results captured on feat/vigil-soulslite (81907d57)
+    /// before the villa and bell-ringer changes, including fights where pillars are cut with shutter open and shut.
+    /// Does not touch Light.Dark/Light.Borders inside the step loop so lazy-shadow timing changes cannot be masked.
+    /// </summary>
+    [Fact]
+    public void OldRooms_MatchStoredSoulsliteBaselines_StepByStep()
+    {
+        var baselines = new (GoldenBaseline Expected, Func<uint, DuelSimulation> Make, DuelBots.Bot Bot)[]
+        {
+            (new("Choir_Adapting_1",        1, 120, 1586, true,  false, 50,                 2,  8, 4, 1, "341C8AF4BA6D7BAB"), s => new DuelSimulation(null, s), DuelBots.Adapting),
+            (new("Choir_Adapting_4",        4, 120, 2786, true,  false, 50,                 2, 22, 3, 1, "F62D27635709F32A"), s => new DuelSimulation(null, s), DuelBots.Adapting),
+            (new("Choir_Adapting_11",      11, 120, 1700, true,  false, 52,                 2, 10, 4, 0, "6202D11011FF7E60"), s => new DuelSimulation(null, s), DuelBots.Adapting),
+            (new("Choir_Adapting_20",      20, 120, 2165, true,  false, 28,                 3, 16, 3, 1, "BD7397EFF12F5138"), s => new DuelSimulation(null, s), DuelBots.Adapting),
+            (new("Choir_Salter_1",          1, 120, 1246, true,  false, 100,                0,  7, 4, 0, "17FF5846ED134A45"), s => new DuelSimulation(null, s), DuelBots.Salter),
+            (new("Choir_Salter_7",          7, 120, 2009, false, true,  -12,                5, 14, 4, 0, "CD8A57CE781E5807"), s => new DuelSimulation(null, s), DuelBots.Salter),
+            (new("Choir_Salter_20",        20, 120, 2194, true,  false, 52,                 2, 14, 4, 0, "D8BDE1D89455DB38"), s => new DuelSimulation(null, s), DuelBots.Salter),
+            (new("Choir_Glaring_2",         2, 120, 1787, true,  false, 8,                  4, 11, 3, 2, "C42E1688A97A7660"), s => new DuelSimulation(null, s), DuelBots.Glaring),
+            (new("Choir_Flashing_5",        5, 120, 1686, true,  false, 100,                0,  9, 4, 0, "975E779BE2F5B9FE"), s => new DuelSimulation(null, s), DuelBots.Flashing(DuelBots.Adapting)),
+            (new("Choir_Sneaking_6",        6, 120, 1554, false, true,  -4,                 5,  9, 4, 0, "EF856EF9E237882A"), s => new DuelSimulation(null, s), DuelBots.Sneaking(DuelBots.Adapting)),
+            (new("Choir_AlwaysBack_3",      3, 120, 1046, false, true,  -10,                4,  6, 4, 0, "403BCA5566F9DD59"), s => new DuelSimulation(null, s), DuelBots.Always(Habit.DodgeBack)),
+            (new("Choir_CutPillarsShut_1",  1,  60,  879, false, true,  -2,                 4,  5, 2, 4, "D2A630402F0F589D"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
+            (new("Choir_CutPillarsShut_4",  4,  60,  879, false, true,  -2,                 4,  5, 2, 4, "D2A630402F0F589D"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
+            (new("Choir_CutPillarsShut_7",  7,  60,  896, false, true,  -8,                 4,  5, 2, 4, "666E89B8440B74B0"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
+            (new("Choir_CutPillarsOpen_2",  2,  60,  936, false, true,  -8,                 4,  6, 2, 5, "40373B924123DE97"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
+            (new("Choir_CutPillarsOpen_5",  5,  60,  926, false, true,  -2,                 4,  6, 2, 5, "9A42834D7262E3C4"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
+            (new("FirstFight_Newcomer_1",   1, 120, 2273, true,  false, 28,                 3, 10, 4, 0, "46DA88F2022E8D6B"), DuelBots.FirstFight, DuelBots.Newcomer),
+            (new("Room4_Lettner_Cut_1",     1,  45, 2996, false, false, 47.20000000000002,  6,  6, 2, 6, "E4131F89006764F4"), DuelRooms.All[3].Enter, PillarCutter(shutterShut: false)),
+            (new("Room5_Kreuzgang_Adap_1",  1,  60, 3909, false, false, 91.2,               1, 27, 2, 0, "D8F31629B7737695"), DuelRooms.All[4].Enter, DuelBots.Adapting),
+        };
+
+        foreach (var (exp, make, bot) in baselines)
+        {
+            var s = make(exp.Seed);
+            var r = new Random((int)exp.Seed * 77 + 5);
+            var m = new Dictionary<string, double>();
+            using var ih = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var sb = new StringBuilder(512);
+            int steps = 0;
+            for (; !s.Won && !s.Lost && s.Time < exp.Limit && steps < 120 * exp.Limit; steps++)
+            {
+                s.Step(bot(s, r, m));
+                sb.Clear();
+                sb.Append(BitConverter.DoubleToInt64Bits(s.Hunter.x)).Append(',')
+                  .Append(BitConverter.DoubleToInt64Bits(s.Hunter.y)).Append(',')
+                  .Append(BitConverter.DoubleToInt64Bits(s.Hp)).Append(',')
+                  .Append(BitConverter.DoubleToInt64Bits(s.Salt)).Append(',')
+                  .Append(s.Charge).Append(',').Append((int)s.State).Append(',')
+                  .Append(s.ShutterClosed ? 1 : 0).Append(',')
+                  .Append(s.Stones.Count).Append(',').Append(s.Flying.Count).Append('|');
+                foreach (var g in s.Ghosts)
+                {
+                    sb.Append(g.Id).Append(':')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Position.x)).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Position.y)).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Hp)).Append(',')
+                      .Append((int)g.Mood).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Heading)).Append(',')
+                      .Append(g.InDark ? 1 : 0).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Knows.x)).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(g.Knows.y)).Append(',')
+                      .Append(g.ArmourVersion).Append(';');
+                }
+                foreach (var o in s.Level.Obstacles)
+                    if (o.Active) sb.Append('#').Append(o.Id).Append(':').Append(BitConverter.DoubleToInt64Bits(o.Polygon.Area));
+                foreach (var e in s.Events)
+                    sb.Append('!').Append((int)e.Kind).Append(':')
+                      .Append(BitConverter.DoubleToInt64Bits(e.At.x)).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(e.At.y)).Append(',')
+                      .Append(BitConverter.DoubleToInt64Bits(e.Amount));
+                sb.Append('\n');
+                ih.AppendData(Encoding.UTF8.GetBytes(sb.ToString()));
+            }
+            string sha = Convert.ToHexString(ih.GetHashAndReset())[..16];
+            int pillars = s.Level.Obstacles.Count(o => o.Active && o.Kind == ObstacleKind.BrittlePillar);
+            Assert.True(
+                steps == exp.Steps && s.Won == exp.Won && s.Lost == exp.Lost && s.Hp == exp.Hp &&
+                s.HitsTaken == exp.Hits && s.Attacks == exp.Attacks && pillars == exp.ActivePillars &&
+                s.Stones.Count == exp.Stones && sha == exp.Sha,
+                $"{exp.Name} diverged from feat/vigil-soulslite (81907d57): " +
+                $"expected steps={exp.Steps} won={exp.Won} lost={exp.Lost} hp={exp.Hp:R} hits={exp.Hits} atk={exp.Attacks} pil={exp.ActivePillars} st={exp.Stones} sha={exp.Sha}, " +
+                $"got steps={steps} won={s.Won} lost={s.Lost} hp={s.Hp:R} hits={s.HitsTaken} atk={s.Attacks} pil={pillars} st={s.Stones.Count} sha={sha}");
+        }
+    }
+
+    [Fact]
+    public void Conservatory_ShadowBorders_UpdateImmediatelyWhenLightningToggles()
+    {
+        var sim = new VillaSimulation(seed: 3, lightMode: VillaLightMode.TwoLights, hearthAffectsRules: true);
+        foreach (var g in sim.Ghosts) g.Awake = false;
+        var spot = new Vector2d(8.0, 8.0);
+        sim.Duel.Hunter = spot;
+
+        // Stand completely still in the Conservatory before lightning flashes -> pillars throw shadow borders
+        sim.Step(new DuelInput(Vector2d.Zero, spot + new Vector2d(1, 0)), computeDarkPolygons: false);
+        Assert.False(sim.LightningActive);
+        int bordersBefore = sim.Duel.Light.Borders.Count;
+        Assert.True(bordersBefore > 0, $"Expected shadow borders in Conservatory at (8, 8) before lightning, got {bordersBefore}");
+
+        // Keep standing completely still until lightning flashes -> all shadow borders in Conservatory must clear immediately
+        for (int i = 0; i < 300 && !sim.LightningActive; i++)
+            sim.Step(new DuelInput(Vector2d.Zero, spot + new Vector2d(1, 0)), computeDarkPolygons: false);
+        Assert.True(sim.LightningActive, "Lightning should activate within one cycle");
+        Assert.Equal(spot, sim.Hunter);
+        int bordersDuring = sim.Duel.Light.Borders.Count;
+        Assert.Equal(0, bordersDuring);
+
+        // Keep standing completely still until lightning ends -> shadow borders must return immediately
+        for (int i = 0; i < 100 && sim.LightningActive; i++)
+            sim.Step(new DuelInput(Vector2d.Zero, spot + new Vector2d(1, 0)), computeDarkPolygons: false);
+        Assert.False(sim.LightningActive, "Lightning should finish after LightningDuration");
+        Assert.Equal(spot, sim.Hunter);
+        int bordersAfter = sim.Duel.Light.Borders.Count;
+        Assert.Equal(bordersBefore, bordersAfter);
+    }
+
+    [Fact]
+    public void HouseChapelVerger_BecomesAngryAndThrows_WhenUnvisitedRoomGhostsAreAsleep()
+    {
+        var sim = new VillaSimulation(seed: 11, lightMode: VillaLightMode.TwoLights, hearthAffectsRules: true);
+        var warden = sim.Ghosts.First(g => g.Spawn.Room == VillaRoomId.HouseChapel && g.Ghost.Throws);
+        // Leave ghosts in other wings alive and asleep, mimicking a player who arrived via one route only
+        foreach (var g in sim.Ghosts) g.Awake = g == warden;
+        Assert.Contains(sim.Ghosts, g => g != warden && g.Ghost.Alive && g.Ghost.Asleep);
+
+        // Drop the verger below 75% HP with a loose stone nearby while the hunter stays CLOSE (< 2.2 m)
+        // so KeepsAway never triggers and throwing can happen ONLY because he gets angry.
+        var chapelBounds = sim.Layout.GetRoom(VillaRoomId.HouseChapel).Bounds;
+        warden.Ghost.Position = new Vector2d(chapelBounds.Center.x, chapelBounds.Center.y);
+        warden.Ghost.Hp = warden.Ghost.MaxHp * 0.65;
+        warden.Ghost.Cooldown = 0;
+        sim.Duel.Hunter = warden.Ghost.Position + new Vector2d(-1.8, 0.0);
+        sim.Duel.Stones.Add(new LooseStone
+        {
+            Id = 9001,
+            At = warden.Ghost.Position + new Vector2d(1.2, 0.0),
+            From = warden.Ghost.Position + new Vector2d(1.2, 0.0),
+            Fell = 0
+        });
+
+        bool startedThrow = false;
+        for (int tick = 0; tick < 360 && !sim.Lost; tick++)
+        {
+            // Keep hunter close (< 2.1 m) so FarTime stays 0 and only angry-fetch can initiate a throw
+            var toWarden = warden.Ghost.Position - sim.Hunter;
+            Vector2d move = toWarden.Length > 1.85 ? toWarden.Normalized : Vector2d.Zero;
+            sim.Step(new DuelInput(move, warden.Ghost.Position), computeDarkPolygons: false);
+            Assert.True(warden.Ghost.FarTime == 0, "Hunter must stay within KeepsAway so throw is driven by anger alone");
+            if (warden.Ghost.Fetches != null || warden.Ghost.Attack?.Shape == AttackShape.Throw || sim.Duel.Flying.Count > 0)
+            {
+                startedThrow = true;
+                break;
+            }
+        }
+        Assert.True(startedThrow, "House Chapel verger should become angry and fetch/throw when all other living ghosts are asleep in unvisited rooms");
     }
 
     [Fact]

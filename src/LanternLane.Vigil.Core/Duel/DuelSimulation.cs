@@ -577,7 +577,7 @@ public sealed partial class DuelSimulation
                 var off = (c - middle).Normalized;
                 Drop(f.Outer, false, off * (3.0 + 3.4 / (0.6 + f.Area)), 0);
                 Tell(DuelEventKind.StoneFell, c, f.Area);
-                Hear(c, 9);
+                Hear(c, 9, bellRingerOnly: true);
             }
         }
         if (geoChanged) hooks?.OnGeometryChanged?.Invoke();

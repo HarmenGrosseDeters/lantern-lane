@@ -14,7 +14,6 @@ public sealed class LightField
     public required bool Open { get; init; }
     public Polygon2d? Seen { get; init; }
 
-    private readonly VigilLevelGeometry? level;
     private IReadOnlyList<GeneralPolygon2d>? dark;
     private IReadOnlyList<Segment2d>? borders;
     private readonly Func<Vector2d, bool>? isLitOverride;
@@ -24,35 +23,17 @@ public sealed class LightField
 
     public IReadOnlyList<GeneralPolygon2d> Dark
     {
-        get
-        {
-            if (dark == null)
-            {
-                if (darkProvider != null) dark = darkProvider();
-                else EnsureDark();
-            }
-            return dark!;
-        }
+        get => dark ??= darkProvider?.Invoke() ?? Array.Empty<GeneralPolygon2d>();
         init => dark = value;
     }
 
     public IReadOnlyList<Segment2d> Borders
     {
-        get
-        {
-            if (borders == null)
-            {
-                if (bordersProvider != null) borders = bordersProvider();
-                else EnsureDark();
-            }
-            return borders!;
-        }
+        get => borders ??= bordersProvider?.Invoke() ?? Array.Empty<Segment2d>();
         init => borders = value;
     }
 
     public LightField() { }
-
-    private LightField(VigilLevelGeometry level) => this.level = level;
 
     private LightField(
         Func<Vector2d, bool>? isLitOverride,
@@ -82,30 +63,16 @@ public sealed class LightField
 
     public static LightField Compute(VigilLevelGeometry level, Vector2d eye, bool open)
     {
-        if (!open) return new LightField { Eye = eye, Open = false, dark = Array.Empty<GeneralPolygon2d>(), borders = Array.Empty<Segment2d>() };
+        if (!open) return new LightField { Eye = eye, Open = false };
         var vis = level.VisibilitySolver.Compute(eye);
-        if (!vis.Ok || vis.Polygon.VertexCount < 3)
-            return new LightField { Eye = eye, Open = true, dark = Array.Empty<GeneralPolygon2d>(), borders = Array.Empty<Segment2d>() };
+        if (!vis.Ok || vis.Polygon.VertexCount < 3) return new LightField { Eye = eye, Open = true };
 
-        return new LightField(level) { Eye = eye, Open = true, Seen = vis.Polygon };
-    }
-
-    private void EnsureDark()
-    {
-        if (dark != null && borders != null) return;
-        if (!Open || Seen == null || level == null)
-        {
-            dark = Array.Empty<GeneralPolygon2d>();
-            borders = Array.Empty<Segment2d>();
-            return;
-        }
-
-        var solid = level.Obstacles.Where(o => o.Active).Select(o => o.Polygon).Append(new GeneralPolygon2d(Seen)).ToList();
-        var darkList = Clipper2Polygons.Difference(new[] { new GeneralPolygon2d(level.OuterBoundary) }, solid).Polygons
+        var solid = level.Obstacles.Where(o => o.Active).Select(o => o.Polygon).Append(new GeneralPolygon2d(vis.Polygon)).ToList();
+        var dark = Clipper2Polygons.Difference(new[] { new GeneralPolygon2d(level.OuterBoundary) }, solid).Polygons
             .Where(p => p.Area > SmallestShadow).ToList();
 
-        var borderList = new List<Segment2d>();
-        foreach (var gp in darkList)
+        var borders = new List<Segment2d>();
+        foreach (var gp in dark)
             foreach (var ring in gp.Holes.Prepend(gp.Outer))
                 for (int i = 0; i < ring.VertexCount; i++)
                 {
@@ -113,12 +80,10 @@ public sealed class LightField
                     if ((b - a).Length < 1e-3) continue;
                     // light and dark only meet along a ray from the lantern; the other sides are stone
                     var d = (b - a).Normalized;
-                    var r = ((a + b) * 0.5 - Eye);
-                    if (r.Length > 1e-6 && Math.Abs(d.DotPerp(r.Normalized)) < 0.02 && !OnStone(level, (a + b) * 0.5)) borderList.Add(new Segment2d(a, b));
+                    var r = ((a + b) * 0.5 - eye);
+                    if (r.Length > 1e-6 && Math.Abs(d.DotPerp(r.Normalized)) < 0.02 && !OnStone(level, (a + b) * 0.5)) borders.Add(new Segment2d(a, b));
                 }
-
-        dark = darkList;
-        borders = borderList;
+        return new LightField { Eye = eye, Open = true, Seen = vis.Polygon, Dark = dark, Borders = borders };
     }
 
     private static bool OnStone(VigilLevelGeometry level, Vector2d p) =>
@@ -127,7 +92,7 @@ public sealed class LightField
     /// <summary>With the shutter closed everything is dark, but nothing has a border.</summary>
     public bool IsDark(Vector2d p) => isLitOverride != null ? !isLitOverride(p) : !Open || Dark.Any(d => d.Contains(p));
 
-    public bool IsLit(Vector2d p) => isLitOverride != null ? isLitOverride(p) : Open && (dark != null ? !IsDark(p) : Seen != null && Seen.Contains(p));
+    public bool IsLit(Vector2d p) => isLitOverride != null ? isLitOverride(p) : Open && !IsDark(p);
 
     /// <summary>The lit ground within this distance.</summary>
     public IReadOnlyList<GeneralPolygon2d> LitWithin(Vector2d at, double reach)

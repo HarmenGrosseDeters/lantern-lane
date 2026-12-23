@@ -695,4 +695,189 @@ public sealed class BellRingerTests
         Assert.False(bell.Faded, "Blind Bell-Ringer should never fade into stone-fetching state");
         Assert.Empty(sim.Flying);
     }
+
+    [Fact]
+    public void FallingStoneFromCut_HeardOnlyByBellRinger_NotByWarden()
+    {
+        // In Choir with shutter shut, place Warden 8.6 m from Hunter (beyond CutSwing range 8 m)
+        // but within 9 m of the falling stone centroid -> Warden must NOT hear the falling stone.
+        var choir = DuelRoom.Choir();
+        var pillar = choir.Pillars[0]; // center (5.4, 4.1)
+        var wardenStart = new Vector2d(13.2, 4.1);
+        var originalKnows = new Vector2d(15.0, 10.0);
+        var warden = DuelGhost.Warden(wardenStart, originalKnows);
+        warden.KnowsAge = 1.0;
+        var choirSim = new DuelSimulation(choir, seed: 4, new[] { warden })
+        {
+            Hunter = new Vector2d(4.0, 4.1)
+        };
+        // Step once with shutter closed so Warden is in the dark and does not see Hunter
+        choirSim.Step(new DuelInput(Vector2d.Zero, pillar.Center, ShutterHeld: true));
+        warden.Knows = originalKnows;
+        warden.KnowsAge = 1.0;
+
+        bool stoneFell = false;
+        var from = new Vector2d(5.4, 3.0);
+        var to = new Vector2d(5.4, 5.2);
+        choirSim.Step(new DuelInput(Vector2d.Zero, from, CutHeld: true, ShutterHeld: true));
+        for (int t = 0; t < 25; t++)
+        {
+            choirSim.Step(new DuelInput(Vector2d.Zero, to, CutHeld: t < 3, ShutterHeld: true));
+            foreach (var e in choirSim.Events)
+            {
+                if (e.Kind == DuelEventKind.StoneFell)
+                {
+                    stoneFell = true;
+                    double stoneDist = (warden.Position - e.At).Length;
+                    Assert.True(stoneDist < 9.0, $"Test setup requires falling stone within 9 m of Warden, got {stoneDist:F2} m");
+                    Assert.True((warden.Position - choirSim.Hunter).Length > 8.0, "Test setup requires Hunter beyond 8 m CutSwing range");
+                }
+            }
+            if (stoneFell) break;
+        }
+        Assert.True(stoneFell, "Cut should slice a stone piece off the brittle pillar");
+        Assert.Equal(originalKnows, warden.Knows);
+
+        // Contrast: the blind Bell-Ringer in the Low Crypt DOES hear falling stone within 9 m (even when Hunter is > 8 m away)
+        var crypt = DuelSimulation.LowCryptRoom();
+        var cPillar = crypt.Pillars[2]; // center (8.7, 3.6)
+        var bell = DuelGhost.BellRinger(new Vector2d(16.6, 3.6), new Vector2d(18.0, 10.0), id: 1);
+        var cryptSim = new DuelSimulation(crypt, seed: 4, new[] { bell })
+        {
+            Hunter = new Vector2d(7.4, 3.6)
+        };
+        cryptSim.Step(new DuelInput(Vector2d.Zero, cPillar.Center, ShutterHeld: true));
+        bell.Knows = new Vector2d(18.0, 10.0);
+        bell.KnowsAge = 1.0;
+
+        Vector2d? fellAt = null;
+        cryptSim.Step(new DuelInput(Vector2d.Zero, new Vector2d(8.7, 2.5), CutHeld: true, ShutterHeld: true));
+        for (int t = 0; t < 25 && fellAt == null; t++)
+        {
+            cryptSim.Step(new DuelInput(Vector2d.Zero, new Vector2d(8.7, 4.7), CutHeld: t < 3, ShutterHeld: true));
+            var ev = cryptSim.Events.FirstOrDefault(e => e.Kind == DuelEventKind.StoneFell);
+            if (ev != null) fellAt = ev.At;
+        }
+        Assert.NotNull(fellAt);
+        Assert.True((bell.Knows - fellAt!.Value).Length < 0.05, $"Blind Bell-Ringer should hear falling stone at {fellAt.Value}, got Knows={bell.Knows}");
+    }
+
+    [Fact]
+    public void Shadows_ComputedBeforePillarBreakInSameStep()
+    {
+        var choir = DuelRoom.Choir();
+        var pillar = choir.Pillars[0]; // (5.4, 4.1)
+        var warden = DuelGhost.Warden(pillar.Center + new Vector2d(0, 1.5), pillar.Center);
+        var sim = new DuelSimulation(choir, seed: 1, new[] { warden })
+        {
+            Hunter = pillar.Center + new Vector2d(0, -2.0)
+        };
+
+        // Advance Warden's Slam right to the tick before impact, snapshot Level before the pillar breaks,
+        // then execute the impact tick without reading Light.Dark/Borders beforehand.
+        sim.StartAttack(warden, GhostAttack.Slam);
+        int impactTick = -1;
+        LightField? expectedPreBreak = null;
+        for (int tick = 0; tick < 80; tick++)
+        {
+            bool willBreakNext = warden.Mood == GhostMood.Windup && warden.Timer + DuelSimulation.Dt >= warden.Attack!.Windup;
+            if (willBreakNext)
+            {
+                // Pre-break geometry snapshot (before StepGhosts breaks the pillar on the coming tick)
+                var preSnap = new VigilLevelGeometry(
+                    sim.Level.OuterBoundary,
+                    sim.Level.Obstacles.Where(o => o.Active).Select(o =>
+                        VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, o.Polygon.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity)).ToList(),
+                    0.40);
+                var nextEye = sim.Eye; // Hunter stands still and aim stays fixed
+                sim.Step(new DuelInput(Vector2d.Zero, warden.Position));
+                expectedPreBreak = LightField.Compute(preSnap, sim.Light.Eye, sim.Light.Open);
+                impactTick = tick;
+                break;
+            }
+            sim.Step(new DuelInput(Vector2d.Zero, warden.Position));
+        }
+
+        Assert.True(impactTick >= 0, "Warden slam should land during the test");
+        Assert.Contains(sim.Events, e => e.Kind == DuelEventKind.StoneShattered);
+        Assert.NotNull(expectedPreBreak);
+
+        // If LightField computed Dark/Borders lazily after BreakPillar mutated Level.Obstacles,
+        // the total Dark area and Borders on the break step would not match the pre-break snapshot.
+        double expectedArea = expectedPreBreak!.Dark.Sum(d => d.Area);
+        double actualArea = sim.Light.Dark.Sum(d => d.Area);
+        Assert.Equal(expectedPreBreak.Dark.Count, sim.Light.Dark.Count);
+        Assert.Equal(expectedArea, actualArea, 6);
+        Assert.Equal(expectedPreBreak.Borders.Count, sim.Light.Borders.Count);
+    }
+
+    [Fact]
+    public void SoundRingHit_OnStandingHunter_NeverCountsAsPlayerAnswer()
+    {
+        // Across 300+ sound ring hits on a completely motionless hunter (including knockbacks past 5.5 m
+        // and knockbacks behind pillars), she must never remember any player habit.
+        int totalHits = 0;
+        int falseHabits = 0;
+        int learnedEvents = 0;
+
+        var openSpots = new[]
+        {
+            new Vector2d(15.5, 7.0),
+            new Vector2d(6.5, 7.0),
+            new Vector2d(15.5, 4.5),
+            new Vector2d(6.5, 9.5),
+        };
+
+        for (uint seed = 1; seed <= 40 && totalHits < 320; seed++)
+        {
+            var sim = DuelSimulation.LowCrypt(seed: seed, withLurker: false);
+            var bell = sim.Ghosts[0];
+            var spot = openSpots[(int)(seed % openSpots.Length)];
+
+            for (int round = 0; round < 10 && !sim.Lost && totalHits < 320; round++)
+            {
+                // Place hunter at distances 3.8..5.1 m from bell on open floor so knockback frequently pushes past 5.5 m or near pillars
+                double dist = 3.8 + (round % 4) * 0.42;
+                double ang = (seed * 0.7 + round * 1.1);
+                var dir = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+                bell.Position = sim.Level.ResolveCircleCollision(spot, bell.Radius);
+                sim.Hunter = sim.Level.ResolveCircleCollision(bell.Position + dir * dist, DuelSimulation.HunterRadius);
+                if (sim.InSoundShadow(bell.Position, sim.Hunter) || (sim.Hunter - bell.Position).Length > 5.2)
+                    sim.Hunter = sim.Level.ResolveCircleCollision(bell.Position + new Vector2d(-4.2, 0), DuelSimulation.HunterRadius);
+                if (sim.InSoundShadow(bell.Position, sim.Hunter)) continue;
+
+                // Keep hunter alive across multiple rounds and seed Memory with [None, None, Glare] so ANY single
+                // non-None habit recorded by EndBellAttack immediately sets Puzzled (other habit) or Expect (Glare).
+                sim.Refresh();
+                sim.Memory.Note(Habit.None);
+                sim.Memory.Note(Habit.None);
+                sim.Memory.Note(Habit.Glare);
+                bell.Cooldown = 0;
+                bell.Mood = GhostMood.Search;
+                bell.Attack = null;
+                bell.Knows = sim.Hunter;
+                bell.KnowsAge = 0;
+                var attack = round % 3 == 0 ? GhostAttack.DoubleToll : GhostAttack.Toll;
+                sim.StartAttack(bell, attack);
+
+                int hitsBefore = sim.HitsTaken;
+                for (int t = 0; t < 140 && !sim.Lost; t++)
+                {
+                    sim.Step(new DuelInput(Vector2d.Zero, bell.Position));
+                    if (sim.Events.Any(e => e.Kind == DuelEventKind.LearnedHabit)) learnedEvents++;
+                    if (bell.Mood == GhostMood.Recover) break;
+                }
+                if (sim.HitsTaken > hitsBefore)
+                {
+                    totalHits += sim.HitsTaken - hitsBefore;
+                    if (sim.Memory.Expect != Habit.None || sim.Memory.Puzzled)
+                        falseHabits++;
+                }
+            }
+        }
+
+        Assert.True(totalHits >= 256, $"Expected at least 256 sound-ring hits tested, got {totalHits}");
+        Assert.Equal(0, falseHabits);
+        Assert.Equal(0, learnedEvents);
+    }
 }
