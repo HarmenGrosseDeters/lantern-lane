@@ -14,8 +14,9 @@ public static class Skinning
     /// <param name="mesh">Compact: vertex ids from 0 without gaps.</param>
     /// <param name="bones">Head and tail of every bone, in the pose of the mesh.</param>
     /// <param name="allowed">The bones that may pull on this mesh.</param>
+    /// <param name="tight">Above 1 the joints bend over a shorter length.</param>
     /// <returns>For vertex v: Bone[4v..4v+3] and Weight[4v..4v+3], the weights sum to 1.</returns>
-    public static (int[] Bone, float[] Weight) Weights(DMesh3 mesh, IReadOnlyList<(Vector3d Head, Vector3d Tail)> bones, IReadOnlyList<int> allowed)
+    public static (int[] Bone, float[] Weight) Weights(DMesh3 mesh, IReadOnlyList<(Vector3d Head, Vector3d Tail)> bones, IReadOnlyList<int> allowed, double tight = 1)
     {
         int n = mesh.VertexCount, m = allowed.Count;
         var bone = new int[n * PerPoint];
@@ -67,7 +68,7 @@ public static class Skinning
                 far[b] = Math.Sqrt(new Segment3d(head, tail).DistanceSquared(p));
                 near = Math.Min(near, far[b]);
             }
-            heat[v] = Math.Max(area[v], 1e-10) / Math.Pow(Math.Max(near, 0.01), 2);
+            heat[v] = tight * Math.Max(area[v], 1e-10) / Math.Pow(Math.Max(near, 0.01), 2);
             int ties = far.Count(d => d <= near * 1.05 + 1e-4);
             for (int b = 0; b < m; b++) if (far[b] <= near * 1.05 + 1e-4) source[b, v] = 1.0 / ties;
             solver.Add(v, v, diagonal[v] + heat[v]);

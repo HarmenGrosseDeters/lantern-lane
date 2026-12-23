@@ -97,7 +97,7 @@ public sealed partial class SkinnedFigure : Skeleton3D
     {
         var m = Stage.Shade("hunter");
         // hair has no skin of its own, but the drawings paint it like the rest
-        if (Painting is var (front, flank, back))
+        if (part.Name != "scarf" && Painting is var (front, flank, back))
         {
             m.SetShaderParameter("drawn", true);
             m.SetShaderParameter("front", front.Picture);

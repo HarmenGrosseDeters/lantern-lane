@@ -24,7 +24,10 @@ uniform vec2 flank_offset;
 uniform vec2 back_scale;
 uniform vec2 back_offset;
 // the drawings are made in an even daylight; this brings them to the lantern
-uniform vec3 lift = vec3(0.95, 0.88, 0.80);
+uniform vec3 lift = vec3(1.20, 0.90, 0.66);
+// the night's cold light on the outline, so that the figure stands out against warm floors
+uniform vec3 edge : source_color = vec3(0.45, 0.62, 1.0);
+uniform float edge_strength = 0.95;
 varying vec3 rest;
 varying vec3 side;
 
@@ -82,4 +85,12 @@ void fragment() {
 	ALBEDO = colour;
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.35;
+	EMISSION = edge * edge_strength * pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 2.5);
+}
+
+// The lantern hangs a hand's width from the chest. Each light is bent over softly before it can burn the figure out.
+void light() {
+	vec3 falls = LIGHT_COLOR / PI * ATTENUATION;
+	falls /= 1.0 + 1.1 * max(falls.r, max(falls.g, falls.b));
+	DIFFUSE_LIGHT += falls * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 }

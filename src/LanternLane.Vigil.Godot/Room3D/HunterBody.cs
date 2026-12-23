@@ -177,6 +177,10 @@ public static class HunterBody
     {
         Vector3d sh = Shoulder(s), el = Elbow(s), way = ArmWay(s);
         double d = Join(Rod(p, sh - way * 0.015, el, 0.074, 0.060), Rod(p, el, el + way * 0.200, 0.062, 0.050), 0.03);
+        // two folds in the crook of the elbow, on the inside of the arm
+        var front = new Vector3d(0, 0.052, 0);
+        foreach (double at in new[] { -0.020, 0.022 })
+            d = Join(d, Rod(p, el + way * at + front + new Vector3d(-0.035 * s, -0.012, 0), el + way * at + front + new Vector3d(0.030 * s, -0.012, 0), 0.015, 0.012), 0.006);
         // the turned-up cuff
         return Join(d, Rod(p, el + way * 0.145, el + way * 0.215, 0.060, 0.074), 0.008);
     }
@@ -299,6 +303,22 @@ public static class HunterBody
         return new DMesh3(cubes.Mesh, true);
     }
 
+    /// <summary>The figure at rest as an OBJ, one object for each part.</summary>
+    public static string Obj()
+    {
+        var text = new System.Text.StringBuilder();
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        int at = 1;
+        foreach (var part in Parts)
+        {
+            text.Append("o ").AppendLine(part.Name);
+            foreach (var v in part.Mesh.Vertices()) text.AppendLine(string.Create(c, $"v {v.x} {v.y} {v.z}"));
+            foreach (var t in part.Mesh.Triangles()) text.AppendLine($"f {t.a + at} {t.b + at} {t.c + at}");
+            at += part.Mesh.VertexCount;
+        }
+        return text.ToString();
+    }
+
     public static IReadOnlyList<Part> Parts
     {
         get
@@ -307,12 +327,13 @@ public static class HunterBody
             var jobs = new List<Func<Part>>();
             var grey = new Colorf(0.6f, 0.6f, 0.6f);
 
+            // a sleeve bends at a crease, not along its length: more heat from the bones makes their reach shorter
             void Add(string name, string? picture, float tint, Colorf colour, Func<DMesh3> make, params int[] bones) => jobs.Add(() =>
             {
                 var mesh = make();
                 bool head = bones.Contains(Head);
                 foreach (int v in mesh.VertexIndices()) mesh.SetVertex(v, Fit(mesh.GetVertex(v), head));
-                var (bone, weight) = Skinning.Weights(mesh, Rest, bones);
+                var (bone, weight) = Skinning.Weights(mesh, Rest, bones, name is "sleeve" or "leg" ? 8 : 1);
                 return new Part(name, picture, tint, colour, mesh, bone, weight);
             });
 
@@ -335,7 +356,7 @@ public static class HunterBody
             Add("hair", null, 0, new(0.16f, 0.11f, 0.09f), () => Facets(Hair, new(-0.10, -0.11, 1.24), new(0.10, 0.07, 1.46), 300), Head);
             Add("hat", "hat-felt", 0.60f, grey, () => Facets(HatShape, new(-0.22, -0.23, 1.35), new(0.22, 0.25, 1.60), 1100), Head);
             Add("band", "coat-leather", 0.30f, grey, () => Facets(Band, new(-0.12, -0.12, 1.39), new(0.12, 0.13, 1.47), 160), Head);
-            Add("scarf", "scarf-wool", 0.60f, grey, () => Facets(Scarf, new(-0.10, -0.10, 0.99), new(0.10, 0.17, 1.28), 420), Chest, Neck);
+            Add("scarf", null, 0, new(0.62f, 0.07f, 0.06f), () => Facets(Scarf, new(-0.10, -0.10, 0.99), new(0.10, 0.17, 1.28), 420), Chest, Neck);
             var parts = new Part[jobs.Count];
             Parallel.For(0, jobs.Count, i => parts[i] = jobs[i]());
             return made = parts.ToList();

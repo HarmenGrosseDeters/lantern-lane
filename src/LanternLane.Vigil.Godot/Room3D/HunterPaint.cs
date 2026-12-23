@@ -3,7 +3,7 @@ using Godot;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// The drawing of the hunter, res://Textures/hunter-turnaround.png: front, left side and back beside each other, the whole figure each
+/// The drawing of the hunter, res://Characters/hunter/turnaround.png: front, left side and back beside each other, the whole figure each
 /// time and equally tall, on a transparent or one-coloured ground. Each is laid on the body straight ahead: its height is taken as the
 /// figure's height and the middle of the hat as the middle. Colours are carried on past the outline, so that a body that is a little
 /// wider than the drawing still gets paint. Without the file the hunter wears the plain skins of <see cref="Surfaces"/>.
@@ -13,7 +13,7 @@ public static class HunterPaint
     /// <summary><see cref="Scale"/> and <see cref="Offset"/> take (metres to the picture's right, metres up) to texture coordinates.</summary>
     public sealed record View(ImageTexture Picture, Vector2 Scale, Vector2 Offset);
 
-    private const string Path = "res://Textures/hunter-turnaround.png";
+    private const string Path = "res://Characters/hunter/turnaround.png";
     private static (View Front, View Side, View Back)? made;
     private static bool tried;
 
