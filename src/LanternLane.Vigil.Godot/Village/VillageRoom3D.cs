@@ -28,7 +28,7 @@ public sealed partial class VillageRoom3D : Node3D
     private Vector2d pos, vel, aim = new(1, 0), look;
     private string? shotFile, tourDir, shotPlace;
     private int frame, tourIndex;
-    private bool perf, lanternMid;
+    private bool perf, lanternMid, withProps = true;
     private double frameTimeAccum;
     private int frameTimeCount;
 
@@ -42,7 +42,13 @@ public sealed partial class VillageRoom3D : Node3D
             else if (a == "--view=high") eye = Eye.High;
             else if (a == "--perf") perf = true;
             else if (a == "--lantern=mid") lanternMid = true;
+            else if (a == "--props=0") withProps = false;
         }
+
+        // clean unmottled stone shader for the hunter (identical to DuelRoom3D so the coat stays vivid Choir red)
+        var hunterMat = Stage.Shade("stone");
+        var brightGlow = Stage.Shade("glow");
+        brightGlow.SetShaderParameter("strength", 2.2f);
 
         stone = Stage.Shade("stone");
         stone.SetShaderParameter("rough", 0.75f);
@@ -56,7 +62,8 @@ public sealed partial class VillageRoom3D : Node3D
 
         (halo, cone, ghostLight) = Stage.Lights(this);
         halo.OmniRange = 14.5f;
-        rim = new OmniLight3D { LightColor = new Color(0.95f, 0.86f, 0.72f), LightEnergy = 1.0f, OmniRange = 2.6f, OmniAttenuation = 1.3f, ShadowEnabled = false };
+        // match the Choir's rim light so the hunter's red cloak reads cleanly from behind
+        rim = new OmniLight3D { LightColor = new Color(0.80f, 0.86f, 1f), LightEnergy = 0.9f, OmniRange = 1.9f, OmniAttenuation = 0.7f, ShadowEnabled = false };
         AddChild(rim);
         ghostLight.Visible = false;
         // the moon of the surroundings: cool, from the south west, with shadows, on visual layer 2 only. It shows the edges of roofs,
@@ -84,7 +91,7 @@ public sealed partial class VillageRoom3D : Node3D
         cam.MakeCurrent();
         Stage.Quality(GetViewport(), fine: shotFile == null && tourDir == null);
 
-        world = new VillageWorld(lane, stone, houseMat, glowMat);
+        world = new VillageWorld(lane, stone, houseMat, glowMat, withProps);
         AddChild(world);
 
         var layer = new CanvasLayer();
@@ -97,7 +104,7 @@ public sealed partial class VillageRoom3D : Node3D
         if (tourDir != null) Stand(lane.Places[0]);
         else if (shotPlace != null) Stand(PlaceByName(shotPlace));
         // the hunter is made where it stands, so its cloak does not trail from the start point
-        hunter = new Hunter3D(stone, glowMat, pos);
+        hunter = new Hunter3D(hunterMat, brightGlow, pos);
         AddChild(hunter);
         look = pos;
         Aim();
@@ -125,7 +132,7 @@ public sealed partial class VillageRoom3D : Node3D
         cone.Position = lPos;
         cone.LookAt(MeshBin.ToGodot(pos + aim * 4.0, 0.35), Vector3.Up);
         cone.LightEnergy = lanternMid ? 8.2f : 6.8f;
-        rim.Position = MeshBin.ToGodot(pos - aim * 0.4, 1.5);
+        rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         hunter.Step(1.0 / 60.0, pos, vel, aim);
         hunter.Draw();
     }

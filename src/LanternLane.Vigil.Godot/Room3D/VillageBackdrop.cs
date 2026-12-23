@@ -12,7 +12,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public sealed partial class VillageBackdrop : Node3D
 {
     /// <summary>West and east of the church, in game metres; houses further north stand higher up the slope.</summary>
-    private static readonly Village.Plot[] Plots =
+    private static readonly Core.Geometry.Village.Plot[] Plots =
     {
         new("cottage", -25, 28, -11.0, 62), new("farmhouse", -13, 37, -10.5, -28), new("hall", -29, 43, -9.5, 24),
         new("cottage", -15, 50, -9.0, 12), new("chapel", -22, 57, -11.0, -14),
@@ -31,7 +31,7 @@ public sealed partial class VillageBackdrop : Node3D
         float weight = StrongLight.Runs ? 0.45f : 1f;
         var bin = new MeshBin();
         var tops = new List<Vector3d>();
-        foreach (var house in Village.Lay(Plots, seed))
+        foreach (var house in Core.Geometry.Village.Lay(Plots, seed))
         {
             foreach (var f in house.Facets)
             {

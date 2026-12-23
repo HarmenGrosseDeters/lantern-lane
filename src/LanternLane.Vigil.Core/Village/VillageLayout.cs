@@ -12,6 +12,9 @@ public sealed class VillageHouse
     public string Plan { get; init; } = "";
     public Vector2d At { get; init; }
     public double Turn { get; init; }
+    public HouseTrade Trade { get; init; }
+    public int DetailSeed { get; init; }
+    public bool RustRoof { get; init; }
     public HouseBlock[] Blocks { get; init; } = Array.Empty<HouseBlock>();
     public BuiltBlock[] Built { get; init; } = Array.Empty<BuiltBlock>();
     /// <summary>The footprint of every block in the lane (turned and moved), counter-clockwise. These are the obstacles of the rules.</summary>
@@ -101,32 +104,34 @@ public sealed class VillageLayout
     public static (HouseBlock Block, BuiltBlock Built) Low(HouseBlock b, double eaves = Eaves, double ridge = MaxRidge)
     {
         if (b.WallHeight > 6) return (b, HouseBuilder.Build(b));
-        var low = b with { WallHeight = eaves };
-        var built = HouseBuilder.Build(low);
+        // find the eased slope on the plain block first, then build the detailed house once
+        var plain = b with { WallHeight = eaves, Detail = null };
+        var built = HouseBuilder.Build(plain);
         for (int i = 0; i < 12 && Ridge(built) > ridge; i++)
         {
             double rise = Ridge(built) - eaves;
-            low = low with { Slope = low.Slope * (ridge - eaves) / rise * 0.98 };
-            built = HouseBuilder.Build(low);
+            plain = plain with { Slope = plain.Slope * (ridge - eaves) / rise * 0.98 };
+            built = HouseBuilder.Build(plain);
         }
-        return (low, built);
+        var final = plain with { Detail = b.Detail };
+        return b.Detail == null ? (final, built) : (final, HouseBuilder.Build(final));
     }
 
-    /// <summary>A house of the village: the plan, the middle of it in the lane, and the turn in degrees.</summary>
-    private sealed record Spec(string Name, string Plan, double X, double Y, double Turn);
+    /// <summary>A house of the village: the plan, position, turn (degrees), trade, detail seed and roof palette choice.</summary>
+    private sealed record Spec(string Name, string Plan, double X, double Y, double Turn, HouseTrade Trade, int Seed, bool RustRoof = false);
 
     private static readonly Spec[] Specs =
     {
         // the well: houses to the north, an alley between them that goes down the slope, and to the west only a low wall above the slope
-        new("farm", "farmhouse", 8.0, 18.6, 2),
-        new("lowcot", "cottage", 19.7, 17.0, -6),
+        new("farm", "farmhouse", 8.0, 18.6, 2, HouseTrade.Farmer, 101, RustRoof: true),
+        new("lowcot", "cottage", 19.7, 17.0, -6, HouseTrade.Herbalist, 202),
         // the first narrow place: a tall house to the north of the lane
-        new("tall1", "rowhouse", 24.6, 17.8, -3),
-        // the yard of the manor
-        new("manor", "manor", 38.8, 15.0, 1.5),
+        new("tall1", "rowhouse", 24.6, 17.8, -3, HouseTrade.Baker, 303),
+        // the yard of the manor (two L-wings framing a central archway)
+        new("manor", "manor", 38.8, 15.0, 1.5, HouseTrade.Innkeeper, 404),
         // the second narrow place and the chapel
-        new("tall2", "rowhouse", 53.1, 14.6, 3),
-        new("chapel", "chapel", 64.3, 20.2, 88)
+        new("tall2", "rowhouse", 53.1, 14.6, 3, HouseTrade.Widow, 506, RustRoof: true),
+        new("chapel", "chapel", 64.3, 20.2, 88, HouseTrade.Widow, 606)
     };
 
     public static VillageLayout Create()
@@ -150,7 +155,7 @@ public sealed class VillageLayout
         {
             var plan = Plans.First(p => p.Name == s.Plan).Blocks;
             var at = new Vector2d(s.X, s.Y);
-            var low = plan.Select(b => Low(b)).ToArray();
+            var low = plan.Select((b, idx) => Low(b with { Detail = new HouseDetail(s.Seed + idx, s.Trade) })).ToArray();
             var blocks = low.Select(l => l.Block).ToArray();
             var built = low.Select(l => l.Built).ToArray();
             for (int i = 0; i < blocks.Length; i++)
@@ -166,7 +171,7 @@ public sealed class VillageLayout
                 var d = (c - a).Normalized;
                 doors.Add(Turn((a + c) / 2 + new Vector2d(d.y, -d.x) * 1.0, s.Turn, at));
             }
-            houses.Add(new VillageHouse { Name = s.Name, Plan = s.Plan, At = at, Turn = s.Turn, Blocks = blocks, Built = built, Footprints = feet, Doors = doors.ToArray() });
+            houses.Add(new VillageHouse { Name = s.Name, Plan = s.Plan, At = at, Turn = s.Turn, Trade = s.Trade, DetailSeed = s.Seed, RustRoof = s.RustRoof, Blocks = blocks, Built = built, Footprints = feet, Doors = doors.ToArray() });
         }
         Houses = houses;
         Refusals = refusals;

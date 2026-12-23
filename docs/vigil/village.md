@@ -4,9 +4,9 @@ First outdoor level of Vigil: a night walk through a small village up to the cha
 The question of the level: what is safe when every house throws a big shadow?
 
 Status: step 1 (the lane and its three places), the flat-camera correction (low houses, terraced slope, open manor
-archway, yard and churchyard objects, cobbled floor, cool moon) and the finished **well** place (steps 1 to 7) are
-complete. The yard and churchyard furnishings, the fights, the secret gate and the zip entry wait for review of the
-finished well.
+archway, yard and churchyard objects, cobbled floor, cool moon), PR 65 detailed lane houses (`HouseDetail` +
+`HouseView.Add`) and the finished **well** place (steps 1 to 7) are complete. The yard and churchyard furnishings,
+the fights, the secret gate and the zip entry wait for review of the pictures.
 
 ## Layout
 
@@ -27,13 +27,21 @@ wall for armoured ghosts. Props (`Well`, `Cart`, `MarketStall`, `DoorBench`, `Ha
 
 ## Houses
 
-All houses are built with `HouseBuilder` from `HousePlans` (cottage, farmhouse, chapel, split-wing U-shaped manor)
-plus one terraced plan of our own (`rowhouse`) that is given to the same builder.
+All houses near the lane are built with `HouseBuilder` and `Detail = new HouseDetail(seed, trade)` and drawn through
+`HouseView.Add(...)` on visual layer 2 (`VillageSlope.Surroundings`), with varied trades (`Farmer`, `Herbalist`,
+`Baker`, `Innkeeper`, `Widow`), `HousePalette.Slate` by default and `HousePalette.Rust` on two roofs (`farm` and
+`tall2`). Houses down the slope stay plain.
 
 The camera sees nothing above about 5.2 m, so the houses are low: eaves at 2.5 m (`VillageLayout.Eaves`) and the
 ridge at most 4.75 m (`VillageLayout.MaxRidge`), so that whole roofs are in the picture. Only the chapel tower is
 taller. Every house obstacle keeps its footprint and is extruded to 6.4 m (`VillageLayout.RuleHeight`), so the shadows
 of the rules do not change (`LowHousesKeepTheFootprintsAndShadowsOfTheRules`).
+
+Details left out under low eaves (`WallHeight = 2.5 m`, overhang eaves ≈ 2.25 m, plate ≈ 2.15 m):
+- Upper-storey windows and balconies (skipped by `HouseDetailing` when `plate < 3.0 m`).
+- Door porch canopy (skipped by `HouseDetailing` when `plate < 2.5 m`; replaced by a hung bracket lantern beside the door).
+- `Baker`/`Innkeeper` hanging trade sign at `z = 2.62 m` (guarded with `eaves >= 2.62` in `HouseDetailing.cs` so it does
+  not clip into the low roof overhang).
 
 Refused plans: none (6 houses, 8 blocks).
 
@@ -53,14 +61,14 @@ Everything is built procedurally in code in the cut-stone style, with `MultiMesh
   baskets and 36 MultiMesh apples; broken-wheel cart with collapsed wheel, broken spokes and spilled oak barrels;
   farm front door with bench, wooden rocking horse, toy blocks and two animated washing lines.
 - **`WellEdges.cs`**: gnarled bare winter tree, wayside stone shrine with votive candle, MultiMesh picket fence and
-  winter garden beds outside the west wall, wood stacks, rain barrel, drainpipe and swinging lane sign along the north
-  walls (no straight empty wall > 3 m), and dark framing shapes <= 0.48 m south of the kerb.
+  winter garden beds outside the west wall, rain barrel and swinging lane sign at the alley corner, and dark framing
+  shapes <= 0.48 m south of the kerb.
 - **`VillageLife.cs`**: chimney smoke, swaying sign and lamps, billowing washing, drifting autumn leaves, black village
   cat with glowing eyes that bolts when approached, and 3 perched crows (tree, wall, well roof) that fly up via
   `StartleCrows()`.
 - **`YardProps.cs` & `ChurchyardProps.cs`**: manor stone archway bridge + hanging lantern, loaded hay cart, stone
   watering trough with water & spout, stacked log pile with chopping block & axe; cracked tomb with sunken lid,
-  leaning carved crosses, and open grave with earth mound & spade.
+  leaning crosses, and open grave with earth mound & spade.
 
 ## Numbers
 
@@ -68,18 +76,18 @@ Command (`Eye.Low`, 1920 x 1080, software OpenGL Mesa llvmpipe):
 
 ```
 xvfb-run -a -s "-screen 0 1920x1080x24" "$GODOT" --rendering-driver opengl3 --resolution 1920x1080 \
-  --path src/LanternLane.Vigil.Godot res://Village/VillageRoom3D.tscn -- --shot=FILE --place=well [--lantern=mid]
+  --path src/LanternLane.Vigil.Godot res://Village/VillageRoom3D.tscn -- --shot=FILE --place=well [--props=0] [--lantern=mid]
 ```
 
-| Metric | Step 1 (empty) | Flat-camera check | Finished well | Limit |
-|---|---:|---:|---:|---:|
-| Draw calls (well, Eye.Low) | 16 | 74 | 143 | <= 250 |
-| Draw calls (well, `--lantern=mid`) | - | - | 147 | <= 250 |
-| Frame primitives (well) | 23,666 | 455,595 | 236,476 | <= 500,000 |
-| World triangles (whole lane) | 22,216 | 329,135 | 294,681 | <= 500,000 |
-| Software frame time (`llvmpipe`) | - | - | 134.2 ms (132.3 ms mid) | reported |
-| Floor longest edge / rise | large facets | 0.300 m / 0.019 m | 0.300 m / 0.019 m | <= 0.30 m / <= 2 cm |
-| Layout tests (`VillageLayoutTests`) | 9/9 | 12/12 | 15/15 | all pass |
+| Metric | Step 1 (empty) | Flat-camera check | Step 3 (detailed houses) | Step 4 (finished well) | Limit |
+|---|---:|---:|---:|---:|---:|
+| Draw calls (well, Eye.Low) | 16 | 74 | 75 | **143** | <= 250 |
+| Draw calls (well, `--lantern=mid`) | - | - | - | **147** | <= 250 |
+| Frame primitives (well) | 23,666 | 455,595 | 229,271 | **241,768** | <= 500,000 |
+| World triangles (whole lane) | 22,216 | 329,135 | 331,958 | **341,986** | <= 500,000 |
+| Software frame time (`llvmpipe`) | - | - | 132.8 ms | **133.5 ms** (133.3 ms mid) | reported |
+| Floor longest edge / rise | large facets | 0.300 m / 0.019 m | 0.300 m / 0.019 m | **0.300 m / 0.019 m** | <= 0.30 m / <= 2 cm |
+| Tests (`VillageLayout` + `House*`) | 9/9 | 12/12 | 165/165 | **165/165** | all pass |
 
-![Finished well from Eye.Low](pictures/village-well-finished.png)
-![Finished well with lit lantern in the middle](pictures/village-well-lantern-mid.png)
+![After step 3: detailed houses, plain slope, red hunter coat](pictures/village-well-step3-houses.png)
+![After step 4: finished well, three groups, edges and movement](pictures/village-well-finished.png)

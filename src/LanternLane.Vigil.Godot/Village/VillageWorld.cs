@@ -24,7 +24,9 @@ public sealed partial class VillageWorld : Node3D
 
     private readonly VillageLayout lane;
     private readonly ShaderMaterial stone, houseMat, glowMat;
-    private readonly MeshBin houseBin = new(), glassBin = new(), glowBin = new(), propBin = new(), woodBin = new(), wallBin = new(), castBin = new(), ironBin = new(), waterBin = new();
+    private readonly bool withProps;
+    private readonly MeshBin[] houseBins = Enumerable.Range(0, 3).Select(_ => new MeshBin()).ToArray();
+    private readonly MeshBin glassBin = new(), glowBin = new(), propBin = new(), woodBin = new(), wallBin = new(), castBin = new(), ironBin = new(), waterBin = new();
     private readonly List<(Vector3d Pos, float Energy, float Range)> propLights = new();
     private ShaderMaterial waterMat = null!;
     private MeshInstance3D? distance;
@@ -34,12 +36,13 @@ public sealed partial class VillageWorld : Node3D
     public Paving.Laid Floor { get; private set; } = null!;
     public VillageSlope Slope { get; private set; } = null!;
 
-    public VillageWorld(VillageLayout lane, ShaderMaterial stone, ShaderMaterial houseMat, ShaderMaterial glowMat)
+    public VillageWorld(VillageLayout lane, ShaderMaterial stone, ShaderMaterial houseMat, ShaderMaterial glowMat, bool withProps = true)
     {
         this.lane = lane;
         this.stone = stone;
         this.houseMat = houseMat;
         this.glowMat = glowMat;
+        this.withProps = withProps;
         Name = "VillageWorld";
     }
 
@@ -61,7 +64,7 @@ public sealed partial class VillageWorld : Node3D
         foreach (var strip in Floor.Strips) Put(strip, stone, 1u);
         Put(Floor.Puddles, puddleMat, 1u);
         Put(wallBin, stone, VillageSlope.Surroundings);
-        Put(houseBin, houseMat, VillageSlope.Surroundings);
+        foreach (var hb in houseBins) Put(hb, houseMat, VillageSlope.Surroundings);
         Put(propBin, stone, VillageSlope.Surroundings);
         Put(woodBin, stone, VillageSlope.Surroundings);
         Put(ironBin, houseMat, VillageSlope.Surroundings);
@@ -87,23 +90,27 @@ public sealed partial class VillageWorld : Node3D
         Slope = new VillageSlope(lane, stone, houseMat, glowMat);
         AddChild(Slope);
 
-        // Step 7: movement around the well (swaying washing/sign/lamps, drifting leaves, fleeing cat, perched crows)
-        var wellObs = lane.Level.Obstacles.First(o => o.Name == "Well");
-        var wellPerch = new Vector3d(wellObs.Center.x + 0.56, wellObs.Center.y, 2.89);
-        Life = new VillageLife(
-            stone, glowMat,
-            wellGroups?.SwayingCloth ?? Enumerable.Empty<(Node3D, double, double)>(),
-            wellGroups?.SwayingLamps ?? Enumerable.Empty<(Node3D, double, double)>(),
-            wellEdges?.SwayingSigns ?? Enumerable.Empty<(Node3D, double, double)>(),
-            wellEdges?.TreeCrowPerch ?? new Vector3d(-0.9, 13.0, 3.2),
-            wellEdges?.WallCrowPerch ?? new Vector3d(-0.28, 7.2, 1.6),
-            wellPerch);
-        AddChild(Life);
-        extraTriangles += Life.ExtraTriangles;
+        if (withProps)
+        {
+            // Step 7: movement around the well (swaying washing/sign/lamps, drifting leaves, fleeing cat, perched crows)
+            var wellObs = lane.Level.Obstacles.First(o => o.Name == "Well");
+            var wellPerch = new Vector3d(wellObs.Center.x + 0.56, wellObs.Center.y, 2.89);
+            Life = new VillageLife(
+                stone, glowMat,
+                wellGroups?.SwayingCloth ?? Enumerable.Empty<(Node3D, double, double)>(),
+                wellGroups?.SwayingLamps ?? Enumerable.Empty<(Node3D, double, double)>(),
+                wellEdges?.SwayingSigns ?? Enumerable.Empty<(Node3D, double, double)>(),
+                wellEdges?.TreeCrowPerch ?? new Vector3d(-0.9, 13.0, 3.2),
+                wellEdges?.WallCrowPerch ?? new Vector3d(-0.28, 7.2, 1.6),
+                wellPerch);
+            AddChild(Life);
+            extraTriangles += Life.ExtraTriangles;
+        }
 
-        Triangles = Floor.Triangles + wallBin.TriangleCount + houseBin.TriangleCount + propBin.TriangleCount + woodBin.TriangleCount
-                    + ironBin.TriangleCount + waterBin.TriangleCount + glassBin.TriangleCount + glowBin.TriangleCount + Slope.Triangles + extraTriangles;
-        GD.Print($"village props: {propLights.Count} accent lights, {Slope.WarmLights} slope lights, {Slope.ShowHouses} slope houses, extra {extraTriangles} triangles");
+        int houseTris = houseBins.Sum(b => b.TriangleCount) + glassBin.TriangleCount;
+        Triangles = Floor.Triangles + wallBin.TriangleCount + houseTris + propBin.TriangleCount + woodBin.TriangleCount
+                    + ironBin.TriangleCount + waterBin.TriangleCount + glowBin.TriangleCount + Slope.Triangles + extraTriangles;
+        GD.Print($"village houses: {houseTris} triangles in {houseBins.Length} strips; props: {propLights.Count} accent lights, {Slope.ShowHouses} plain slope houses, extra {extraTriangles} triangles");
         AddDistance();
     }
 
@@ -281,17 +288,6 @@ public sealed partial class VillageWorld : Node3D
 
     // ---------------------------------------------------------------- houses
 
-    private static Color Grey(HousePart p) => p switch
-    {
-        HousePart.Stone => new(0.40f, 0.40f, 0.44f),
-        HousePart.Wall => new(0.60f, 0.60f, 0.62f),
-        HousePart.Timber => new(0.26f, 0.26f, 0.30f),
-        HousePart.Roof => new(0.44f, 0.44f, 0.50f),
-        HousePart.RoofDark => new(0.28f, 0.28f, 0.33f),
-        HousePart.Door => new(0.30f, 0.29f, 0.32f),
-        _ => new(1.0f, 0.68f, 0.28f)
-    };
-
     private static Vector3d Move(Vector3d p, double deg, Vector2d at)
     {
         var q = TurnPoint(new Vector2d(p.x, p.y), deg, at);
@@ -311,86 +307,34 @@ public sealed partial class VillageWorld : Node3D
         {
             double rot = h.Turn * Math.PI / 180;
             double cs = Math.Cos(rot), sn = Math.Sin(rot);
-            int seed = (int)(h.At.x * 7 + h.At.y * 13);
+            var bin = houseBins[Math.Clamp((int)(h.At.x / 25.0), 0, houseBins.Length - 1)];
+            var palette = h.RustRoof ? HousePalette.Rust : HousePalette.Slate;
             for (int bi = 0; bi < h.Built.Length; bi++)
             {
-                var rough = new RandomNumberGenerator { Seed = (ulong)(7 + seed + bi) };
-                int glassIndex = 0;
-                foreach (var f in h.Built[bi].Facets)
-                {
-                    Vector3d A = Move(f.A, h.Turn, h.At), B = Move(f.B, h.Turn, h.At), C = Move(f.C, h.Turn, h.At);
-                    var o = new Vector3d(f.Outward.x * cs - f.Outward.y * sn, f.Outward.x * sn + f.Outward.y * cs, f.Outward.z);
-                    var c = Grey(f.Part);
-                    if (f.Part == HousePart.Glass)
-                    {
-                        // every window is two facets; about one in three is dark, deterministically
-                        bool lit = ((glassIndex++ / 2 * 2654435761u + (uint)seed) >> 7) % 3 != 0;
-                        var gc = lit ? new Color(1.0f * f.Shade, 0.70f * f.Shade, 0.30f * f.Shade) : new Color(0.10f, 0.12f, 0.17f);
-                        glassBin.Tri(A, B, C, o, gc);
-                        continue;
-                    }
-                    float k = f.Shade * (f.Part == HousePart.Roof ? 1f : 0.94f + 0.12f * rough.Randf());
-                    houseBin.Tri(A, B, C, o, new Color(c.R * k, c.G * k, c.B * k));
-                }
+                HouseView.Add(
+                    bin, glassBin, h.Built[bi].Facets,
+                    p => Move(p, h.Turn, h.At),
+                    o => new Vector3d(o.x * cs - o.y * sn, o.x * sn + o.y * cs, o.z),
+                    seed: h.DetailSeed + bi,
+                    palette: palette);
             }
+            // warm light from HouseBuilder's own hung door lanterns and lit windows, on the moon layer only
             foreach (var d in h.Doors)
             {
-                // the lamp hangs on the wall beside the door, 0.22 m out from it: within reach of the house, never over open floor
-                var (p, along, outward) = NearestWall(h, d);
-                lamps.Add(p + along * 0.75 + outward * 0.22);
+                lamps.Add(d);
+                AddChild(new OmniLight3D
+                {
+                    Position = MeshBin.ToGodot(d, 1.9),
+                    LightColor = new Color(1f, 0.66f, 0.34f),
+                    LightEnergy = 1.25f,
+                    OmniRange = 5.2f,
+                    OmniAttenuation = 1.3f,
+                    ShadowEnabled = false,
+                    LightCullMask = VillageSlope.Surroundings
+                });
             }
         }
         Lamps = lamps;
-        foreach (var d in lamps)
-        {
-            Lantern(glowBin, new Vector3d(d.x, d.y, 2.15), 0.13);
-            AddChild(new OmniLight3D
-            {
-                Position = MeshBin.ToGodot(d, 2.2),
-                LightColor = new Color(1f, 0.68f, 0.36f),
-                LightEnergy = 0.9f,
-                OmniRange = 3.6f,
-                OmniAttenuation = 1.5f,
-                ShadowEnabled = false,
-                LightCullMask = VillageSlope.Surroundings
-            });
-        }
-    }
-
-    private static (Vector2d At, Vector2d Along, Vector2d Outward) NearestWall(VillageHouse h, Vector2d p)
-    {
-        var best = (At: p, Along: new Vector2d(1, 0), Outward: new Vector2d(0, -1));
-        double near = double.MaxValue;
-        foreach (var f in h.Footprints)
-            for (int i = 0; i < f.Length; i++)
-            {
-                Vector2d a = f[i], b = f[(i + 1) % f.Length], d = b - a;
-                double t = Math.Clamp((p - a).Dot(d) / d.LengthSquared, 0, 1);
-                var q = a + d * t;
-                if ((q - p).Length >= near) continue;
-                near = (q - p).Length;
-                var along = d.Normalized;
-                // footprints are counter-clockwise, so outwards is to the right
-                best = (q, along, new Vector2d(along.y, -along.x));
-            }
-        return best;
-    }
-
-
-    private static void Lantern(MeshBin bin, Vector3d c, double r)
-    {
-        var col = new Color(1.0f, 0.72f, 0.34f);
-        foreach (var (dx, dy) in new[] { (1.0, 0.0), (0.0, 1.0) })
-        {
-            var a = c + new Vector3d(-dx * r, -dy * r, -r * 1.3);
-            var b = c + new Vector3d(dx * r, dy * r, -r * 1.3);
-            var d = c + new Vector3d(-dx * r, -dy * r, r * 1.3);
-            var e = c + new Vector3d(dx * r, dy * r, r * 1.3);
-            bin.Tri(a, b, e, new Vector3d(dy, -dx, 0), col);
-            bin.Tri(a, e, d, new Vector3d(dy, -dx, 0), col);
-            bin.Tri(a, e, b, new Vector3d(-dy, dx, 0), col);
-            bin.Tri(a, d, e, new Vector3d(-dy, dx, 0), col);
-        }
     }
 
     // ---------------------------------------------------------------- props
@@ -402,6 +346,14 @@ public sealed partial class VillageWorld : Node3D
         // yard (archway, hay cart, trough, log pile) and churchyard (sunken tomb, leaning crosses, open grave)
         YardProps.Build(lane, propBin, woodBin, ironBin, waterBin, glowBin, propLights);
         ChurchyardProps.Build(lane, propBin, woodBin, ironBin);
+
+        if (!withProps)
+        {
+            // step-3 view: keep only the plain stone well block so the detailed houses can be judged on their own
+            var well = lane.Level.Obstacles.First(o => o.Name == "Well");
+            VillaGreyWorld.AddExtrudedPoly(propBin, well.Polygon, 0, 1.1, new Color(0.50f, 0.50f, 0.53f));
+            return;
+        }
 
         // Step 1 ground detail: fallen leaves drifted into corners of the well square (z <= 1.8 cm, MultiMesh)
         BuildCornerLeaves();

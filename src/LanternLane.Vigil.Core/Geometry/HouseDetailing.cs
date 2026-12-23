@@ -688,7 +688,7 @@ public static partial class HouseBuilder
             foreach (double side in new[] { -0.13, 0.13 })
                 Drum(h, top + new Vector3d(side, 0, -0.05), top + new Vector3d(side, 0, 0.26 + 0.1 * random.NextDouble()), 0.09, 0.07, 8, HousePart.Stone, 1, Brick, Iron);
 
-        if (b.Door >= 0 && detail.Trade is HouseTrade.Baker or HouseTrade.Innkeeper)
+        if (b.Door >= 0 && eaves >= 2.62 && detail.Trade is HouseTrade.Baker or HouseTrade.Innkeeper)
         {
             Vector2d p = b.Outline[b.Door], q = b.Outline[(b.Door + 1) % b.Outline.Length];
             var d = (q - p).Normalized;

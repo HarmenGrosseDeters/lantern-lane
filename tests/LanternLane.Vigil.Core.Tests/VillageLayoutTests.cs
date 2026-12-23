@@ -301,4 +301,25 @@ public class VillageLayoutTests
         foreach (var expected in new[] { "Haycart", "Trough", "Logpile", "Tomb", "Stone A", "Stone B", "Stone C", "OpenGrave" })
             Assert.Contains(expected, names);
     }
+
+    [Fact]
+    public void AllLaneHousesAreDetailedWithVariedTradesAndFitUnderLowEaves()
+    {
+        Assert.All(Lane.Houses, h => Assert.All(h.Blocks, b => Assert.NotNull(b.Detail)));
+        Assert.True(Lane.Houses.Select(h => h.Trade).Distinct().Count() >= 4);
+        Assert.InRange(Lane.Houses.Count(h => h.RustRoof), 1, 2);
+        // no Baker/Innkeeper brass trade sign disc (z ~ 2.38..2.62 outside the wall) should clip under low eaves
+        foreach (var h in Lane.Houses.Where(x => x.Trade is HouseTrade.Baker or HouseTrade.Innkeeper))
+            for (int i = 0; i < h.Blocks.Length; i++)
+            {
+                var b = h.Blocks[i];
+                double eaves = b.WallHeight - b.Overhang * b.Slope;
+                Assert.True(eaves < 2.62);
+                var poly = new Polygon2d(b.Outline);
+                bool signAboveEaves = h.Built[i].Facets.Any(f =>
+                    f.Part == HousePart.Timber && f.A.z > eaves + 0.15 && f.A.z < 2.75 &&
+                    Math.Sqrt(poly.DistanceSquared(new Vector2d(f.A.x, f.A.y))) > 0.55);
+                Assert.False(signAboveEaves, $"{h.Name}.{i}: hanging sign pokes out above low eaves ({eaves:0.00} m)");
+            }
+    }
 }

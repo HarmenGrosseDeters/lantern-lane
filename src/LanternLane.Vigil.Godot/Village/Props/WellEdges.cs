@@ -180,50 +180,13 @@ public static class WellEdges
         }
     }
 
-    /// <summary>Wood stacks, rain barrel, drainpipe and swinging iron sign tucked within 0.28 m of north house walls.</summary>
+    /// <summary>Rain barrel and swinging iron alley sign tucked at the farm's east corner (HouseBuilder provides the wall flower pots, shutters and firewood).</summary>
     private static void NorthWallDetails(
         Node parent, VillageLayout lane, ShaderMaterial stoneMat, ShaderMaterial ironMat,
         MeshBin stone, MeshBin wood, MeshBin iron, Built built)
     {
-        // stacked firewood under a small plank lean-to roof along a wall (strictly <= 0.27 m proud of the wall!)
-        void WoodStack(Vector2d wallBase, double yaw, double width, int seed)
-        {
-            var dx = Dir(yaw);
-            var dy = Perp(yaw); // points north into the wall; -dy points south into the square
-            var up = new Vector3d(0, 0, 1);
-            Vector3d At(double lx, double ly, double lz) => new Vector3d(wallBase.x, wallBase.y, 0) + dx * lx + dy * ly + up * lz;
-            double hw = width * 0.5;
-            // side stakes (0.14 m out from the wall)
-            foreach (double sx in new[] { -hw, hw })
-                Cylinder(wood, At(sx, -0.14, 0), At(sx, -0.14, 1.05), 0.036, 0.032, 5, WoodDark);
-            // slanted lean-to plank roof (0.26 m out at most)
-            OrientedBox(wood, At(0, -0.12, 1.06), dx * (hw + 0.08), (dy * 0.94 + up * 0.34).Normalized * 0.16, (up * 0.94 - dy * 0.34).Normalized * 0.024, WoodMid);
-            // stacked logs facing south with bright sawn end-grain
-            var rng = new RandomNumberGenerator { Seed = (ulong)(seed * 997 + 17) };
-            for (int row = 0; row < 5; row++)
-            {
-                double z = 0.09 + row * 0.16;
-                for (double lx = -hw + 0.10; lx <= hw - 0.08; lx += 0.17)
-                {
-                    double r = 0.068 + 0.018 * rng.Randf();
-                    Cylinder(wood, At(lx, -0.25, z), At(lx, 0.02, z), r, r, 6, Shade(WoodDark, 0.86f + 0.26f * rng.Randf()), true, false, WoodPale);
-                }
-            }
-        }
-
-        // farm south wall stretches: stack west of bench, stack east of door, rain barrel + drainpipe at east corner
-        WoodStack(new Vector2d(3.95, 15.02), 2 * Math.PI / 180, 1.35, 1);
-        WoodStack(new Vector2d(10.25, 15.18), 2 * Math.PI / 180, 1.45, 2);
-
-        // lowcot south wall stretch east of the alley: wood stack + stone planter
-        WoodStack(new Vector2d(16.85, 14.72), -6 * Math.PI / 180, 1.45, 3);
-
-        // wooden rainwater barrel + vertical iron drainpipe at the farm's south-east corner (within 0.25 m of wall)
+        // wooden rainwater barrel tucked at the farm's south-east corner (within 0.25 m of wall)
         Barrel(wood, iron, new Vector3d(12.35, 15.05, 0.0), new Vector3d(12.35, 15.05, 0.78), 0.24);
-        Cylinder(iron, new Vector3d(12.66, 15.16, 0.72), new Vector3d(12.66, 15.16, 2.52), 0.042, 0.042, 6, Iron);
-        // stone trough planter beside the farm's west window
-        OrientedBox(stone, new Vector3d(4.15, 14.95, 1.12), new(0.45, 0.015, 0), new(-0.01, 0.11, 0), new(0, 0, 0.09), WoodDark);
-        Rock(stone, new Vector3d(4.15, 14.95, 1.20), 0.36, 0.10, 0.11, 77, Moss);
 
         // swinging wrought-iron street/market sign projecting from the farm's alley corner (animated in Step 7!)
         var bracketAt = new Vector3d(13.02, 15.18, 2.30);
