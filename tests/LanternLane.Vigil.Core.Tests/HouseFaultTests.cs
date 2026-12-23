@@ -29,43 +29,50 @@ public class HouseFaultTests
         return n.Dot(f.Outward) < 0 ? -n : n;
     }
 
-    /// <summary>Seen from the flat camera, every point of a roof face has something in front of the camera just there, not a gap.</summary>
+    /// <summary>A roof has no gaps and shows its shingles, not what lies under them: looked at from straight above,
+    /// so that the sag of the roof, which only moves points up and down, does not matter.</summary>
     [Theory]
     [MemberData(nameof(Houses))]
     public void OneDoesNotLookThroughARoof(string name, HouseTrade trade)
     {
-        double el = 27 * Math.PI / 180;
-        var toCamera = new Vector3d(0, -Math.Cos(el), Math.Sin(el));
         foreach (var block in Rich(name, trade))
         {
             var house = HouseBuilder.Build(block);
             var facets = house.Facets;
             var roof = house.RoofSolid!;
-            var front = facets.Select(f => Normal(f).Dot(toCamera) > 0).ToArray();
-            var tree = new DMeshAABBTree3(Mesh(facets), true) { TriangleFilterF = t => front[t] };
+            var normals = facets.Select(Normal).ToArray();
+            var looking = new Vector3d(0, 0, 1);
+            var tree = new DMeshAABBTree3(Mesh(facets), true) { TriangleFilterF = t => normals[t].z > 0 };
             // the roof solid stands on the ground; the flat underside of the roof says how high it was lifted
             double eaves = facets.Where(f => f.Part == HousePart.Timber && Normal(f).z < -0.999)
                 .GroupBy(f => Math.Round(f.A.z, 6)).OrderByDescending(g => g.Sum(f => (f.B - f.A).Cross(f.C - f.A).Length)).First().Key;
             var faces = roof.TriangleIndices()
-                .Where(t => roof.GetTriangleGroup(t) != PolygonRoofGenerator.BottomCapGroupId && roof.GetTriNormal(t).z > 0.1 && roof.GetTriNormal(t).Dot(toCamera) > 0.05)
+                .Where(t => roof.GetTriangleGroup(t) != PolygonRoofGenerator.BottomCapGroupId && roof.GetTriNormal(t).z > 0.1 && roof.GetTriNormal(t).z < 0.99)
                 .ToArray();
             double total = faces.Sum(roof.GetTriArea);
             var random = new Random(2);
-            int through = 0;
+            int through = 0, seen = 0, dark = 0;
             foreach (int t in faces)
-                for (int i = 0; i < (int)Math.Ceiling(1500 * roof.GetTriArea(t) / total); i++)
+                for (int i = 0; i < (int)Math.Ceiling(2000 * roof.GetTriArea(t) / total); i++)
                 {
                     Vector3d a = default, b = default, c = default;
                     roof.GetTriVertices(t, ref a, ref b, ref c);
                     double u = random.NextDouble(), v = random.NextDouble();
                     if (u + v > 1) (u, v) = (1 - u, 1 - v);
-                    var ray = new Ray3d(a + (b - a) * u + (c - a) * v + new Vector3d(0, 0, eaves) + toCamera * 60, -toCamera);
+                    var ray = new Ray3d(a + (b - a) * u + (c - a) * v + new Vector3d(0, 0, eaves) + looking, -looking);
+                    // the gable faces are walls, not shingles
                     int hit = tree.FindNearestHitTriangle(ray);
                     if (hit < 0) { through++; continue; }
+                    if (facets[hit].Part == HousePart.Wall) continue;
+                    seen++;
+                    // the dark of a missing shingle, not of a board or a beam that hides the shingles
+                    if (facets[hit].Part == HousePart.RoofDark && normals[hit].Dot(roof.GetTriNormal(t)) > 0.99) dark++;
+                    // the roof sags by less than a quarter of a metre; anything deeper was seen through a gap
                     var meet = new IntrRay3Triangle3(ray, new Triangle3d(facets[hit].A, facets[hit].B, facets[hit].C));
-                    if (meet.Find() && meet.RayParameter > 60.45) through++;
+                    if (meet.Find() && meet.RayParameter > 1.25) through++;
                 }
-            Assert.Equal(0, through);
+            Assert.True(through == 0, $"{through} of {seen} points of the roof are open");
+            Assert.True(dark < 0.1 * seen, $"{dark} of {seen} points of the roof are dark");
         }
     }
 

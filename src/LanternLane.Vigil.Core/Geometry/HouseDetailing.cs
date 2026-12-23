@@ -578,18 +578,18 @@ public static partial class HouseBuilder
                 if (gable) GableTimbers(h, new[] { a + lift, b + lift, c + lift }, n, detail);
                 continue;
             }
-            // dark boards under the shingles, or one looks through the joints between them
-            Add(h, a + lift - n * 0.01, b + lift - n * 0.01, c + lift - n * 0.01, n, HousePart.RoofDark, 0.5f);
             var along = new Vector3d(-n.y, n.x, 0).Normalized;
             double low = Math.Min(a.z, Math.Min(b.z, c.z)), high = Math.Max(a.z, Math.Max(b.z, c.z));
             for (int k = (int)Math.Floor(low / course + 1e-9); k * course < high - 1e-9; k++)
             {
                 var band = Clip(Clip(new List<Vector3d> { a, b, c }, k * course, 1), (k + 1) * course, -1);
                 if (band.Count < 3) continue;
+                // one height of the lip for the whole course, so that neighbours meet edge to edge and no gap opens between them
+                double stand = lip * (0.7 + 0.6 * Chance(detail.Seed + group + 2, new Vector3d(k, 0, 0)));
                 double start = k % 2 * wide / 2, from = band.Min(p => p.Dot(along)), to = band.Max(p => p.Dot(along));
                 for (int m = (int)Math.Floor((from - start) / wide); start + m * wide < to - 1e-9; m++)
                 {
-                    var tile = Cut(Cut(band, along, start + m * wide + 0.006, 1), along, start + (m + 1) * wide - 0.006, -1);
+                    var tile = Cut(Cut(band, along, start + m * wide, 1), along, start + (m + 1) * wide, -1);
                     if (tile.Count < 3) continue;
                     // the same tile is cut into pieces where triangles meet; its place decides its look, so the pieces agree
                     double roll = Chance(detail.Seed + group, new Vector3d(k, m, 0)), tone = Chance(detail.Seed + group + 1, new Vector3d(k, m, 1));
@@ -600,7 +600,6 @@ public static partial class HouseBuilder
                     }
                     Vector3f? tint = roll > 1 - moss * (k < 3 ? 1 : 0.3) ? Moss : null;
                     float shade = (float)(0.85 + 0.27 * tone);
-                    double stand = lip * (0.7 + 0.6 * tone);
                     var proud = tile.Select(p => p + lift + n * (stand * Math.Clamp(((k + 1) * course - p.z) / course, 0, 1))).ToList();
                     for (int i = 1; i + 1 < proud.Count; i++) Add(h, proud[0], proud[i], proud[i + 1], n, HousePart.Roof, shade, tint);
                     for (int i = 0; i < tile.Count; i++)
