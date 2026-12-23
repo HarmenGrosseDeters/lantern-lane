@@ -7,8 +7,17 @@
     <RootNamespace>LanternLane.Hunt.Godot</RootNamespace>
     <AssemblyName>LanternLane.Hunt.Godot</AssemblyName>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Godot exports with the configuration ExportRelease. .NET optimises only "Release", so the rules and geometry3Sharp would run
+         unoptimised in the finished game. -->
+    <LibraryConfiguration Condition="'$(Configuration)' == 'ExportRelease'">Configuration=Release</LibraryConfiguration>
+  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\LanternLane.Hunt.Core\LanternLane.Hunt.Core.csproj" />
+    <ProjectReference Include="..\LanternLane.Hunt.Core\LanternLane.Hunt.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <!-- named here as well, because what comes in through another project keeps the configuration of the game -->
+    <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" SetConfiguration="$(LibraryConfiguration)" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Data\controls.json" CopyToOutputDirectory="PreserveNewest" />
