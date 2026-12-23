@@ -245,7 +245,8 @@ public sealed partial class DuelHud : Control
     private void Text(string s, Vector2 at, int size, Color c, bool centre)
     {
         if (centre) at.X -= font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X / 2;
-        DrawString(font, at + new Vector2(1.5f, 1.5f), s, HorizontalAlignment.Left, -1, size, new Color(0, 0, 0, 0.8f * c.A));
+        // a dark edge all around: these words also stand on the bright cone of a glare
+        DrawStringOutline(font, at, s, HorizontalAlignment.Left, -1, size, 7, new Color(0.02f, 0.02f, 0.05f, 0.85f * c.A));
         DrawString(font, at, s, HorizontalAlignment.Left, -1, size, c);
     }
 }
