@@ -14,6 +14,9 @@ namespace LanternLane.Vigil.Core.World;
 public sealed class VigilSimulation
 {
     public CombatConfig Config { get; }
+    public string LevelId { get; }
+    public string LevelTitle { get; }
+    public bool VictoryOnBossBanish { get; }
     public VigilLevelGeometry Level { get; }
     public PlayerState Player { get; }
     public List<GhostEntity> Ghosts { get; }
@@ -21,6 +24,7 @@ public sealed class VigilSimulation
     public List<ShortcutLeverEntity> Levers { get; }
     public List<WorldPickup> Pickups { get; }
     public List<RoomZoneDef> Rooms { get; }
+    public List<LevelExitEntity> Exits { get; }
 
     public List<SaltSealZone> SaltSeals { get; } = new();
     public List<AnchorTrapEntity> AnchorTraps { get; } = new();
@@ -39,7 +43,10 @@ public sealed class VigilSimulation
     public double SimTime { get; private set; }
     public double HitstopTimer { get; private set; }
     public double NearMissSlowMoTimer { get; private set; }
+    public bool BossDefeated { get; private set; }
     public bool VictoryAchieved { get; private set; }
+    public string VictoryReason { get; private set; } = "";
+    public HashSet<string> CompletedLevelIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<VigilEvent> FrameEvents => frameEvents;
     private readonly List<VigilEvent> frameEvents = new();
@@ -52,6 +59,9 @@ public sealed class VigilSimulation
     {
         Config = config ?? CombatConfig.Default;
         var bp = blueprint ?? ChapelLayout.BuildFullChapel();
+        LevelId = bp.LevelId;
+        LevelTitle = bp.LevelTitle;
+        VictoryOnBossBanish = bp.VictoryOnBossBanish;
         initialSpawn = bp.PlayerSpawn;
 
         Level = new VigilLevelGeometry(bp.OuterBoundary, bp.Obstacles, agentRadius: 0.48);
@@ -61,8 +71,13 @@ public sealed class VigilSimulation
         Levers = bp.Levers;
         Pickups = bp.Pickups;
         Rooms = bp.Rooms;
+        Exits = bp.Exits ?? new List<LevelExitEntity>();
         MirrorPrisms.AddRange(bp.PermanentMirrors);
-        CurrentRoom = Rooms[0];
+        CurrentRoom = Rooms.Count > 0
+            ? Rooms.FirstOrDefault(r => r.Bounds.Contains(bp.PlayerSpawn)) ?? Rooms[0]
+            : new RoomZoneDef(LevelId, LevelTitle, bp.OuterBoundary.Bounds, "");
+        if (!string.IsNullOrWhiteSpace(bp.InitialBanner))
+            StatusBanner = bp.InitialBanner!;
 
         RecomputeLight();
     }
@@ -251,14 +266,41 @@ public sealed class VigilSimulation
             if ((Player.Position - MirrorPrisms[i].Position).Length <= 2.4)
                 return (MirrorPrisms[i].Position + new Vector2d(0, 0.95), "[E] Spiegel drehen", false);
 
+        for (int i = 0; i < Exits.Count; i++)
+        {
+            var ex = Exits[i];
+            if ((Player.Position - ex.Position).Length <= ex.Radius + 1.2)
+            {
+                bool unlocked = IsExitUnlocked(ex);
+                string label = unlocked ? $"{ex.Name} (Offen)" : $"{ex.Name} (Versiegelt)";
+                return (ex.Position + new Vector2d(0, 1.1), label, false);
+            }
+        }
+
         return null;
+    }
+
+    public bool IsExitUnlocked(LevelExitEntity exit)
+    {
+        if (exit.RequiresBossDefeated)
+        {
+            bool anyBossAlive = Ghosts.Any(g => g.IsBoss && g.IsAlive);
+            if (anyBossAlive) return false;
+        }
+        if (exit.RequiresAllEnemiesDefeated)
+        {
+            if (Ghosts.Any(g => g.IsAlive)) return false;
+        }
+        return true;
     }
 
     public string ExportSaveJson()
     {
-        var boss = Ghosts.FirstOrDefault(g => g.Archetype == GhostArchetype.SextonBoss);
+        bool anyBoss = Ghosts.Any(g => g.IsBoss);
+        bool bossDead = BossDefeated || (anyBoss && Ghosts.Where(g => g.IsBoss).All(g => !g.IsAlive));
         var data = new VigilSaveData
         {
+            LevelId = LevelId,
             Difficulty = Difficulty,
             UnlockedTraps = Player.UnlockedTraps.OrderBy(t => (int)t).ToList(),
             SelectedTrap = Player.SelectedTrap,
@@ -267,29 +309,52 @@ public sealed class VigilSimulation
             DestroyedObstacleIds = Level.Obstacles.Where(o => !o.Active).Select(o => o.Id).ToList(),
             PulledLeverIds = Levers.Where(l => l.Pulled).Select(l => l.Id).ToList(),
             CollectedPickupIds = Pickups.Where(p => p.Collected).Select(p => p.Id).ToList(),
-            BossDefeated = boss != null && !boss.IsAlive
+            BossDefeated = bossDead,
+            VictoryAchieved = VictoryAchieved,
+            CompletedLevelIds = CompletedLevelIds.OrderBy(id => id, StringComparer.OrdinalIgnoreCase).ToList(),
+            SimTimeSec = SimTime
         };
         return data.ToJson();
     }
 
+    public void MergeCompletedLevels(IEnumerable<string>? levelIds)
+    {
+        if (levelIds == null) return;
+        foreach (var id in levelIds)
+            if (!string.IsNullOrWhiteSpace(id))
+                CompletedLevelIds.Add(id.Trim());
+    }
+
     public bool ApplySaveJson(string json)
     {
-        var data = VigilSaveData.FromJson(json);
-        if (data == null) return false;
+        // Validate and clean the ENTIRE save before mutating any game state
+        if (!VigilSaveData.TryParseAndClean(json, out var data, out _) || data == null)
+            return false;
+
+        // Never apply a save belonging to a different level
+        if (!string.Equals(data.LevelId, LevelId, StringComparison.OrdinalIgnoreCase))
+            return false;
 
         Difficulty = data.Difficulty;
-        foreach (var t in data.UnlockedTraps) Player.UnlockTrap(t);
-        if (Player.UnlockedTraps.Contains(data.SelectedTrap)) Player.SelectedTrap = data.SelectedTrap;
+
+        // Reset traps to clean validated set so unknown enum values can never poison Player.RefillAtShrine()
+        Player.UnlockedTraps.Clear();
+        Player.UnlockedTraps.Add(TrapKind.SaltSeal);
+        foreach (var t in data.UnlockedTraps!)
+            Player.UnlockTrap(t);
+        Player.SelectedTrap = Player.UnlockedTraps.Contains(data.SelectedTrap)
+            ? data.SelectedTrap
+            : TrapKind.SaltSeal;
 
         Player.CollectedRelics.Clear();
         Player.EquippedRelics.Clear();
-        foreach (var r in data.CollectedRelics)
+        foreach (var r in data.CollectedRelics!)
             if (!Player.CollectedRelics.Contains(r)) Player.CollectedRelics.Add(r);
-        foreach (var r in data.EquippedRelics)
+        foreach (var r in data.EquippedRelics!)
             if (Player.CollectedRelics.Contains(r) && Player.EquippedRelics.Count < PlayerState.MaxRelicSockets)
                 Player.EquippedRelics.Add(r);
 
-        var destroyedSet = new HashSet<int>(data.DestroyedObstacleIds);
+        var destroyedSet = new HashSet<int>(data.DestroyedObstacleIds!);
         bool levelDirty = false;
         for (int i = 0; i < Level.Obstacles.Count; i++)
         {
@@ -300,23 +365,40 @@ public sealed class VigilSimulation
                 levelDirty = true;
             }
         }
-        var pulledSet = new HashSet<int>(data.PulledLeverIds);
+
+        var pulledSet = new HashSet<int>(data.PulledLeverIds!);
         for (int i = 0; i < Levers.Count; i++)
             if (pulledSet.Contains(Levers[i].Id)) Levers[i].Pulled = true;
 
-        var collectedSet = new HashSet<int>(data.CollectedPickupIds);
+        var collectedSet = new HashSet<int>(data.CollectedPickupIds!);
         for (int i = 0; i < Pickups.Count; i++)
             if (collectedSet.Contains(Pickups[i].Id)) Pickups[i].Collected = true;
 
+        CompletedLevelIds.Clear();
+        foreach (var cid in data.CompletedLevelIds!)
+            CompletedLevelIds.Add(cid);
+
+        SimTime = data.SimTimeSec;
+
         if (data.BossDefeated)
         {
-            var boss = Ghosts.FirstOrDefault(g => g.Archetype == GhostArchetype.SextonBoss);
-            if (boss != null)
+            BossDefeated = true;
+            foreach (var boss in Ghosts.Where(g => g.IsBoss))
             {
                 boss.Hp = 0;
                 boss.State = GhostAiState.Banished;
-                VictoryAchieved = true;
             }
+            if (VictoryOnBossBanish)
+            {
+                VictoryAchieved = true;
+                CompletedLevelIds.Add(LevelId);
+            }
+        }
+
+        if (data.VictoryAchieved)
+        {
+            VictoryAchieved = true;
+            CompletedLevelIds.Add(LevelId);
         }
 
         if (levelDirty) Level.RebuildAll();
@@ -334,7 +416,7 @@ public sealed class VigilSimulation
         // Standard Soulslite reset: non-boss living/respawnable ghosts reset, boss resets if alive
         for (int i = 0; i < Ghosts.Count; i++)
         {
-            if (Ghosts[i].Archetype == GhostArchetype.SextonBoss && !Ghosts[i].IsAlive) continue;
+            if (Ghosts[i].IsBoss && !Ghosts[i].IsAlive) continue;
             Ghosts[i].ResetToSpawn();
         }
         SaltSeals.Clear();
@@ -349,8 +431,10 @@ public sealed class VigilSimulation
 
     private void RespawnAtShrine()
     {
-        var shrine = Shrines[0];
-        Player.Position = shrine.Position + new Vector2d(-2.2, 0.0);
+        var respawnPos = Shrines.Count > 0
+            ? Level.ResolveCircleCollision(Shrines[0].Position + new Vector2d(-2.2, 0.0), Config.PlayerRadius)
+            : initialSpawn;
+        Player.Position = respawnPos;
         Player.Velocity = Vector2d.Zero;
         Player.Action = PlayerActionState.Free;
         Player.ActionTimer = 0.0;
@@ -359,12 +443,12 @@ public sealed class VigilSimulation
 
         for (int i = 0; i < Ghosts.Count; i++)
         {
-            if (Ghosts[i].Archetype == GhostArchetype.SextonBoss && !Ghosts[i].IsAlive) continue;
+            if (Ghosts[i].IsBoss && !Ghosts[i].IsAlive) continue;
             Ghosts[i].ResetToSpawn();
         }
         Projectiles.Clear();
         AnchorTraps.Clear();
-        SetBanner("Zurück am Vorhof-Schrein — Laterne entzündet.", 3.0);
+        SetBanner("Zurück am Schrein — Laterne entzündet.", 3.0);
     }
 
     private void StepPlayer(double dt, in VigilInput input)
@@ -750,11 +834,23 @@ public sealed class VigilSimulation
         // Reward a small lantern oil drop on banishing a spirit
         Player.OilCharges = Math.Min(Player.MaxOilCharges, Player.OilCharges + 1);
 
-        if (g.Archetype == GhostArchetype.SextonBoss)
+        if (g.IsBoss)
         {
-            VictoryAchieved = true;
-            Emit(VigilEventKind.Victory, g.Position, "Die Alte Kapelle ist befreit!");
-            SetBanner("GEBANNT! Der Küster von St. Grauen zerfällt zu Staub!", 6.0);
+            BossDefeated = true;
+            if (VictoryOnBossBanish)
+            {
+                VictoryAchieved = true;
+                VictoryReason = $"{LevelTitle} ist befreit!";
+                CompletedLevelIds.Add(LevelId);
+                Emit(VigilEventKind.Victory, g.Position, VictoryReason);
+                Emit(VigilEventKind.GameSaved, g.Position, "Sieg gespeichert");
+                SetBanner($"GEBANNT! {g.Name} zerfällt zu Staub!", 6.0);
+            }
+            else
+            {
+                Emit(VigilEventKind.GameSaved, g.Position, "Wächter gebannt");
+                SetBanner($"GEBANNT! {g.Name} ist gefallen — der Ausgang ist offen!", 5.0);
+            }
         }
         else
         {
@@ -1667,6 +1763,25 @@ public sealed class VigilSimulation
                 CurrentRoom = Rooms[i];
                 SetBanner($"{CurrentRoom.Title} — {CurrentRoom.AmbientHint}", 3.5);
                 break;
+            }
+        }
+
+        if (!VictoryAchieved)
+        {
+            for (int i = 0; i < Exits.Count; i++)
+            {
+                var ex = Exits[i];
+                if (!ex.CompletesGame) continue;
+                if ((Player.Position - ex.Position).Length <= ex.Radius && IsExitUnlocked(ex))
+                {
+                    VictoryAchieved = true;
+                    VictoryReason = $"{LevelTitle} abgeschlossen!";
+                    CompletedLevelIds.Add(LevelId);
+                    Emit(VigilEventKind.Victory, ex.Position, VictoryReason);
+                    Emit(VigilEventKind.GameSaved, ex.Position, "Sieg gespeichert");
+                    SetBanner($"{LevelTitle} abgeschlossen! (Gespeichert)", 5.5);
+                    break;
+                }
             }
         }
     }
