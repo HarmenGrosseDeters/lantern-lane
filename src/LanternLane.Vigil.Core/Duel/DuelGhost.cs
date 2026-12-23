@@ -15,7 +15,9 @@ public enum GhostMood
     Exposed,
     /// <summary>Lost the hunter: goes to where it last saw or heard them.</summary>
     Search,
-    Gone
+    Gone,
+    /// <summary>The fight is over for now: it runs to where <see cref="DuelGhost.FleesTo"/> leads and cannot be touched. New moods go to the end: stored fights know them by number.</summary>
+    Flee
 }
 
 public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing }
@@ -117,6 +119,13 @@ public sealed class DuelGhost
     public bool Smashing { get; set; }
     /// <summary>Ghosts in other rooms of a larger level sleep until the hunter enters their room.</summary>
     public bool Asleep { get; set; }
+    /// <summary>
+    /// Where it runs when its health is gone instead of leaving for good: first a place in the room, then places beyond what bars the way.
+    /// </summary>
+    public IReadOnlyList<Vector2d>? FleesTo { get; init; }
+    public int FleesPast { get; set; }
+    /// <summary>The largest piece that was cut off its plate.</summary>
+    public CutPiece? BestPiece { get; set; }
     /// <summary>Optional room bounds that keep a searching ghost patrolling inside its own room.</summary>
     public AxisAlignedBox2d? HomeBounds { get; set; }
 
@@ -137,9 +146,9 @@ public sealed class DuelGhost
     /// <summary>The hunter did what it had expected: it recovers sooner.</summary>
     public bool Ready { get; set; }
 
-    public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1) => new()
+    public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1, double health = 230, IReadOnlyList<Vector2d>? fleesTo = null) => new()
     {
-        Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = at, Heading = -Math.PI / 2,
+        Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = health, Hp = health, FleesTo = fleesTo, Position = at, Heading = -Math.PI / 2,
         Armour = WardenPlate(), Cooldown = 1.4, Knows = knows, Throws = true
     };
 

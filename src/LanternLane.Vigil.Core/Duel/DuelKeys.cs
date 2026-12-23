@@ -114,6 +114,9 @@ public sealed class DuelProfile
     public bool? Villa { get; set; }
     public bool StartsInVilla => Villa ?? Farthest >= DuelRooms.All.Count;
 
+    /// <summary>A room outside the villa was chosen: the game goes on there. Whoever has not finished the small rooms still finds the villa after them.</summary>
+    public void LeaveVilla() => Villa = Farthest >= DuelRooms.All.Count ? false : null;
+
     public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Picture = Picture?.ToString(), Villa }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>A damaged or foreign file never stops the game: whatever cannot be read stays as at the start.</summary>

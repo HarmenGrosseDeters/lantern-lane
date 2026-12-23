@@ -66,6 +66,8 @@ public sealed partial class DuelHud : Control
             DuelEventKind.SealClosed => Sim.Seal?.HunterShield == true ? "Salzring schützt vor dem Klang" : e.Amount > 0.6 ? "Enger Ring: starkes Siegel" : "Weiter Ring: schwaches Siegel",
             DuelEventKind.SoundBlocked => "Der Salzring schluckt den Klang",
             DuelEventKind.BackstabStun => "Von hinten getroffen — offen",
+            DuelEventKind.Fled => "Er flieht!",
+            DuelEventKind.PlateTaken => $"Ein Stück seiner Platte: Treffer tun {Math.Round(100 * e.Amount)} % weniger weh",
             DuelEventKind.ArmourFell => "Die Rüstung fällt",
             DuelEventKind.StoneLifted => thrown++ > 0 ? "Er wirft!"
                 : Sim != null && (Sim.Hunter - e.At).Length < DuelSimulation.GlareReach - 0.3 ? "Er wirft! Raus aus dem Schatten, oder blende ihn" : "Er wirft! Raus aus dem Schatten",
@@ -156,8 +158,8 @@ public sealed partial class DuelHud : Control
                     DrawCircle(new Vector2(38 + i * 26, 62), 6, i < p.Done ? new Color(1f, 0.78f, 0.36f) : new Color(0.32f, 0.33f, 0.40f));
                 }
         }
-        if (noteAge < 2.4 && !Sim.Won && !Sim.Lost)
-            Text(note, new Vector2(size.X / 2, size.Y * 0.70f), 21, new Color(1f, 0.86f, 0.60f, (float)Math.Clamp((2.4 - noteAge) * 2, 0, 1)), true);
+        if (noteAge < (WalksOn ? 3.6 : 2.4) && (!Sim.Won || WalksOn) && !Sim.Lost)
+            Text(note, new Vector2(size.X / 2, size.Y * 0.70f), 21, new Color(1f, 0.86f, 0.60f, (float)Math.Clamp(((WalksOn ? 3.6 : 2.4) - noteAge) * 2, 0, 1)), true);
 
         if (!Paused && !Sim.Won && !Sim.Lost && OnScreen != null)
             for (int i = 0; i < reasons.Count; i++)
@@ -178,7 +180,7 @@ public sealed partial class DuelHud : Control
         if (!Paused && (Sim.Lost || Sim.Won && (Place == "" || isCrypt) && !(WalksOn && overAge > 5)))
         {
             DrawRect(new Rect2(0, size.Y * 0.36f, size.X, 128), new Color(0, 0, 0.02f, 0.66f));
-            Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : WalksOn ? "In der Halle ist es still" : "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
+            Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : WalksOn ? Sim.Ghosts.Any(g => g.FleesTo != null) ? "Er ist nach oben geflohen" : "In der Halle ist es still" : "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
             Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   {(Sim.Won && WalksOn ? "Die Haustür führt zurück in den Hof" : "R: noch einmal   Esc: Raum wählen")}", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
     }

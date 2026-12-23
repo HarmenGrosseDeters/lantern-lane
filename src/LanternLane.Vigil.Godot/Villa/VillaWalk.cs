@@ -109,8 +109,7 @@ public partial class VillaWalk : Node
         var there = next;
         next = null;
         // the hall may have changed the settings
-        var saved = DuelRoom3D.LoadProfile();
-        (profile.Picture, profile.Farthest) = (saved.Picture, saved.Farthest);
+        menu.Profile = profile = DuelRoom3D.LoadProfile();
         AddChild(room = there());
         // light of the hall's vault does not belong in the yard
         if (room is ForecourtRoom) { Surfaces.Everywhere("vault", 0f); ShowPicture(); }

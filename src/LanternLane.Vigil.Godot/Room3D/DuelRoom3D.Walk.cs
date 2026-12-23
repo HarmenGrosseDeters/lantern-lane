@@ -20,7 +20,7 @@ public partial class DuelRoom3D
     public event Action? Won;
 
     private QuietCamera? quiet;
-    private bool arrived, gone, walks;
+    private bool woke, gone, walks;
     private double calm;
     /// <summary>Keys that were held while the camera changed go on meaning the same direction until one of them changes.</summary>
     private Vector2d pressed, forward = Vector2d.AxisY;
@@ -30,10 +30,9 @@ public partial class DuelRoom3D
         walks = ArriveBy != null;
         if (ArriveBy == null) return null;
         // beaten by him the hunter starts again in front of him, not at the door
-        bool again = arrived && !Beaten;
-        arrived = true;
+        bool again = woke && !Beaten;
         var lessons = new DuelLessons(onlyTips: true);
-        return again ? new DuelSimulation(EntranceHall.Room(), seed, lessons: lessons) : EntranceHall.Enter(ArriveBy, seed, Beaten, lessons);
+        return again ? EntranceHall.Fight(seed, lessons) : EntranceHall.Enter(ArriveBy, seed, Beaten, lessons);
     }
 
     internal DuelSimulation Rules => sim;
@@ -46,6 +45,7 @@ public partial class DuelRoom3D
         hud.WalksOn = walks;
         if (!walks) { quiet = null; return; }
         quiet = new QuietCamera(EntranceHall.Quiet(), eye) { On = Peace };
+        if (Beaten) place.Tear(before: true);
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10);
         forward = quiet.On ? quiet.View.Heading : Vector2d.AxisY;
     }
@@ -55,7 +55,7 @@ public partial class DuelRoom3D
     private void WalkStep(double dt)
     {
         if (!walks || quiet == null) return;
-        if (EntranceHall.Wake(sim)) hud.Say("Der Küster hebt den Kopf");
+        if (EntranceHall.Wake(sim)) { woke = true; hud.Say("Der Küster hebt den Kopf"); }
         // the end of a fight is seen from where it was fought
         calm = Peace ? calm + dt : 0;
         quiet.On = Peace && (sim.Ghosts.Count == 0 || sim.Ghosts.Any(g => g.Asleep) || calm > 2.5);

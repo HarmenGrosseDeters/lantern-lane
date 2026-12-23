@@ -235,7 +235,8 @@ public partial class DuelRoom3D : Node3D
     internal static void Enter(SceneTree tree, DuelProfile profile, int to)
     {
         elsewhere = to;
-        (profile.Room, profile.Villa) = (Math.Min(to, DuelRooms.All.Count), false);
+        profile.Room = Math.Min(to, DuelRooms.All.Count);
+        profile.LeaveVilla();
         Save(profile);
         tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/DuelRoom3D.tscn");
     }
@@ -245,7 +246,7 @@ public partial class DuelRoom3D : Node3D
     {
         room = profile.Room = to;
         // only a choice counts: whoever finishes the small rooms finds the villa open the next time
-        if (chose) profile.Villa = false;
+        if (chose) profile.LeaveVilla();
         SaveProfile();
         seed++;
         teach = demo == null && profile.Farthest < DuelRooms.All.Count;
@@ -264,8 +265,9 @@ public partial class DuelRoom3D : Node3D
         var clock = System.Diagnostics.Stopwatch.StartNew();
         sim = Arrive() ?? (inCrypt
             ? DuelSimulation.LowCrypt(seed: seed, withLurker: !cryptSolo)
-            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(villa ? EntranceHall.Room() : loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
+            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : villa ? EntranceHall.Fight(seed, demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null) : new DuelSimulation(loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
         Stage.Loft = sim.Loft;
+        Stage.Stair = villa ? ChoirPlace.HallStair : null;
         if (show != null) DuelShow.Place(show, sim);
         if (poseMode != null) StageCryptPose(poseMode);
         if (pupils) pupil = new DuelPupil(room, seed);
@@ -417,7 +419,8 @@ public partial class DuelRoom3D : Node3D
             effects.Tell(sim, e, wardens.Count == 0 ? default : wardens.MinBy(w => (w.Ghost.Position - e.At).Length).Show.Tip);
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
-            if (e.Kind == DuelEventKind.Won) Won?.Invoke();
+            if (e.Kind == DuelEventKind.GrilleTorn) place.Tear();
+            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) Won?.Invoke();
             if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
                 leaving = 1e-9;
@@ -427,7 +430,7 @@ public partial class DuelRoom3D : Node3D
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
                 DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
-                DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
+                DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, DuelEventKind.GrilleTorn => 0.12, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);

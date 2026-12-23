@@ -9,8 +9,11 @@ public static class Stage
     /// <summary>The raised floor of the room that is shown, if it has one.</summary>
     public static LanternLane.Vigil.Core.Duel.Loft? Loft { get; set; }
 
+    /// <summary>A stair that only somebody who flees climbs, in the room that is shown.</summary>
+    public static Func<Vector2d, double>? Stair { get; set; }
+
     /// <summary>How high the floor lies at this place.</summary>
-    public static double Ground(Vector2d p) => Loft == null ? 0 : ChoirPlace.Underfoot(Loft, p);
+    public static double Ground(Vector2d p) => Stair != null ? Stair(p) : Loft == null ? 0 : ChoirPlace.Underfoot(Loft, p);
 
     /// <summary>A place above the floor as it is there.</summary>
     public static Vector3 At(Vector2d p, double h = 0) => MeshBin.ToGodot(p, h + Ground(p));

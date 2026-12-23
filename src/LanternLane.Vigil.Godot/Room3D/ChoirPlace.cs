@@ -698,6 +698,7 @@ public sealed partial class ChoirPlace : Node3D
     {
         Flicker();
         MoveDoor();
+        ShowLoot();
         foreach (var r in rubble.Values)
             if (r.Piece.Age < 2.2) Move(r);
     }

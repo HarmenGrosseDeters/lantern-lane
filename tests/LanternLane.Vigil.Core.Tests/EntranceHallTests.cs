@@ -8,7 +8,7 @@ namespace LanternLane.Vigil.Core.Tests;
 /// <summary>The villa's entrance hall: the ground plan holds together, and the Küster's fight in it is neither a gift nor a wall.</summary>
 public class EntranceHallTests
 {
-    private static DuelSimulation Fight(uint seed) => new(EntranceHall.Room(), seed);
+    private static DuelSimulation Fight(uint seed) => EntranceHall.Fight(seed);
 
     [Fact]
     public void EveryDoor_StandsInAWall_WithRoomInFrontOfIt()
@@ -48,7 +48,7 @@ public class EntranceHallTests
         const int n = 24;
         DuelBots.Result[] Play(DuelBots.Bot bot) => Enumerable.Range(1, n).AsParallel().Select(i => DuelBots.Play(bot, (uint)i, 150, null, Fight)).ToArray();
         var varied = Play(DuelBots.Adapting);
-        Assert.InRange(varied.Count(r => r.Won), (int)(n * 0.5), (int)(n * 0.95));
+        Assert.InRange(varied.Count(r => r.Won), (int)(n * 0.6), (int)(n * 0.95));
         Assert.DoesNotContain(varied, r => !r.Won && !r.Lost);
         // his blows reach the piers here too
         Assert.Contains(varied, r => r.Sim.Level.Obstacles.Any(o => o.Kind == ObstacleKind.BrittlePillar && !o.Active));
@@ -137,5 +137,120 @@ public class EntranceHallTests
                 Assert.True(view.Allowed(eye), $"from {p} it stands at {eye}");
                 Assert.True(ahead.y > 0.8, $"at {p} forward leads along {ahead}");
             }
+    }
+
+    /// <summary>Beats him at once and lets him run; <paramref name="watch"/> sees every step.</summary>
+    private static DuelSimulation Beaten(uint seed, Action<DuelSimulation>? watch = null, Vector2d? from = null)
+    {
+        var s = Fight(seed);
+        var he = s.Ghosts[0];
+        if (from is { } at)
+        {
+            he.Position = at;
+            s.Ghosts.Add(DuelGhost.Shade(new Vector2d(15, 6), 2));
+        }
+        s.ImpactGhost(he, 9999);
+        for (int i = 0; i < 60 * 15 && !s.Won; i++)
+        {
+            s.Step(new DuelInput(Vector2d.Zero, he.Position));
+            watch?.Invoke(s);
+        }
+        return s;
+    }
+
+    [Fact]
+    public void HeFleesUpTheStair_ThroughTheRoom_AndNothingTouchesHim()
+    {
+        // from the open floor and from behind each pier, with a shade in the room
+        foreach (var (seed, from) in new (uint, Vector2d)[] { (1, new(9, 9)), (2, new(13.4, 2.6)), (3, new(6.6, 3.4)), (4, new(8.2, 1)), (5, new(16.8, 12)), (6, new(12, 3.4)) })
+        {
+            var told = new List<DuelEventKind>();
+            var last = from;
+            double fastest = 0;
+            double hp = 0;
+            var s = Beaten(seed, s =>
+            {
+                var he = s.Ghosts[0];
+                told.AddRange(s.Events.Select(e => e.Kind));
+                fastest = Math.Max(fastest, he.Position.Distance(last) / DuelSimulation.Dt);
+                last = he.Position;
+                hp = s.Hp;
+                if (he.FleesPast == 0)
+                {
+                    Assert.True(s.Level.OuterBoundary.Contains(he.Position));
+                    Assert.All(s.Level.Obstacles.Where(o => o.Active), o => Assert.False(o.Polygon.Contains(he.Position)));
+                }
+                Assert.True(he.Asleep);
+                Assert.False(s.Ghosts[1].Alive);
+            }, from);
+            Assert.True(s.Won, $"seed {seed}: he is at {s.Ghosts[0].Position}");
+            Assert.Equal(DuelSimulation.FullHp, hp);
+            Assert.InRange(fastest, 2, DuelSimulation.FleesAt + 0.1);
+            Assert.InRange(s.Time, 4, 11);
+            Assert.True(EntranceHall.Flight[^1].Distance(s.Ghosts[0].Position) < 0.2);
+            Assert.Equal(1, told.Count(k => k == DuelEventKind.GrilleTorn));
+            Assert.Equal(1, told.Count(k => k == DuelEventKind.Won));
+            Assert.Equal(2, s.Ghosts.Count);
+        }
+    }
+
+    [Fact]
+    public void WhatEndsTheFight_AStoneThatFallsOnHim_DoesNotKeepHimFromFleeing()
+    {
+        var s = Fight(3);
+        var he = s.Ghosts[0];
+        s.ImpactGhost(he, 9999, 1);
+        Assert.Equal(GhostMood.Flee, he.Mood);
+        // nor does one that hits him on the way
+        for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, he.Position));
+        s.ImpactGhost(he, 50, 1);
+        Assert.Equal(GhostMood.Flee, he.Mood);
+        for (int i = 0; i < 900 && !s.Won; i++)
+        {
+            Assert.False(EntranceHall.Wake(s));
+            s.Step(new DuelInput(Vector2d.Zero, he.Position));
+        }
+        Assert.True(s.Won);
+    }
+
+    [Fact]
+    public void ThePieceTheHunterCutOff_BecomesArmour_AndWhoeverCutNothingGetsTheRim()
+    {
+        var rim = Beaten(1).Loot!;
+        Assert.False(rim.Cut);
+        Assert.Equal(0.08, rim.Guards);
+
+        // a whole fight in which the blade opened the plate
+        var s = Enumerable.Range(1, 20).Select(i => DuelBots.Play(DuelBots.Adapting, (uint)i, 150, null, Fight)).First(r => r.Won && !r.Sim.Loot!.Taken).Sim;
+        var loot = s.Loot!;
+        Assert.True(loot.Cut);
+        Assert.InRange(loot.Guards, 0.10, 0.20);
+        Assert.Equal(s.Pieces.Where(p => p.Iron).Max(p => Math.Abs(p.Ring.SignedArea)), Math.Abs(loot.Piece.Ring.SignedArea));
+
+        // it lies where one can stand, and is only taken by going there
+        foreach (var (sim, piece) in new[] { (s, loot), (Beaten(1), null) })
+        {
+            var at = (piece ?? sim.Loot!).At;
+            Assert.False((piece ?? sim.Loot!).Taken);
+            Assert.True(sim.Level.ResolveCircleCollision(at, DuelSimulation.HunterRadius).Distance(at) < DuelSimulation.PicksUpAt);
+            for (int i = 0; i < 600 && !sim.Loot!.Taken; i++) sim.Step(new DuelInput((at - sim.Hunter).Normalized, at));
+            Assert.True(sim.Loot!.Taken);
+            Assert.Equal(sim.Loot.Guards, sim.ArmourShare);
+        }
+    }
+
+    [Fact]
+    public void ArmourTakesItsShareOfEveryBlow()
+    {
+        double Lost(double share)
+        {
+            var s = Fight(4);
+            s.ArmourShare = share;
+            while (s.HitsTaken == 0 && s.Time < 30) s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[0].Position));
+            return DuelSimulation.FullHp - s.Hp;
+        }
+        double bare = Lost(0);
+        Assert.True(bare > 10);
+        Assert.Equal(bare * 0.8, Lost(0.2), 9);
     }
 }

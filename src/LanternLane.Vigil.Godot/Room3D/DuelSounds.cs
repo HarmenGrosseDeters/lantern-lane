@@ -204,6 +204,8 @@ public sealed partial class DuelSounds : Node
         DuelEventKind.GhostStrike => new[] { ("thump", -2.0, 0.8, 0.02), ("strike", -8, 1, 0) },
         DuelEventKind.Leap => One("leap", -8),
         DuelEventKind.LearnedHabit => One("learned", -7),
+        DuelEventKind.GrilleTorn => new[] { ("plate", -3.0, 0.6, 0.0), ("latch", -4.0, 0.6, 0.1) },
+        DuelEventKind.PlateTaken => One("plate", -9, 1.3, 0.2),
         DuelEventKind.GhostGone => One("gone", -4),
         DuelEventKind.LanternCharged => new[] { ("glass", -8.0, 0.8 + 0.15 * e.Amount, 0.05), ("charge" + (int)e.Amount, -10, 1, 0) },
         DuelEventKind.LanternFlash => new[] { ("flash", -1.0, 1.0, 0.0), ("glass", -8, 0.6, 0) },

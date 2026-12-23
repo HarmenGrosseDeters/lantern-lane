@@ -52,6 +52,7 @@ public sealed partial class DuelSimulation
         sinceAttack += Dt;
         foreach (var g in Ghosts)
         {
+            if (g.Mood == GhostMood.Flee) StepFlight(g);
             if (!g.Alive || g.Asleep) continue;
             g.Timer += Dt;
             g.Cooldown = Math.Max(0, g.Cooldown - Dt);
