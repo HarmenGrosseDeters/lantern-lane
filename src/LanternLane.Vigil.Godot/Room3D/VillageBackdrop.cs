@@ -15,9 +15,9 @@ public sealed partial class VillageBackdrop : Node3D
     private static readonly Village.Plot[] Plots =
     {
         new("cottage", -25, 28, -11.0, 62), new("farmhouse", -13, 37, -10.5, -28), new("hall", -29, 43, -9.5, 24),
-        new("cottage", -10, 52, -8.7, 12), new("chapel", -23, 60, -8.0, -14),
-        new("farmhouse", 43, 28, -11.0, -58), new("cottage", 31, 40, -9.6, 33), new("cottage", 46, 43, -9.5, -18),
-        new("hall", 37, 52, -8.0, -32), new("cottage", 44, 61, -8.0, 20)
+        new("cottage", -15, 50, -9.0, 12), new("chapel", -22, 57, -11.0, -14),
+        new("farmhouse", 45, 30, -15.0, -58), new("cottage", 33, 43, -13.8, 33), new("cottage", 48, 41, -13.5, -18),
+        new("hall", 37, 50, -12.6, -32), new("cottage", 27, 52, -11.5, 20)
     };
 
     private static readonly Vector3d Moon = new Vector3d(-0.45, -0.55, 0.70).Normalized;
