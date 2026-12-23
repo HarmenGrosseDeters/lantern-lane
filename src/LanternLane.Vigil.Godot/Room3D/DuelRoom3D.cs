@@ -102,6 +102,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             // for tools/vigil/outline_fit.py
             if (a.StartsWith("--dump-figure=")) File.WriteAllText(a[14..], HunterBody.Obj());
+            if (a.StartsWith("--bake-figure=")) { using var file = File.Create(a[14..]); HunterBody.Write(file, HunterBody.Build()); GD.Print("figure stored"); }
             if (a == "--no-hunter") hidden = true;
             if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
