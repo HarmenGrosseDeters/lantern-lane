@@ -25,9 +25,13 @@ public sealed partial class DuelEffects : Node3D
     private SaltSeal? drawnSeal;
     private double clock, flashAge = 9;
     private List<PolygonMesh2d> flashed = new();
+    private readonly Motes motes = new();
+    private readonly CpuParticles3D specks = Motes.AroundLantern();
 
     public DuelEffects(Material stone)
     {
+        AddChild(motes);
+        AddChild(specks);
         AddChild(new MeshInstance3D { Mesh = shadeMesh, MaterialOverride = Stage.Shade("veil"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(sealNode = new MeshInstance3D { Mesh = sealMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = lightMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -43,7 +47,7 @@ public sealed partial class DuelEffects : Node3D
     private double glareAge = 9;
     private bool glareHit;
     private static readonly Color White = new(1f, 0.97f, 0.86f);
-    private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
+    private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f);
     private static readonly Color Brass = new(0.96f, 0.78f, 0.42f);
     private static readonly Color BellEcho = new(0.66f, 0.78f, 0.92f);
 
@@ -61,18 +65,19 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.Wound: Burst(e.At, 1.0, 14, Cold, 3.5, 0.45); break;
             case DuelEventKind.Clang: Burst(e.At, 0.9, 12, Ember, 4.5, 0.30); break;
             case DuelEventKind.ArmourCut: Burst(e.At, 1.1, 30, Ember, 5.5, 0.45); break;
-            case DuelEventKind.StoneCut: Burst(e.At, 0.9, 20, Ember, 5, 0.35); Burst(e.At, 0.5, 26, Dust, 2.0, 0.9); break;
-            case DuelEventKind.FloorStruck: Burst(e.At, 0.1, 34, Dust, 2.4, 0.8); break;
-            case DuelEventKind.StoneLanded: Burst(e.At, 0.2, 46, Dust, 3.2, 0.9); break;
-            case DuelEventKind.StoneShattered: Burst(e.At, 0.9, 60, Dust, 3.5, 1.1); break;
-            case DuelEventKind.StoneFell: Burst(e.At, 0.2, 24, Dust, 2.2, 0.9); break;
-            case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
+            case DuelEventKind.StoneCut: Burst(e.At, 0.9, 20, Ember, 5, 0.35); motes.Struck(e.At, 0.8, 0.9); break;
+            case DuelEventKind.FloorStruck: motes.Struck(e.At, 0.05, 1.2); break;
+            case DuelEventKind.StoneLanded: motes.Struck(e.At, 0.1, 1.7); break;
+            case DuelEventKind.StoneShattered: motes.Struck(e.At, 0.7, 2.6); break;
+            case DuelEventKind.StoneFell: motes.Struck(e.At, 0.1, 1.1); break;
+            case DuelEventKind.ChunkHit: motes.Struck(e.At, 0.8, 1.0); break;
             case DuelEventKind.Glared:
                 Lift(s);
                 glareHit = true;
                 Burst(e.At, 1.7, 30, White, 4, 0.4);
                 break;
             case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
+            case DuelEventKind.GrilleTorn: motes.Struck(e.At, 0.3, 1.4); break;
             case DuelEventKind.LanternCharged: rings.Add((e.At, 0, 0.9, Glow)); break;
             case DuelEventKind.LanternFlash:
                 // the floor shows exactly what the flash has reached
@@ -87,14 +92,17 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.SealClosed: rings.Add((e.At, 0, 3.2, new Color(1f, 0.85f, 0.5f))); break;
             case DuelEventKind.SaltScattered: Burst(e.At, 0.1, 18, Steel, 2.5, 0.4); break;
             case DuelEventKind.LurkerCame: rings.Add((e.At, 0, 2.0, new Color(0.45f, 0.3f, 1f))); break;
-            case DuelEventKind.SoundToll: Burst(e.At, 0.14, 28, Dust, 3.6, 0.65); break;
+            case DuelEventKind.SoundToll: motes.Struck(e.At, 0.05, 0.9, splinters: false); break;
             case DuelEventKind.SoundBlocked: rings.Add((e.At, 0, 2.4, Glow)); Burst(e.At, 0.4, 34, Glow, 4.5, 0.55); break;
             case DuelEventKind.BackstabStun: rings.Add((e.At, 0, 2.2, Brass)); Burst(e.At, 1.1, 36, Brass, 5.0, 0.55); break;
+            // who has fled is not beaten: he only goes out of sight
+            case DuelEventKind.GhostGone when s.Ghosts.Any(g => g.FleesTo != null && g.FleesPast > 0 && g.Position.Distance(e.At) < 0.01): break;
             case DuelEventKind.GhostGone:
-                Burst(e.At, 1.0, 90, Cold, 4, 1.3);
+                Burst(e.At, 1.0, 40, Cold, 4, 1.3);
+                motes.Dissolve(e.At, s.Ghosts.Where(g => g.Kind == GhostKind.Lurker).Any(g => g.Position.Distance(e.At) < 0.01) ? 0.9 : 1.8);
                 for (int i = 0; i < 40; i++) sparks.Add((new(e.At.x, e.At.y, 0.3 + 1.4 * rng.NextDouble()), new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5, 1.5 + 2 * rng.NextDouble()), 0, 1.6, Cold, 0.035));
                 break;
-            case DuelEventKind.GhostStrike: if (poleTip.z < 0.6) Burst(new(poleTip.x, poleTip.y), 0.1, 12, Dust, 2, 0.5); break;
+            case DuelEventKind.GhostStrike: if (poleTip.z < 0.6) motes.Struck(new(poleTip.x, poleTip.y), 0.05, 0.4); break;
         }
     }
 
@@ -118,6 +126,8 @@ public sealed partial class DuelEffects : Node3D
     {
         clock += dt;
         flashAge += dt;
+        motes.Step(dt);
+        specks.Position = Stage.At(s.Hunter, 1.1);
         glareAge += dt;
         if (s.Glaring) Lift(s);
         if (s.Pause <= 0)
@@ -152,6 +162,7 @@ public sealed partial class DuelEffects : Node3D
         flames.Clear();
         shade.Clear();
         grains.Clear();
+        motes.Draw();
         DrawDark(s);
         DrawSoundRings(s);
         DrawOffscreenBellEcho(s);
