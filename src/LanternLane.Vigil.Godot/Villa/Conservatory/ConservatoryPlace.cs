@@ -1152,16 +1152,19 @@ public sealed partial class ConservatoryPlace : Node3D
         };
         AddChild(LightningFill);
 
-        // Green conservatory lamps outside the fighting floor (first-loop.md: conservatory lamps burn green, never amber!)
+        // Green conservatory lamps & high-window fog seepage strictly outside/above the fighting floor (amber stays solely on the hunter's lantern)
         (Vector3d Pos, float Energy, float Range, bool Hanging)[] lamps =
         {
-            (new(0.15, 19.5, 2.75), 0.95f, 3.6f, true),   // beside west 'conservatory' doorway
-            (new(11.75, 19.0, 4.15), 1.05f, 4.0f, true),  // beside east 'terrace' doorway (z = 1.5 + 2.65)
-            (new(8.25, Conservatory.StairFootY, 1.72), 0.65f, 2.8f, false),  // west stair newel pedestal lamp
-            (new(11.75, Conservatory.StairFootY, 1.72), 0.65f, 2.8f, false), // east stair newel pedestal lamp
-            (new(0.25, 4.5, 2.15), 0.60f, 2.6f, false),   // broken west glass bay sickly fog spill (off fighting floor)
-            (new(0.25, 7.5, 2.15), 0.60f, 2.6f, false),   // broken west glass bay sickly fog spill
-            (new(11.75, 10.5, 2.15), 0.55f, 2.5f, false)  // broken east glass bay sickly fog spill
+            (new(0.15, 19.5, 2.75), 1.35f, 4.0f, true),   // beside west 'conservatory' doorway
+            (new(11.75, 19.0, 4.15), 1.45f, 4.4f, true),  // beside east 'terrace' doorway (z = 1.5 + 2.65)
+            (new(8.25, Conservatory.StairFootY, 1.72), 0.95f, 3.2f, false),  // west stair newel pedestal lamp
+            (new(11.75, Conservatory.StairFootY, 1.72), 0.95f, 3.2f, false), // east stair newel pedestal lamp
+            (new(0.35, 4.5, 2.35), 1.25f, 3.8f, false),   // broken west glass bay sickly fog spill (off fighting floor)
+            (new(0.35, 7.5, 2.35), 1.30f, 3.8f, false),   // broken west glass bay sickly fog spill
+            (new(0.35, 13.5, 2.55), 1.15f, 3.6f, false),  // north-west glass bay fog spill
+            (new(11.65, 4.5, 2.35), 1.15f, 3.6f, false),  // east planter bay fog spill
+            (new(11.65, 10.5, 2.35), 1.20f, 3.6f, false), // broken east glass bay fog spill
+            (new(4.2, 19.9, 3.65), 1.65f, 4.8f, false)    // high north cathedral window spill (above floor)
         };
         var lampCage = new MeshBin();
         var lampBulb = new MeshBin();
@@ -1175,7 +1178,7 @@ public sealed partial class ConservatoryPlace : Node3D
             }
             var l = Gloom.Seep(pos, energy, range);
             AddChild(l);
-            greenLamps.Add((l, energy, 1.3f + 0.4f * greenLamps.Count));
+            greenLamps.Add((l, l.LightEnergy, 1.3f + 0.4f * greenLamps.Count));
         }
         if (lampCage.TriangleCount > 0) AddChild(lampCage.Node(Surfaces.Of("iron")));
         if (lampBulb.TriangleCount > 0) AddChild(lampBulb.Node(Stage.Shade("glow")));
@@ -1188,7 +1191,7 @@ public sealed partial class ConservatoryPlace : Node3D
             new Gloom.Lancet(7.5, 1.25, 1.0, 3.7),
             new Gloom.Lancet(13.5, 1.25, 1.0, 3.7)
         };
-        AddChild(Gloom.Shafts(WallXWest, westWindows, new Vector3d(0.75, -0.12, -0.64), reach: 2.8, strength: 1.15f));
+        AddChild(Gloom.Shafts(WallXWest, westWindows, new Vector3d(0.75, -0.12, -0.64), reach: 3.1, strength: 1.25f));
 
         // Soft swirling sickly yellow-green fog rolling in through the broken side glass & under the north cathedral window
         foreach (var (fogPos, reach, high, str) in new[]
@@ -1206,6 +1209,31 @@ public sealed partial class ConservatoryPlace : Node3D
             AddChild(r);
             fogVolumes.Add(r);
         }
+
+        // Sparse floating conservatory dust & spores catching the pale green window light (same pattern as Entrance Hall)
+        AddChild(new CpuParticles3D
+        {
+            Amount = 140,
+            Lifetime = 9,
+            Preprocess = 9,
+            Position = MeshBin.ToGodot(new Vector3d(6.0, 10.5, 2.3)),
+            EmissionShape = CpuParticles3D.EmissionShapeEnum.Box,
+            EmissionBoxExtents = new Vector3(5.2f, 2.0f, 8.5f),
+            Gravity = new Vector3(0.010f, -0.006f, 0),
+            InitialVelocityMin = 0.02f,
+            InitialVelocityMax = 0.08f,
+            Direction = new Vector3(1, 0.25f, 0.15f),
+            Spread = 90,
+            Mesh = new QuadMesh { Size = new Vector2(0.012f, 0.012f) },
+            MaterialOverride = new StandardMaterial3D
+            {
+                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles,
+                Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                AlbedoColor = new Color(0.84f, 0.92f, 0.60f, 0.34f)
+            },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
     }
 
     public void Animate(double dt, bool nearWestDoor, bool nearEastDoor, bool mirrorPicked, double lightningStrength)

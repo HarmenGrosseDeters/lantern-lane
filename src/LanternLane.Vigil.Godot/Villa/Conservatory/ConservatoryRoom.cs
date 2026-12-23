@@ -92,7 +92,9 @@ public sealed partial class ConservatoryRoom : Node3D
         (halo, cone, ghostLight) = Stage.Lights(this);
         // Replace generic choir moonlight/environment with shared Gloom atmosphere
         foreach (var node in GetTree().GetNodesInGroup("moon")) ((Node3D)node).Visible = false;
+        halo.LightColor = cone.LightColor = Gloom.Amber;
         halo.OmniRange = 13;
+        halo.OmniAttenuation = 1.45f;
         AddChild(rim = new OmniLight3D
         {
             LightColor = new Color(0.92f, 0.90f, 0.96f),
@@ -105,7 +107,7 @@ public sealed partial class ConservatoryRoom : Node3D
         cam = eye.Camera();
         cam.Far = 220;
         var env = Gloom.Air();
-        env.AmbientLightEnergy = StrongLight.Runs ? 0.22f : 0.20f;
+        if (!StrongLight.Runs) env.AmbientLightEnergy = 0.22f;
         cam.Environment = env;
         AddChild(cam);
         cam.MakeCurrent();
@@ -424,8 +426,8 @@ public sealed partial class ConservatoryRoom : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + hGround);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + hGround), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Stage.Ground(sim.Hunter));
-        halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
-        cone.LightEnergy = (float)(6.0 * lamp + 16 * glare);
+        halo.LightEnergy = (float)((StrongLight.Runs ? 5.0 : 2.8) * lamp + 9 * flash);
+        cone.LightEnergy = (float)((StrongLight.Runs ? 6.0 : 5.2) * lamp + 16 * glare);
         var nearestGhost = sim.Ghosts.Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
         if (nearestGhost != null) ghostLight.Position = Stage.At(nearestGhost.Position, 0.8);
         ghostLight.LightEnergy = nearestGhost == null ? 0 : (forceLightning || Conservatory.LightningReveals(sim.Time)) ? 1.6f : nearestGhost.InDark ? 0.35f : 1.1f;
