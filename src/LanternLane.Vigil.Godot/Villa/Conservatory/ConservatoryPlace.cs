@@ -1211,7 +1211,7 @@ public sealed partial class ConservatoryPlace : Node3D
         }
 
         // Sparse floating conservatory dust & spores catching the pale green window light (same pattern as Entrance Hall)
-        AddChild(new CpuParticles3D
+        AddChild(Picture.Dust(new CpuParticles3D
         {
             Amount = 140,
             Lifetime = 9,
@@ -1233,7 +1233,7 @@ public sealed partial class ConservatoryPlace : Node3D
                 AlbedoColor = new Color(0.84f, 0.92f, 0.60f, 0.34f)
             },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        }));
     }
 
     public void Animate(double dt, bool nearWestDoor, bool nearEastDoor, bool mirrorPicked, double lightningStrength)

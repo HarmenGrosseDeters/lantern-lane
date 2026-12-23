@@ -117,6 +117,8 @@ public sealed class DuelGhost
     public bool RunsForGap { get; set; }
     public double GapTime { get; set; }
     public bool Smashing { get; set; }
+    /// <summary>One of the Küster's helpers, not he himself: it fights like him and is called and drawn differently.</summary>
+    public bool Helper { get; init; }
     /// <summary>Ghosts in other rooms of a larger level sleep until the hunter enters their room.</summary>
     public bool Asleep { get; set; }
     /// <summary>

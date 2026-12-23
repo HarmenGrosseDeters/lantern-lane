@@ -1,11 +1,12 @@
 using Godot;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Villa;
 using LanternLane.Vigil.Godot.Room3D;
 
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// The villa as one way: from the archway through the forecourt into the hall, and back. A room only says through which door the hunter
+/// The villa as one way: from the archway through the forecourt into the hall, on into the conservatory, and back. A room only says through which door the hunter
 /// goes (the names in docs/vigil/first-loop.md); where that leads is decided here. One room is there at a time, and between two of them the
 /// picture is black. Start: godot res://Villa/VillaWalk.tscn -- [--tour=folder]
 /// </summary>
@@ -16,7 +17,7 @@ public partial class VillaWalk : Node
     private const double Out = 0.35, In = 0.7;
 
     /// <summary>What has happened in the villa since the hunter came through the gate.</summary>
-    private readonly HashSet<string> quiet = new();
+    private VillaMemory memory = new();
     private Node? room;
     private Func<Node>? next;
     private double black = 1;
@@ -58,19 +59,34 @@ public partial class VillaWalk : Node
     private Node Yard(string? door)
     {
         ForecourtRoom.ArriveAt = door;
-        if (door == null) quiet.Clear();
+        if (door == null) memory = new VillaMemory();
         var yard = new ForecourtRoom { Name = "ForecourtRoom" };
-        yard.Through += _ => To(Hall);
+        yard.Through += _ => To(() => Hall("front"));
         yard.AddChild(new Drizzle());
         return yard;
     }
 
-    private Node Hall()
+    private Node Hall(string door)
     {
-        var hall = new DuelRoom3D { Name = "DuelRoom3D", Walked = new HallRoom { Door = "front", Beaten = quiet.Contains("hall") } };
-        hall.Won += () => quiet.Add("hall");
-        hall.Through += door => To(() => Yard(door));
+        var waits = memory.InHall;
+        var hall = new DuelRoom3D
+        {
+            Name = "Hall",
+            Walked = new HallRoom { Door = door, Beaten = waits == VillaMemory.Waits.Nobody, First = waits == VillaMemory.Waits.Helper, Torn = memory.KusterFled }
+        };
+        hall.Won += () => memory.WonInHall(waits);
+        hall.Through += way => To(way == "front" ? () => Yard(way) : Glasshouse);
         return hall;
+    }
+
+    private Node Glasshouse()
+    {
+        var glass = new ConservatoryWalk { Door = "conservatory", Beaten = memory.ConservatoryQuiet, MirrorTaken = memory.Mirror };
+        glass.FoundMirror += () => memory.Mirror = true;
+        var room = new DuelRoom3D { Name = "Conservatory", Walked = glass };
+        room.Won += () => memory.ConservatoryQuiet = true;
+        room.Through += _ => To(() => Hall("conservatory"));
+        return room;
     }
 
     private void To(Func<Node> there) => (next, waited) = (there, 0);

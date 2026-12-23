@@ -464,7 +464,7 @@ public partial class DuelRoom3D : Node3D
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
         foreach (var (g, b) in bellRingers) if (g.Alive) b.Step(dt, g);
-        foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position));
+        foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position) || walks && walked!.Bright(sim));
         thrown.Step(dt, sim, g => wardens.Where(w => w.Ghost == g).Select(w => (Vector3d?)w.Show.Overhead).FirstOrDefault());
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
         if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
@@ -474,7 +474,7 @@ public partial class DuelRoom3D : Node3D
     private double Feet => sim.Aloft ?? Stage.Ground(sim.Hunter);
 
     /// <summary>The camera looks between the hunter and the nearest ghost, and stays with the room.</summary>
-    private Vector2d Middle() => Middle(sim);
+    private Vector2d Middle() => walked?.Middle(sim) ?? Middle(sim);
 
     private static Vector2d Middle(DuelSimulation sim)
     {

@@ -19,8 +19,10 @@ Der Weg
   Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
   Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
   Sind die acht Räume geschafft, beginnt das Spiel am Tor der Villa Venn: durch den Hof, hinten rechts durch die Haustür
-  in die Halle. Dort steht der Küster und merkt dich erst, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
-  W geht dorthin, wohin sie schaut. Ist er besiegt, bleibt die Halle still, und die Haustür führt zurück in den Hof.
+  in die Halle. Unter der Uhr rührt sich etwas, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
+  W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: im Gewitter siehst du,
+  wer zwischen den Säulen wartet. Wer von dort zurückkommt, trifft in der Halle den Küster. Er flieht am Ende die Treppe hinauf
+  und verliert eine Platte. Heb sie auf: sie nimmt danach jedem Treffer einen Teil seiner Kraft.
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 

@@ -141,11 +141,11 @@ public sealed partial class ConservatoryRoom : Node3D
             Profile = profile,
             Resume = () => Pause(false),
             Restart = () => { Pause(false); seed++; Begin(); },
-            Changed = () => Stage.Quality(GetViewport(), profile.Fine),
+            Changed = () => Picture.Apply(this, Picture.Choose(profile.Picture)),
             Choose = _ => { Pause(false); seed++; Begin(); }
         });
 
-        Stage.Quality(GetViewport(), profile.Fine);
+        Picture.Apply(this, Picture.Choose(profile.Picture));
         Begin();
         if (shot != null)
         {

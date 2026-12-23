@@ -10,7 +10,7 @@ namespace LanternLane.Vigil.Core.Villa;
 /// (x 8..12, y 16.5..21) reached by a single north-climbing stair (x 8.5..11.5, y 13.7..16.5) behind a solid dividing wall at x = 8.
 /// Two lurkers hunt from the column shadows; storm lightning flashes through the glass roof and shows them for a moment.
 /// </summary>
-public static class Conservatory
+public static partial class Conservatory
 {
     public const double Width = 12.0, Depth = 21.0;
     public const double DoorWidth = 2.2, DoorHeight = 3.0;

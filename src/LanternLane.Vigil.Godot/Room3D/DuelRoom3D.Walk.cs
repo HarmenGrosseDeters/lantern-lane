@@ -61,6 +61,7 @@ public partial class DuelRoom3D
             woke = true;
             if (walked.Stirs is { } stirs) hud.Say(stirs);
         }
+        if (walked.Step(sim) is { } word) hud.Say(word);
         // the end of a fight is seen from where it was fought
         calm = Peace ? calm + dt : 0;
         quiet.On = Peace && (sim.Ghosts.Count == 0 || sim.Ghosts.Any(g => g.Asleep) || calm > 2.5);
