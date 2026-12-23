@@ -45,6 +45,8 @@ public class DuelDropTests
                 Assert.True(last == null || high < last);
                 last = high;
                 Assert.True(s.Safe > 0);
+                // in the plan they are inside the wall now: the light stays what it was above
+                Assert.True(s.Light.IsDark(new(8, 12)));
                 Assert.True(double.IsFinite(s.Hunter.x));
             }
             else if (fell) break;
