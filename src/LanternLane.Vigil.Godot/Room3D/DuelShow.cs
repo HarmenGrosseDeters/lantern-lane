@@ -18,6 +18,10 @@ public static class DuelShow
             case "throw": Lift(s, w, new(5.9, 6.4), new(11.6, 6.6)); break;
             case "throw-wall": Lift(s, w, new(6.8, 6.4), new(14.5, 6.3)); break;
             case "throw-glare": Lift(s, w, new(6.9, 6.3), new(11.2, 6.7)); break;
+            case "stairs": s.Hunter = new(20.2, 5.2); w.Position = new(20.0, 9.6); break;
+            case "stairs-choir": s.Hunter = new(14.6, 4.6); w.Position = new(19.6, 8.4); break;
+            case "stairs-foot": s.Hunter = new(19.8, 3.8); w.Position = new(12.6, 4.4); break;
+            case "stairs-top": s.Hunter = new(20.0, 9.0); w.Position = new(20.3, 6.2); w.Heading = Math.PI / 2; break;
             case "salt": s.Hunter = new(7.6, 4.6); w.Position = new(9.0, 6.6); break;
         }
     }
@@ -27,6 +31,8 @@ public static class DuelShow
         "cut" => Cut,
         "shadow" => Shadow,
         "glare" => Glare,
+        "stairs-fight" => DuelBots.UpThere(DuelBots.Adapting),
+        "stairs" or "stairs-choir" or "stairs-foot" or "stairs-top" => (sim, _, _) => new(Vector2d.Zero, sim.Ghosts[0].Position),
         "throw" or "throw-wall" or "throw-glare" => (sim, r, m) => Throw(show, sim),
         _ => DuelBots.Salter
     };

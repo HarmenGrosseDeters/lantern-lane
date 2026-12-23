@@ -18,6 +18,18 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- the hunter's figure and how it moves hold no Godot types, so they are tested here; the game reads the stored copy -->
+  <ItemGroup>
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterBody.cs" Link="Figure\HunterBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Skinning.cs" Link="Figure\Skinning.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMoves.cs" Link="Figure\HunterMoves.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMotion.cs" Link="Figure\HunterMotion.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\KusterMotion.cs" Link="Figure\KusterMotion.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Gait.cs" Link="Figure\Gait.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Track.cs" Link="Figure\Track.cs" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" />
   </ItemGroup>

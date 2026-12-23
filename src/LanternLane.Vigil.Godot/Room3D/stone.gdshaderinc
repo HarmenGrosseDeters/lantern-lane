@@ -40,6 +40,8 @@ uniform vec3 tone = vec3(1.0);
 // how much darker walls get towards the ground and into the corners of a yard (x0, z0, x1, z1); 0: not at all
 uniform float grime = 0.0;
 uniform vec4 yard = vec4(0.0);
+// how far stretches of a wall lose the picture's contrast, so that the eye can rest; 0: nowhere
+uniform float calm = 0.0;
 #endif
 varying vec3 world;
 varying vec3 facing;
@@ -86,7 +88,8 @@ void vertex() {
 }
 
 void fragment() {
-	if (cutaway && world.y > 0.55) {
+	// close to the lens the foot of a wall is in the way too
+	if (cutaway && (world.y > 0.55 || -VERTEX.z < 2.2)) {
 		// stone between the camera and a figure becomes a fine grid that lets the figure through
 		ivec2 q = ivec2(FRAGCOORD.xy) & ivec2(3);
 		int order = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
@@ -96,9 +99,13 @@ void fragment() {
 		}
 		for (int i = 0; i < 4; i++) {
 			vec3 f = (VIEW_MATRIX * vec4(figures[i], 1.0)).xyz;
-			if (figures[i].y > -50.0 && VERTEX.z > f.z + clear_from) {
+			// close to the lens one has to reach nearer to the figure
+			float from = -VERTEX.z < 3.6 ? min(clear_from, 0.45) : clear_from;
+			if (figures[i].y > -50.0 && VERTEX.z > f.z + from) {
 				vec2 at = VERTEX.xy * (f.z / VERTEX.z);
 				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, distance(at, f.xy));
+				// right before the lens a post would fill the picture wherever the figure is
+				near = max(near, 1.0 - smoothstep(2.0, 3.6, -VERTEX.z));
 				if (near * 0.94 > grid) {
 					discard;
 				}
@@ -129,6 +136,11 @@ void fragment() {
 	// only its broad light and dark: sharp, its joints would show as ghosts over the small ones
 	float patch = dot(textureLod(paint, far, 6.0).rgb, vec3(0.333)) / dot(mean, vec3(0.333));
 	skin *= gain * mix(1.0, patch, 0.55);
+	if (calm > 0.0) {
+		// the picture's own average, read the same way as the picture
+		vec3 even = textureLod(paint, ux, 9.0).rgb * share.x + textureLod(paint, uy, 9.0).rgb * share.y + textureLod(paint, uz, 9.0).rgb * share.z;
+		skin = mix(skin, gain * even, calm * smoothstep(0.40, 0.65, noise(world * 0.45)));
+	}
 	// 0.6 grey on the mesh leaves the picture as it is
 	ALBEDO = mix(ALBEDO, skin * ALBEDO / 0.325, painted);
 	vec3 slope = vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * share.x + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * share.y + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * share.z;

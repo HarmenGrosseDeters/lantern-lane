@@ -6,6 +6,15 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// <summary>What every room in this look shares: night, lantern light with exact shadows, camera and mouse.</summary>
 public static class Stage
 {
+    /// <summary>The raised floor of the room that is shown, if it has one.</summary>
+    public static LanternLane.Vigil.Core.Duel.Loft? Loft { get; set; }
+
+    /// <summary>How high the floor lies at this place.</summary>
+    public static double Ground(Vector2d p) => Loft == null ? 0 : ChoirPlace.Underfoot(Loft, p);
+
+    /// <summary>A place above the floor as it is there.</summary>
+    public static Vector3 At(Vector2d p, double h = 0) => MeshBin.ToGodot(p, h + Ground(p));
+
     public static ShaderMaterial Shade(string name)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>($"res://Room3D/{name}.gdshader") };
@@ -50,11 +59,11 @@ public static class Stage
         return (halo, cone, ghostLight);
     }
 
-    public static void Look(Camera3D cam, Vector2d target, double far, double tilt = 50)
+    public static void Look(Camera3D cam, Vector2d target, double far, double tilt = 50, double rise = 0)
     {
         tilt *= Math.PI / 180;
-        cam.Position = MeshBin.ToGodot(new Vector3d(target.x, target.y - Math.Cos(tilt) * far, Math.Sin(tilt) * far));
-        cam.LookAt(MeshBin.ToGodot(target, 0.3), Vector3.Up);
+        cam.Position = MeshBin.ToGodot(new Vector3d(target.x, target.y - Math.Cos(tilt) * far, Math.Sin(tilt) * far + rise));
+        cam.LookAt(MeshBin.ToGodot(target, 0.3 + rise), Vector3.Up);
     }
 
     /// <summary>

@@ -104,4 +104,39 @@ public class ForecourtTests
         }
         Assert.True(p.x < start - 5, $"only got to {p}");
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("front")]
+    public void WhereverOneStandsWhatHidesTheHunterIsCloseEnoughToTheCameraToBeFaded(string? cameBy)
+    {
+        var bad = new List<string>();
+        int places = 0;
+        for (double x = 0.5; x < Forecourt.Width; x += 0.25)
+            for (double y = 0.5; y < Forecourt.Depth; y += 0.25)
+            {
+                var p = new Vector2d(x, y);
+                if (Forecourt.Resolve(p).Distance(p) > 1e-9) continue;
+                places++;
+                var view = new QuietView { Focus = q => Forecourt.Focus(q, cameBy), Blocked = Forecourt.Sight.Blocked };
+                var (eye, _) = view.Follow(p, 0);
+                var chest = new Vector3d(x, y, 1.0);
+                // the room fades what is within 2 m of the lens; a wall farther from it would hide the hunter for good
+                double t = Forecourt.Sight.First(eye, chest);
+                if (t <= 1 && t * eye.Distance(chest) > 2.0) bad.Add($"({x}, {y}) at {t * eye.Distance(chest):0.00} m");
+            }
+        Assert.True(places > 2000);
+        Assert.True(bad.Count <= places / 100, $"{bad.Count} of {places}: {string.Join(" ", bad.Take(12))}");
+    }
+
+    [Fact]
+    public void TheCameraCostsLittle()
+    {
+        var view = new QuietView { Focus = q => Forecourt.Focus(q, null), Blocked = Forecourt.Sight.Blocked };
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        const int n = 4000;
+        // walking round the yard, through the places where many views are blocked
+        for (int i = 0; i < n; i++) view.Follow(Forecourt.Resolve(new Vector2d(7.7 + 7.4 * Math.Cos(i * 0.01), 8 + 7.6 * Math.Sin(i * 0.013))), 1.0 / 60);
+        Assert.True(watch.Elapsed.TotalMilliseconds / n < 0.5, $"{watch.Elapsed.TotalMilliseconds / n:0.000} ms a picture");
+    }
 }

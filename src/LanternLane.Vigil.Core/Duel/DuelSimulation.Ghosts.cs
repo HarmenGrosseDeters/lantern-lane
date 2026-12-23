@@ -25,12 +25,20 @@ public sealed partial class DuelSimulation
                !Ghosts.Any(g => g != me && g.Alive && !g.Asleep && g.Cooldown <= 0 && g.Seal == null && g.Mood is GhostMood.Hunt);
     }
 
+    /// <summary>The same for a blow that has to reach the hunter; a thrown stone flies over a parapet.</summary>
+    private bool MayStrike(DuelGhost me) => MayAttack(me) && !Apart(me.Position, Hunter);
+
     private int lastAttacker;
 
-    private void Hear(Vector2d at, double range)
+    private void Hear(Vector2d at, double range, bool bellRingerOnly = false)
     {
         foreach (var g in Ghosts)
-            if (g.Alive && !g.Asleep && (g.Position - at).Length < range) { g.Knows = at; g.KnowsAge = 0; }
+            if (g.Alive && !g.Asleep && (!bellRingerOnly || g.Kind == GhostKind.BellRinger) && (g.Position - at).Length < range)
+            {
+                g.Knows = at;
+                g.KnowsAge = 0;
+                if (g.Kind == GhostKind.BellRinger) OnBellRingerHeard(g, at);
+            }
     }
 
     private void StepGhosts()
@@ -39,7 +47,7 @@ public sealed partial class DuelSimulation
         {
             var w = Ghosts[0];
             if (Lessons is { Over: false }) sinceLessons = Time;
-            else if (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive) Summon();
+            else if (w.Kind == GhostKind.BellRinger ? (w.Hp <= w.MaxHp * 0.6 || !w.Alive) : (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive)) Summon();
         }
         sinceAttack += Dt;
         foreach (var g in Ghosts)
@@ -52,9 +60,10 @@ public sealed partial class DuelSimulation
             g.PinRest = Math.Max(0, g.PinRest - Dt);
             g.KnowsAge += Dt;
             g.GoalAge += Dt;
-            // whoever stands in the light sees who carries it
-            if (Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
+            // whoever stands in the light sees who carries it (except the blind bell-ringer)
+            if (g.Kind != GhostKind.BellRinger && Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
             if (g.Kind == GhostKind.Warden) StepWarden(g);
+            else if (g.Kind == GhostKind.BellRinger) StepBellRinger(g);
             else StepLurker(g);
             if (!g.Alive) continue;
 
@@ -62,7 +71,7 @@ public sealed partial class DuelSimulation
             g.Position = Level.ResolveCircleCollision(want, g.Radius * 0.85);
             if (g.Kind == GhostKind.Warden) KeepToItsSide(g);
             // a blink of the shutter does not give it back the dark
-            else if (Light.Open || ClosedFor >= HiddenTime) g.InDark = Light.IsDark(g.Position);
+            else if (g.Kind == GhostKind.Lurker && (Light.Open || ClosedFor >= HiddenTime)) g.InDark = Light.IsDark(g.Position);
             if (g.Seal != null) KeepInside(g, g.Seal.Ring);
         }
     }
@@ -270,7 +279,7 @@ public sealed partial class DuelSimulation
             // held fast: it can only turn its plate towards the hunter and hit whoever comes close
             g.Velocity *= 0.9;
             Turn(g, Angle(to) + Guard(g), 2.6);
-            if (dist < 2.1 && g.Cooldown <= 0 && MayAttack(g)) Begin(g, GhostAttack.Sweep, to);
+            if (dist < 2.1 && g.Cooldown <= 0 && MayStrike(g)) Begin(g, GhostAttack.Sweep, to);
             return;
         }
 
@@ -348,7 +357,7 @@ public sealed partial class DuelSimulation
                     g.KnowsAge = 0.5;
                 }
             }
-            if (dist < 1.3 && g.Cooldown <= 0 && MayAttack(g) && HunterVelocity.Length > 1) Begin(g, GhostAttack.Sweep, g.Knows - g.Position);
+            if (dist < 1.3 && g.Cooldown <= 0 && MayStrike(g) && HunterVelocity.Length > 1) Begin(g, GhostAttack.Sweep, g.Knows - g.Position);
             return;
         }
         g.Mood = GhostMood.Hunt;
@@ -363,7 +372,7 @@ public sealed partial class DuelSimulation
         else g.Velocity *= 0.85;
         Turn(g, Angle(to) + Guard(g), g.TurnRate);
 
-        if (g.Cooldown > 0 || !MayAttack(g) || dist > 3.0) return;
+        if (g.Cooldown > 0 || !MayStrike(g) || dist > 3.0) return;
         if (Lessons?.Choose(g, dist) is (var wanted, true))
         {
             if (wanted != null) Begin(g, wanted, to);
@@ -497,9 +506,11 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
-    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && (g.Attack.Shape == AttackShape.Leap
-        ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
-        : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
+    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && !Apart(g.Position, Hunter) && (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll
+        ? WouldRingTouch(g)
+        : g.Attack.Shape == AttackShape.Leap
+            ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
+            : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
 
     private static bool Covers(IReadOnlyList<GeneralPolygon2d> area, Vector2d at, double radius) =>
         area.Any(p => HitboxGeometry.CircleIntersectsPolygon(at, radius, p.Outer));
@@ -519,7 +530,7 @@ public sealed partial class DuelSimulation
             : Covers(Swing(g, a, g.Timer / a.Active), Hunter, HunterRadius * 0.85);
         NoteAnswer(g);
         if (a.Shape == AttackShape.Throw) return; // the block hits when it lands
-        if (!touches || g.HasHit || Lost) return;
+        if (!touches || g.HasHit || Lost || Apart(g.Position, Hunter)) return;
         if (Safe > 0) return;
         g.HasHit = true;
         Hurt(g, a.Damage);
@@ -679,8 +690,8 @@ public sealed partial class DuelSimulation
         Walk(g, g.Goal, lit ? 3.3 : 4.4);
 
         if (IsLargeLevel && dist > 12) return;
-        if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
-        bool noShade = Light.Open && Light.Dark.Count == 0;
+        if (g.Cooldown > 0 || !MayStrike(g) || dist > 5.0 || dist < 0.8) return;
+        bool noShade = Light.Open && (Light.Dark.Count == 0 || Loft != null && noCover);
         var start = g.Position;
         if (Light.Open && !noShade && Low <= 0)
         {
@@ -715,18 +726,26 @@ public sealed partial class DuelSimulation
         {
             var d = p - Hunter;
             double l = d.Length;
-            if (l < 1.5) continue;
+            if (l < 1.5 || Loft != null && (l > 6 || Apart(p, Hunter))) continue;
             var u = d / l;
             double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (p - g.Position).Length;
             if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
             if (g.Cooldown <= 0.3 && (Light.NearestBorder(p)?.Distance ?? 9) < 0.5) score += 0.8;
             if (score > most) { most = score; best = p; }
         }
+        noCover = best == null;
         if (best != null) return best.Value;
         // no shadow left anywhere: keep away, on the far side
         var away = Hunter + Rotate((g.Position - Hunter).Normalized, 0.5) * 4.4;
-        return Level.ResolveCircleCollision(away, 0.6);
+        away = Level.ResolveCircleCollision(away, 0.6);
+        if (!Apart(away, Hunter)) return away;
+        // up on the loft or on the stairs that would lie behind the wall
+        return Enumerable.Range(0, 16).Select(i => Level.ResolveCircleCollision(Hunter + Rotate(new Vector2d(3.4, 0), i * Math.PI / 8), 0.6))
+            .Where(p => !Apart(p, Hunter)).DefaultIfEmpty(Hunter).MaxBy(p => (p - Hunter).Length);
     }
+
+    /// <summary>In a room with a loft: all shadows lie beyond the wall or far away, so the lurker has to come through the light.</summary>
+    private bool noCover;
 
     private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
     {
