@@ -182,7 +182,9 @@ public sealed partial class DuelEffects : Node3D
                 Vector2d p = a + step * i, q = a + step * (i + 1);
                 // the edge lights up where the warden runs into it
                 double near = w == null ? 0 : Math.Clamp(1.4 - ((p + q) / 2 - w.Position).Length, 0, 1);
-                var c = Fade(new Color(0.42f, 0.55f, 1f), 0.16 + 0.84 * near);
+                var c = Fade(new Color(0.42f, 0.55f, 1f), 0.07 + 0.93 * near);
+                // calm it is a soft band without an edge of its own
+                foreach (double wide in new[] { 6.0, 3.0 }) Quad(light, p, q, side * wide, 0.099, Fade(new Color(0.42f, 0.55f, 1f), 0.03 * (1 - near)));
                 Quad(light, p, q, side * (1 + 1.5 * near), 0.10, c);
                 if (near > 0.05) Wall(p, q, 0.10, 0.10 + 0.9 * near, Fade(new Color(0.35f, 0.5f, 1f), 0.35 * near));
             }

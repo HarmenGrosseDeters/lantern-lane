@@ -18,7 +18,9 @@ public static class EyeCheck
             {
                 ("adapting", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s))),
                 ("salter", (seed, watch) => DuelBots.Play(DuelBots.Salter, seed, 120, (s, _) => watch(s))),
-                ("always back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s)))
+                ("always back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s))),
+                ("hall", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s), k => new DuelSimulation(EntranceHall.Room(), k))),
+                ("hall, back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s), k => new DuelSimulation(EntranceHall.Room(), k)))
             }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))))
             {
                 (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
