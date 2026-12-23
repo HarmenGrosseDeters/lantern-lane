@@ -12,7 +12,7 @@ public sealed partial class DuelSimulation
     public const int FullCharge = 3;
     public const double BlinkTime = 0.25, FlashReach = 7, DazzleTime = 1.8, LowTime = 5, SneakSpeed = 2.4;
     /// <summary>A ghost is startled when the lantern was closed this long and it stands this near without knowing where the hunter is.</summary>
-    public const double HiddenTime = 0.8, StartleReach = 3.4, StartleRest = 10;
+    public const double HiddenTime = 0.8, StartleReach = 3.4;
 
     /// <summary>One for each parry, up to <see cref="FullCharge"/>. The fight begins with one, so that it can be seen what a charge is.</summary>
     public int Charge { get; private set; } = 1;
@@ -56,7 +56,7 @@ public sealed partial class DuelSimulation
         foreach (var g in startled)
         {
             if (Time < g.StartledUntil) continue;
-            g.StartledUntil = Time + StartleRest;
+            g.StartledUntil = Time + g.StartleRest;
             Tell(DuelEventKind.Startled, g.Position);
             Open(g);
         }

@@ -31,7 +31,7 @@ public sealed partial class DuelSimulation
     public List<CutPiece> Pieces { get; } = new();
     public HabitMemory Memory { get; } = new();
     /// <summary>The teaching first fight, or null.</summary>
-    public DuelLessons? Lessons { get; }
+    public DuelTeacher? Lessons { get; }
     public IReadOnlyList<DuelEvent> Events => events;
 
     public Vector2d Hunter { get; set; }
@@ -70,7 +70,7 @@ public sealed partial class DuelSimulation
     /// Without <paramref name="ghosts"/> the verger waits in the room and the lurker comes later. With them only these are there, and the
     /// fight is won when they are gone: this is how a new ghost is tried out alone.
     /// </summary>
-    public DuelSimulation(DuelRoom? room = null, uint seed = 1, IEnumerable<DuelGhost>? ghosts = null, DuelLessons? lessons = null)
+    public DuelSimulation(DuelRoom? room = null, uint seed = 1, IEnumerable<DuelGhost>? ghosts = null, DuelTeacher? lessons = null)
     {
         Lessons = lessons;
         var r = room ?? DuelRoom.Choir();
@@ -83,7 +83,30 @@ public sealed partial class DuelSimulation
             lurkerCame = true;
         }
         else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
+        Door = r.Door;
         Light = LightField.Compute(Level, Eye, true);
+    }
+
+    public const double DoorReach = 1.0;
+    /// <summary>In a room with a door the way on is through it, not the end of the fight.</summary>
+    public Vector2d? Door { get; }
+    public bool DoorOpen { get; private set; }
+
+    /// <summary>What had to be done is done: the ghosts leave and the door opens.</summary>
+    internal void OpenDoor()
+    {
+        if (DoorOpen || Door == null) return;
+        DoorOpen = true;
+        foreach (var g in Ghosts.Where(g => g.Alive)) Leave(g);
+        Tell(DuelEventKind.DoorOpened, Door.Value);
+    }
+
+    private void Leave(DuelGhost g)
+    {
+        g.Mood = GhostMood.Gone;
+        g.Attack = null;
+        g.Seal = null;
+        Tell(DuelEventKind.GhostGone, g.Position);
     }
 
     public Vector2d Eye
@@ -132,7 +155,11 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
-        if (!Won && !Lost && Ghosts.All(g => !g.Alive) && lurkerCame)
+        if (Door is { } door)
+        {
+            if (DoorOpen && !Won && (Hunter - door).Length < DoorReach) { Won = true; Tell(DuelEventKind.Won, Hunter); }
+        }
+        else if (!Won && !Lost && Ghosts.All(g => !g.Alive) && lurkerCame)
         {
             Won = true;
             Tell(DuelEventKind.Won, Hunter);
@@ -314,6 +341,7 @@ public sealed partial class DuelSimulation
             Safe = Math.Max(Safe, DodgeSafe);
             Enter(HunterState.Dodge);
             Tell(DuelEventKind.Dodge, Hunter);
+            foreach (var g in Ghosts) g.Escaped = g.Busy && WouldTouch(g);
         }
         else if (w == Wish.Parry)
         {
@@ -510,11 +538,8 @@ public sealed partial class DuelSimulation
         g.Cooldown = Math.Min(g.Cooldown, 0.2); // whoever is hit hits back
         Tell(DuelEventKind.Wound, g.Position, damage);
         if (g.Hp > 0) return;
-        g.Mood = GhostMood.Gone;
-        g.Attack = null;
-        g.Seal = null;
         Pause = 0.12;
-        Tell(DuelEventKind.GhostGone, g.Position);
+        Leave(g);
     }
 
     private static void Stun(DuelGhost g, double seconds)
@@ -554,7 +579,7 @@ public sealed partial class DuelSimulation
     private void Hurt(DuelGhost by, double damage)
     {
         HitsTaken++;
-        Hp = Lessons is { Over: false } ? Math.Max(Hp - damage * DuelLessons.Gentle, 25) : Hp - damage;
+        Hp = Lessons is { Over: false } ? Math.Max(Hp - damage * DuelTeacher.Gentle, 25) : Hp - damage;
         Safe = 0.75;
         Pause = 0.10;
         HunterVelocity = (Hunter - by.Position).Normalized * 6.5;

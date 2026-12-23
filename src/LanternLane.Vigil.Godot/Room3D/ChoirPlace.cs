@@ -7,7 +7,7 @@ using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// The chapel choir around a fight: paving, walls, a window of leaded glass that throws its colours on the floor, and pillars that are
+/// The room around a fight, the choir or one of the small rooms before it: paving, walls, a window of leaded glass that throws its colours on the floor, and pillars that are
 /// rebuilt from the polygon of the rules whenever the blade or the pole has changed it.
 /// </summary>
 public sealed partial class ChoirPlace : Node3D
@@ -20,15 +20,27 @@ public sealed partial class ChoirPlace : Node3D
     private readonly Dictionary<int, Rubble> rubble = new();
     private sealed record Rubble(CutPiece Piece, List<(Node3D Node, double Bottom, double Lies, Vector3 Axis, float Tip, double Delay, double Far)> Parts);
 
+    private readonly double north, east;
+    private readonly (double, double)[] windows = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
+    private readonly (double, double)? door;
+
     public int Triangles { get; private set; }
 
     public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow)
     {
         (this.sim, this.stone, this.wall, this.shine, this.glow) = (sim, stone, wall, shine, glow);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
+        north = sim.Level.OuterBoundary.Bounds.Max.y;
+        east = sim.Level.OuterBoundary.Bounds.Max.x;
+        if (sim.Door is { } at)
+        {
+            door = (at.x - 0.85, at.x + 0.85);
+            windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
+        }
         BuildFloor();
         BuildWalls();
         BuildWindow();
+        if (door != null) BuildDoor();
         Refresh();
     }
 
@@ -68,13 +80,14 @@ public sealed partial class ChoirPlace : Node3D
             bin.Tri(new(a.x, a.y, -0.02), new(b.x, b.y, -0.02), new(c.x, c.y, -0.02), new(0, 0, 1), new Color(0.34f, 0.32f, 0.31f));
         }
 
+        bool rosette = door == null;
         var middle = new Vector2d(9, 6.5);
         var sites = new List<Vector2d>();
-        for (double y = 0.5; y < 13.5; y += 1.06)
-            for (double x = -0.4; x < 19; x += 1.20)
+        for (double y = 0.5; y < north + 0.5; y += 1.06)
+            for (double x = -0.4; x < east + 1; x += 1.20)
                 sites.Add(new Vector2d(x + ((int)(y / 1.06) % 2) * 0.6 + (rng.NextDouble() - 0.5) * 0.5, y + (rng.NextDouble() - 0.5) * 0.42));
         int n = 0;
-        foreach (var part in Minus(new[] { room }, new[] { Disc(middle, 2.62, 48) }))
+        foreach (var part in rosette ? Minus(new[] { room }, new[] { Disc(middle, 2.62, 48) }) : new List<GeneralPolygon2d> { room })
             foreach (var cell in Cells(part, sites))
             {
                 n++;
@@ -93,7 +106,7 @@ public sealed partial class ChoirPlace : Node3D
         // a rosette of two stones in the middle
         double[] radii = { 0.0, 0.55, 1.20, 1.90, 2.60 };
         int[] counts = { 1, 8, 16, 24 };
-        for (int r = 0; r < 4; r++)
+        for (int r = 0; rosette && r < 4; r++)
             for (int i = 0; i < counts[r]; i++)
             {
                 GeneralPolygon2d s0;
@@ -138,12 +151,15 @@ public sealed partial class ChoirPlace : Node3D
                     double w = 1.2 + rng.NextDouble() * 0.6, x0 = Math.Max(-0.35, s), x1 = Math.Min(len + 0.35, s + w);
                     s += w;
                     if (x1 - x0 < 0.12) continue;
-                    if (outside.y > 0.9 && z1 > 0.7 && WindowSpans.Any(o => a.x + d.x * x0 < o.Item2 + 0.02 && a.x + d.x * x1 > o.Item1 - 0.02 || a.x + d.x * x1 < o.Item2 && a.x + d.x * x0 > o.Item1))
+                    var holes = new List<(double, double)>();
+                    if (outside.y > 0.9 && z1 > 0.7) holes.AddRange(windows);
+                    if (outside.y > 0.9 && door != null && z1 < DoorHeight + 0.1) holes.Add(door.Value);
+                    if (holes.Any(o => a.x + d.x * x0 < o.Item2 + 0.02 && a.x + d.x * x1 > o.Item1 - 0.02 || a.x + d.x * x1 < o.Item2 && a.x + d.x * x0 > o.Item1))
                     {
                         // leave the windows open: cut the stone at their edges
                         double left = Math.Min((a + d * x0).x, (a + d * x1).x), right = Math.Max((a + d * x0).x, (a + d * x1).x);
                         var rest = new List<(double, double)> { (left, right) };
-                        foreach (var (o0, o1) in WindowSpans) rest = rest.SelectMany(q => new[] { (q.Item1, Math.Min(q.Item2, o0)), (Math.Max(q.Item1, o1), q.Item2) }).Where(q => q.Item2 - q.Item1 > 0.08).ToList();
+                        foreach (var (o0, o1) in holes) rest = rest.SelectMany(q => new[] { (q.Item1, Math.Min(q.Item2, o0)), (Math.Max(q.Item1, o1), q.Item2) }).Where(q => q.Item2 - q.Item1 > 0.08).ToList();
                         foreach (var (l, r) in rest) Stone(Rect(l, a.y, r, a.y + 0.7));
                         continue;
                     }
@@ -162,7 +178,7 @@ public sealed partial class ChoirPlace : Node3D
         Put(bin, stone);
     }
 
-    private static readonly (double, double)[] WindowSpans = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
+    private const double DoorHeight = 2.46;
 
     /// <summary>Three lancets of leaded glass. The moon stands behind them, so each pane is thrown on the floor as well.</summary>
     private void BuildWindow()
@@ -171,10 +187,10 @@ public sealed partial class ChoirPlace : Node3D
         var lead = new MeshBin();
         var cast = new MeshBin();
         var room = Room;
-        const double y = 13.18;
+        double y = north + 0.18;
         var moon = new Vector3d(-0.10, -0.62, -0.60).Normalized;
         int tint = 0;
-        foreach (var (x0, x1) in WindowSpans)
+        foreach (var (x0, x1) in windows)
         {
             bool big = x1 - x0 > 2;
             double foot = 0.75, spring = big ? 2.75 : 2.3, w = x1 - x0, cx = (x0 + x1) / 2;
@@ -241,6 +257,76 @@ public sealed partial class ChoirPlace : Node3D
         Put(cast, shine);
         Vector3d On(Vector2d v) => new(v.x, y, v.y);
         Vector3d F(Vector2d v) => new(v.x, v.y, 0.085);
+    }
+
+    // ---------------------------------------------------------------- the door
+
+    private readonly List<(Node3D Leaf, double Opens)> leaves = new();
+    private Node3D? beyond;
+    private double opened;
+
+    /// <summary>Two leaves of oak in a stone frame. Behind them it is warm and bright, which shows only once they are open.</summary>
+    private void BuildDoor()
+    {
+        var (x0, x1) = door!.Value;
+        double w = x1 - x0, cx = (x0 + x1) / 2, spring = 1.65, y = north + 0.10;
+        var arch = new List<Vector2d> { new(x0, 0), new(x1, 0) };
+        for (int i = 0; i <= 12; i++) arch.Add(new Vector2d(cx + w / 2 * Math.Cos(Math.PI * i / 12), spring + 0.78 * Math.Sin(Math.PI * i / 12)));
+        var hole = Poly(arch.ToArray());
+        var frame = new MeshBin();
+        var around = Minus(Offset(hole, 0.20), new[] { hole, Rect(x0 - 1, -1, x1 + 1, 0) });
+        foreach (var f in around.Concat(Minus(new[] { Rect(x0 - 0.02, spring, x1 + 0.02, DoorHeight + 0.02) }, new[] { hole })))
+            StoneMason.Block(frame, f, -0.05, 0.20, Vary(new Color(0.70f, 0.65f, 0.60f), 0.05), new StoneMason.Cut
+            {
+                Bevel = 0.05, Relief = 0.012, MaxArea = 0.02, AllSides = true, Place = p => new Vector3d(p.x, y - p.z, p.y)
+            }, 7100);
+        // the sill, and the floor behind it
+        StoneMason.Block(frame, Rect(x0 - 0.05, north - 0.06, x1 + 0.05, north + 0.75), -0.1, 0.075, new Color(0.62f, 0.57f, 0.52f), new StoneMason.Cut { Bevel = 0.03, Relief = 0.008, MaxArea = 0.02, AllSides = true }, 7150);
+        Put(frame, stone);
+        foreach (int s in new[] { -1, 1 })
+        {
+            double hinge = s < 0 ? x0 : x1;
+            var leaf = new Node3D { Position = MeshBin.ToGodot(new Vector2d(hinge, y + 0.12), 0) };
+            AddChild(leaf);
+            var bin = new MeshBin();
+            const int planks = 4;
+            for (int i = 0; i < planks; i++)
+            {
+                double a = Math.Min(hinge, cx) + w / 2 * i / planks, b = a + w / 2 / planks;
+                foreach (var p in Clip(Rect(a + 0.006, 0.03, b - 0.006, 3), new[] { hole }))
+                    StoneMason.Block(bin, p, 0, 0.07, Vary(new Color(0.46f, 0.31f, 0.19f), 0.16), Flat(0.012), 7200 + i + s * 10);
+            }
+            foreach (double z in new[] { 0.42, 1.42 })
+                foreach (var p in Clip(Rect(Math.Min(hinge, cx) + 0.03, z, Math.Max(hinge, cx) - 0.05, z + 0.09), new[] { hole }))
+                    StoneMason.Block(bin, p, 0.05, 0.10, new Color(0.34f, 0.35f, 0.40f), Flat(0.012), 7300);
+            Put(bin, stone, leaf);
+            leaves.Add((leaf, s < 0 ? -1.9 : 1.9));
+            StoneMason.Cut Flat(double bevel) => new() { Bevel = bevel, Relief = 0.004, MaxArea = 0.02, AllSides = true, Place = p => new Vector3d(p.x - hinge, -p.z, p.y) };
+        }
+        beyond = new Node3D { Visible = false };
+        AddChild(beyond);
+        var warm = new MeshBin();
+        var m = Triangulate(hole)!;
+        foreach (var t in m.Triangles)
+            warm.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(1f, 0.70f, 0.34f));
+        Put(warm, glow, beyond);
+        var way = new MeshBin();
+        Color near = new(1f, 0.70f, 0.36f, 0.42f), far = new(1f, 0.70f, 0.36f, 0);
+        Vector3d l0 = new(x0, north, 0.09), r0 = new(x1, north, 0.09), r1 = new(x1 + 0.9, north - 2.6, 0.09), l1 = new(x0 - 0.9, north - 2.6, 0.09);
+        way.Tri(l0, r0, r1, new(0, 0, 1), near, near, far);
+        way.Tri(l0, r1, l1, new(0, 0, 1), near, far, far);
+        Put(way, shine, beyond);
+        beyond.AddChild(new OmniLight3D { Position = MeshBin.ToGodot(new Vector2d(cx, north - 0.5), 1.5), LightColor = new Color(1f, 0.72f, 0.42f), LightEnergy = 2.2f, OmniRange = 4.5f });
+        Vector3d On(Vector2d v) => new(v.x, north + 0.62, v.y);
+    }
+
+    private void MoveDoor()
+    {
+        if (door == null || !sim.DoorOpen || opened >= 1) return;
+        opened = Math.Min(1, opened + 1 / 45.0);
+        beyond!.Visible = true;
+        double u = 1 - Math.Pow(1 - opened, 3);
+        foreach (var (leaf, opens) in leaves) leaf.Rotation = new Vector3(0, (float)(opens * u), 0);
     }
 
     // ---------------------------------------------------------------- pillars and what falls off them
@@ -334,6 +420,7 @@ public sealed partial class ChoirPlace : Node3D
 
     public void Animate()
     {
+        MoveDoor();
         foreach (var r in rubble.Values)
             if (r.Piece.Age < 2.2) Move(r);
     }

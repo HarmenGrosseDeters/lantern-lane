@@ -296,7 +296,7 @@ public static class DuelBots
         }
 
         var near = dist > 1.35 ? d.Normalized : Vector2d.Zero;
-        if (shown is { Key: "Q antippen" })
+        if (shown is { Key: "{lantern} antippen" })
         {
             // reads the tip, then taps the key once in a while
             m["flash"] = m.Get("flash") + 1;

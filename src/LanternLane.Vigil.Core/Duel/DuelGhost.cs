@@ -73,8 +73,20 @@ public sealed class DuelGhost
     public double Slow { get; set; }
     /// <summary>A parry has thrown it round; it turns to this heading while it is stunned.</summary>
     public double? ThrownTo { get; set; }
+    /// <summary>How fast it turns to the hunter, in radians per second.</summary>
+    public double TurnRate { get; init; } = 2.3;
+    /// <summary>Its share of the usual walking speed.</summary>
+    public double Pace { get; init; } = 1;
+    /// <summary>It never moves from its place.</summary>
+    public bool Still { get; init; }
+    /// <summary>It stands firm against every parry.</summary>
+    public bool Firm { get; init; }
+    /// <summary>The hunter has begun a dodge out of the blow that is coming.</summary>
+    public bool Escaped { get; set; }
     /// <summary>The lantern's flash has blinded it. It cannot act, but nothing holds it, so blows do not count double.</summary>
     public bool Dazzled { get; set; }
+    /// <summary>For so long after a fright a lantern without a charge does not startle it again.</summary>
+    public double StartleRest { get; init; } = 10;
     /// <summary>Until then a lantern without a charge does not startle it again.</summary>
     public double StartledUntil { get; set; }
     public double Flash { get; set; }
@@ -93,6 +105,19 @@ public sealed class DuelGhost
     {
         Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = at, Heading = -Math.PI / 2,
         Armour = WardenPlate(), Cooldown = 1.4, Knows = knows
+    };
+
+    /// <summary>A helper of the verger in the small rooms, with less health.</summary>
+    public static DuelGhost Guard(Vector2d at, Vector2d knows, int id = 1, bool still = false, bool firm = false, double turn = 2.3, double pace = 1, GeneralPolygon2d? plate = null) => new()
+    {
+        Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 60, Hp = 60, Position = at, Heading = -Math.PI / 2,
+        Armour = plate ?? WardenPlate(), Cooldown = 1.2, Knows = knows, Still = still, StartleRest = still ? 3 : 10, Firm = firm, Pace = pace, TurnRate = turn
+    };
+
+    /// <summary>A shade that only stands there, in the shadow of a pillar.</summary>
+    public static DuelGhost Shade(Vector2d at, int id) => new()
+    {
+        Id = id, Kind = GhostKind.Lurker, Radius = 0.42, MaxHp = 14, Hp = 14, Position = at, Heading = -Math.PI / 2, Knows = at, InDark = true, Still = true
     };
 
     public static DuelGhost Lurker(Vector2d at, Vector2d knows, int id = 2) => new()
@@ -145,10 +170,15 @@ public sealed class DuelGhost
     }
 
     /// <summary>A plate all around, open at the back over 80 degrees.</summary>
-    public static GeneralPolygon2d WardenPlate()
+    public static GeneralPolygon2d WardenPlate() => Plate(140, true);
+    /// <summary>Plate all round: nothing but the blade opens it.</summary>
+    public static GeneralPolygon2d ClosedPlate() => Plate(173, false);
+
+    private static GeneralPolygon2d Plate(double half, bool notch)
     {
-        var pts = new List<Vector2d> { new(-0.06, 0) };
-        const double open = 140 * Math.PI / 180;
+        var pts = new List<Vector2d>();
+        if (notch) pts.Add(new(-0.06, 0));
+        double open = half * Math.PI / 180;
         for (int i = 0; i <= 14; i++)
         {
             double a = -open + 2 * open * i / 14, r = i % 2 == 0 ? 0.82 : 0.76;

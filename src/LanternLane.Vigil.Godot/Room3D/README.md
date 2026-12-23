@@ -17,18 +17,27 @@ The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder onl
 | shift, hold and walk | salt line; back to its start or to a wall closes it |
 | Q, tap | the flash, when three parries have charged the lantern; it dazzles whoever stands in the light |
 | Q, hold | close the lantern: walk slowly and unheard; opened close to a ghost that is searching, it startles it |
-| Esc, R, L, F11 | pause with all keys, again (at the end or in the pause), lessons again (in the pause), full screen |
+| Esc, R, F11 | pause (begin again, choose a room, change the keys, picture fine or plain), again at the end, full screen |
 
-The first fight teaches one thing after the other (`DuelLessons`) and is remembered in `user://duel_lessons_done`.
+These keys are only the start: `DuelMenu` lets every action have another key or mouse button, and hints name the player's own keys
+(`DuelKeys`, `{dodge}` in a text stands for the key). Keys, the room reached and the picture setting are kept in `user://duel_profile.json`.
 
-After `--`: `--demo=adapting`, `salter`, `parry`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
+Eight small rooms come first (`DuelRooms`): light, dodge, parry, cut, shadow, salt, sneaking, flash. Each has a door that opens only for
+what the room teaches. `DuelPupil` is the practice player for them: it knows what the earlier rooms have taught and reads the card.
+The tests ask that it gets through with the card (19 of 20) and not without (at most 1 of 20). It cannot say whether a text is understood.
+Whoever goes straight to the verger gets the lessons inside the fight (`DuelLessons`).
+
+The picture setting "fein" draws 1.5 times the points of the screen in each direction with an 8192 shadow map, "einfach" 0.85 times with 2048.
+
+After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `parry`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
 `--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
 
 | File | What it shows |
 |---|---|
-| `ChoirPlace` | floor, walls, windows; pillars and rubble, rebuilt from the polygon of the rules after each cut |
+| `ChoirPlace` | floor, walls, windows, the door of a small room; pillars and rubble, rebuilt from the polygon of the rules after each cut |
 | `Hunter3D.Moves` | the hunter's poses for each state |
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
+| `DuelMenu` | the pause, rooms, keys, picture |
 | `DuelEffects` | shadow edges, stroke, swept areas, salt, seal |
 | `DuelSounds` | computed sounds; levels were checked, nobody has listened to them yet |
 

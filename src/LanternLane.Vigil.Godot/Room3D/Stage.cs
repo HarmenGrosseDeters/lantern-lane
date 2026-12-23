@@ -12,11 +12,9 @@ public static class Stage
     public static (OmniLight3D Halo, SpotLight3D Cone, OmniLight3D Ghost) Lights(Node3D on)
     {
         var view = on.GetViewport();
-        view.PositionalShadowAtlasSize = 4096;
         view.PositionalShadowAtlas16Bits = false;
         view.SetPositionalShadowAtlasQuadrantSubdiv(0, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
         view.SetPositionalShadowAtlasQuadrantSubdiv(1, Viewport.PositionalShadowAtlasQuadrantSubdiv.Subdiv1);
-        view.Msaa3D = Viewport.Msaa.Msaa4X;
 
         var env = new global::Godot.Environment
         {
@@ -42,6 +40,15 @@ public static class Stage
         on.AddChild(cone);
         on.AddChild(ghostLight);
         return (halo, cone, ghostLight);
+    }
+
+    /// <summary>Fine draws more points than the screen has and sharper shadows; plain is for a weak graphics card.</summary>
+    public static void Quality(Viewport view, bool fine)
+    {
+        view.PositionalShadowAtlasSize = fine ? 8192 : 2048;
+        view.Msaa3D = fine ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Msaa2X;
+        view.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
+        view.Scaling3DScale = fine ? 1.5f : 0.85f;
     }
 
     public static void Look(Camera3D cam, Vector2d target, double far, double tilt = 50)
