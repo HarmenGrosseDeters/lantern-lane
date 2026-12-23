@@ -15,6 +15,7 @@ public partial class DuelRoom3D : Node3D
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
+    private readonly List<(DuelGhost Ghost, BellRinger3D Show)> bellRingers = new();
     private DuelEffects effects = null!;
     private DuelSounds sounds = null!;
     private DuelAmbience ambience = null!;
@@ -41,6 +42,7 @@ public partial class DuelRoom3D : Node3D
     private DuelProfile profile = new();
     /// <summary>Where we are: a number in <see cref="DuelRooms.All"/>, or its length for the choir.</summary>
     private int room;
+    private bool inCrypt, cryptSolo;
     private double leaving;
     /// <summary>Whether the verger explains the fight: for whoever has not been through the small rooms.</summary>
     private bool teach;
@@ -50,7 +52,7 @@ public partial class DuelRoom3D : Node3D
     private DuelBots.Bot? demo;
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
-    private string? shot, show, smoke;
+    private string? shot, show, smoke, poseMode;
     private int from, shotAt = 60;
 
     public override void _Ready()
@@ -68,6 +70,9 @@ public partial class DuelRoom3D : Node3D
         bool chosen = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
+            if (a == "--crypt") { inCrypt = true; chosen = true; }
+            if (a == "--crypt-solo") { inCrypt = true; cryptSolo = true; chosen = true; }
+            if (a.StartsWith("--pose=")) { poseMode = a[7..]; inCrypt = true; cryptSolo = true; chosen = true; demo ??= (s, _, _) => new DuelInput(Vector2d.Zero, s.Ghosts[0].Position); }
             if (a.StartsWith("--room=")) (room, chosen) = (Math.Clamp(int.Parse(a[7..]), 1, DuelRooms.All.Count + 1) - 1, true);
             if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
@@ -78,7 +83,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Parrying), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Parrying), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
         stone = Stage.Shade("stone");
         rock = Stage.Shade("stone");
@@ -109,7 +114,14 @@ public partial class DuelRoom3D : Node3D
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
             Changed = () => { SaveProfile(); Stage.Quality(GetViewport(), profile.Fine); },
-            Choose = k => { Pause(false); Go(Math.Min(k, DuelRooms.All.Count)); if (k > DuelRooms.All.Count) { teach = true; Begin(); } }
+            Choose = k =>
+            {
+                Pause(false);
+                if (k == DuelRooms.All.Count + 2) { inCrypt = true; seed++; Begin(); hud.Black = 1; return; }
+                inCrypt = false;
+                Go(Math.Min(k, DuelRooms.All.Count));
+                if (k == DuelRooms.All.Count + 1) { teach = true; Begin(); }
+            }
         });
         Stage.Quality(GetViewport(), profile.Fine);
         teach = demo == null ? profile.Farthest < DuelRooms.All.Count : demo == DuelBots.Newcomer;
@@ -158,14 +170,18 @@ public partial class DuelRoom3D : Node3D
         fight.Clear();
         wardens.Clear();
         lurkers.Clear();
+        bellRingers.Clear();
         leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        sim = room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
+        sim = inCrypt
+            ? DuelSimulation.LowCrypt(seed: seed, withLurker: !cryptSolo)
+            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         if (show != null) DuelShow.Place(show, sim);
+        if (poseMode != null) StageCryptPose(poseMode);
         if (pupils) pupil = new DuelPupil(room, seed);
         demoDice = new Random((int)seed * 77 + 5);
         demoNotes = new();
-        hud.Place = room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
+        hud.Place = inCrypt ? "Die Gruft  (Graubau)" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
         place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
@@ -177,9 +193,41 @@ public partial class DuelRoom3D : Node3D
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
     }
 
+    private void StageCryptPose(string mode)
+    {
+        var bell = sim.Ghosts[0];
+        if (mode == "ring")
+        {
+            // Place bell near pillar (8.7, 3.6) and hunter safely in the sound shadow behind it!
+            bell.Position = new Vector2d(10.6, 3.6);
+            bell.Heading = Math.PI;
+            bell.Knows = new Vector2d(7.2, 3.6);
+            sim.Hunter = new Vector2d(6.8, 3.6);
+            sim.StartAttack(bell, GhostAttack.Toll);
+            return;
+        }
+        // Clear showcase stage between central tomb and east aisle so every pose silhouette reads cleanly
+        bell.Position = new Vector2d(15.6, 7.0);
+        bell.Heading = Math.PI * 1.15;
+        bell.Knows = bell.Position;
+        bell.Cooldown = 99;
+        sim.Hunter = new Vector2d(13.3, 6.2);
+        switch (mode)
+        {
+            case "toll": sim.StartAttack(bell, GhostAttack.Toll); break;
+            case "doubletoll": sim.StartAttack(bell, GhostAttack.DoubleToll); break;
+            case "bellswing": sim.StartAttack(bell, GhostAttack.BellSwing); break;
+            case "stunned":
+                bell.Mood = GhostMood.Stunned;
+                bell.Timer = -2.2;
+                break;
+        }
+    }
+
     private void Show(DuelGhost g)
     {
         if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
+        else if (g.Kind == GhostKind.BellRinger) bellRingers.Add((g, Add(new BellRinger3D(stone, glow, g))));
         else lurkers.Add((g, Add(new Lurker3D(glow, g))));
     }
 
@@ -238,7 +286,8 @@ public partial class DuelRoom3D : Node3D
             }
             double kick = e.Kind switch
             {
-                DuelEventKind.HunterHurt => 0.16, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.HunterHurt => 0.16, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.BackstabStun => 0.12,
+                DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
                 DuelEventKind.Parried => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
             };
             shaking = Math.Max(shaking, kick);
@@ -261,6 +310,7 @@ public partial class DuelRoom3D : Node3D
         hunter.Act(sim);
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
+        foreach (var (g, b) in bellRingers) if (g.Alive) b.Step(dt, g);
         foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position));
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
         if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
@@ -304,6 +354,11 @@ public partial class DuelRoom3D : Node3D
             if (g.Alive) w.Draw(g);
             w.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
         }
+        foreach (var (g, b) in bellRingers)
+        {
+            b.Visible = g.Alive;
+            if (g.Alive) b.Draw(g);
+        }
         foreach (var (g, l) in lurkers)
         {
             l.Visible = g.Alive;
@@ -318,13 +373,17 @@ public partial class DuelRoom3D : Node3D
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
         cone.LightEnergy = (float)(6 * lamp);
-        var lit = wardens.Select(w => w.Ghost).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
-        if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
-        ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
+        var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
+        if (lit != null)
+        {
+            ghostLight.Position = MeshBin.ToGodot(lit.Position, lit.Kind == GhostKind.BellRinger ? 1.5 : 0.9);
+            ghostLight.LightColor = lit.Kind == GhostKind.BellRinger ? new Color(0.95f, 0.80f, 0.52f) : new Color(0.30f, 0.75f, 1f);
+        }
+        ghostLight.LightEnergy = lit == null ? 0 : lit.Kind == GhostKind.BellRinger ? 1.35f : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
+        wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
-        Stage.Look(cam, look + shake, Distance);
+        Stage.Look(cam, look + shake, inCrypt ? Distance * 0.90 : Distance);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;

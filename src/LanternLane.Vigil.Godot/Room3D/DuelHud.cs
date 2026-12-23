@@ -50,12 +50,17 @@ public sealed partial class DuelHud : Control
             {
                 Habit.Parry => "Er wartet auf deine Parade",
                 Habit.DodgeLeft or Habit.DodgeRight => "Er kennt deine Seite",
+                Habit.DodgeThrough => "Sie erwartet deinen Sprung",
+                Habit.BehindPillar => "Sie sucht dich hinter dem Pfeiler",
+                Habit.KeepDistance => "Sie hält dich auf Abstand",
                 _ => "Er weiß, dass du zurückweichst"
             },
             DuelEventKind.LurkerCame => "Etwas ist in den Schatten",
             DuelEventKind.Pinned => "Vom Schatten zerdrückt",
             DuelEventKind.Swallowed => "Der Schatten hält ihn",
-            DuelEventKind.SealClosed => e.Amount > 0.6 ? "Enger Ring: starkes Siegel" : "Weiter Ring: schwaches Siegel",
+            DuelEventKind.SealClosed => Sim.Seal?.HunterShield == true ? "Salzring schützt vor dem Klang" : e.Amount > 0.6 ? "Enger Ring: starkes Siegel" : "Weiter Ring: schwaches Siegel",
+            DuelEventKind.SoundBlocked => "Der Salzring schluckt den Klang",
+            DuelEventKind.BackstabStun => "Von hinten getroffen — offen",
             DuelEventKind.ArmourFell => "Die Rüstung fällt",
             _ => null
         };
@@ -110,16 +115,17 @@ public sealed partial class DuelHud : Control
             DrawColoredPolygon(new[] { at + new Vector2(-6, 3), at + new Vector2(0, -h), at + new Vector2(6, 3), at + new Vector2(0, 8) }, on ? new Color(1f, full ? 0.90f : 0.72f, full ? 0.55f : 0.30f) : new Color(0.32f, 0.33f, 0.40f));
         }
 
+        bool isCrypt = Sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         float y = 26;
         foreach (var g in Sim.Ghosts.Where(g => g.Alive))
         {
             // in the small rooms their health decides nothing, except where iron has to be fought through
-            if (Place != "" && Sim.Lessons?.Current != Lesson.Cut) continue;
-            string name = Place != "" ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde";
-            float w = g.Kind == GhostKind.Warden ? 380 : 180, x = size.X / 2 - w / 2;
+            if (Place != "" && !isCrypt && Sim.Lessons?.Current != Lesson.Cut) continue;
+            string name = g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde";
+            float w = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 380 : 180, x = size.X / 2 - w / 2;
             Text(name, new Vector2(size.X / 2, y), 15, pale, true);
             DrawRect(new Rect2(x, y + 7, w, 5), dim);
-            DrawRect(new Rect2(x, y + 7, w * (float)(g.Hp / g.MaxHp), 5), new Color(0.45f, 0.82f, 1f));
+            DrawRect(new Rect2(x, y + 7, w * (float)(g.Hp / g.MaxHp), 5), g.Kind == GhostKind.BellRinger ? new Color(0.92f, 0.74f, 0.38f) : new Color(0.45f, 0.82f, 1f));
             y += 36;
         }
         if (Place != "" && !Paused)
@@ -145,10 +151,10 @@ public sealed partial class DuelHud : Control
             }
         if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) DrawLesson(size);
         if (Black > 0) DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.01f, (float)Math.Min(1, Black)));
-        if (!Paused && (Sim.Lost || Sim.Won && Place == ""))
+        if (!Paused && (Sim.Lost || Sim.Won && (Place == "" || isCrypt)))
         {
             DrawRect(new Rect2(0, size.Y * 0.36f, size.X, 128), new Color(0, 0, 0.02f, 0.66f));
-            Text(Sim.Won ? "Im Chor ist es still" : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
+            Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
             Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   R: noch einmal   Esc: Raum wählen", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
     }

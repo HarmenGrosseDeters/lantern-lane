@@ -155,6 +155,7 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
+        StepSoundRings();
         if (Door is { } door)
         {
             if (DoorOpen && !Won && (Hunter - door).Length < DoorReach) { Won = true; Tell(DuelEventKind.Won, Hunter); }
@@ -427,8 +428,8 @@ public sealed partial class DuelSimulation
         else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Parry) Begin(move, false, aim);
     }
 
-    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring.</summary>
-    public bool IsSolid(DuelGhost g) => g.Seal != null || Light.IsLit(g.Position);
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring. The blind bell-ringer ignores light and shadow.</summary>
+    public bool IsSolid(DuelGhost g) => g.Kind == GhostKind.BellRinger || g.Seal != null || Light.IsLit(g.Position);
 
     private void LandCut()
     {
@@ -472,8 +473,9 @@ public sealed partial class DuelSimulation
             }
             if (length > 0.12)
             {
-                Hew(g, (chop ? 17 * ChopFactor : 17) * Math.Min(1, length / (1.6 * g.Radius)));
-                Pause = 0.09;
+                double baseDmg = (chop ? 17 * ChopFactor : 17) * Math.Min(1, length / (1.6 * g.Radius));
+                if (g.Kind == GhostKind.BellRinger) OnBellRingerCut(g, baseDmg, chop);
+                else { Hew(g, baseDmg); Pause = 0.09; }
             }
         }
         for (int i = 0; i < Level.Obstacles.Count; i++)
@@ -495,6 +497,7 @@ public sealed partial class DuelSimulation
                 var off = (c - middle).Normalized;
                 Drop(f.Outer, false, off * (3.0 + 3.4 / (0.6 + f.Area)), 0);
                 Tell(DuelEventKind.StoneFell, c, f.Area);
+                Hear(c, 9);
             }
         }
     }
@@ -529,7 +532,7 @@ public sealed partial class DuelSimulation
     /// <summary>A ghost that is held or stunned cannot give way to the blade.</summary>
     public const double HeldFactor = 2.0;
 
-    private void Hew(DuelGhost g, double damage) => Wound(g, g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null && !g.Dazzled ? damage * HeldFactor : damage);
+    private void Hew(DuelGhost g, double damage) => Wound(g, (g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null && !g.Dazzled ? damage * HeldFactor : damage) * BellRingerHitFactor(g));
 
     private void Wound(DuelGhost g, double damage)
     {

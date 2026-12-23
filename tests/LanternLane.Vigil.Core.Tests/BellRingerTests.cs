@@ -1,0 +1,458 @@
+using System.Diagnostics;
+using g3;
+using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Geometry;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace LanternLane.Vigil.Core.Tests;
+
+public sealed class BellRingerTests
+{
+    private readonly ITestOutputHelper output;
+
+    public BellRingerTests(ITestOutputHelper output) => this.output = output;
+
+    private static DuelRoom LoadCryptRoom()
+    {
+        var dir = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(dir, "docs", "vigil", "rooms.json")))
+            dir = Path.GetDirectoryName(dir) ?? throw new FileNotFoundException("docs/vigil/rooms.json");
+        string json = File.ReadAllText(Path.Combine(dir, "docs", "vigil", "rooms.json"));
+        return DuelRoom.FromJson(json, "crypt");
+    }
+
+    private static DuelSimulation CreateCrypt(uint seed = 1, bool withLurker = false) =>
+        DuelSimulation.LowCrypt(LoadCryptRoom(), seed, withLurker);
+
+    private static void Run(DuelSimulation s, double seconds, Func<DuelInput> input, Action? each = null)
+    {
+        for (int i = 0; i < (int)(seconds * 60); i++)
+        {
+            s.Step(input());
+            each?.Invoke();
+        }
+    }
+
+    private static void CloseSaltRingAround(DuelSimulation s, Vector2d center, double radius)
+    {
+        // Walk a full circular salt path enclosing `center` so the loop meets its start in open space
+        const int steps = 110;
+        s.Hunter = s.Level.ResolveCircleCollision(center + new Vector2d(radius, 0), DuelSimulation.HunterRadius);
+        for (int i = 0; i <= steps + 25 && s.Seal == null; i++)
+        {
+            double a = Math.PI * 2.0 * (i % steps) / steps;
+            var target = center + new Vector2d(Math.Cos(a), Math.Sin(a)) * radius;
+            var dir = target - s.Hunter;
+            s.Step(new DuelInput(dir.Length > 0.05 ? dir.Normalized : Vector2d.Zero, center, SaltHeld: true));
+        }
+        // Step back into the center of the closed shield ring
+        s.Hunter = center;
+    }
+
+    // ---------------------------------------------------------------- per-attack two-answer tests + standing still fails
+
+    [Fact]
+    public void Toll_StandingStillFails_PillarShadowSaltShieldAndDodgeWork_ParryDoesNotStopRing()
+    {
+        var crypt = LoadCryptRoom();
+        // Pillar at (6.0, 3.6) in rooms.json "crypt"
+        var pillar = crypt.Pillars[0].Center;
+
+        // 1. Standing still in the open gets hit and pushed away (clear north aisle Y=12.2)
+        var openSim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        var bell = openSim.Ghosts[0];
+        bell.Position = new Vector2d(11.0, 12.2);
+        openSim.Hunter = new Vector2d(8.5, 12.2);
+        openSim.StartAttack(bell, GhostAttack.Toll);
+        double hpBefore = openSim.Hp;
+        double startX = openSim.Hunter.x;
+        Run(openSim, 1.8, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.Equal(1, openSim.HitsTaken);
+        Assert.True(openSim.Hp < hpBefore);
+        Assert.True(openSim.Hunter.x < startX - 0.6, "Toll must push the hunter away");
+
+        // 2. Non-dodge Answer 1: standing in the sound shadow of a pillar blocks the ring completely
+        var shadowSim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        bell = shadowSim.Ghosts[0];
+        bell.Position = pillar + new Vector2d(2.2, 0);
+        shadowSim.Hunter = pillar + new Vector2d(-1.3, 0);
+        Assert.True(shadowSim.InSoundShadow(bell.Position, shadowSim.Hunter));
+        shadowSim.StartAttack(bell, GhostAttack.Toll);
+        Run(shadowSim, 1.8, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.Equal(0, shadowSim.HitsTaken);
+
+        // 3. Non-dodge Answer 2: salt ring closed around the hunter absorbs the sound ring once and breaks
+        var saltSim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        bell = saltSim.Ghosts[0];
+        bell.Position = new Vector2d(2.0, 2.0);
+        bell.Knows = bell.Position;
+        bell.Cooldown = 99;
+        CloseSaltRingAround(saltSim, new Vector2d(15.5, 7.0), radius: 1.05);
+        bell.Position = new Vector2d(18.5, 7.0);
+        Assert.NotNull(saltSim.Seal);
+        Assert.True(saltSim.Seal!.HunterShield);
+        bool blocked = false;
+        saltSim.StartAttack(bell, GhostAttack.Toll);
+        Run(saltSim, 1.8, () => new DuelInput(Vector2d.Zero, bell.Position), () =>
+        {
+            if (saltSim.Events.Any(e => e.Kind == DuelEventKind.SoundBlocked)) blocked = true;
+        });
+        Assert.Equal(0, saltSim.HitsTaken);
+        Assert.True(blocked, "Salt ring around hunter must emit SoundBlocked");
+        Assert.Null(saltSim.Seal);
+
+        // 4. Dodge Answer: dodging through the ring passes safely
+        var dodgeSim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        bell = dodgeSim.Ghosts[0];
+        bell.Position = new Vector2d(11.0, 12.2);
+        dodgeSim.Hunter = new Vector2d(8.4, 12.2);
+        dodgeSim.StartAttack(bell, GhostAttack.Toll);
+        bool dodged = false;
+        Run(dodgeSim, 1.8, () =>
+        {
+            bool now = !dodged && dodgeSim.SoundRings.Any(r => (dodgeSim.Hunter - r.Origin).Length - r.Radius < 0.85);
+            if (now) dodged = true;
+            return new DuelInput(now ? new Vector2d(1, 0) : Vector2d.Zero, bell.Position, Dodge: now);
+        });
+        Assert.True(dodged);
+        Assert.Equal(0, dodgeSim.HitsTaken);
+
+        // 5. Override check: parrying does NOT stop the sound ring and does NOT stun her
+        var parrySim = DuelSimulation.LowCrypt(crypt, seed: 1);
+        bell = parrySim.Ghosts[0];
+        bell.Position = new Vector2d(11.0, 12.2);
+        parrySim.Hunter = new Vector2d(8.4, 12.2);
+        parrySim.StartAttack(bell, GhostAttack.Toll);
+        bool parried = false;
+        Run(parrySim, 1.8, () =>
+        {
+            bool now = !parried && parrySim.SoundRings.Any(r => (parrySim.Hunter - r.Origin).Length - r.Radius < 0.55);
+            if (now) parried = true;
+            return new DuelInput(Vector2d.Zero, bell.Position, Parry: now);
+        });
+        Assert.Equal(1, parrySim.HitsTaken);
+        Assert.NotEqual(GhostMood.Stunned, bell.Mood);
+    }
+
+    [Fact]
+    public void BellSwing_StandingStillFails_StepOutOrPillarCoverAndDodgeWork()
+    {
+        var crypt = LoadCryptRoom();
+
+        // 1. Standing still in reach is hit
+        var standSim = DuelSimulation.LowCrypt(crypt, seed: 2);
+        var bell = standSim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 10.0);
+        standSim.Hunter = new Vector2d(12.8, 10.0);
+        standSim.StartAttack(bell, GhostAttack.BellSwing);
+        Run(standSim, 1.0, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.Equal(1, standSim.HitsTaken);
+
+        // 2. Non-dodge Answer 1: walking out of 1.7 m reach avoids BellSwing
+        var stepOutSim = DuelSimulation.LowCrypt(crypt, seed: 2);
+        bell = stepOutSim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 10.0);
+        stepOutSim.Hunter = new Vector2d(12.8, 10.0);
+        stepOutSim.StartAttack(bell, GhostAttack.BellSwing);
+        Run(stepOutSim, 1.0, () => new DuelInput(new Vector2d(-1, 0), bell.Position));
+        Assert.Equal(0, stepOutSim.HitsTaken);
+
+        // 3. Dodge Answer 2: dodging avoids BellSwing
+        var dodgeSim = DuelSimulation.LowCrypt(crypt, seed: 2);
+        bell = dodgeSim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 10.0);
+        dodgeSim.Hunter = new Vector2d(12.8, 10.0);
+        dodgeSim.StartAttack(bell, GhostAttack.BellSwing);
+        bool dodged = false;
+        Run(dodgeSim, 1.0, () =>
+        {
+            bool now = !dodged && bell.Timer > 0.42;
+            if (now) dodged = true;
+            return new DuelInput(new Vector2d(0, 1), bell.Position, Dodge: now);
+        });
+        Assert.Equal(0, dodgeSim.HitsTaken);
+    }
+
+    [Fact]
+    public void DoubleToll_StandingStillTakesBothRings_PillarShadowAndSaltPlusDodgeWork()
+    {
+        var crypt = LoadCryptRoom();
+        var pillar = crypt.Pillars[0].Center;
+
+        // 1. Standing still in the open gets hit by the sound rings
+        var openSim = DuelSimulation.LowCrypt(crypt, seed: 3);
+        var bell = openSim.Ghosts[0];
+        bell.Position = new Vector2d(11.0, 3.6);
+        openSim.Hunter = new Vector2d(9.0, 3.6);
+        openSim.StartAttack(bell, GhostAttack.DoubleToll);
+        int tollEvents = 0;
+        Run(openSim, 2.4, () => new DuelInput(Vector2d.Zero, bell.Position), () =>
+        {
+            tollEvents += openSim.Events.Count(e => e.Kind == DuelEventKind.SoundToll);
+        });
+        Assert.Equal(2, tollEvents);
+        Assert.True(openSim.HitsTaken >= 1);
+
+        // 2. Non-dodge Answer 1: pillar sound shadow blocks BOTH rings cleanly
+        var shadowSim = DuelSimulation.LowCrypt(crypt, seed: 3);
+        bell = shadowSim.Ghosts[0];
+        bell.Position = pillar + new Vector2d(2.0, 0);
+        shadowSim.Hunter = pillar + new Vector2d(-1.3, 0);
+        shadowSim.StartAttack(bell, GhostAttack.DoubleToll);
+        Run(shadowSim, 2.4, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.Equal(0, shadowSim.HitsTaken);
+
+        // 3. Answer 2 (Salt + Dodge): salt ring absorbs Ring 1 and dodge clears Ring 2
+        var comboSim = DuelSimulation.LowCrypt(crypt, seed: 3);
+        bell = comboSim.Ghosts[0];
+        bell.Position = new Vector2d(2.0, 2.0);
+        bell.Knows = bell.Position;
+        bell.Cooldown = 99;
+        CloseSaltRingAround(comboSim, new Vector2d(15.5, 7.0), radius: 1.05);
+        bell.Position = new Vector2d(18.5, 7.0);
+        Assert.NotNull(comboSim.Seal);
+        Assert.True(comboSim.Seal!.HunterShield);
+        comboSim.StartAttack(bell, GhostAttack.DoubleToll);
+        bool dodgedSecond = false;
+        Run(comboSim, 2.4, () =>
+        {
+            bool now = !dodgedSecond && comboSim.Seal == null && comboSim.SoundRings.Any(r => !r.HasHitHunter && (comboSim.Hunter - r.Origin).Length - r.Radius < 0.85);
+            if (now) dodgedSecond = true;
+            return new DuelInput(now ? new Vector2d(1, 0) : Vector2d.Zero, bell.Position, Dodge: now);
+        });
+        Assert.True(dodgedSecond);
+        Assert.Equal(0, comboSim.HitsTaken);
+    }
+
+    [Fact]
+    public void LowCrypt_WithLurker_SpawnsLurkerAtFortyPercentHpLost()
+    {
+        var sim = CreateCrypt(seed: 7, withLurker: true);
+        var bell = sim.Ghosts[0];
+        Assert.Single(sim.Ghosts);
+
+        // Above 60% HP: Lurker has not arrived yet
+        bell.Hp = bell.MaxHp * 0.65;
+        Run(sim, 0.25, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.Single(sim.Ghosts);
+
+        // At 40% HP lost (<= 60% remaining): Lurker joins the Low Crypt
+        bell.Hp = bell.MaxHp * 0.59;
+        bool came = false;
+        Run(sim, 0.25, () => new DuelInput(Vector2d.Zero, bell.Position), () =>
+        {
+            if (sim.Events.Any(e => e.Kind == DuelEventKind.LurkerCame)) came = true;
+        });
+        Assert.True(came, "Lurker must enter the Low Crypt once Bell-Ringer loses 40% HP");
+        Assert.Equal(2, sim.Ghosts.Count);
+        Assert.Equal(GhostKind.Lurker, sim.Ghosts[1].Kind);
+    }
+
+    [Fact]
+    public void LowCryptRoom_MatchesRoomsJsonCrypt()
+    {
+        var fromJson = LoadCryptRoom();
+        var builtIn = DuelSimulation.LowCryptRoom();
+        Assert.Equal(fromJson.Outer.VertexCount, builtIn.Outer.VertexCount);
+        for (int i = 0; i < fromJson.Outer.VertexCount; i++)
+            Assert.True((fromJson.Outer[i] - builtIn.Outer[i]).Length < 1e-6);
+        Assert.Equal(fromJson.Pillars.Count, builtIn.Pillars.Count);
+        for (int i = 0; i < fromJson.Pillars.Count; i++)
+        {
+            Assert.Equal(fromJson.Pillars[i].Kind, builtIn.Pillars[i].Kind);
+            Assert.True((fromJson.Pillars[i].Center - builtIn.Pillars[i].Center).Length < 0.01);
+        }
+        Assert.True((fromJson.Hunter - builtIn.Hunter).Length < 1e-6);
+        Assert.True((fromJson.Warden - builtIn.Warden).Length < 1e-6);
+    }
+
+    // ---------------------------------------------------------------- blindness, sound shadows, noise lure + back-cut stun
+
+    [Fact]
+    public void BellRinger_IsBlind_IgnoresLightGlareFlashAndDarkShadow()
+    {
+        var sim = CreateCrypt(seed: 4);
+        var bell = sim.Ghosts[0];
+        bell.Position = new Vector2d(16.0, 10.2);
+        bell.Knows = new Vector2d(2.0, 2.0);
+        bell.KnowsAge = 1.0;
+        sim.Hunter = new Vector2d(12.8, 10.2);
+
+        // Charge lantern via reflection/parry? Easier: test closed shutter solidness AND shutter-release startle + flash
+        // 1. Solid even in complete dark (shutter closed)
+        sim.Step(new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
+        Assert.True(sim.IsSolid(bell), "Bell-Ringer must stay solid in dark");
+
+        // 2. Standing still in bright lantern light does NOT tell her where the hunter is
+        var oldKnows = bell.Knows;
+        Run(sim, 0.4, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.True((bell.Knows - sim.Hunter).Length > 3.0, $"Blind Bell-Ringer should not see hunter in light (knows={bell.Knows}, hunter={sim.Hunter})");
+        Assert.False(bell.InDark);
+
+        // 3. Holding shutter closed > 0.8s and opening right next to her (startle/glare) does NOTHING
+        Run(sim, 1.0, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
+        bool startledOrDazzled = false;
+        Run(sim, 0.25, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: false), () =>
+        {
+            if (sim.Events.Any(e => e.Kind is DuelEventKind.Startled or DuelEventKind.Dazzled)) startledOrDazzled = true;
+        });
+        Assert.False(startledOrDazzled, "Lantern glare / shutter startle must do nothing to blind Bell-Ringer");
+        Assert.NotEqual(GhostMood.Stunned, bell.Mood);
+    }
+
+    [Fact]
+    public void CuttingPillar_RemovesSoundShadowAndLuresBellRinger()
+    {
+        var crypt = LoadCryptRoom();
+        var pillar = crypt.Pillars[0];
+        var sim = DuelSimulation.LowCrypt(crypt, seed: 5);
+        var bell = sim.Ghosts[0];
+        bell.Position = pillar.Center + new Vector2d(3.5, 0);
+        bell.Knows = new Vector2d(20.0, 11.0);
+        bell.KnowsAge = 3.0;
+        bell.Cooldown = 99;
+
+        // Stand west of pillar and cut it completely down
+        sim.Hunter = pillar.Center + new Vector2d(-1.4, 0);
+        Assert.True(sim.InSoundShadow(bell.Position, sim.Hunter));
+
+        // Cut pillar -> falling stone makes noise within 9 m, luring the blind Bell-Ringer to the fallen stone!
+        bool stoneFell = false;
+        var cutA = pillar.Center + new Vector2d(0.0, -0.9);
+        var cutB = pillar.Center + new Vector2d(0.0, 0.9);
+        sim.Step(new DuelInput(Vector2d.Zero, cutA, CutHeld: true));
+        for (int i = 0; i < 6; i++)
+            sim.Step(new DuelInput(Vector2d.Zero, cutB, CutHeld: true));
+        Run(sim, 0.45, () => new DuelInput(Vector2d.Zero, cutB), () =>
+        {
+            if (sim.Events.Any(e => e.Kind == DuelEventKind.StoneFell)) stoneFell = true;
+        });
+        Assert.True(stoneFell);
+        Assert.True((bell.Knows - pillar.Center).Length < 2.0, $"Falling pillar stone must lure Bell-Ringer (knows={bell.Knows}, pillar={pillar.Center})");
+    }
+
+    [Fact]
+    public void CutFromBehind_StunsBellRingerForDoubleDamage_FrontalCutDoesNot()
+    {
+        var crypt = LoadCryptRoom();
+
+        // 1. Drawn cut from BEHIND stuns her and opens 2x damage
+        var backSim = DuelSimulation.LowCrypt(crypt, seed: 6);
+        var bell = backSim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 10.0);
+        bell.Heading = 0; // facing east (toward a decoy noise east of her)
+        bell.Cooldown = 99;
+        backSim.Hunter = new Vector2d(12.6, 10.0); // directly behind her!
+
+        bool backStun = false;
+        backSim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, -0.9), CutHeld: true));
+        for (int i = 0; i < 6; i++)
+            backSim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, 0.9), CutHeld: true));
+        Run(backSim, 0.65, () => new DuelInput(Vector2d.Zero, bell.Position), () =>
+        {
+            if (backSim.Events.Any(e => e.Kind == DuelEventKind.BackstabStun)) backStun = true;
+        });
+
+        Assert.True(backStun, "Drawn cut from behind must emit BackstabStun");
+        Assert.Equal(GhostMood.Stunned, bell.Mood);
+
+        // Follow-up strike while stunned deals 2x (14 dmg instead of 7)
+        double hpAfterStun = bell.Hp;
+        backSim.Step(new DuelInput(Vector2d.Zero, bell.Position, Strike: true));
+        Run(backSim, 0.35, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.True(hpAfterStun - bell.Hp >= 13.5, $"Expected 2x follow-up strike damage (~14), got {hpAfterStun - bell.Hp:F1}");
+
+        // 2. Drawn cut from the FRONT does NOT stun her
+        var frontSim = DuelSimulation.LowCrypt(crypt, seed: 6);
+        bell = frontSim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 10.0);
+        bell.Heading = Math.PI; // facing west (directly at hunter!)
+        bell.Cooldown = 99;
+        frontSim.Hunter = new Vector2d(12.6, 10.0);
+
+        bool frontStun = false;
+        frontSim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, -0.9), CutHeld: true));
+        for (int i = 0; i < 6; i++)
+            frontSim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, 0.9), CutHeld: true));
+        Run(frontSim, 0.35, () => new DuelInput(Vector2d.Zero, bell.Position), () =>
+        {
+            if (frontSim.Events.Any(e => e.Kind == DuelEventKind.BackstabStun)) frontStun = true;
+        });
+
+        Assert.False(frontStun, "Frontal cut must not trigger BackstabStun");
+        Assert.NotEqual(GhostMood.Stunned, bell.Mood);
+    }
+
+    [Fact]
+    public void BellRinger_DeterminismAndUnderHalfMillisecondRuleStep()
+    {
+        var crypt = LoadCryptRoom();
+        var r1 = DuelBots.Play(BellRingerBots.LureAndBackCut, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s));
+        var r2 = DuelBots.Play(BellRingerBots.LureAndBackCut, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s));
+        Assert.Equal(r1.Won, r2.Won);
+        Assert.Equal(r1.Hp, r2.Hp);
+        Assert.Equal(r1.Time, r2.Time);
+        Assert.Equal(r1.Hits, r2.Hits);
+
+        // Benchmark rule step time in Low Crypt
+        var sim = DuelSimulation.LowCrypt(crypt, seed: 21);
+        var rng = new Random(99);
+        var mem = new Dictionary<string, double>();
+        // Warmup
+        for (int i = 0; i < 120; i++) sim.Step(BellRingerBots.BellAdapting(sim, rng, mem));
+
+        const int ticks = 2400;
+        var sw = new Stopwatch();
+        double totalMs = 0;
+        for (int i = 0; i < ticks; i++)
+        {
+            if (sim.Won || sim.Lost) { sim = DuelSimulation.LowCrypt(crypt, (uint)(22 + i)); mem.Clear(); }
+            var inp = BellRingerBots.BellAdapting(sim, rng, mem);
+            sw.Restart();
+            sim.Step(inp);
+            sw.Stop();
+            totalMs += sw.Elapsed.TotalMilliseconds;
+        }
+        double meanMs = totalMs / ticks;
+        output.WriteLine($"[Bell-Ringer Crypt Benchmark] mean rule step = {meanMs:0.000} ms (limit 0.500 ms)");
+        Assert.True(meanMs < 0.5, $"Bell-Ringer rule step exceeded 0.5 ms limit: {meanMs:0.000} ms");
+    }
+
+    // ---------------------------------------------------------------- design-sheet 60-fight win-rate table
+
+    [Fact]
+    public void DesignSheetTable_SixtyFightsEach_MeetsAllWinRates()
+    {
+        var crypt = LoadCryptRoom();
+        int Run60(string label, DuelBots.Bot bot)
+        {
+            int wins = 0;
+            for (uint seed = 1; seed <= 60; seed++)
+            {
+                var r = DuelBots.Play(bot, seed, limit: 120, fight: s => DuelSimulation.LowCrypt(crypt, s));
+                if (r.Won) wins++;
+            }
+            output.WriteLine($"[Bell-Ringer 60 fights] {label,-26} -> {wins,2} / 60 ({wins * 100.0 / 60.0:F1} %)");
+            return wins;
+        }
+
+        int idle = Run60("Idle", DuelBots.Idle);
+        int mash = Run60("Mash (only strike)", DuelBots.Mash);
+        int chop = Run60("Chop (only chop)", DuelBots.Chop);
+        int clingNoWalk = Run60("Cling(false)", DuelBots.Cling(false));
+        int clingWalk = Run60("Cling(true)", DuelBots.Cling(true));
+        int alwaysDodge = Run60("AlwaysDodgeThrough", BellRingerBots.AlwaysDodgeThrough);
+        int adapting = Run60("BellAdapting", BellRingerBots.BellAdapting);
+        int namedTactic = Run60("LureAndBackCut (named)", BellRingerBots.LureAndBackCut);
+
+        Assert.Equal(0, idle);
+        Assert.Equal(0, mash);
+        Assert.Equal(0, chop);
+        Assert.InRange(clingNoWalk, 0, 6);        // <= 10 %
+        Assert.InRange(clingWalk, 0, 30);         // <= 50 %
+        Assert.InRange(alwaysDodge, 0, 24);       // <= 40 %
+        Assert.InRange(adapting, 39, 54);         // 65 % to 90 %
+        Assert.InRange(namedTactic, 42, 60);      // >= 70 %
+    }
+}

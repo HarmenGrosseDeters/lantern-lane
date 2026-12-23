@@ -2,7 +2,7 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum GhostKind { Warden, Lurker }
+public enum GhostKind { Warden, Lurker, BellRinger }
 
 public enum GhostMood
 {
@@ -18,7 +18,7 @@ public enum GhostMood
     Gone
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Toll, BellSwing, DoubleToll }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -31,6 +31,9 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack HookRight = new(AttackShape.HookRight, 0.66, 0.14, 0.60, 2.65, 120, -62, 22);
     public static readonly GhostAttack LateSweep = new(AttackShape.LateSweep, 1.02, 0.14, 0.60, 2.35, 140, 0, 28);
     public static readonly GhostAttack Leap = new(AttackShape.Leap, 0.72, 0.42, 0.10, 0.80, 0, 0, 20);
+    public static readonly GhostAttack Toll = new(AttackShape.Toll, 0.90, 0.80, 0.65, 5.5, 360, 0, 20);
+    public static readonly GhostAttack BellSwing = new(AttackShape.BellSwing, 0.55, 0.14, 0.55, 1.75, 150, 0, 22);
+    public static readonly GhostAttack DoubleToll = new(AttackShape.DoubleToll, 0.85, 1.05, 0.72, 5.5, 360, 0, 24);
 
     /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
     public const double Lock = 0.18;
@@ -123,6 +126,13 @@ public sealed class DuelGhost
     public static DuelGhost Lurker(Vector2d at, Vector2d knows, int id = 2) => new()
     {
         Id = id, Kind = GhostKind.Lurker, Radius = 0.42, MaxHp = 46, Hp = 46, Position = at, Heading = 0, Cooldown = 2.0, Knows = knows, InDark = true
+    };
+
+    /// <summary>Blind, hunts by sound, carries no plate, ignores light and shadow.</summary>
+    public static DuelGhost BellRinger(Vector2d at, Vector2d knows, int id = 1) => new()
+    {
+        Id = id, Kind = GhostKind.BellRinger, Radius = 0.55, MaxHp = 190, Hp = 190, Position = at, Heading = Math.PI,
+        Cooldown = 1.0, Knows = knows, TurnRate = 3.5
     };
 
     public bool Alive => Mood != GhostMood.Gone;

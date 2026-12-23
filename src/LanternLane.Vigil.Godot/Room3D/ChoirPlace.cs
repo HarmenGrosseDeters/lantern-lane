@@ -21,6 +21,7 @@ public sealed partial class ChoirPlace : Node3D
     private sealed record Rubble(CutPiece Piece, List<(Node3D Node, double Bottom, double Lies, Vector3 Axis, float Tip, double Delay, double Far)> Parts);
 
     private readonly double north, east;
+    private readonly bool crypt;
     private readonly (double, double)[] windows = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
     private readonly (double, double)? door;
 
@@ -29,17 +30,22 @@ public sealed partial class ChoirPlace : Node3D
     public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow)
     {
         (this.sim, this.stone, this.wall, this.shine, this.glow) = (sim, stone, wall, shine, glow);
+        crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;
-        if (sim.Door is { } at)
+        if (crypt)
+        {
+            windows = Array.Empty<(double, double)>();
+        }
+        else if (sim.Door is { } at)
         {
             door = (at.x - 0.85, at.x + 0.85);
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
         BuildFloor();
         BuildWalls();
-        BuildWindow();
+        if (!crypt) BuildWindow();
         if (door != null) BuildDoor();
         Refresh();
     }
@@ -80,7 +86,7 @@ public sealed partial class ChoirPlace : Node3D
             bin.Tri(new(a.x, a.y, -0.02), new(b.x, b.y, -0.02), new(c.x, c.y, -0.02), new(0, 0, 1), new Color(0.34f, 0.32f, 0.31f));
         }
 
-        bool rosette = door == null;
+        bool rosette = door == null && !crypt;
         var middle = new Vector2d(9, 6.5);
         var sites = new List<Vector2d>();
         for (double y = 0.5; y < north + 0.5; y += 1.06)
@@ -99,7 +105,7 @@ public sealed partial class ChoirPlace : Node3D
                 }
                 foreach (var s in pieces.SelectMany(p => Offset(p, -0.020)))
                     if (s.Area > 0.02)
-                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(new Color(0.60f, 0.60f, 0.64f), 0.15),
+                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.50f, 0.50f, 0.52f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
                             new StoneMason.Cut { Bevel = 0.032, Relief = 0.013, Grain = 0.42, MaxArea = 0.034, Tilt = 0.03, Wear = 0.010, AllSides = true }, n);
             }
 
@@ -141,7 +147,7 @@ public sealed partial class ChoirPlace : Node3D
             double len = (b - a).Length;
             var outside = new Vector2d(d.y, -d.x);
             bool front = outside.y < -0.1; // between the camera and the room: only a low kerb
-            double height = front ? 0.36 : outside.y > 0.1 ? 3.7 : 3.1;
+            double height = front ? 0.36 : crypt ? (outside.y > 0.1 ? 2.55 : 2.15) : (outside.y > 0.1 ? 3.7 : 3.1);
             int layers = Math.Max(1, (int)Math.Round(height / 0.62));
             for (int layer = 0; layer < layers; layer++)
             {
@@ -342,7 +348,7 @@ public sealed partial class ChoirPlace : Node3D
             if (!o.Active) continue;
             var node = new Node3D();
             AddChild(node);
-            BuildPillar(node, o.Polygon, o.Id);
+            BuildPillar(node, o.Polygon, o.Id, o.Kind);
             pillars[o.Id] = (o.Polygon, node);
         }
         foreach (var p in sim.Pieces)
@@ -350,17 +356,37 @@ public sealed partial class ChoirPlace : Node3D
     }
 
     private static readonly double[] Drums = { 0, 0.34, 0.86, 1.40, 1.94, 2.24 };
+    private static readonly double[] CryptDrums = { 0, 0.30, 0.76, 1.24, 1.70 };
 
-    private void BuildPillar(Node3D node, GeneralPolygon2d shape, int id)
+    private void BuildPillar(Node3D node, GeneralPolygon2d shape, int id, ObstacleKind kind)
     {
         var bin = new MeshBin();
-        var col = new Color(0.76f, 0.70f, 0.66f);
+        if (crypt && kind == ObstacleKind.SolidWall)
+        {
+            // Grey-shapes central tomb (uncuttable solid cover) with a pale grey slab lid
+            var tombDark = new Color(0.42f, 0.42f, 0.45f);
+            var lidGrey = new Color(0.68f, 0.67f, 0.65f);
+            foreach (var s in Offset(shape, 0.012))
+            {
+                StoneMason.Block(bin, s, 0.0, 0.92, tombDark, new StoneMason.Cut { Bevel = 0.05, Relief = 0.014, Grain = 0.28, MaxArea = 0.03, Tilt = 0 }, 3500 + id);
+                StoneMason.Block(bin, s, 0.92, 1.22, lidGrey, new StoneMason.Cut { Bevel = 0.06, Relief = 0.008, Grain = 0.20, MaxArea = 0.03, Tilt = 0 }, 3600 + id);
+            }
+            Put(bin, wall, node);
+            var tombCast = new MeshBin();
+            StoneMason.ShadowCaster(tombCast, shape, 4);
+            var tc = tombCast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
+            tc.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+            node.AddChild(tc);
+            return;
+        }
+        var drums = crypt ? CryptDrums : Drums;
+        var col = crypt ? new Color(0.66f, 0.65f, 0.64f) : new Color(0.76f, 0.70f, 0.66f);
         var first = whole[id].Outer;
         var pale = new Color(1.10f, 0.96f, 0.80f);
-        for (int i = 0; i < Drums.Length - 1; i++)
+        for (int i = 0; i < drums.Length - 1; i++)
         {
             // every drum has the footprint of the rules: one set back would stand in the shadow of its own caster, so they stand out by a centimetre
-            foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, Drums[i], Drums[i + 1] - 0.01, Tone(id * 10 + i, col), new StoneMason.Cut
+            foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, drums[i], drums[i + 1] - 0.01, Tone(id * 10 + i, col), new StoneMason.Cut
             {
                 Bevel = 0.05, Relief = 0.012, Grain = 0.30, MaxArea = 0.020, Tilt = 0,
                 Side = (a, b) => Math.Sqrt(first.DistanceSquared((a + b) / 2)) > 0.05 ? pale : null

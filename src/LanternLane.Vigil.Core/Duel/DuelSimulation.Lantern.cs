@@ -41,7 +41,7 @@ public sealed partial class DuelSimulation
     private void LetOut(double closed)
     {
         bool blink = closed <= BlinkTime;
-        var lit = Ghosts.Where(g => g.Alive && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
+        var lit = Ghosts.Where(g => g.Alive && g.Kind != GhostKind.BellRinger && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
         if (Charge >= FullCharge && (blink || startled.Count > 0))
