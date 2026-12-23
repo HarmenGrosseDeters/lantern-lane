@@ -19,7 +19,7 @@ public sealed partial class DuelHud : Control
     public Func<Vector2d, double, Vector2>? OnScreen;
     private readonly List<(string Text, Vector2d At, double Age)> reasons = new();
     private string praise = "";
-    private double praiseAge = 99, cardAge;
+    private double praiseAge = 99, cardAge, exampleFrom;
     private string card = "";
     private string note = "";
     private double noteAge = 99, shownHp = 100, clock, time;
@@ -48,13 +48,13 @@ public sealed partial class DuelHud : Control
         {
             DuelEventKind.LearnedHabit => (Habit)(int)e.Amount switch
             {
-                Habit.Parry => "Er wartet auf deine Parade",
+                Habit.Glare => "Er rechnet mit deinem Licht",
                 Habit.DodgeLeft or Habit.DodgeRight => "Er kennt deine Seite",
                 _ => "Er weiß, dass du zurückweichst"
             },
             DuelEventKind.LurkerCame => "Etwas ist in den Schatten",
             DuelEventKind.Pinned => "Vom Schatten zerdrückt",
-            DuelEventKind.Swallowed => "Der Schatten hält ihn",
+            DuelEventKind.Swallowed when Sim.Lessons?.Current != Lesson.Cut => "Der Schatten hält ihn",
             DuelEventKind.SealClosed => e.Amount > 0.6 ? "Enger Ring: starkes Siegel" : "Weiter Ring: schwaches Siegel",
             DuelEventKind.ArmourFell => "Die Rüstung fällt",
             _ => null
@@ -100,7 +100,7 @@ public sealed partial class DuelHud : Control
         Candle(new Vector2(34, size.Y - 40), 260, (float)(Math.Max(0, Sim.Hp) / DuelSimulation.FullHp), (float)(Math.Max(0, shownHp) / DuelSimulation.FullHp), wax, new Color(1f, 0.62f, 0.22f));
         Candle(new Vector2(34, size.Y - 20), 170, (float)(Sim.Salt / DuelSimulation.SaltFull), 0, new Color(0.80f, 0.86f, 0.95f), null);
 
-        // the charge of the lantern: one flame for each parry
+        // the charge of the lantern: one flame for each good glare
         for (int i = 0; i < DuelSimulation.FullCharge; i++)
         {
             var at = new Vector2(330 + i * 24, size.Y - 32);
@@ -113,8 +113,8 @@ public sealed partial class DuelHud : Control
         float y = 26;
         foreach (var g in Sim.Ghosts.Where(g => g.Alive))
         {
-            // in the small rooms their health decides nothing, except where iron has to be fought through
-            if (Place != "" && Sim.Lessons?.Current != Lesson.Cut) continue;
+            // in the small rooms their health decides nothing
+            if (Place != "") continue;
             string name = Place != "" ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde";
             float w = g.Kind == GhostKind.Warden ? 380 : 180, x = size.X / 2 - w / 2;
             Text(name, new Vector2(size.X / 2, y), 15, pale, true);
@@ -143,7 +143,13 @@ public sealed partial class DuelHud : Control
                 int newer = reasons.Skip(i + 1).Count(o => (o.At - at).Length < 1.2);
                 Text(text, OnScreen(at, 2.3) - new Vector2(0, (float)age * 26 + 24 * newer), 20, new Color(1f, 0.93f, 0.78f, (float)Math.Clamp((1.3 - age) * 3, 0, 1)), true);
             }
-        if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) DrawLesson(size);
+        // what was switched on with one press and goes on by itself
+        if (!Paused && !Sim.Won && !Sim.Lost && !Profile.Keys.Hold && !Quiet)
+        {
+            string on = Sim.Strewing ? Profile.Keys.Fill("Salz läuft, {salt}: aus", DuelMenu.Name) : Sim.ClosedFor > 0.6 ? Profile.Keys.Fill("Laterne zu, {lantern}: auf", DuelMenu.Name) : "";
+            if (on != "") Text(on, new Vector2(420, size.Y - 24), 21, new Color(0.85f, 0.92f, 1f, 0.88f + 0.12f * MathF.Sin((float)clock * 5)), false);
+        }
+        if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) { DrawExample(); DrawLesson(size); }
         if (Black > 0) DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.01f, (float)Math.Min(1, Black)));
         if (!Paused && (Sim.Lost || Sim.Won && Place == ""))
         {
@@ -151,6 +157,51 @@ public sealed partial class DuelHud : Control
             Text(Sim.Won ? "Im Chor ist es still" : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
             Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   R: noch einmal   Esc: Raum wählen", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
+    }
+
+    /// <summary>
+    /// How a cut is drawn, without words: a mouse comes, its left button goes down, it moves across and a line follows it, the button comes
+    /// up. Over and over until the hunter has done it.
+    /// </summary>
+    private void DrawExample()
+    {
+        bool busy = Sim.State is HunterState.DrawCut or HunterState.Cut;
+        if (Sim.Lessons?.Example(Sim) is not { } way || OnScreen == null || busy) { exampleFrom = Sim.Time; return; }
+        // a new room starts its clock anew
+        exampleFrom = Math.Min(exampleFrom, Sim.Time);
+        double t = (Sim.Time - exampleFrom) % 2.8, u = Math.Clamp((t - 0.7) / 0.9, 0, 1);
+        u = u * u * (3 - 2 * u);
+        bool down = t is > 0.45 and < 1.75;
+        float seen = (float)(Math.Clamp(t * 4, 0, 1) * Math.Clamp((2.6 - t) * 3, 0, 1));
+        Vector2 a = OnScreen(way.From, 1.0), b = OnScreen(way.To, 1.0), at = a.Lerp(b, (float)u);
+        var gold = new Color(1f, 0.80f, 0.42f, seen);
+        for (int i = 0; i < 14; i++) DrawLine(a.Lerp(b, i / 14f), a.Lerp(b, (i + 0.5f) / 14), new Color(1, 1, 1, 0.28f * seen), 2);
+        if (t > 0.45)
+        {
+            float after = t > 1.75 ? 1 : 0;
+            DrawLine(a, at, new Color(gold.R, gold.G, gold.B, seen * (0.35f + 0.4f * after)), 11 + 5 * after);
+            DrawLine(a, at, new Color(1, 0.97f, 0.88f, seen), 4);
+        }
+        DrawArc(a, 9, 0, MathF.Tau, 20, gold, 2.5f, true);
+        // the mouse hangs below its own point, so that it covers nothing
+        var m = at + new Vector2(6, 8);
+        const float w = 30, h = 44;
+        var body = new List<Vector2>();
+        for (int i = 0; i < 24; i++)
+        {
+            float g = i / 24f * MathF.Tau, c = MathF.Cos(g), s = MathF.Sin(g);
+            body.Add(m + new Vector2(w / 2, h / 2) + new Vector2(MathF.Sign(c) * MathF.Pow(MathF.Abs(c), 0.7f) * w / 2, MathF.Sign(s) * MathF.Pow(MathF.Abs(s), 0.7f) * h / 2));
+        }
+        DrawColoredPolygon(body.ToArray(), new Color(0.05f, 0.05f, 0.09f, 0.88f * seen));
+        if (down)
+        {
+            var left = body.Where(p => p.Y <= m.Y + h * 0.42f && p.X <= m.X + w / 2).Append(m + new Vector2(w / 2, h * 0.42f)).ToArray();
+            DrawColoredPolygon(left, gold);
+            DrawArc(at, 14 + 3 * MathF.Sin((float)clock * 14), 0, MathF.Tau, 24, gold, 2, true);
+        }
+        DrawPolyline(body.Append(body[0]).ToArray(), new Color(1, 1, 1, seen), 2, true);
+        DrawLine(m + new Vector2(w / 2, 0), m + new Vector2(w / 2, h * 0.42f), new Color(1, 1, 1, seen), 1.5f);
+        DrawLine(m + new Vector2(1, h * 0.42f), m + new Vector2(w - 1, h * 0.42f), new Color(1, 1, 1, seen), 1.5f);
     }
 
     /// <summary>One thing at a time: the key in a frame and what to do with it. While the fight waits, the frame beats.</summary>
@@ -194,7 +245,8 @@ public sealed partial class DuelHud : Control
     private void Text(string s, Vector2 at, int size, Color c, bool centre)
     {
         if (centre) at.X -= font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X / 2;
-        DrawString(font, at + new Vector2(1.5f, 1.5f), s, HorizontalAlignment.Left, -1, size, new Color(0, 0, 0, 0.8f * c.A));
+        // a dark edge all around: these words also stand on the bright cone of a glare
+        DrawStringOutline(font, at, s, HorizontalAlignment.Left, -1, size, 7, new Color(0.02f, 0.02f, 0.05f, 0.85f * c.A));
         DrawString(font, at, s, HorizontalAlignment.Left, -1, size, c);
     }
 }

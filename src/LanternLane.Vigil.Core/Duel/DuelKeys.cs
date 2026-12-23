@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum DuelAction { Up, Down, Left, Right, Blade, Parry, Dodge, Salt, Lantern }
+public enum DuelAction { Up, Down, Left, Right, Blade, Glare, Dodge, Salt, Lantern }
 
 /// <summary>
 /// Which key does what. Keys go by their place on the keyboard and by the names Godot gives them ("W", "Space", "Mouse:Right"). No key
@@ -13,14 +13,14 @@ public sealed class DuelKeys
     public static readonly IReadOnlyList<(DuelAction Action, string Name, string Key)> Defaults = new[]
     {
         (DuelAction.Up, "nach oben gehen", "W"), (DuelAction.Left, "nach links gehen", "A"), (DuelAction.Down, "nach unten gehen", "S"), (DuelAction.Right, "nach rechts gehen", "D"),
-        (DuelAction.Blade, "Klinge: antippen Hieb, ziehen Schnitt", "Mouse:Left"), (DuelAction.Parry, "abwehren", "Mouse:Right"), (DuelAction.Dodge, "ausweichen", "Space"),
-        (DuelAction.Salt, "Salz streuen", "Shift"), (DuelAction.Lantern, "Laterne: antippen Blitz, halten schließen", "Q")
+        (DuelAction.Blade, "Klinge: antippen Hieb, ziehen Schnitt", "Mouse:Left"), (DuelAction.Glare, "blenden", "Mouse:Right"), (DuelAction.Dodge, "ausweichen", "Space"),
+        (DuelAction.Salt, "Salz streuen", "E"), (DuelAction.Lantern, "Laterne schließen und öffnen, geladen: Blitz", "Q")
     };
 
     /// <summary>These work as well, as long as nobody gives them something else to do.</summary>
     private static readonly (string Key, DuelAction Action)[] also =
     {
-        ("Up", DuelAction.Up), ("Down", DuelAction.Down), ("Left", DuelAction.Left), ("Right", DuelAction.Right), ("E", DuelAction.Parry)
+        ("Up", DuelAction.Up), ("Down", DuelAction.Down), ("Left", DuelAction.Left), ("Right", DuelAction.Right), ("Shift", DuelAction.Salt)
     };
 
     /// <summary>Pause and full screen keep their keys, so that nobody locks themselves out.</summary>
@@ -30,11 +30,15 @@ public sealed class DuelKeys
 
     public DuelKeys() => Reset();
 
+    /// <summary>Salt runs and the lantern stays closed only while their keys are down, instead of from one press to the next.</summary>
+    public bool Hold { get; set; }
+
     public string this[DuelAction a] => keys[a];
 
     public void Reset()
     {
         foreach (var (a, _, k) in Defaults) keys[a] = k;
+        Hold = false;
     }
 
     public static bool CanUse(string? key) => !string.IsNullOrWhiteSpace(key) && !kept.Contains(key) && !key.StartsWith("Mouse:Wheel", StringComparison.Ordinal);
@@ -75,19 +79,22 @@ public sealed class DuelKeys
     {
         if (!text.Contains('{')) return text;
         var way = new[] { DuelAction.Up, DuelAction.Left, DuelAction.Down, DuelAction.Right }.Select(a => name(keys[a])).ToArray();
-        return text.Replace("{move}", string.Join(way.All(w => w.Length == 1) ? " " : ", ", way)).Replace("{blade}", name(keys[DuelAction.Blade])).Replace("{parry}", name(keys[DuelAction.Parry]))
-            .Replace("{dodge}", name(keys[DuelAction.Dodge])).Replace("{salt}", name(keys[DuelAction.Salt])).Replace("{lantern}", name(keys[DuelAction.Lantern]));
+        return text.Replace("{move}", string.Join(way.All(w => w.Length == 1) ? " " : ", ", way)).Replace("{blade}", name(keys[DuelAction.Blade])).Replace("{glare}", name(keys[DuelAction.Glare]))
+            .Replace("{dodge}", name(keys[DuelAction.Dodge])).Replace("{salt}", name(keys[DuelAction.Salt])).Replace("{lantern}", name(keys[DuelAction.Lantern]))
+            .Replace("{hold}", Hold ? " halten" : "").Replace("{release}", Hold ? " loslassen" : "");
     }
 
     internal Dictionary<string, string> Save() => keys.ToDictionary(k => k.Key.ToString(), k => k.Value);
 
     /// <summary>Takes over what makes sense. If that leaves one key with two jobs, everything goes back to the start.</summary>
-    internal static DuelKeys Load(JsonElement from)
+    /// <param name="old">From before 23 December, when salt was on Shift. Whoever left it there gets the new key, unless they use it for something else; Shift goes on working as well.</param>
+    internal static DuelKeys Load(JsonElement from, bool old)
     {
         var r = new DuelKeys();
         if (from.ValueKind != JsonValueKind.Object) return r;
         foreach (var (a, _, _) in Defaults)
-            if (from.TryGetProperty(a.ToString(), out var v) && v.ValueKind == JsonValueKind.String && CanUse(v.GetString())) r.keys[a] = v.GetString()!;
+            if ((from.TryGetProperty(a.ToString(), out var v) || a == DuelAction.Glare && from.TryGetProperty("Parry", out v)) && v.ValueKind == JsonValueKind.String && CanUse(v.GetString())) r.keys[a] = v.GetString()!;
+        if (old && r.keys[DuelAction.Salt] == "Shift" && r.TakenBy("E", DuelAction.Salt) == null) r.keys[DuelAction.Salt] = "E";
         if (r.keys.Values.Distinct().Count() < r.keys.Count) r.Reset();
         return r;
     }
@@ -103,7 +110,7 @@ public sealed class DuelProfile
     public int Farthest { get; set; }
     public bool Fine { get; set; } = true;
 
-    public string ToJson() => JsonSerializer.Serialize(new { Keys = Keys.Save(), Room, Farthest, Fine }, new JsonSerializerOptions { WriteIndented = true });
+    public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Fine }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>A damaged or foreign file never stops the game: whatever cannot be read stays as at the start.</summary>
     public static DuelProfile FromJson(string? json)
@@ -114,9 +121,11 @@ public sealed class DuelProfile
             var o = d.RootElement;
             if (o.ValueKind != JsonValueKind.Object) return new DuelProfile();
             int far = Math.Max(Number("Farthest"), Number("Room"));
+            var keys = o.TryGetProperty("Keys", out var k) ? DuelKeys.Load(k, old: !o.TryGetProperty("Version", out _)) : new DuelKeys();
+            keys.Hold = o.TryGetProperty("Hold", out var h) && h.ValueKind == JsonValueKind.True;
             return new DuelProfile
             {
-                Keys = o.TryGetProperty("Keys", out var k) ? DuelKeys.Load(k) : new DuelKeys(), Room = Number("Room"), Farthest = far,
+                Keys = keys, Room = Number("Room"), Farthest = far,
                 Fine = !o.TryGetProperty("Fine", out var f) || f.ValueKind != JsonValueKind.False
             };
             int Number(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? Math.Clamp(n, 0, DuelRooms.All.Count) : 0;

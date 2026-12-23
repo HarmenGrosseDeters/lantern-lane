@@ -1,9 +1,11 @@
 using g3;
+using g3.Clipper2;
+using LanternLane.Vigil.Core.Geometry;
 
 namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
-/// The lantern. Parries charge it. Closing it for a blink lets the charge out as a flash that dazzles everything it lights, and stone keeps
+/// The lantern. Lifted at the right moment its glare blinds whoever is about to strike, and that charges it. Opening it with a charge lets a flash out that dazzles everything it lights, and stone keeps
 /// the flash off like any light. Kept closed it hides the hunter, who then walks slowly and unheard; opening it close to a ghost that is
 /// still searching startles it, and the flash is strongest then. Afterwards the lantern burns low, and the lurker makes use of that.
 /// </summary>
@@ -14,7 +16,7 @@ public sealed partial class DuelSimulation
     /// <summary>A ghost is startled when the lantern was closed this long and it stands this near without knowing where the hunter is.</summary>
     public const double HiddenTime = 0.8, StartleReach = 3.4;
 
-    /// <summary>One for each parry, up to <see cref="FullCharge"/>. The fight begins with one, so that it can be seen what a charge is.</summary>
+    /// <summary>One for each good glare, up to <see cref="FullCharge"/>. The fight begins with one, so that it can be seen what a charge is.</summary>
     public int Charge { get; private set; } = 1;
     /// <summary>For so long the lantern still burns low after a flash.</summary>
     public double Low { get; private set; }
@@ -30,7 +32,8 @@ public sealed partial class DuelSimulation
             ShutterClosed = input.ShutterHeld;
             Tell(ShutterClosed ? DuelEventKind.ShutterClosed : DuelEventKind.ShutterOpened, Hunter);
         }
-        Light = LightField.Compute(Level, Eye, !ShutterClosed);
+        Light = LightField.Compute(Level, Eye, !ShutterClosed && !Sunk);
+        if (Glaring) Glare();
         if (ShutterClosed) ClosedFor += Dt;
         if (!opened) return;
         double closed = ClosedFor;
@@ -38,13 +41,85 @@ public sealed partial class DuelSimulation
         if (!Lost) LetOut(closed);
     }
 
+    /// <summary>A blinded ghost first throws an arm before its eyes, facing the light, and only then reels round.</summary>
+    public const double CoverTime = 0.20;
+    public const double GlareReach = 5.0, GlareAngle = 64;
+
+    /// <summary>The lantern is lifted and its cone is bright.</summary>
+    public bool Glaring => State == HunterState.Glare && StateTime <= GlareTime + 1e-9 && !ShutterClosed;
+    /// <summary>The glare was for nothing: the flame has sunk and it is dark round the hunter for a moment.</summary>
+    public bool Sunk => State == HunterState.Glare && !Glaring;
+
+    /// <summary>The ground the glare lights: a cone from the lantern towards the mouse without what lies behind stone. What is drawn is what counts.</summary>
+    public IReadOnlyList<GeneralPolygon2d> GlareCone()
+    {
+        if (Light.Seen == null) return Array.Empty<GeneralPolygon2d>();
+        const int n = 16;
+        double first = Angle(Aim) - GlareAngle * Math.PI / 360;
+        var cone = new Polygon2d(new[] { Light.Eye - Aim * 0.1 });
+        for (int i = 0; i <= n; i++)
+        {
+            double a = first + GlareAngle * Math.PI / 180 * i / n;
+            cone.AppendVertex(Light.Eye + new Vector2d(Math.Cos(a), Math.Sin(a)) * GlareReach);
+        }
+        return Clipper2Polygons.Intersection(new[] { new GeneralPolygon2d(cone) }, new[] { new GeneralPolygon2d(Light.Seen) }).Polygons;
+    }
+
+    /// <summary>Whoever is about to strike with light in its eyes breaks the blow off, however heavy it is.</summary>
+    private void Glare()
+    {
+        IReadOnlyList<GeneralPolygon2d>? cone = null;
+        bool any = false;
+        foreach (var g in Ghosts)
+        {
+            if (!g.Alive || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue;
+            if (!(g.Mood == GhostMood.Attack || g.Mood == GhostMood.Windup && g.Kind == GhostKind.Warden && g.Timer >= g.Attack.Windup - GlareMoment)) continue;
+            cone ??= GlareCone();
+            if (!Covers(cone, g.Position, g.Radius * 0.5))
+            {
+                // the moment was right, the direction was not
+                if (!astray && WouldTouch(g)) Tell(DuelEventKind.GlareAstray, g.Position, Light.IsDark(g.Position) ? 1 : 0);
+                astray = true;
+                continue;
+            }
+            any = true;
+            answer = Habit.Glare;
+            g.HasHit = true;
+            g.Velocity = (g.Position - Hunter).Normalized * 3.0;
+            Tell(DuelEventKind.Glared, g.Position);
+            ChargeLantern();
+            if (g.Kind != GhostKind.Warden) continue;
+            if (g.Mood == GhostMood.Windup) Attacks++;
+            // whoever is blinded again and again holds a hand before its eyes: they glow amber beforehand
+            bool braced = g.Firm || g.Expects == Habit.Glare;
+            EndAttack(g);
+            if (braced) Tell(DuelEventKind.Braced, g.Position);
+            else
+            {
+                Open(g, CoverTime + OpenTime);
+                g.ReelsFrom = Time + CoverTime;
+            }
+            g.Blinded = true;
+        }
+        if (!any) return;
+        Pause = 0.09;
+        Enter(HunterState.Free);
+        Safe = Math.Max(Safe, 0.15);
+    }
+
+    private bool astray;
+
     private void LetOut(double closed)
     {
         bool blink = closed <= BlinkTime;
         var lit = Ghosts.Where(g => g.Alive && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
-        if (Charge >= FullCharge && (blink || startled.Count > 0))
+        // only somebody hard to read can frighten it. Otherwise hiding would be a free opening for whoever always does the same
+        var unmoved = startled.Where(g => !g.Still && !Memory.Puzzled).ToList();
+        startled = startled.Except(unmoved).ToList();
+        // whoever opens a charged lantern with nobody before it keeps the charge, unless it was meant as a flash
+        if (Charge >= FullCharge && (blink || lit.Count > 0))
         {
             Charge = 0;
             Low = LowTime;
@@ -52,7 +127,8 @@ public sealed partial class DuelSimulation
             foreach (var g in lit) Dazzle(g, startled.Contains(g));
             return;
         }
-        if (blink) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
+        if (blink && Charge < FullCharge) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
+        foreach (var g in unmoved) if (Time >= g.StartledUntil) Tell(DuelEventKind.Unmoved, g.Position);
         foreach (var g in startled)
         {
             if (Time < g.StartledUntil) continue;
@@ -72,6 +148,8 @@ public sealed partial class DuelSimulation
         g.Expects = Habit.None;
         Tell(DuelEventKind.Dazzled, g.Position, time);
     }
+
+    internal void LoseCharge() => Charge = Math.Max(0, Charge - 1);
 
     private void ChargeLantern()
     {

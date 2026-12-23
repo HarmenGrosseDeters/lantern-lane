@@ -75,6 +75,7 @@ public sealed partial class Hunter3D : Node3D
     public void Step(double dt, Vector2d position, Vector2d velocity, Vector2d aimDir)
     {
         clock += dt;
+        lifted += ((raise ? 1 : 0) - lifted) * (1 - Math.Exp(-(raise ? 40 : 9) * dt));
         pos = position;
         vel = velocity;
         aim = aimDir;
@@ -114,7 +115,7 @@ public sealed partial class Hunter3D : Node3D
         body.Add(new(Body(0, 0.02, 0.92 + bob), 0.235));
         body.Add(new(Body(0, 0.02, 0.68 + bob), 0.225));
         body.Add(new(Body(0, 0.02, 0.44), 0.215));
-        Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight);
+        Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight + 0.30 * lifted);
     }
 
     public void Draw()

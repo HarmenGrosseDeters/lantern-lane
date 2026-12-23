@@ -14,6 +14,7 @@ public static class DuelShow
         {
             case "cut": s.Hunter = new(3.3, 4.6); w.Position = new(7.6, 3.6); w.Heading = Math.PI; break;
             case "shadow": s.Hunter = new(9.4, 6.2); w.Position = new(3.4, 6.9); w.Heading = 0; w.Cooldown = 0.5; break;
+            case "glare": s.Hunter = new(9, 4.6); w.Position = new(9, 7.6); w.Cooldown = 1.2; break;
             case "salt": s.Hunter = new(7.6, 4.6); w.Position = new(9.0, 6.6); break;
         }
     }
@@ -22,8 +23,29 @@ public static class DuelShow
     {
         "cut" => Cut,
         "shadow" => Shadow,
+        "glare" => Glare,
         _ => DuelBots.Salter
     };
+
+    /// <summary>Lifts the lantern too early, then at the right moment, then once too often; with three charges it answers with the flash.</summary>
+    private static DuelInput Glare(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var w = s.Ghosts[0];
+        var d = w.Position - s.Hunter;
+        var near = d.Length > 1.75 ? d.Normalized : Vector2d.Zero;
+        if (m.TryGetValue("blink", out double b) && b > 0) { m["blink"] = b - 1; return new(Vector2d.Zero, w.Position, ShutterHeld: true); }
+        if (w.Mood == GhostMood.Windup)
+        {
+            double left = w.Attack!.Windup - w.Timer;
+            int n = s.Attacks;
+            if (s.Charge >= DuelSimulation.FullCharge && left < 0.25) m["blink"] = 5;
+            bool early = n == 0, dodge = !early && w.Expects == Habit.Glare && n > 3;
+            if (left > (early ? 0.45 : 0.12) || s.State != HunterState.Free) return new(Vector2d.Zero, w.Position);
+            return dodge ? new(new Vector2d(-d.y, d.x).Normalized, w.Position, Dodge: true) : new(Vector2d.Zero, w.Position, Glare: true);
+        }
+        bool open = w.Bare(s.Hunter) >= 0.5 && w.Mood == GhostMood.Stunned && d.Length < 1.9;
+        return new(near, w.Position, Strike: open);
+    }
 
     /// <summary>Waits until the verger comes round the pillar, then cuts a slab off it that falls on them.</summary>
     private static DuelInput Cut(DuelSimulation s, Random r, Dictionary<string, double> m)

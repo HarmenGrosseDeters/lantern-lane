@@ -1,6 +1,6 @@
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum Habit { None, DodgeLeft, DodgeRight, DodgeBack, Parry }
+public enum Habit { None, DodgeLeft, DodgeRight, DodgeBack, Glare }
 
 /// <summary>
 /// What the hunter did against the last attacks. Two of the last three answers alike, and the ghosts expect it again and prepare
@@ -15,6 +15,9 @@ public sealed class HabitMemory
         last.Enqueue(answer);
         if (last.Count > 3) last.Dequeue();
     }
+
+    /// <summary>Two different answers among the last three: the ghosts cannot tell what comes next.</summary>
+    public bool Puzzled => last.Where(h => h != Habit.None).Distinct().Count() > 1;
 
     public Habit Expect
     {

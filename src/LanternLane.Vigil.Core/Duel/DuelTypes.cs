@@ -5,7 +5,7 @@ namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
 /// One step of input. <see cref="Aim"/> is a point in the room, not a direction: holding <see cref="CutHeld"/> and moving it draws
-/// the stroke. Strike, Dodge and Parry are presses, the others are held. <see cref="BladeHeld"/> is one button for both blows: let go at
+/// the stroke. Strike, Dodge and Glare are presses, the others are held. <see cref="BladeHeld"/> is one button for both blows: let go at
 /// once it strikes, kept down or drawn along it becomes the cut, and the stroke begins where the button went down.
 /// </summary>
 public readonly record struct DuelInput(
@@ -14,29 +14,35 @@ public readonly record struct DuelInput(
     bool Strike = false,
     bool CutHeld = false,
     bool Dodge = false,
-    bool Parry = false,
+    bool Glare = false,
     bool SaltHeld = false,
     bool ShutterHeld = false,
     bool BladeHeld = false);
 
-public enum HunterState { Free, Dodge, Parry, Strike, DrawCut, Cut, Hurt, Down }
+public enum HunterState { Free, Dodge, Glare, Strike, DrawCut, Cut, Hurt, Down }
 
 public enum DuelEventKind
 {
-    Step, Swing, CutSwing, Dodge, Parry, Parried,
+    Step, Swing, CutSwing, Dodge, Glare, Glared,
     Wound, Clang, Nothing,
     ArmourCut, ArmourFell, StoneCut, StoneFell, StoneShattered, ChunkHit,
     HunterHurt, HunterDown,
     SaltScattered, SealClosed, SealFizzled, SealBurnt,
     Swallowed, Freed, Pinned, Caught,
     Windup, Crouch, GhostStrike, Leap, LearnedHabit, LurkerCame, GhostGone, Won, ShutterClosed, ShutterOpened,
-    /// <summary>A parry has turned the ghost round: its open side faces the hunter.</summary>
+    /// <summary>The glare of the lantern has blinded the ghost: it reels round and its open side faces the hunter.</summary>
     Opened,
-    /// <summary>It had expected the parry and stands firm.</summary>
+    /// <summary>A piece of its plate has come off: it reels, with the hole towards the hunter.</summary>
+    Staggered,
+    /// <summary>It had expected the glare and shields its eyes: the blow is broken off, but nothing opens.</summary>
     Braced,
-    /// <summary>The blow landed on a hunter whose parry was already over.</summary>
-    ParriedTooEarly,
-    /// <summary>A parry has charged the lantern; the amount is the charge.</summary>
+    /// <summary>The blow landed on a hunter whose glare was already over.</summary>
+    GlaredTooEarly,
+    /// <summary>The lantern is closed: no glare comes out of it.</summary>
+    GlareShut,
+    /// <summary>The moment was right, but the cone did not reach the eyes; the amount is 1 if stone was in the way.</summary>
+    GlareAstray,
+    /// <summary>A good glare has charged the lantern; the amount is the charge.</summary>
     LanternCharged,
     LanternFlash,
     /// <summary>The shutter was blinked, but there was not enough charge.</summary>
@@ -44,6 +50,8 @@ public enum DuelEventKind
     Dazzled,
     /// <summary>The lantern was opened close to a ghost that was still searching.</summary>
     Startled,
+    /// <summary>The same, but the ghost knew what to expect: the hunter's last answers were all alike.</summary>
+    Unmoved,
     /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
     Evaded,
     DoorOpened,
