@@ -61,7 +61,6 @@ public partial class VillaWalk : Node
         if (door == null) beaten = false;
         var yard = new ForecourtRoom { Name = "ForecourtRoom" };
         yard.Through += _ => To(Hall);
-        yard.AddChild(new Drizzle());
         return yard;
     }
 
