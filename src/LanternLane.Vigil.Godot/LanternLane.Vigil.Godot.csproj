@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>LanternLane.Vigil.Godot</RootNamespace>
     <AssemblyName>LanternLane.Vigil.Godot</AssemblyName>
+    <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" />

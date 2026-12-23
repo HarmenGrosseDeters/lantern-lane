@@ -697,7 +697,7 @@ public sealed class VigilLevelGeometry
         return res.Mesh;
     }
 
-    private static List<Vector2d> GenerateImpactSites(AxisAlignedBox2d bounds, Vector2d impact, int count, int seed)
+    internal static List<Vector2d> GenerateImpactSites(AxisAlignedBox2d bounds, Vector2d impact, int count, int seed)
     {
         var rng = new Random(seed);
         var sites = new List<Vector2d>(count);

@@ -69,10 +69,12 @@ public static class Stage
     /// Where the mouse points: the view ray cut with a level plane. At chest height, pointing at a figure on the screen aims at
     /// the figure; on the floor plane the aim would go past it, because the camera is tilted.
     /// </summary>
-    public static Vector2d MouseAt(Camera3D cam, Vector2 screen, double height = 0.9)
+    public static Vector2d MouseAt(Camera3D cam, Vector2 screen, double height = 0.9) => MouseAt(cam.ProjectRayOrigin(screen), cam.ProjectRayNormal(screen), height);
+
+    public static Vector2d MouseAt(Vector3 o, Vector3 d, double height = 0.9)
     {
-        var o = cam.ProjectRayOrigin(screen);
-        var d = cam.ProjectRayNormal(screen);
-        return MeshBin.ToGame(o - d * ((o.Y - (float)height) / d.Y));
+        // at or above the horizon there is no such place: far away in that direction
+        float along = d.Y < -0.02f ? (o.Y - (float)height) / -d.Y : 100;
+        return MeshBin.ToGame(o + d * along);
     }
 }
