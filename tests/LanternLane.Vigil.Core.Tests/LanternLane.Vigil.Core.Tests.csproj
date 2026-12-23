@@ -19,6 +19,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The furnishing plan of the Library has no engine types: the same files the Godot project builds are tested here. -->
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Villa\Library\Plan\*.cs" Link="LibraryPlan\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" />
   </ItemGroup>
 

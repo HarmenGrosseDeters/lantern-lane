@@ -107,18 +107,21 @@ public sealed partial class VillaGreyWorld
         Put(divConsGlass, glassMat, divConsLibUpper);
 
         // 5. Library exterior walls (X = -0.75..0.0 west & Y = 40.0..40.8 north, 6.6 m tall with real gothic north window opening!)
-        var libExtBin = new MeshBin();
-        BuildArchedNorthSpan(libExtBin, -0.75, 19.5, 40.0, 40.8, 0.0, WallH,
-            lowerOpenings: new[] { (7.4, 12.2, 0.70, 5.25) },
-            upperOpenings: Array.Empty<(double, double, double, double)>(),
-            DecorateLibrary ? new Color(0.32f, 0.30f, 0.40f) : wallGrey,
-            DecorateLibrary ? new Color(0.42f, 0.40f, 0.50f) : paleGrey);
-        BuildArchedWestSpan(libExtBin, -0.75, 0.0, 19.0, 40.8, 0.0, WallH,
-            bays: new[] { (23.2, 26.8), (33.0, 36.8) },
-            sillZ: 3.35, crownZ: 5.10,
-            DecorateLibrary ? new Color(0.32f, 0.30f, 0.40f) : wallGrey,
-            DecorateLibrary ? new Color(0.42f, 0.40f, 0.50f) : paleGrey);
-        Put(libExtBin, wallMat);
+        if (!FurnishLibrary)
+        {
+            var libExtBin = new MeshBin();
+            BuildArchedNorthSpan(libExtBin, -0.75, 19.5, 40.0, 40.8, 0.0, WallH,
+                lowerOpenings: new[] { (7.4, 12.2, 0.70, 5.25) },
+                upperOpenings: Array.Empty<(double, double, double, double)>(),
+                DecorateLibrary ? new Color(0.32f, 0.30f, 0.40f) : wallGrey,
+                DecorateLibrary ? new Color(0.42f, 0.40f, 0.50f) : paleGrey);
+            BuildArchedWestSpan(libExtBin, -0.75, 0.0, 19.0, 40.8, 0.0, WallH,
+                bays: new[] { (23.2, 26.8), (33.0, 36.8) },
+                sillZ: 3.35, crownZ: 5.10,
+                DecorateLibrary ? new Color(0.32f, 0.30f, 0.40f) : wallGrey,
+                DecorateLibrary ? new Color(0.42f, 0.40f, 0.50f) : paleGrey);
+            Put(libExtBin, wallMat);
+        }
 
         // 6. Kitchen: 6.6 m east hearth chimney wall + sunken cellar stairwell (-1.55 m) + 6.6 m north service gallery (< 5 m)
         var kitEastBin = new MeshBin();

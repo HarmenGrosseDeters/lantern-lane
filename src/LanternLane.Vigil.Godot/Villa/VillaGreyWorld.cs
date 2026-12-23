@@ -66,6 +66,8 @@ public sealed partial class VillaGreyWorld : Node3D
 
     public bool TwoLightVisuals { get; }
     public bool DecorateLibrary { get; }
+    /// <summary>The furnished Library (<see cref="LibraryFurnishing"/>) builds its own outer walls.</summary>
+    public bool FurnishLibrary { get; }
     public int Triangles { get; private set; }
 
     public VillaGreyWorld(
@@ -76,9 +78,11 @@ public sealed partial class VillaGreyWorld : Node3D
         Material shineMat,
         bool twoLightVisuals,
         bool decorateLibrary,
-        bool tall = true)
+        bool tall = true,
+        bool furnishLibrary = false)
     {
         this.sim = sim;
+        FurnishLibrary = decorateLibrary && furnishLibrary;
         this.floorMat = floorMat;
         this.wallMat = wallMat;
         this.glowMat = glowMat;

@@ -4,6 +4,7 @@ using g3;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Villa;
 using LanternLane.Vigil.Godot.Room3D;
+using LanternLane.Vigil.Godot.Villa.Furnish;
 
 namespace LanternLane.Vigil.Godot.Villa;
 
@@ -12,6 +13,9 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// <see cref="Eye.High"/>, <see cref="Eye.Mouse"/>). Supports:
 ///   --lights=1|2          1-light (lantern only) vs 2-light (lantern + room light) rules &amp; shadows
 ///   --grey                pure grey blockout without Library style sample
+///   --furnish=0|1         Library only: 0 = the old style sample, 1 = the furnished room (default)
+///   --fighters=0|1        hides the hunter, the ghosts and their effects when 0 (the lantern lights stay); for before/after pictures
+///   --hud=0|1             hides the text overlay when 0
 ///   --view=low|high       starts in flat camera (Eye.Low, default) or top view (Eye.High); F2 switches live
 ///   --check-views=N       headless view check over N fights per room across all 6 Villa rooms
 ///   --bench=FILE          runs a live FPS &amp; rule-step benchmark and writes results to FILE
@@ -25,6 +29,7 @@ public sealed partial class VillaRoom3D : Node3D
     private VillaSimulation sim = null!;
     private VillaGreyWorld world = null!;
     private VillaLibraryArt? libraryArt;
+    private LibraryFurnishing? furnishing;
     private Hunter3D hunter = null!;
     private readonly List<(VillaGhostState State, Warden3D Show)> wardens = new();
     private readonly List<(VillaGhostState State, Lurker3D Show)> lurkers = new();
@@ -58,6 +63,9 @@ public sealed partial class VillaRoom3D : Node3D
     private bool bladePressed, dodgePressed, glarePressed;
     private bool twoLights = true;
     private bool decorateLibrary = true;
+    private bool furnishLibrary = true;
+    private bool showFighters = true;
+    private bool showHud = true;
     private VillaRoute? demoRoute;
     private IReadOnlyList<Vector2d>? demoWaypoints;
     private int demoWpIndex;
@@ -149,6 +157,12 @@ public sealed partial class VillaRoom3D : Node3D
             if (arg == "--lights=1") twoLights = false;
             else if (arg == "--lights=2") twoLights = true;
             else if (arg == "--grey") decorateLibrary = false;
+            else if (arg == "--furnish=0") furnishLibrary = false;
+            else if (arg == "--furnish=1") furnishLibrary = true;
+            else if (arg == "--fighters=0") showFighters = false;
+            else if (arg == "--fighters=1") showFighters = true;
+            else if (arg == "--hud=0") showHud = false;
+            else if (arg == "--hud=1") showHud = true;
             else if (arg == "--perf") showPerf = true;
             else if (arg.StartsWith("--view=")) eye = arg[7..] == "high" ? Eye.High : Eye.Low;
             else if (arg.StartsWith("--check-views=")) checkViews = int.Parse(arg[14..]);
@@ -167,19 +181,30 @@ public sealed partial class VillaRoom3D : Node3D
         world?.QueueFree();
         libraryArt?.QueueFree();
         libraryArt = null;
+        furnishing?.QueueFree();
+        furnishing = null;
 
-        world = new VillaGreyWorld(sim, floorMat, wallMat, glowMat, shineMat, twoLights, decorateLibrary, tall: eye.Deep);
+        bool furnish = decorateLibrary && furnishLibrary;
+        world = new VillaGreyWorld(sim, floorMat, wallMat, glowMat, shineMat, twoLights, decorateLibrary, tall: eye.Deep, furnishLibrary: furnish);
         AddChild(world);
 
-        if (decorateLibrary)
+        if (furnish)
+        {
+            furnishing = new LibraryFurnishing(sim, floorMat, wallMat, glowMat, shineMat);
+            AddChild(furnishing);
+        }
+        else if (decorateLibrary)
         {
             libraryArt = new VillaLibraryArt(sim, floorMat, wallMat, glowMat, shineMat);
             AddChild(libraryArt);
         }
 
-        int totalTris = world.Triangles + (libraryArt?.Triangles ?? 0);
+        int totalTris = ArtTriangles;
         GD.Print($"villa: built world ({eye.Title}), {totalTris} triangles");
     }
+
+    /// <summary>Triangles of the world plus whichever Library dressing is on.</summary>
+    private int ArtTriangles => world.Triangles + (libraryArt?.Triangles ?? 0) + (furnishing?.Triangles ?? 0);
 
     private void SwitchEye(Eye to)
     {
@@ -275,7 +300,7 @@ public sealed partial class VillaRoom3D : Node3D
 
     private void BuildHud()
     {
-        var layer = new CanvasLayer();
+        var layer = new CanvasLayer { Visible = showHud };
         AddChild(layer);
 
         hudTitle = new Label
@@ -328,6 +353,7 @@ public sealed partial class VillaRoom3D : Node3D
             effects.Tell(sim.Duel, ev, wardens.Count == 0 ? default : wardens.MinBy(w => (w.State.Ghost.Position - ev.At).Length).Show.Tip);
             sounds.Tell(ev, sim.Hunter);
             if (ev.Kind == DuelEventKind.Glared) glare = 1;
+            if (ev.Kind == DuelEventKind.Dodge) furnishing?.Dodged(sim.Hunter);
         }
         effects.Step(VillaSimulation.Dt, sim.Duel);
         sounds.Step(VillaSimulation.Dt, sim.Duel);
@@ -350,7 +376,7 @@ public sealed partial class VillaRoom3D : Node3D
             if (frameIndex >= 6)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(shotFile))!);
-                GD.Print($"villa shot: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world tris {world.Triangles + (libraryArt?.Triangles ?? 0)}");
+                GD.Print($"villa shot: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world tris {ArtTriangles}");
                 GetViewport().GetTexture().GetImage().SavePng(shotFile);
                 GetTree().Quit();
             }
@@ -436,7 +462,7 @@ public sealed partial class VillaRoom3D : Node3D
         string file = Path.Combine(tourDir!, $"{tourIndex + 1:00}_{roomId}.png");
         var drawCalls = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
         var primitives = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame);
-        int worldTris = world.Triangles + (libraryArt?.Triangles ?? 0);
+        int worldTris = ArtTriangles;
         GetViewport().GetTexture().GetImage().SavePng(file);
         GD.Print($"[VILLA_TOUR] {roomId}: {drawCalls} draw calls, {primitives} primitives, {worldTris} world tris -> {file}");
 
@@ -565,6 +591,7 @@ public sealed partial class VillaRoom3D : Node3D
             hunter.Step(VillaSimulation.Dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
             foreach (var (st, w) in wardens) if (st.Spawn.Room == roomId && st.Ghost.Alive) w.Step(VillaSimulation.Dt, st.Ghost, sim.Hunter);
             foreach (var (st, l) in lurkers) if (st.Spawn.Room == roomId && st.Ghost.Alive) l.Step(VillaSimulation.Dt, st.Ghost, sim.Light.IsLit(st.Ghost.Position));
+            furnishing?.Step(VillaSimulation.Dt);
 
             if (t >= minTicks)
             {
@@ -605,6 +632,11 @@ public sealed partial class VillaRoom3D : Node3D
     private void SyncVisuals(double dt)
     {
         world.Sync(dt);
+        if (furnishing != null)
+        {
+            furnishing.Step(dt);
+            furnishing.Sync();
+        }
 
         if (tourDir == null && shotFile == null)
         {
@@ -679,7 +711,21 @@ public sealed partial class VillaRoom3D : Node3D
         }
 
         DrawFloorOverlays();
+        if (!showFighters) HideFighters();
         UpdateHud();
+    }
+
+    /// <summary>For before/after pictures: the room exactly as in the fight, only without the people in it.</summary>
+    private void HideFighters()
+    {
+        hunter.Visible = false;
+        foreach (var (_, w) in wardens) w.Visible = false;
+        foreach (var (_, l) in lurkers) l.Visible = false;
+        effects.Visible = false;
+        ghostLight.Visible = false;
+        var gone = new Vector3[4];
+        for (int k = 0; k < gone.Length; k++) gone[k] = new Vector3(0, -100, 0);
+        wallMat.SetShaderParameter("figures", gone);
     }
 
     private void DrawFloorOverlays()
@@ -712,7 +758,7 @@ public sealed partial class VillaRoom3D : Node3D
     private void UpdateHud()
     {
         var roomDef = sim.Layout.GetRoom(sim.CurrentRoom);
-        string styleTag = decorateLibrary && sim.CurrentRoom == VillaRoomId.Library ? " (Stilmuster)" : " (Grau)";
+        string styleTag = decorateLibrary && sim.CurrentRoom == VillaRoomId.Library ? (furnishLibrary ? " (Eingerichtet)" : " (Stilmuster)") : " (Grau)";
         hudTitle.Text = $"{roomDef.DisplayName}{styleTag}  —  {eye.Title}";
 
         string state = sim.Won ? "GESCHAFFT — Tür zum Küster erreicht!"

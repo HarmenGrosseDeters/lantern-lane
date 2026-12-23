@@ -58,3 +58,24 @@ A lurker is outside the picture 8 to 25 % of the time in both views; its attack 
 The choir costs 137 000 triangles and 61 draw calls. Stay under 200 000 and 100 until a real graphics card has been measured.
 
 Not known yet: how it feels to a person over a longer time.
+
+## The furnished Library (showcase)
+
+The Library shows what a finished room looks like; the other five rooms stay grey until the fights have been played.
+The code is in `src/LanternLane.Vigil.Godot/Villa/Library/`: `Plan/` is a plan without the engine (every piece with its footprint and
+height), `LibraryFurnishing.cs` turns the plan into one mesh per material and moves what moves. Flags of `VillaRoom3D`:
+`--furnish=0|1` (0 is the old style sample), `--fighters=0|1` (0 hides the hunter, ghosts and their effects, the lanterns stay),
+`--hud=0|1`.
+
+Rules the plan keeps, each checked by `LibraryFurnishingTests`:
+
+- Anything higher than 2 cm stands within 0.3 m of an obstacle of the rules (or of the outer wall), or outside the walkable floor.
+  Pieces above 2.4 m (gallery, beams, cornice, upper shelves) hang free and are not tested. Pieces bound to a cuttable pillar
+  (the spiral stair, one book pile) count the pillar as their obstacle and vanish with it.
+- Pillars and the east door frame reach 4.9 m or more in the cut-away layer. The south doorway has only stubs up to 0.5 m: the
+  camera looks in from there (see "South" above).
+- Three to four weak lamps (the fire counts as one), moonlight as the main direction, and no light that bends the rules.
+- The `--check-views` numbers do not change: the dressing is not part of the rule geometry.
+
+Pictures of one fight moment, same seed and same step: `pictures/library-{before,after}-{with,without}-fighters.png`
+(`--shot=FILE --room=Library --hud=0 --furnish=0|1 --fighters=0|1`, 1920 x 1080, `Eye.Low`).
