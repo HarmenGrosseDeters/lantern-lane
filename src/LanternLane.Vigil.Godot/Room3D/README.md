@@ -32,8 +32,8 @@ Ghosts and rooms still to be built: [`docs/vigil/design-sheets.md`](../../../doc
 
 ## The courtyard and the checks
 
-A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file inside comes from
-`docs/vigil/zip/LIESMICH.txt`).
+A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file and the
+starter for the two older rooms come from `docs/vigil/zip`; the program opens those rooms with `-- --rooms`).
 
 | Start | What it does |
 |---|---|

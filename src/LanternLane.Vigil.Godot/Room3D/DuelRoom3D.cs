@@ -44,6 +44,15 @@ public partial class DuelRoom3D : Node3D
 
     public override void _Ready()
     {
+        // the zip starts here; its second starter asks for the two rooms of the first version
+        if (OS.GetCmdlineUserArgs().Contains("--rooms"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/Main.tscn");
+            return;
+        }
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shot=")) shot = a[7..];

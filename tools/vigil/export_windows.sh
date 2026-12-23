@@ -17,7 +17,7 @@ if grep "ERROR:" "$out/export.log"; then exit 1; fi
 for f in LanternLane.Vigil.Godot.dll LanternLane.Vigil.Core.dll geometry3Sharp.dll GodotSharp.dll hostfxr.dll coreclr.dll; do
   ls "$out/$name"/data_*/"$f" >/dev/null
 done
-# Notepad wants Windows line ends
-sed 's/$/\r/' "$root/docs/vigil/zip/LIESMICH.txt" >"$out/$name/LIESMICH.txt"
+# Notepad and cmd want Windows line ends
+for f in LIESMICH.txt "Alte Raeume.bat"; do sed 's/$/\r/' "$root/docs/vigil/zip/$f" >"$out/$name/$f"; done
 (cd "$out" && zip -q -r "$name.zip" "$name")
 ls -l "$out/$name.zip"
