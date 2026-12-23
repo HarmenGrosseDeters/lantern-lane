@@ -546,6 +546,13 @@ public sealed partial class DuelSimulation
     {
         int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
         var o = Level.Obstacles[i];
+        if (b.Stays == null && LastToStand())
+        {
+            LeaveBlocks(b.Impact, -b.Direction, 1);
+            Pause = 0.08;
+            Tell(DuelEventKind.StoneShattered, b.Impact, 0.5);
+            return;
+        }
         if (b.Stays != null)
             Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
         else o.Active = false;

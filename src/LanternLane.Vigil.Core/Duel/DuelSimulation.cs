@@ -85,6 +85,7 @@ public sealed partial class DuelSimulation
         var r = room ?? DuelRoom.Choir();
         dice = seed * 2654435761u + 12345u;
         Level = new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
+        pillarsAtFirst = Standing;
         Hunter = r.Hunter;
         if (ghosts != null)
         {
@@ -546,6 +547,7 @@ public sealed partial class DuelSimulation
             var cut = Blade.Cut(o.Polygon, a, b, 0.30);
             if (!cut.Touched) continue;
             Pause = 0.08;
+            if (cut.Stays == null && LastToStand()) { Tell(DuelEventKind.StoneShattered, o.Center, 0.5); continue; }
             Tell(DuelEventKind.StoneCut, o.Center);
             var middle = cut.Stays != null ? VigilLevelGeometry.ComputeCentroid(cut.Stays.Outer) : Hunter;
             if (cut.Stays != null)
