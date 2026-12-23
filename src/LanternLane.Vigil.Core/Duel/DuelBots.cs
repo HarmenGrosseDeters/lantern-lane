@@ -169,6 +169,45 @@ public static class DuelBots
         return Fight(s, g, m, flank: true, chop: true);
     }
 
+    /// <summary>Parries whatever can be parried well and dodges only the heavy blow and whoever expects the parry.</summary>
+    public static DuelInput Parrying(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var t = Threat(s, r, m, 0.09);
+        if (t == null) return Fight(s, g, m, flank: true, chop: true);
+        var line = (s.Hunter - t.Position).Normalized;
+        bool parry = t.Expects != Habit.Parry && t.Attack!.Shape != AttackShape.Slam;
+        return new(Left(line) * (r.Next(2) * 2 - 1), t.Position, Dodge: !parry, Parry: parry);
+    }
+
+    /// <summary>Plays <paramref name="other"/> and lets the flash out when it is charged: into a heavy blow or when two ghosts stand in the light.</summary>
+    public static Bot Flashing(Bot other) => (s, r, m) =>
+    {
+        var input = other(s, r, m);
+        var lit = s.Ghosts.Where(g => g.Alive && s.Light.IsLit(g.Position) && (g.Position - s.Hunter).Length < DuelSimulation.FlashReach - 1).ToList();
+        if (m.Get("blink") <= 0 && s.Charge >= DuelSimulation.FullCharge && !s.ShutterClosed &&
+            (lit.Count > 1 || lit.Any(g => g.Mood == GhostMood.Windup && g.Timer > 0.25 && g.Attack!.Windup > 0.7))) m["blink"] = 5;
+        if (m.Get("blink") <= 0) return input;
+        m["blink"]--;
+        return input with { ShutterHeld = true };
+    };
+
+    /// <summary>
+    /// Closes the lantern, slips aside, opens it beside the searching warden and strikes. <paramref name="other"/> plays the rest of the time.
+    /// </summary>
+    public static Bot Sneaking(Bot other) => (s, r, m) =>
+    {
+        var g = s.Ghosts[0];
+        var input = other(s, r, m);
+        if (!g.Alive || g.Kind != GhostKind.Warden) return input;
+        var d = g.Position - s.Hunter;
+        bool ready = s.Time >= g.StartledUntil && g.Mood == GhostMood.Hunt && g.Seal == null && d.Length is > 2 and < 5;
+        if (!s.ShutterClosed && !(ready && r.NextDouble() < 0.05)) return input;
+        if (s.ClosedFor > 4 || s.ClosedFor > 1.1 && d.Length < 2.6 && g.Mood == GhostMood.Search) return input with { ShutterHeld = false };
+        return new((Left(d.Normalized) - d.Normalized * (d.Length < 1.9 ? 0.8 : 0)).Normalized, g.Position, ShutterHeld: true);
+    };
+
     /// <summary>Runs rings of salt around the warden and strikes it only while it is held.</summary>
     public static DuelInput Salter(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
@@ -200,7 +239,7 @@ public static class DuelBots
     public static DuelInput Newcomer(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
         var lessons = s.Lessons;
-        var shown = lessons is { Over: false } ? lessons.Shown(s) : null;
+        var shown = lessons?.Shown(s);
         m["steps"] = m.Get("steps") + 1;
         if (m.Get("lesson", -1) != (int)(lessons?.Current ?? Lesson.None)) { m["lesson"] = (int)(lessons?.Current ?? Lesson.None); m["read"] = 0; }
         if (shown != null)
@@ -257,6 +296,12 @@ public static class DuelBots
         }
 
         var near = dist > 1.35 ? d.Normalized : Vector2d.Zero;
+        if (shown is { Key: "Q antippen" })
+        {
+            // reads the tip, then taps the key once in a while
+            m["flash"] = m.Get("flash") + 1;
+            if (m["flash"] > 120 && m["flash"] % 40 < 6) return new(Vector2d.Zero, g.Position, ShutterHeld: true);
+        }
         if (!s.IsSolid(g)) return new((Left(d.Normalized) + d.Normalized * (dist > 3 ? 0.5 : -0.3)).Normalized, g.Position);
         bool openHere = g.Bare(s.Hunter) >= 0.5;
         bool cuts = Knows(Lesson.Cut);

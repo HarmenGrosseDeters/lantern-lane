@@ -73,6 +73,10 @@ public sealed class DuelGhost
     public double Slow { get; set; }
     /// <summary>A parry has thrown it round; it turns to this heading while it is stunned.</summary>
     public double? ThrownTo { get; set; }
+    /// <summary>The lantern's flash has blinded it. It cannot act, but nothing holds it, so blows do not count double.</summary>
+    public bool Dazzled { get; set; }
+    /// <summary>Until then a lantern without a charge does not startle it again.</summary>
+    public double StartledUntil { get; set; }
     public double Flash { get; set; }
 
     public Vector2d Knows { get; set; }

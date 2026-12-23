@@ -25,7 +25,7 @@ public sealed partial class DuelHud : Control
     {
         ("WASD", "gehen"), ("Linke Maustaste", "Hieb, trifft nur, wo keine Platte ist"), ("Linke Maustaste halten und ziehen", "Schnitt durch Platte und Pfeiler"),
         ("Rechte Maustaste (oder E)", "abwehren, öffnet ihn"), ("Leertaste und Richtung", "ausweichen"), ("Umschalt halten und laufen", "Salz streuen: ein geschlossener Ring hält ihn"),
-        ("Q halten", "Laterne schließen")
+        ("Q antippen", "Blitz, wenn die Laterne geladen ist (jedes Abwehren lädt sie)"), ("Q halten", "Laterne schließen: leise schleichen, dicht bei ihm öffnen erschreckt ihn")
     };
 
     public override void _Ready()
@@ -102,6 +102,16 @@ public sealed partial class DuelHud : Control
         Candle(new Vector2(34, size.Y - 40), 260, (float)(Math.Max(0, Sim.Hp) / DuelSimulation.FullHp), (float)(Math.Max(0, shownHp) / DuelSimulation.FullHp), wax, new Color(1f, 0.62f, 0.22f));
         Candle(new Vector2(34, size.Y - 20), 170, (float)(Sim.Salt / DuelSimulation.SaltFull), 0, new Color(0.80f, 0.86f, 0.95f), null);
 
+        // the charge of the lantern: one flame for each parry
+        for (int i = 0; i < DuelSimulation.FullCharge; i++)
+        {
+            var at = new Vector2(330 + i * 24, size.Y - 32);
+            bool on = i < Sim.Charge, full = Sim.Charge >= DuelSimulation.FullCharge;
+            float h = on ? 13 + (full ? 3 * MathF.Sin((float)clock * 8 + i) : 0) : 10;
+            DrawCircle(at, 11, dim);
+            DrawColoredPolygon(new[] { at + new Vector2(-6, 3), at + new Vector2(0, -h), at + new Vector2(6, 3), at + new Vector2(0, 8) }, on ? new Color(1f, full ? 0.90f : 0.72f, full ? 0.55f : 0.30f) : new Color(0.32f, 0.33f, 0.40f));
+        }
+
         float y = 26;
         foreach (var g in Sim.Ghosts.Where(g => g.Alive))
         {
@@ -116,8 +126,13 @@ public sealed partial class DuelHud : Control
             Text(note, new Vector2(size.X / 2, size.Y * 0.70f), 21, new Color(1f, 0.86f, 0.60f, (float)Math.Clamp((2.4 - noteAge) * 2, 0, 1)), true);
 
         if (!Paused && !Sim.Won && !Sim.Lost && OnScreen != null)
-            foreach (var (text, at, age) in reasons)
-                Text(text, OnScreen(at, 2.3) - new Vector2(0, (float)age * 26), 20, new Color(1f, 0.93f, 0.78f, (float)Math.Clamp((1.3 - age) * 3, 0, 1)), true);
+            for (int i = 0; i < reasons.Count; i++)
+            {
+                // a newer reason at the same place pushes the older one up
+                var (text, at, age) = reasons[i];
+                int newer = reasons.Skip(i + 1).Count(o => (o.At - at).Length < 1.2);
+                Text(text, OnScreen(at, 2.3) - new Vector2(0, (float)age * 26 + 24 * newer), 20, new Color(1f, 0.93f, 0.78f, (float)Math.Clamp((1.3 - age) * 3, 0, 1)), true);
+            }
         if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) DrawLesson(size);
         if (Paused)
         {

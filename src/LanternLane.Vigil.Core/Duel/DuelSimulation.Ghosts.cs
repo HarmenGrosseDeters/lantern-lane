@@ -59,7 +59,8 @@ public sealed partial class DuelSimulation
             var want = g.Position + g.Velocity * Dt;
             g.Position = Level.ResolveCircleCollision(want, g.Radius * 0.85);
             if (g.Kind == GhostKind.Warden) KeepToItsSide(g);
-            else g.InDark = Light.IsDark(g.Position);
+            // a blink of the shutter does not give it back the dark
+            else if (Light.Open || ClosedFor >= HiddenTime) g.InDark = Light.IsDark(g.Position);
             if (g.Seal != null) KeepInside(g, g.Seal.Ring);
         }
     }
@@ -471,6 +472,7 @@ public sealed partial class DuelSimulation
             g.HasHit = true;
             Pause = 0.09;
             Tell(DuelEventKind.Parried, Hunter);
+            ChargeLantern();
             g.Velocity = (g.Position - Hunter).Normalized * 3.0;
             Enter(HunterState.Free);
             Safe = Math.Max(Safe, 0.15);
@@ -533,7 +535,8 @@ public sealed partial class DuelSimulation
     {
         var to = Hunter - g.Position;
         double dist = to.Length;
-        bool lit = Light.IsLit(g.Position);
+        // a lantern that burns low does not frighten it: it comes out of the shadow and leaps from anywhere
+        bool lit = Light.IsLit(g.Position) && Low <= 0;
         switch (g.Mood)
         {
             case GhostMood.Stunned:
@@ -600,7 +603,7 @@ public sealed partial class DuelSimulation
         bool noShade = Light.Open && Light.Dark.Count == 0;
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
         var start = g.Position;
-        if (Light.Open && !noShade)
+        if (Light.Open && !noShade && Low <= 0)
         {
             if (lit) return;
             var edge = Light.NearestBorder(g.Position);

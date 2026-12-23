@@ -36,6 +36,14 @@ public enum DuelEventKind
     Braced,
     /// <summary>The blow landed on a hunter whose parry was already over.</summary>
     ParriedTooEarly,
+    /// <summary>A parry has charged the lantern; the amount is the charge.</summary>
+    LanternCharged,
+    LanternFlash,
+    /// <summary>The shutter was blinked, but there was not enough charge.</summary>
+    LanternEmpty,
+    Dazzled,
+    /// <summary>The lantern was opened close to a ghost that was still searching.</summary>
+    Startled,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned
 }

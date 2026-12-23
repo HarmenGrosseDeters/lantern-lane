@@ -128,12 +128,7 @@ public sealed partial class DuelSimulation
         }
         Time += Dt;
         StepHunter(input);
-        if (input.ShutterHeld != ShutterClosed)
-        {
-            ShutterClosed = input.ShutterHeld;
-            Tell(ShutterClosed ? DuelEventKind.ShutterClosed : DuelEventKind.ShutterOpened, Hunter);
-        }
-        Light = LightField.Compute(Level, Eye, !ShutterClosed);
+        StepLantern(input);
         StepSalt(input);
         StepPieces();
         StepGhosts();
@@ -209,7 +204,7 @@ public sealed partial class DuelSimulation
         switch (State)
         {
             case HunterState.Free:
-                speed = saltDrawing ? 4.7 : 4.3;
+                speed = saltDrawing ? 4.7 : ClosedFor > BlinkTime ? SneakSpeed : 4.3;
                 Begin(move, cutWanted, input.Aim);
                 break;
             case HunterState.DrawCut:
@@ -283,7 +278,7 @@ public sealed partial class DuelSimulation
         {
             stepLength = 0;
             Tell(DuelEventKind.Step, Hunter);
-            if (HunterVelocity.Length > 2.6) Hear(Hunter, 5.5);
+            if (HunterVelocity.Length > 2.6 && !ShutterClosed) Hear(Hunter, 5.5);
         }
     }
 
@@ -506,7 +501,7 @@ public sealed partial class DuelSimulation
     /// <summary>A ghost that is held or stunned cannot give way to the blade.</summary>
     public const double HeldFactor = 2.0;
 
-    private void Hew(DuelGhost g, double damage) => Wound(g, g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null ? damage * HeldFactor : damage);
+    private void Hew(DuelGhost g, double damage) => Wound(g, g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null && !g.Dazzled ? damage * HeldFactor : damage);
 
     private void Wound(DuelGhost g, double damage)
     {
@@ -528,6 +523,7 @@ public sealed partial class DuelSimulation
         g.Timer = -seconds;
         g.Attack = null;
         g.Smashing = false;
+        g.Dazzled = false;
         g.ThrownTo = null;
     }
 

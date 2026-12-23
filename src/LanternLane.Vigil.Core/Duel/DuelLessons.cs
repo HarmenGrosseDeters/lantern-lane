@@ -27,7 +27,7 @@ public sealed class DuelLessons
     private readonly HashSet<Lesson> waited = new();
     private bool almostCut, emptyRing, dodged, hurt;
     private double tipAge = 99, tipRest = 6;
-    private bool tipLearnt;
+    private bool tipLearnt, flashLearnt;
 
     /// <param name="onlyTips">For whoever has been through the lessons already.</param>
     public DuelLessons(bool onlyTips = false)
@@ -53,6 +53,7 @@ public sealed class DuelLessons
             case Lesson.Salt:
                 return ("Umschalt halten und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
         }
+        if (!flashLearnt && s.Charge >= DuelSimulation.FullCharge) return ("Q antippen", "Die Laterne ist geladen: ihr Blitz blendet alle, die im Licht stehen");
         return tipAge < 5 ? ("Tipp", "Schneide den Pfeiler neben ihm: das Stück trifft ihn, trotz Platte") : null;
     }
 
@@ -90,6 +91,7 @@ public sealed class DuelLessons
     internal void Step(DuelSimulation s)
     {
         Age += DuelSimulation.Dt;
+        flashLearnt |= s.Events.Any(e => e.Kind == DuelEventKind.LanternFlash);
         var g = s.Ghosts[0];
         if (Over) { StepTip(s, g); return; }
         bool done = false;
@@ -140,6 +142,9 @@ public static class DuelReasons
         DuelEventKind.ParriedTooEarly => "Zu früh abgewehrt",
         DuelEventKind.Opened => "Offen!",
         DuelEventKind.Braced => "Damit hat er gerechnet",
+        DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Abwehren",
+        DuelEventKind.Dazzled => "Geblendet!",
+        DuelEventKind.Startled => "Erschrocken!",
         DuelEventKind.SealFizzled => "Der Ring war leer",
         DuelEventKind.SaltScattered => "Er hat die Linie zertreten",
         DuelEventKind.ChunkHit => "Der Stein trifft durch die Platte",
