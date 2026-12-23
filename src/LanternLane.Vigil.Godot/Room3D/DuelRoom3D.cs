@@ -32,7 +32,7 @@ public partial class DuelRoom3D : Node3D
     private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
-    private bool close;
+    private bool close, self;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private int frame, steps, drawn;
     private uint seed = 1;
@@ -79,12 +79,13 @@ public partial class DuelRoom3D : Node3D
         }
         room = DuelRooms.All.Count;
         bool chosen = false;
+        Gloom.Without(OS.GetCmdlineUserArgs());
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--room=")) (room, chosen) = (Math.Clamp(int.Parse(a[7..]), 1, DuelRooms.All.Count + 1) - 1, true);
             if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
-            if (a == "--close") close = true;
+            if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -110,7 +111,7 @@ public partial class DuelRoom3D : Node3D
         (halo, cone, ghostLight) = Stage.Lights(this);
         halo.OmniRange = 14;
         // the lantern hangs in front of the hunter; this keeps their back readable
-        AddChild(rim = new OmniLight3D { LightColor = new Color(0.80f, 0.86f, 1f), LightEnergy = 0.9f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
+        AddChild(rim = new OmniLight3D { LightColor = new Color(0.95f, 0.92f, 0.94f), LightEnergy = 1.1f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
         cam = eye.Camera();
         AddChild(cam);
         cam.MakeCurrent();
@@ -195,7 +196,7 @@ public partial class DuelRoom3D : Node3D
         DuelSounds.Echo(choir: sim.Door == null);
         marks = new BlowMarks(slabs, wall);
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
-        if (StrongLight.Runs) StrongLight.Bounce(place);
+        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
@@ -215,7 +216,7 @@ public partial class DuelRoom3D : Node3D
         fight.Remove(place);
         place.QueueFree();
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
-        if (StrongLight.Runs) StrongLight.Bounce(place);
+        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
     }
 
     private void Show(DuelGhost g)
@@ -380,15 +381,17 @@ public partial class DuelRoom3D : Node3D
         if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
         ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
-            .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
+        var figures = sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
+            .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray();
+        wall.SetShaderParameter("figures", figures);
+        Surfaces.Everywhere("figures", figures);
         eye.Aim(cam, look + shake);
-        if (close && wardens.Count > 0)
+        if (close && (self || wardens.Count > 0))
         {
             // for pictures of the figure itself
-            var g = wardens[0].Ghost;
-            cam.Position = MeshBin.ToGodot(g.Position + new Vector2d(0.5, -2.4), 1.75);
-            cam.LookAt(MeshBin.ToGodot(g.Position, 1.0), Vector3.Up);
+            var at = self ? sim.Hunter : wardens[0].Ghost.Position;
+            cam.Position = MeshBin.ToGodot(at + (self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4)), self ? 1.6 : 1.75);
+            cam.LookAt(MeshBin.ToGodot(at, self ? 0.82 : 1.0), Vector3.Up);
             cam.Fov = 48;
         }
         place.Seen(cam.Position);

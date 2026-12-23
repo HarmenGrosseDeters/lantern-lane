@@ -15,6 +15,21 @@ uniform float rough = 0.0;
 // heavy blows: x, z and strength (w) of each; on the floor UV is the middle of the slab
 uniform int marked = 0;
 uniform vec4 marks[20];
+#ifdef PAINTED
+uniform sampler2D paint : source_color, repeat_enable, filter_linear_mipmap_anisotropic;
+// slope across and down, height
+uniform sampler2D relief : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 mean = vec3(0.2);
+uniform vec2 metres = vec2(2.0);
+uniform float depth = 1.0;
+uniform float dull = 0.8;
+uniform float metal = 0.0;
+uniform float wet = 0.0;
+// 1: the picture as it is, 0: only the plain colours of the mesh
+uniform float painted = 1.0;
+// for stone whose own colours were chosen for another room
+uniform vec3 tone = vec3(1.0);
+#endif
 varying vec3 world;
 varying vec3 facing;
 
@@ -80,6 +95,32 @@ void fragment() {
 		}
 	}
 	ALBEDO = pow(COLOR.rgb, vec3(2.2));
+#ifdef PAINTED
+	ALBEDO *= tone;
+	vec3 straight = normalize(facing);
+	vec3 share = pow(abs(straight), vec3(6.0));
+	share /= share.x + share.y + share.z;
+	vec2 ux = vec2(world.z, -world.y) / metres, uy = world.xz / metres, uz = vec2(world.x, -world.y) / metres;
+	vec3 skin = texture(paint, ux).rgb * share.x + texture(paint, uy).rgb * share.y + texture(paint, uz).rgb * share.z;
+	vec3 rx = texture(relief, ux).rgb, ry = texture(relief, uy).rgb, rz = texture(relief, uz).rgb;
+	float height = rx.b * share.x + ry.b * share.y + rz.b * share.z;
+	// a second, larger look at the same picture hides that it repeats
+	vec2 far = (share.y > 0.5 ? uy : share.x > 0.5 ? ux : uz) * 0.271 + 0.37;
+	float patch = dot(texture(paint, far).rgb, vec3(0.333)) / dot(mean, vec3(0.333));
+	skin *= mix(1.0, patch, 0.55);
+	// 0.6 grey on the mesh leaves the picture as it is
+	ALBEDO = mix(ALBEDO, skin * ALBEDO / 0.325, painted);
+	vec3 slope = vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * share.x + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * share.y + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * share.z;
+	slope -= straight * dot(straight, slope);
+	float damp = 0.0, pool = 0.0;
+	if (wet > 0.0) {
+		damp = wet * mix(0.35, 1.0, smoothstep(0.3, 0.9, straight.y));
+		// water stands in the hollows
+		pool = wet * smoothstep(0.93, 0.99, straight.y) * smoothstep(0.42, 0.62, 0.65 * noise(world * vec3(0.55, 0.0, 0.55)) + 0.35 * noise(world * vec3(2.1, 0.0, 2.1)) + 0.25 * (0.5 - height));
+	}
+	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(straight - slope * 2.0 * depth * painted * (1.0 - 0.92 * pool)), 0.0)).xyz);
+	ALBEDO *= 1.0 - 0.45 * damp - 0.15 * pool;
+#endif
 	if (rough > 0.0) {
 		const float e = 0.012;
 		float here = pits(world);
@@ -121,6 +162,13 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, vec3(0.50, 0.46, 0.40), 0.55 * dust * w);
 		ALBEDO *= 1.0 - 0.90 * crack * w;
 	}
+#ifdef PAINTED
+	ROUGHNESS = mix(mix(1.0 - gloss, mix(min(1.0, dull + 0.12), dull - 0.12, height), painted), 0.34, damp * 0.8);
+	ROUGHNESS = mix(ROUGHNESS, 0.05, pool);
+	SPECULAR = mix(0.35, 0.6, damp);
+	METALLIC = metal;
+#else
 	ROUGHNESS = 1.0 - gloss;
 	SPECULAR = 0.35;
+#endif
 }
