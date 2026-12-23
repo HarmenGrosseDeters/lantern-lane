@@ -236,7 +236,11 @@ public sealed partial class DuelSimulation
                 g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
                 Attacks++;
                 Tell(DuelEventKind.GhostStrike, g.Position);
-                if (g.Attack.Shape == AttackShape.Slam) BreakPillars(g);
+                if (g.Attack.Shape == AttackShape.Slam)
+                {
+                    StrikeFloor(g);
+                    BreakPillars(g);
+                }
                 return;
 
             case GhostMood.Attack:
@@ -493,28 +497,29 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>
-    /// What the heavy blow it is winding up for would do to the pillars, once its direction is fixed. The display computes the solid pieces
-    /// from it before the blow lands.
+    /// What the heavy blow it is winding up for would do to the pillars if it came now. The display computes the solid pieces from it
+    /// before the blow lands. Until the direction is fixed it may still change with the hunter.
     /// </summary>
     public IReadOnlyList<StoneBreak> Coming(DuelGhost g) =>
-        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } && g.Velocity.Length < 0.02 && (g.Smashing || g.Timer >= g.Attack.Windup - GhostAttack.Lock)
-            ? Breaks(g) : Array.Empty<StoneBreak>();
+        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } ? Breaks(g) : Array.Empty<StoneBreak>();
+
+    private readonly Dictionary<int, StoneBreak> announced = new();
 
     private List<StoneBreak> Breaks(DuelGhost g)
     {
         var swing = Swing(g, g.Attack!, 1)[0].Outer;
         return Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer))
-            .Select(o => Known(StoneBreak.Of(o, g.Position, g.AttackDir))).ToList();
+            .Select(o => announced[o.Id] = StoneBreak.Of(o, g.Position, g.AttackDir, announced.GetValueOrDefault(o.Id))).ToList();
     }
 
-    private readonly Dictionary<int, StoneBreak> announced = new();
-
-    /// <summary>The same blow keeps its shards, which the display may have had computed already.</summary>
-    private StoneBreak Known(StoneBreak b)
+    /// <summary>Where the head of the pole hits the floor, for the marks it leaves; nothing in the rules depends on it.</summary>
+    private void StrikeFloor(DuelGhost g)
     {
-        if (announced.TryGetValue(b.ObstacleId, out var had) && had.Same(b)) return had;
-        return announced[b.ObstacleId] = b;
+        double free = Level.RaycastWalls(g.Position, g.AttackDir, PoleHead + 0.35) - 0.35;
+        if (free > 0.4) Tell(DuelEventKind.FloorStruck, g.Position + g.AttackDir * Math.Min(PoleHead, free), g.Smashing ? 1 : 0.8);
     }
+
+    private const double PoleHead = 2.4;
 
     private void BreakPillars(DuelGhost g)
     {

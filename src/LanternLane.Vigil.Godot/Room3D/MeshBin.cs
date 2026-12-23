@@ -12,6 +12,10 @@ public sealed class MeshBin
     private readonly List<Vector3> verts = new();
     private readonly List<Vector3> normals = new();
     private readonly List<Color> colours = new();
+    private readonly List<Vector2> middles = new();
+
+    /// <summary>The middle of the stone whose facets come next, for a shader that moves whole stones. Give it to all of a mesh or to none.</summary>
+    public Vector2d? Middle;
 
     public int TriangleCount => verts.Count / 3;
 
@@ -36,6 +40,7 @@ public sealed class MeshBin
         verts.Add(ToGodot(a)); verts.Add(ToGodot(c)); verts.Add(ToGodot(b));
         normals.Add(gn); normals.Add(gn); normals.Add(gn);
         colours.Add(ca); colours.Add(cc); colours.Add(cb);
+        if (Middle is { } m) for (int i = 0; i < 3; i++) middles.Add(new Vector2((float)m.x, (float)-m.y));
     }
 
     public void Tri(Vector3d a, Vector3d b, Vector3d c, Vector3d outward, Color col) => Tri(a, b, c, outward, col, col, col);
@@ -45,6 +50,7 @@ public sealed class MeshBin
         verts.Clear();
         normals.Clear();
         colours.Clear();
+        middles.Clear();
     }
 
     public void Commit(ArrayMesh mesh)
@@ -56,6 +62,7 @@ public sealed class MeshBin
         arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = colours.ToArray();
+        if (middles.Count == verts.Count) arrays[(int)Mesh.ArrayType.TexUV] = middles.ToArray();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
     }
 

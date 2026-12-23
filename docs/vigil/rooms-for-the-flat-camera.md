@@ -22,6 +22,11 @@ North is up in the picture. The camera never turns. At the fighters the picture 
   close it with a roof beam; a wall of 3.7 m leaves a black strip. Put steps, an altar, windows or a gallery behind the outline of the rules.
 - **East and west:** walls as high as in the north, or arches. Behind an opening there must always be something: a lower floor, a stair, the painted
   distance (`distance.gdshader`). The camera looks down, so floors that lie 1 to 2 m lower show well and balconies above 5 m do not show at all.
+- **Pillars:** up and out of the picture, or they look like stumps. The lower 2.24 m are what the rules know and what breaks. `ChoirPlace.Shafts.cs`
+  sets the rest on it: a shaft of 74 percent of the width, a capital from 3.62 to 3.98 m and the start of an arch to each side. Every room built with
+  `ChoirPlace` gets this for its brittle pillars. A shaft turns into a grid as a whole when it hides a fighter, the ground between two of them or the
+  place of a blow (`Sight.Hides`). When the pillar falls, the shaft comes down in single stones that are gone after 2 s, and the foot sinks to
+  rubble of at most 0.24 m, because the fighters walk over it. A pillar of 3.4 m with a free top was tried and looked like a chess piece.
 - **South:** a rail of at most 0.5 m. A wall there would cover the fight.
 - **Right in front of the camera:** dark shapes only at the left and right edge and in the upper fifth, about 4.5 m from the camera. They
   follow it for 88 percent of the way (`Seen`), so that they stay at the edge.
@@ -51,10 +56,11 @@ Measured with `--headless res://Room3D/DuelRoom3D.tscn -- --check-views=15` over
 | boss outside the picture | 0 % | 1.5 to 1.8 % | 1 % |
 | any ghost winding up outside the picture | 0.1 to 0.2 % | 0.1 to 0.2 % | 0.5 % |
 | hunter behind stone (seen through the grid) | 0 to 7.7 %, once 5.4 s on end | 0 to 2.0 % | 8 % |
+| hunter behind a shaft that has opened | 0 to 14.5 % | no shafts | 20 % |
 
-Rooms that are about hiding or cutting stone may be over the last line: rooms 1, 4 and 5 are (up to 45 %), from above as well.
+Rooms that are about hiding or cutting stone may be over the last two lines: rooms 1, 4 and 5 are (up to 45 and 63 %).
 A lurker is outside the picture 8 to 25 % of the time in both views; its attack line reaches into the picture.
 
-The choir costs 137 000 triangles and 61 draw calls. Stay under 200 000 and 100 until a real graphics card has been measured.
+The choir costs 150 000 triangles and 71 draw calls. Stay under 200 000 and 100 until a real graphics card has been measured.
 
 Not known yet: how it feels to a person over a longer time.

@@ -40,6 +40,9 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | File | What it shows |
 |---|---|
 | `ChoirPlace` | floor, walls, windows, the door of a small room; pillars and rubble, rebuilt from the polygon of the rules after each cut |
+| `ChoirPlace.Shafts`, `Sight` (core) | the shafts, capitals and arch starts on the pillars for the flat camera, when they open for the view, and how they come down |
+| `StoneStock`, `StoneSolid` | what a heavy blow makes of a pillar, as closed solids, prepared for every place it can land |
+| `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
 | `DuelMenu` | the pause, rooms, keys, picture |
@@ -87,14 +90,16 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 - Bounced light takes 0.4 to 0.8 s to prepare for the choir, too long for a fight. A fallen pillar keeps its old share: at 40 times the
   strength used, the picture differed by 73 of 255 at most, so at the strength used by about 2.
 - Camera, whole fights of practice players (2026-12-23, `--headless ... -- --check-views=20`): numbers in the page above. The choir has
-  137 000 triangles and 61 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
-- Breaking a pillar (2026-12-23, exported release build without a window, 4 cores): computing the solid pieces takes 0.25 to 0.45 s. It runs
-  beside the game from the moment the ghost aims at the stone (1.15 s before the blow), the finished parts are built over the next pictures.
-  The picture in which the blow lands takes 7 to 8 ms, the usual one 2.2 ms. The bar set beforehand: at most 8 ms more. The graphics card's
-  share has not been measured.
-- Most pillars are hit by chance, by a heavy blow at the hunter that is fixed only 0.18 s before it lands (600 practice fights). Eight such
-  blows in the exported program: the pieces came 0 to 0.2 s after the blow, mostly 0.13 s. Until then the old stone stays, while its
-  shadow has changed already.
+  150 000 triangles and 71 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
+- Breaking a pillar (2026-12-23, exported release build without a window, 4 cores, real time): the pieces come with the blow, 0 ms late in
+  all chance hits of five fights; computed only when the ghost aimed they were up to 0.96 s late. `StoneStock` works out all 32 ways a pillar can break in
+  about 11 s on one quiet thread when the first room opens. Bar set beforehand: at most 8 ms more in any picture than usual (2.2 to 2.6 ms).
+  Once the stock is full the pictures of a bite took 5.5 to 8.1 ms. While it fills, 99 of 100 pictures stay under 11 ms, and those of a
+  break took 8.5 to 13.2 ms, so the bar is missed there by up to 3 ms. The graphics card's share has not been measured.
+- The libraries must be built as Release for the export (`LibraryConfiguration` in the project file). Before 2026-12-23 they ran
+  unoptimised in every exported build: a usual picture took 3.5 ms instead of 2.5.
+- Two mesh formats on one shader (with and without UV) hung Godot 4.8 in Forward+ while the room was built. So the floor, whose UV holds the
+  middle of each slab, has a shader of its own: `slabs.gdshader`.
 - Cleaning up memory held the game for 20 to 30 ms every two seconds. The game now cleans up after every 8 MB: 99 of 100 pictures take less
   than 6 ms. `PublishReadyToRun` spares the first use of most code its compile time.
 - Aim at a figure 3 m away: up to 12.9 degrees off with the floor plane, 0 with the chest plane.
