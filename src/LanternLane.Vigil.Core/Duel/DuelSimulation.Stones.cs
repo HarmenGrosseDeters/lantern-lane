@@ -41,6 +41,18 @@ public sealed partial class DuelSimulation
     public List<FlyingStone> Flying { get; } = new();
     private int nextStone;
 
+    /// <summary>
+    /// So many pillars of a choir crack and lose blocks but never fall. Without any shadow or cover varied play won 41 % instead of 74 %, and
+    /// whoever kept away from him had lost all four after half a fight.
+    /// </summary>
+    public const int PillarsThatHold = 2;
+    private readonly int pillarsAtFirst;
+
+    private int Standing => Level.Obstacles.Count(o => o.Active && o.Kind == ObstacleKind.BrittlePillar);
+
+    /// <summary>A room built round one or two pillars is about breaking them, so there they fall.</summary>
+    private bool LastToStand() => pillarsAtFirst > PillarsThatHold && Standing <= PillarsThatHold;
+
     /// <summary>What a break leaves to throw: one block where a piece was bitten out, two more where the rest of the pillar stood.</summary>
     private void LeaveBlocks(Vector2d at, Vector2d away, int count)
     {

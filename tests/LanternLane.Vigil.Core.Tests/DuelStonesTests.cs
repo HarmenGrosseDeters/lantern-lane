@@ -33,24 +33,87 @@ public class DuelStonesTests
         Assert.Fail($"It did not come to that within {atMost} seconds");
     }
 
+    /// <summary>He strikes the pillar at this place from the north.</summary>
+    private static void Smash(DuelSimulation s, Vector2d pillar)
+    {
+        var g = s.Ghosts[0];
+        g.Position = pillar + new Vector2d(0, 2.0);
+        g.AttackDir = new(0, -1);
+        g.Cooldown = 60;
+        g.Smashing = true;
+        s.StartAttack(g, GhostAttack.Slam);
+        g.AttackDir = new(0, -1);
+        Until(s, () => g.Mood == GhostMood.Recover, () => new DuelInput(Vector2d.Zero, g.Position));
+    }
+
+    private static List<LevelObstacle> Standing(DuelSimulation s) => s.Level.Obstacles.Where(o => o.Active).ToList();
+
+    [Fact]
+    public void TheLastTwoPillars_LoseBlocksButHold()
+    {
+        var s = new DuelSimulation { Hunter = new(9, 6.5) };
+        var at = Standing(s).Select(o => o.Center).ToArray();
+        foreach (var p in at.Take(2)) { Smash(s, p); Smash(s, p); }
+        Assert.Equal(2, Standing(s).Count);
+        Assert.Equal(6, s.Stones.Count);
+        // the first blow bites a piece out as always
+        double whole = Area(s);
+        foreach (var p in at.Skip(2)) Smash(s, p);
+        double bitten = Area(s);
+        Assert.InRange(bitten, 0.4 * whole, 0.95 * whole);
+        Assert.Equal(8, s.Stones.Count);
+        int falling = s.Pieces.Count;
+        // every further one only shakes a block loose, for good
+        for (int i = 1; i <= 3; i++)
+        {
+            foreach (var p in at.Skip(2)) Smash(s, p);
+            Assert.Equal(bitten, Area(s), 12);
+            Assert.Equal(8 + 2 * i, s.Stones.Count);
+        }
+        Assert.Equal(2, Standing(s).Count);
+        Assert.Equal(falling, s.Pieces.Count);
+        foreach (var l in s.Stones) Assert.True((s.Level.ResolveCircleCollision(l.At, DuelSimulation.BlockRadius) - l.At).Length < 1e-9);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void InARoomWithOneOrTwoPillars_TheyFall(int pillars)
+    {
+        var choir = DuelRoom.Choir();
+        var s = new DuelSimulation(choir with { Pillars = choir.Pillars.Take(pillars).ToList() }) { Hunter = new(9, 6.5) };
+        foreach (var p in Standing(s).Select(o => o.Center).ToArray()) { Smash(s, p); Smash(s, p); }
+        Assert.Empty(Standing(s));
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    public void TheHuntersBlade_DoesNotFellTheLastTwoEither(int down, bool holds)
+    {
+        var s = new DuelSimulation();
+        s.Ghosts[0].Position = new(9, 11.5);
+        s.Ghosts[0].Cooldown = 1e9;
+        foreach (var o in s.Level.Obstacles.Skip(4 - down)) o.Active = false;
+        // so little is left of it that any cut takes all
+        var p = s.Level.Obstacles[0];
+        s.Level.Obstacles[0] = VigilLevelGeometry.CreateObstacle(p.Id, p.Name, p.Kind, new[] { new Vector2d(5.1, 3.8), new(5.7, 3.8), new(5.7, 4.4), new(5.1, 4.4) }, 2.1);
+        s.Level.RebuildAll();
+        s.Hunter = new(4.4, 4.1);
+        s.Step(new DuelInput(Vector2d.Zero, new(5.4, 3.0), CutHeld: true));
+        for (int i = 0; i < 40; i++) s.Step(new DuelInput(Vector2d.Zero, new(5.4, 5.2), CutHeld: i < 5));
+        Assert.Equal(holds, s.Level.Obstacles[0].Active);
+        if (holds) Assert.Equal(0.36, s.Level.Obstacles[0].Polygon.Area, 9);
+    }
+
     [Fact]
     public void ABite_LeavesOneBlock_AndTheFallTwoMore()
     {
         var s = new DuelSimulation { Hunter = new(14, 10) };
-        var g = s.Ghosts[0];
-        void Smash()
-        {
-            g.Position = PillarSW + new Vector2d(0, 2.0);
-            g.AttackDir = new(0, -1);
-            g.Cooldown = 60;
-            g.Smashing = true;
-            s.StartAttack(g, GhostAttack.Slam);
-            g.AttackDir = new(0, -1);
-            Until(s, () => g.Mood == GhostMood.Recover, () => new DuelInput(Vector2d.Zero, g.Position));
-        }
-        Smash();
+        Smash(s, PillarSW);
         Assert.Single(s.Stones);
-        Smash();
+        Smash(s, PillarSW);
         Assert.Equal(3, s.Stones.Count);
         Assert.Equal(3, s.Stones.Select(l => l.Id).Distinct().Count());
         // nothing lies inside a stone that still stands, he could not get at it
