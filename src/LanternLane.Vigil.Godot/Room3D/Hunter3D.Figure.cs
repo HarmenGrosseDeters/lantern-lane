@@ -102,7 +102,7 @@ public sealed partial class Hunter3D
                 Vector2d f = new(Math.Cos(turn), Math.Sin(turn)), r = new(f.y, -f.x), at = middle + hem[s % hem.Length] * (t * t);
                 double a = HunterBody.Strips[s] * Math.PI * (0.95 - 0.07 * t);
                 var way = r * (Math.Sin(a) * HunterBody.SkirtWide) - f * (Math.Cos(a) * HunterBody.SkirtDeep);
-                double far = HunterBody.SkirtWaist + HunterBody.SkirtFlare * t, push = 0;
+                double far = HunterBody.SkirtWaist + (HunterBody.SkirtFlare + flare) * t, push = 0;
                 foreach (var (hip, knee, foot) in legs)
                 {
                     Vector3d q = z > knee.z ? knee + (hip - knee) * Math.Clamp((z - knee.z) / Math.Max(0.05, hip.z - knee.z), 0, 1)

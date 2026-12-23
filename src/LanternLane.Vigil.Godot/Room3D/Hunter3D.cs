@@ -16,7 +16,7 @@ public sealed partial class Hunter3D : Node3D
     private readonly MeshBin fire = new();
     private readonly ArrayMesh bodyMesh = new(), fireMesh = new();
     private Vector2d pos, vel, aim = new(1, 0);
-    private double hemHeading, clock, shut;
+    private double hemHeading, flare, clock, shut;
     private readonly Vector2d[] hem = new Vector2d[6], hemPull = new Vector2d[6];
     private Vector2d swing, swingSpeed;
     private Vector3d held, heldSpeed;
@@ -57,11 +57,15 @@ public sealed partial class Hunter3D : Node3D
         for (int i = 0; i < hem.Length; i++)
         {
             double stiff = 75 + 14 * (i % 3);
-            hemPull[i] += (vel * -0.085 - hem[i]) * (stiff * dt) - hemPull[i] * (6 * dt);
+            hemPull[i] += (vel * -0.13 - hem[i]) * (stiff * dt) - hemPull[i] * (5 * dt);
             hem[i] += hemPull[i] * dt;
-            if (hem[i].Length > 0.24) hem[i] *= 0.24 / hem[i].Length;
+            if (hem[i].Length > 0.34) hem[i] *= 0.34 / hem[i].Length;
         }
-        hemHeading += Math.IEEERemainder(heading + pose.Hips - hemHeading, Math.PI * 2) * (1 - Math.Exp(-6 * dt));
+        double swirl = Math.IEEERemainder(heading + pose.Twist * 0.7 - hemHeading, Math.PI * 2) * (1 - Math.Exp(-5 * dt));
+        hemHeading += swirl;
+        // the faster the coat is turned, the further it stands out
+        double spin = dt > 0 ? Math.Min(0.14, Math.Abs(swirl) / dt * 0.02) : 0;
+        flare += (spin - flare) * (1 - Math.Exp(-(spin > flare ? 25 : 5) * dt));
         Trail(dt);
     }
 

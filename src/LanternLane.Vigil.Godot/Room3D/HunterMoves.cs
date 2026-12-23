@@ -76,14 +76,15 @@ public sealed class HunterMoves
     private const double Windup = DuelSimulation.StrikeWindup, Active = DuelSimulation.StrikeActive, Over = Windup + Active;
 
     // angles count in half arcs of the strike, to the side it goes to; the hips lead the shoulders and the shoulders lead the blade
+    // the poses are drawn large: the game camera stands far off
     private static readonly Track Strike = new(
-        Key(0, -1.0, .30, .80, -1.20, .20, -.25, -.35, -.02, .05, .05, -.03),
-        Key(Windup * 0.6, -1.20, .32, .96, -1.80, .55, -.70, -.60, -.12, .12, .12, -.09),
-        Key(Windup, -1.05, .38, .92, -1.00, .30, -.35, -.80, -.05, .10, .14, -.05),
-        Key(Windup + Active * 0.5, 0, .52, .84, 0, -.08, .60, .10, .28, 0, .18, .13),
-        Key(Over, .85, .47, .76, 1.00, -.18, .80, .80, .32, -.05, .17, .16),
-        Key(Over + 0.06, 1.20, .40, .68, 1.75, -.34, .55, .98, .20, -.09, .11, .09),
-        Key(Over + DuelSimulation.StrikeRecovery, .95, .35, .66, 1.55, -.30, .20, .45, .07, -.04, .05, .04));
+        Key(0, -1.0, .30, .80, -1.20, .20, -.30, -.40, -.05, .08, .08, -.04),
+        Key(Windup * 0.6, -1.35, .34, 1.06, -1.90, .70, -.90, -.95, -.30, .24, .20, -.16),
+        Key(Windup, -1.10, .44, .96, -1.05, .38, -.50, -1.15, -.18, .20, .22, -.10),
+        Key(Windup + Active * 0.5, 0, .50, .84, 0, -.08, .75, .15, .30, 0, .24, .12),
+        Key(Over, .90, .45, .72, 1.05, -.20, 1.00, 1.05, .36, -.12, .25, .14),
+        Key(Over + 0.06, 1.35, .44, .60, 1.95, -.40, .75, 1.30, .36, -.22, .22, .14),
+        Key(Over + DuelSimulation.StrikeRecovery, 1.05, .36, .64, 1.65, -.32, .28, .65, .14, -.10, .10, .06));
 
     public const double BladeLong = 1.02;
 
@@ -91,11 +92,11 @@ public sealed class HunterMoves
 
     private static Track Cut(double from, double to) => new(
         Key(0, from * .6 - .3, .18, 1.24, from, 1.00, from * .2, (from - to) * .3, -.15, 0, .05, -.08),
-        Key(CutUp * 0.7, from * .6 - .3, .15, 1.36, from, 1.35, (to - from) * .1, (from - to) * .38, -.26, 0, .04, -.12),
+        Key(CutUp * 0.7, from * .6 - .3, .12, 1.48, from, 1.45, (to - from) * .2, (from - to) * .55, -.50, 0, .02, -.20),
         Key(CutUp, from * .7, .44, 1.08, from, .40, (from + to) * .3, from * .5, .10, 0, .14, .05),
-        Key(CutDown, to * .7, .53, .64, to, -.42, to * .55, to * .6, .42, 0, .28, .26),
-        Key(CutDown + 0.08, to * .85, .50, .50, to * 1.15, -.58, to * .45, to * .68, .46, 0, .35, .25),
-        Key(CutDown + 0.22, to * .8, .48, .53, to * 1.1, -.46, to * .3, to * .5, .36, 0, .28, .18),
+        Key(CutDown, to * .7, .54, .58, to, -.46, to * .65, to * .7, .58, 0, .38, .30),
+        Key(CutDown + 0.08, to * .85, .50, .42, to * 1.15, -.66, to * .55, to * .8, .68, 0, .48, .28),
+        Key(CutDown + 0.22, to * .8, .48, .47, to * 1.1, -.52, to * .35, to * .55, .52, 0, .40, .20),
         Key(CutDown + DuelSimulation.CutRecovery, -.7, .32, .62, -1.6, -.32, 0, 0, .08, 0, .07, .02));
 
     private static readonly Track Glare = new(
@@ -169,12 +170,14 @@ public sealed class HunterMoves
                 break;
             default:
             {
-                // breathing; a hurt hunter breathes faster and hangs the head
+                // breathing; a badly hurt hunter is bent over, breathes hard and lets the sword sink to the ground
                 double breath = Math.Sin(clock * (2.2 + 2.6 * tired));
                 Standing.CopyTo(values, 0);
-                values[2] += (0.012 + 0.022 * tired) * breath;
-                values[7] += 0.20 * tired + 0.02 * tired * breath;
-                values[9] += 0.10 * tired + 0.012 * (1 + tired) * breath;
+                values[2] += (0.012 + 0.030 * tired) * breath - 0.10 * tired;
+                values[4] -= 0.60 * tired;
+                values[7] += 0.45 * tired + 0.09 * tired * breath;
+                values[8] += 0.14 * tired;
+                values[9] += 0.18 * tired + (0.012 + 0.030 * tired) * breath;
                 break;
             }
         }
