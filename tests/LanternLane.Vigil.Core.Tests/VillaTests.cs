@@ -477,6 +477,71 @@ public sealed class VillaTests
     }
 
     [Fact]
+    public void ThrownStones_InVillaRoom_DoNotBreakVillaAndRespectWalls()
+    {
+        var sim = new VillaSimulation(seed: 7, lightMode: VillaLightMode.TwoLights, hearthAffectsRules: true);
+        // Move to the House Chapel where the Warden (Throws = true) fights near two brittle pillars
+        var warden = sim.Ghosts.First(g => g.Spawn.Room == VillaRoomId.HouseChapel && g.Ghost.Throws);
+        foreach (var g in sim.Ghosts) g.Awake = g == warden;
+        var chapelBounds = sim.Layout.GetRoom(VillaRoomId.HouseChapel).Bounds;
+        sim.Duel.Hunter = new Vector2d(chapelBounds.Center.x - 4.0, chapelBounds.Min.y + 3.0);
+        warden.Ghost.Position = new Vector2d(chapelBounds.Center.x + 2.0, chapelBounds.Center.y + 0.5);
+
+        bool sawStone = false, sawThrow = false;
+        for (int tick = 0; tick < 1800 && !sim.Lost; tick++)
+        {
+            // Keep at medium range inside the House Chapel and sidestep when a stone flies
+            var away = sim.Hunter - warden.Ghost.Position;
+            Vector2d move = away.Length < 4.5 ? away.Normalized : Vector2d.Zero;
+            if (sim.Duel.Flying.Count > 0)
+            {
+                sawThrow = true;
+                var f = sim.Duel.Flying[0];
+                Assert.True(sim.Duel.Level.OuterBoundary.Contains(f.To), "Thrown stone target must stay inside Villa outer boundary");
+                move = (f.To - f.From).Normalized.Perp;
+            }
+            if (sim.Duel.Stones.Count > 0)
+            {
+                sawStone = true;
+                foreach (var s in sim.Duel.Stones)
+                    Assert.True(sim.Duel.Level.OuterBoundary.Contains(s.At), "Loose stone must stay inside Villa outer boundary");
+            }
+            sim.Step(new DuelInput(move, warden.Ghost.Position), computeDarkPolygons: false);
+            if (sawStone && sawThrow && sim.Duel.Flying.Count == 0) break;
+        }
+
+        Assert.True(sawStone, "Villa House Chapel warden should break loose stones from a brittle pillar when hunter keeps away");
+        Assert.True(sawThrow, "Villa House Chapel warden should throw a loose stone without getting stuck");
+        // Warden must remain in or right beside the House Chapel (never chasing pillars across the 60x40 m manor)
+        Assert.InRange(warden.Ghost.Position.x, chapelBounds.Min.x - 1.5, chapelBounds.Max.x + 1.5);
+        Assert.InRange(warden.Ghost.Position.y, chapelBounds.Min.y - 1.5, chapelBounds.Max.y + 1.5);
+    }
+
+    [Fact]
+    public void RoomStartingWithTwoBrittlePillars_KeepsOldBreakRule()
+    {
+        // A room that begins with 2 brittle pillars (<= PillarsThatHold) must still allow both pillars to fall
+        var choir = DuelRoom.Choir();
+        var twoPillars = choir.Pillars.Take(2).ToList();
+        var room = choir with { Pillars = twoPillars };
+        var p0 = twoPillars[0];
+        var sim = new DuelSimulation(room, seed: 1, new[] { DuelGhost.Warden(p0.Center + new Vector2d(0, 1.6), p0.Center) })
+        {
+            Hunter = p0.Center + new Vector2d(0, -1.8)
+        };
+        var g = sim.Ghosts[0];
+        // Two slams fell the first pillar (leaving 1)
+        for (int hit = 0; hit < 2; hit++)
+        {
+            g.Position = p0.Center + new Vector2d(0, 1.6);
+            g.AttackDir = new Vector2d(0, -1);
+            sim.StartAttack(g, GhostAttack.Slam);
+            for (int i = 0; i < 90; i++) sim.Step(new DuelInput(Vector2d.Zero, g.Position));
+        }
+        Assert.False(sim.Level.Obstacles.First(o => o.Id == p0.Id).Active, "In a 2-pillar room, the first pillar must still fall");
+    }
+
+    [Fact]
     public void Benchmark_AllGhostsAwake_RuleStepUnderHalfMillisecond()
     {
         // Warm up JIT & solvers
