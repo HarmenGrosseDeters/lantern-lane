@@ -25,8 +25,16 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Light:** yellow-green fog against deep violet shadow. Fog mid tone `#A3B17E`, bright `#C6D092`, shadow `#211A25`. Amber only for the hunter's
   lantern and the night light. Library and conservatory lamps burn green.
 - **The fog stays off the fighting floor.** Only the lantern decides what is dark there. Gold, cold blue, violet and red are signals of the fight.
-- **Pictures are the target for look and mood, not a source.** No textures or models are taken from them. Everything is built from code.
-- **Budget for a finished room:** 250 draw calls and 500,000 triangles.
+- **Pictures are the target for look and mood, not a source.** No textures or models are taken from them. Shapes are built
+  from code; surfaces come from the generated textures below.
+- **Surfaces:** generated textures are allowed. Take every material from `Surfaces` and all fog and light from `Gloom` (both PR 78), so that the rooms
+  belong together. `wall-stone`, `floor-slabs` and `wood-dark` have painted joints, which would give a cut or a crack away, so they go only on parts
+  that never break. Floors, pillars and everything breakable use the versions ending in `-plain`. These are still being made, and `Surfaces` does not
+  know their names until they are added there.
+- **Budget for a finished room:** 250 draw calls, 500,000 triangles in the room, and 1.5 million triangles drawn per picture with all shadow passes.
+  Provisional until measured on a real graphics card; for these five pieces it replaces the lower limit in `rooms-for-the-flat-camera.md`. For
+  comparison, the forecourt has 194,000 in the room and about 1,027,000 per picture.
+- **Shadows cost most of that.** Only the lantern and one main light cast shadows. Small parts (railings, cobbles, rubble) cast none.
 - **Done means:** furnished, lit, with sound, no grey surface. One picture beside its target picture, the result of `--check-views` within the limits
   of the page above, and 60 practice fights per answer where a fight takes place (varied play 65 to 90 %, one repeated answer at most 40 %).
 
