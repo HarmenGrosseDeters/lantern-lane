@@ -54,7 +54,7 @@ jobs:
         run: |
           'MSBUILDDISABLENODEREUSE=1', 'UseSharedCompilation=false', 'DOTNET_CLI_USE_MSBUILD_SERVER=0' | Out-File $env:GITHUB_ENV -Append
           $env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'
-          dotnet build src/LanternLane.Vigil.Godot/LanternLane.Vigil.Godot.sln -c ExportRelease
+          dotnet build src/LanternLane.Vigil.Godot/LanternLane.Vigil.Godot.csproj -c ExportRelease
           if ($LASTEXITCODE -ne 0) { throw "Build ended with $LASTEXITCODE" }
 
       - name: Export
