@@ -104,4 +104,37 @@ public class KusterMotionTests
         Assert.True(out_ < 0.12, $"a planted foot is {out_:F3} m out of the leg's reach");
         Assert.True(body.Head.z > 3, $"his head is only {body.Head.z:F2} m up");
     }
+
+    [Theory]
+    [InlineData(1.0, 1)]
+    [InlineData(2.0, 1)]
+    [InlineData(4.0, 1)]
+    [InlineData(1.0, -1)]
+    [InlineData(2.0, -1)]
+    [InlineData(4.0, -1)]
+    public void On_a_stair_the_body_does_not_jerk_and_no_foot_goes_through_a_step(double speed, int up)
+    {
+        static double Stair(Vector2d p) => Math.Clamp(Math.Floor(p.y / 0.30), 0, 20) * 0.18;
+        var g = Verger();
+        g.Heading = up * Math.PI / 2;
+        double start = up > 0 ? -1 : 7;
+        g.Position = new Vector2d(0, start);
+        var body = new KusterMotion(g);
+        var shoulder = body.Shoulder(0);
+        double jerk = 0, into = 0;
+        for (int i = 0; i * speed * DuelSimulation.Dt < 8; i++)
+        {
+            g.Position = new Vector2d(0, start + up * speed * i * DuelSimulation.Dt);
+            body.Step(DuelSimulation.Dt, g, Stair);
+            if (i > 30)
+            {
+                jerk = Math.Max(jerk, Math.Abs(body.Shoulder(0).z - shoulder.z));
+                for (int f = 0; f < 2; f++) into = Math.Max(into, Stair(body.Gait[f].At) + 0.10 - body.Foot(f).z);
+            }
+            shoulder = body.Shoulder(0);
+        }
+        // the stair itself takes him 4 cm up or down per picture at the fastest
+        Assert.True(jerk < 0.10, $"the shoulders jumped {jerk:F2} m in one picture");
+        Assert.True(into < 0.01, $"a foot was {into:F2} m inside a step");
+    }
 }

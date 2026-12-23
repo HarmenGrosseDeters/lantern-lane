@@ -19,7 +19,7 @@ public sealed class KusterMotion
 
     private readonly SecondOrderSpring1d[] springs;
     private Vector2d pos;
-    private double level;
+    private double level, drop;
     private readonly double[] footGround = new double[2], fromGround = new double[2];
     private double heading;
 
@@ -87,10 +87,18 @@ public sealed class KusterMotion
             double there = ground?.Invoke(f.At) ?? 0;
             // a foot on its way rises from the step it left to the step it is over, clear of the edge between them
             if (f.Planted) footGround[i] = fromGround[i] = there;
-            else footGround[i] = fromGround[i] + (there - fromGround[i]) * f.Swing;
+            else
+            {
+                // up early and down late, so that the foot goes over the edge of a step and not through it
+                double s = there > fromGround[i] ? Math.Min(1, f.Swing * 2.5) : Math.Max(0, f.Swing * 2.5 - 1.5);
+                footGround[i] = Math.Max(there, fromGround[i] + (there - fromGround[i]) * s);
+            }
         }
         // the hips go up a stair smoothly, not step by step
         level += (under - level) * (1 - Math.Exp(-9 * dt));
+        // down as fast as a leg needs it, up again gently, and never a jerk
+        double want = Need();
+        drop += Math.Clamp((want - drop) * (1 - Math.Exp(-(want > drop ? 20 : 8) * dt)), -0.6 * dt, 1.8 * dt);
     }
 
     /// <summary>A point beside him as (right, forward, up) at rest, moved as the body is held.</summary>
@@ -101,22 +109,19 @@ public sealed class KusterMotion
         Vector2d f0 = new(Math.Cos(heading), Math.Sin(heading)), r0 = new(f0.y, -f0.x);
         var p = pos + new Vector2d(Math.Cos(a), Math.Sin(a)) * forward + new Vector2d(Math.Sin(a), -Math.Cos(a)) * right
             + f0 * (Pose.LeanForward * over) - r0 * (Pose.LeanLeft * over);
-        return new Vector3d(p.x, p.y, level + up - Pose.Sink - Drop * Math.Clamp(up / HipHigh, 0, 1));
+        return new Vector3d(p.x, p.y, level + up - Pose.Sink - drop * Math.Clamp(up / HipHigh, 0, 1));
     }
 
     // the further the feet are apart, the lower the hips come, so that the legs reach
-    private double Drop
+    private double Need()
     {
-        get
+        double reach = (Thigh + Shin) * 0.995, need = 0;
+        for (int i = 0; i < 2; i++)
         {
-            double reach = (Thigh + Shin) * 0.995, need = 0;
-            for (int i = 0; i < 2; i++)
-            {
-                double aside = Math.Min((Gait[i].At - pos).Length + HipHalf * 0.5, reach * 0.8);
-                need = Math.Max(need, HipHigh - Pose.Sink - Ankle + level - footGround[i] - Math.Sqrt(reach * reach - aside * aside));
-            }
-            return need;
+            double aside = Math.Min((Gait[i].At - pos).Length + HipHalf * 0.5, reach * 0.8);
+            need = Math.Max(need, HipHigh - Pose.Sink - Ankle + level - footGround[i] - Math.Sqrt(reach * reach - aside * aside));
         }
+        return need;
     }
 
     public Vector3d Hip(int i) => Body(i == 0 ? -HipHalf : HipHalf, 0, HipHigh);
