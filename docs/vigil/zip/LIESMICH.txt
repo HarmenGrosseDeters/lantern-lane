@@ -57,6 +57,9 @@ Zwei Arten Licht
   Es braucht eine bessere Grafikkarte, "einfach" läuft auch auf schwachen Rechnern. Die Regeln sind gleich.
   F3 zeigt, wie lange die Grafikkarte für ein Bild braucht. Unter 16 ms läuft es mit 60 Bildern je Sekunde.
 
+Die Kamera
+  Sie steht jetzt flacher. F2 wechselt zur alten Ansicht von oben und zurück.
+
 Es startet nicht, oder das Bild bleibt schwarz?
   Das Protokoll liegt hier (in die Adresszeile des Explorers kopieren):
     %APPDATA%\Godot\app_userdata

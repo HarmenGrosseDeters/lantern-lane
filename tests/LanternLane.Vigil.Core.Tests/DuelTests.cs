@@ -573,9 +573,21 @@ public class DuelTests
         var choir = DuelRoom.Choir();
         var room = choir with { Pillars = choir.Pillars.Select(o => VigilLevelGeometry.CreateObstacle(o.Id, o.Name, kind, o.Polygon.Outer.Vertices.ToArray(), o.ExtrudeHeight)).ToList() };
         var s = new DuelSimulation(room) { Hunter = PillarSW + new Vector2d(0, -1.4) };
-        s.Ghosts[0].Position = PillarSW + new Vector2d(0, 1.6);
-        s.StartAttack(s.Ghosts[0], GhostAttack.Slam);
-        Run(s, 1.2, () => new DuelInput(Vector2d.Zero, PillarSW));
+        void Blow()
+        {
+            s.Ghosts[0].Position = PillarSW + new Vector2d(0, 1.6);
+            s.Ghosts[0].Mood = GhostMood.Hunt;
+            s.StartAttack(s.Ghosts[0], GhostAttack.Slam);
+            Run(s, 1.2, () => new DuelInput(Vector2d.Zero, PillarSW));
+        }
+        double whole = s.Level.Obstacles[0].Polygon.Area;
+        Blow();
+        // the first blow bites a piece out, the second one fells what is left
+        Assert.True(s.Level.Obstacles[0].Active);
+        double left = s.Level.Obstacles[0].Polygon.Area;
+        if (stands) Assert.Equal(whole, left);
+        else Assert.InRange(left, StoneBreak.Stands, whole - 0.3);
+        Blow();
         Assert.Equal(stands, s.Level.Obstacles[0].Active);
     }
 

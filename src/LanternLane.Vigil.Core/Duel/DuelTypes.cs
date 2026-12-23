@@ -91,6 +91,8 @@ public sealed class CutPiece
     public required Polygon2d Ring { get; init; }
     public bool Iron { get; init; }
     public double Bottom { get; init; }
+    /// <summary>The heavy blow that broke it off, or null for a piece cut by the blade.</summary>
+    public StoneBreak? Break { get; init; }
     public Vector2d Shift { get; set; }
     public Vector2d Velocity { get; set; }
     public double Age { get; set; }

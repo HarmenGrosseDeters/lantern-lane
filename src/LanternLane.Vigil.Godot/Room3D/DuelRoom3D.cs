@@ -28,8 +28,7 @@ public partial class DuelRoom3D : Node3D
     private ShaderMaterial stone = null!, rock = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
     private readonly List<Node> fight = new();
 
-    /// <summary>How far the camera stands off. The telephoto view keeps upright things upright.</summary>
-    private const double Distance = 22;
+    private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
@@ -54,6 +53,8 @@ public partial class DuelRoom3D : Node3D
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
     private string? shot, show, smoke, poseMode;
+    private const long Nursery = 8 << 20;
+    private long cleaned;
     private int from, shotAt = 60;
 
     public override void _Ready()
@@ -80,6 +81,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
+            if (a.StartsWith("--view=")) eye = a[7..] == "high" ? Eye.High : Eye.Low;
             if (a == "--log") log = true;
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
@@ -100,9 +102,16 @@ public partial class DuelRoom3D : Node3D
         halo.OmniRange = 14;
         // the lantern hangs in front of the hunter; this keeps their back readable
         AddChild(rim = new OmniLight3D { LightColor = new Color(0.80f, 0.86f, 1f), LightEnergy = 0.9f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
-        cam = new Camera3D { Fov = 19, Near = 4, Far = 80 };
+        cam = eye.Camera();
         AddChild(cam);
         cam.MakeCurrent();
+        if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--check-views=")) is { } check)
+        {
+            EyeCheck.Run(int.Parse(check[14..]), cam, Middle);
+            SetProcess(false);
+            GetTree().Quit();
+            return;
+        }
         sounds = new DuelSounds();
         AddChild(sounds);
         AddChild(ambience = new DuelAmbience());
@@ -186,7 +195,7 @@ public partial class DuelRoom3D : Node3D
         hud.Place = inCrypt ? "Die Gruft  (Graubau)" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
-        place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
+        place = Add(new ChoirPlace(sim, rock, wall, shine, glow, eye.Deep));
         if (StrongLight.Runs) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
@@ -229,6 +238,18 @@ public partial class DuelRoom3D : Node3D
         }
     }
 
+    /// <summary>The same fight seen in another way. Only the room is built again.</summary>
+    private void Look(Eye to)
+    {
+        eye = to;
+        (cam.Fov, cam.Near) = (eye.Lens, eye.Near);
+        hud.Say(eye.Title);
+        fight.Remove(place);
+        place.QueueFree();
+        place = Add(new ChoirPlace(sim, rock, wall, shine, glow, eye.Deep));
+        if (StrongLight.Runs) StrongLight.Bounce(place);
+    }
+
     private void Show(DuelGhost g)
     {
         if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
@@ -246,6 +267,7 @@ public partial class DuelRoom3D : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { Look(eye == Eye.Low ? Eye.High : Eye.Low); return; }
         if (paused) { menu.Handle(e); return; }
         if (DuelMenu.Pressed(e) is not { } key) return;
         if (key == "Escape") { Pause(true); return; }
@@ -268,7 +290,7 @@ public partial class DuelRoom3D : Node3D
         bool Down(DuelAction a) => profile.Keys.All(a).Any(DuelMenu.Held);
         double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
         grip.Step(Down(DuelAction.Salt), Down(DuelAction.Lantern), profile.Keys.Hold, sim);
-        var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Stage.MouseAt(cam, GetViewport().GetMousePosition()),
+        var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Eye.Mouse(cam.ProjectRayOrigin(GetViewport().GetMousePosition()), cam.ProjectRayNormal(GetViewport().GetMousePosition()), sim),
             Dodge: dodge, Glare: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
@@ -325,7 +347,9 @@ public partial class DuelRoom3D : Node3D
     }
 
     /// <summary>The camera looks between the hunter and the nearest ghost, and stays with the room.</summary>
-    private Vector2d Middle()
+    private Vector2d Middle() => Middle(sim);
+
+    private static Vector2d Middle(DuelSimulation sim)
     {
         var g = sim.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault();
         var m = g == null ? sim.Hunter : sim.Hunter * 0.62 + g.Position * 0.38;
@@ -340,6 +364,8 @@ public partial class DuelRoom3D : Node3D
     {
         frame++;
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        double steppedBefore = stepping;
+        var pausedBefore = GC.GetTotalPauseDuration();
         hud.Paused = paused;
         ambience.Follow(sim, paused, delta);
         if (paused && drawn > 0) return;
@@ -353,8 +379,11 @@ public partial class DuelRoom3D : Node3D
             }
             stepping += clock.Elapsed.TotalMilliseconds;
         }
+        double before = clock.Elapsed.TotalMilliseconds;
+        place.Expect();
         place.Refresh();
         place.Animate();
+        double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
         foreach (var (g, w) in wardens)
         {
@@ -375,9 +404,9 @@ public partial class DuelRoom3D : Node3D
         }
         effects.Draw(sim);
 
-        var eye = sim.Eye;
-        halo.Position = cone.Position = MeshBin.ToGodot(eye, hunter.Lantern.z);
-        cone.LookAt(MeshBin.ToGodot(eye + sim.Aim * 5, 0.55), Vector3.Up);
+        var lantern = sim.Eye;
+        halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z);
+        cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
         cone.LightEnergy = (float)(6 * lamp + 16 * glare);
@@ -391,10 +420,19 @@ public partial class DuelRoom3D : Node3D
         var none = new Vector3(0, -100, 0);
         wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
-        Stage.Look(cam, look + shake, inCrypt ? Distance * 0.90 : Distance);
+        eye.Aim(cam, look + shake);
+        place.Seen(cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
+        // many small cleanups of memory instead of one of 20 to 30 ms every two seconds
+        if (GC.GetTotalAllocatedBytes() - cleaned > Nursery && !place.Working)
+        {
+            GC.Collect(0, GCCollectionMode.Forced, blocking: true);
+            cleaned = GC.GetTotalAllocatedBytes();
+        }
+        if (log && clock.Elapsed.TotalMilliseconds > (OS.GetCmdlineUserArgs().Contains("--times") ? 0 : 8)) GD.Print($"work: {clock.Elapsed.TotalMilliseconds:0.0} ms for the picture at {sim.Time:0.00}, rules {stepping - steppedBefore:0.0}, stone {stonework:0.0}, cleanup {(GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds:0.0} gen {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, memory {GC.GetTotalMemory(false) >> 20} MB");
+        if (log && delta > 0.03) GD.Print($"work: {delta * 1000:0} ms between two pictures at {sim.Time:0.00}");
         if (log && drawn % 120 == 0) GD.Print($"duel: {stepping / steps:0.0} ms per step, {(spent - stepping) / drawn:0.0} ms per drawing, {Engine.GetFramesPerSecond()} frames a second");
         if (smoke != null && drawn == 6)
         {
