@@ -76,7 +76,7 @@ public static class WardenPlate
         double r = p.Length, k = bright * (1 + 0.20 * StoneMason.Noise(p.x * 9, p.y * 9, 4)) * (1.12 - 0.35 * Math.Clamp((r - 0.4) / 0.4, 0, 1));
         // rust has eaten in below, where the damp of the floor reaches it
         double rust = Math.Clamp(1.6 * StoneMason.Noise(p.x * 5 + 9, p.y * 5, 2) + 2.4 * (r - 0.66), 0, 0.75);
-        return new Color((float)(k * (0.40 + 0.06 * rust)), (float)(k * (0.42 - 0.12 * rust)), (float)(k * (0.47 - 0.24 * rust)));
+        return new Color((float)(k * (0.40 + 0.06 * rust)), (float)(k * (0.42 - 0.12 * rust)), (float)(k * (0.47 - 0.24 * rust)), bright > 1 ? 0 : 1);
     }
 
     public static void Build(MeshBin bin, GeneralPolygon2d armour, GeneralPolygon2d whole)

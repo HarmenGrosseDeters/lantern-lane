@@ -15,7 +15,7 @@ public sealed partial class Warden3D : Node3D
     private readonly MeshBin veil = new(), dark = new(), eyes = new(), iron = new();
     private readonly ArrayMesh veilMesh = new(), darkMesh = new(), eyeMesh = new(), ironMesh = new(), plateMesh = new();
     private readonly MeshInstance3D plate, tools;
-    private readonly Material iron3D;
+    private readonly Material iron3D, beatenIron;
     private readonly ShaderMaterial spirit;
 
     /// <summary>The ghost turns thin where it would hide this point.</summary>
@@ -59,8 +59,9 @@ public sealed partial class Warden3D : Node3D
         AddChild(Mesh(darkMesh, glow));
         AddChild(Mesh(eyeMesh, glow));
         iron3D = stone;
+        beatenIron = Stage.Shade("iron");
         AddChild(tools = Mesh(ironMesh, stone));
-        AddChild(plate = Mesh(plateMesh, stone));
+        AddChild(plate = Mesh(plateMesh, beatenIron));
         Beat(g);
         PutOn(wait: true);
         pos = g.Position;
@@ -184,7 +185,8 @@ public sealed partial class Warden3D : Node3D
         PutOn(wait: false);
         plate.Visible = g.Armour != null;
         // on its way to a block all of it is only a breath, iron too
-        plate.MaterialOverride = tools.MaterialOverride = breath < 0.8 ? spirit : iron3D;
+        plate.MaterialOverride = breath < 0.8 ? spirit : beatenIron;
+        tools.MaterialOverride = breath < 0.8 ? spirit : iron3D;
         spirit.SetShaderParameter("breath", (float)breath);
         plate.Position = MeshBin.ToGodot(new Vector3d(pos.x, pos.y, pose.Rise));
         plate.Rotation = new Vector3(0, (float)heading, 0);
