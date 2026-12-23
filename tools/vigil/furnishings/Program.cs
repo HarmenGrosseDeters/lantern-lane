@@ -58,8 +58,10 @@ foreach (var model in models)
                 ? new DistPoint3Triangle3(mesh.GetVertex(v), Tri(part.Original, t)).GetSquared() : 0)) * scale);
 
         file.Write(skin);
-        file.Write(mesh.TriangleCount);
-        foreach (int tid in mesh.TriangleIndices())
+        // a triangle without area has no normal; the shader would make NaN of it, which Forward+ spreads into a white spot
+        var solid = mesh.TriangleIndices().Where(t => mesh.GetTriArea(t) * scale * scale > 1e-9).ToList();
+        file.Write(solid.Count);
+        foreach (int tid in solid)
         {
             var ids = mesh.GetTriangle(tid);
             var middle = mesh.GetTriCentroid(tid);

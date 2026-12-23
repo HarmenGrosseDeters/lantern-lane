@@ -29,7 +29,10 @@ public class FurnishingsTests
                 triangles += count;
                 for (int c = 0; c < count * 3; c++)
                 {
-                    for (int k = 0; k < 6; k++) Assert.True(float.IsFinite(reader.ReadSingle()), file);
+                    for (int k = 0; k < 3; k++) Assert.True(float.IsFinite(reader.ReadSingle()), file);
+                    float x = reader.ReadSingle(), y = reader.ReadSingle(), z = reader.ReadSingle();
+                    // a normal of no length turns into NaN in the shader, and Forward+ spreads that into a white spot
+                    Assert.InRange(x * x + y * y + z * z, 0.99f, 1.01f);
                     Assert.Equal(3, reader.ReadBytes(3).Length);
                 }
             }
