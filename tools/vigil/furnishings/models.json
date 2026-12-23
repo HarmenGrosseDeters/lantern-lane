@@ -10,11 +10,11 @@
    "": "wood-dark-plain"
   },
   "tint": [
-   0.24,
-   0.21,
-   0.22
+   0.42,
+   0.36,
+   0.36
   ],
-  "cap": 70
+  "cap": 110
  },
  {
   "name": "candelabrum",

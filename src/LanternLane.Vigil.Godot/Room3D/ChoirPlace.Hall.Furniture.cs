@@ -24,9 +24,9 @@ public sealed partial class ChoirPlace
         Put("cabinet", at, back, Landing, size: cabinet, deep: 0.68, shadow: true);
         Put("bust", at - 0.3, back + 0.02, Landing + 1.90 * cabinet, size: 0.8);
         Put("candelabrum", at + 0.35, back + 0.02, Landing + 1.90 * cabinet);
-        // a watcher on the landing and one on the gallery
+        // a watcher on the landing and one on the capital of the pier by the front door, looking into the hall
         Put("thinker", 1.2, 14.5, Landing, turn: -0.35);
-        Put("gargoyle", 12.6, 13.85, Gallery, shadow: true);
+        Put("gargoyle", 0.36, 4.75, 2.62, turn: Math.PI / 2, size: 0.65, shadow: true);
         // the chandelier hangs dark above the second flight: amber belongs to the lantern
         const double lamp = 5.7, over = 13.7;
         Put("chandelier", 7.8, over, lamp);
