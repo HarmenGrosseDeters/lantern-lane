@@ -7,10 +7,13 @@ using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// Builds the 60 x 40 m grey architectural blockout of the Villa with exact shadow-casting furniture,
+/// Builds the 60 x 40 m grey architectural blockout of the Villa with exact shadow-casting rule polygons,
 /// transparent glass Conservatory walls, cuttable Entrance Hall chandelier, Kitchen hearth,
 /// Gallery sequential candle sconces, behind-only Chapel shortcut gate, and Door to the Kuester.
-/// Optionally swaps the Library room over to the finished 3D style sample (<see cref="VillaLibraryArt"/>).
+/// Under the flat camera (<see cref="Eye.Low"/>), <see cref="BuildFlatCameraDepth"/> adds full-height (6.6 m)
+/// north/east/west walls with galleries below 5 m, sunken exterior floors/stairs, painted night distance,
+/// low south kerbs, and room-aware upper divider cutaways.
+/// Show pieces cast zero shadows; only rule polygons cast shadows via <see cref="StoneMason.ShadowCaster"/>.
 /// </summary>
 public sealed partial class VillaGreyWorld : Node3D
 {
@@ -21,18 +24,40 @@ public sealed partial class VillaGreyWorld : Node3D
     private readonly Material shineMat;
     private readonly StandardMaterial3D glassMat;
     private readonly StandardMaterial3D shadowOnlyMat;
+    private readonly bool tall;
 
-    private readonly Dictionary<int, Node3D> obstacleNodes = new();
-    private readonly Dictionary<int, Node3D> switchableFlames = new();
+    private readonly Dictionary<int, Node3D> dynamicObstacleNodes = new();
+    private readonly List<(VillaRoomId Room, MeshInstance3D Caster)> dynamicShadowCasters = new();
+    private readonly List<(VillaRoomLightDef Def, bool IsLibrary)> flameDefs = new();
+    private readonly Dictionary<int, bool> lastFlameStates = new();
+    private readonly MeshBin flameBin = new();
+    private readonly ArrayMesh flameMesh = new();
+    private readonly MeshBin sharedFloorBin = new();
+    private readonly MeshBin sharedFixtureWallBin = new();
+    private readonly MeshBin sharedDepthGlowBin = new();
+
     private Node3D? chandelierHangNode;
     private Node3D? chandelierFallenNode;
+    private Node3D? chandelierFlameNode;
+    private Node3D? hearthFlameNode;
     private Node3D? shortcutLatchNode;
     private Node3D? kuesterGlowNode;
-    private OmniLight3D? chandelierLight;
+
+    // Upper sections (z = 0.48..6.6 m) of east-west interior dividing walls:
+    // shown at full height when standing in the SOUTH room, lowered to the 0.48 m kerb when standing in the NORTH room.
+    private Node3D? divConsLibUpper;
+    private Node3D? divKitGalUpper;
+    private Node3D? divHallChapelUpper;
+
+    // Room-scoped weak outside accent lights (3.5 - 4.8 m, ShadowEnabled = false)
+    private readonly List<(VillaRoomId Room, OmniLight3D Light)> outsideLights = new();
+
     private OmniLight3D? hearthLight;
+    private SpotLight3D? chandelierLight;
+    private SpotLight3D? moonlightLight;
     private OmniLight3D? lightningLight;
     private OmniLight3D? galleryActiveLight;
-    private OmniLight3D? moonlightLight;
+    private readonly MeshBin sharedStaticCast = new();
 
     private bool lastChandelierIntact = true;
     private bool lastShortcutOpen;
@@ -41,6 +66,7 @@ public sealed partial class VillaGreyWorld : Node3D
 
     public bool TwoLightVisuals { get; }
     public bool DecorateLibrary { get; }
+    public int Triangles { get; private set; }
 
     public VillaGreyWorld(
         VillaSimulation sim,
@@ -49,7 +75,8 @@ public sealed partial class VillaGreyWorld : Node3D
         Material glowMat,
         Material shineMat,
         bool twoLightVisuals,
-        bool decorateLibrary)
+        bool decorateLibrary,
+        bool tall = true)
     {
         this.sim = sim;
         this.floorMat = floorMat;
@@ -58,10 +85,11 @@ public sealed partial class VillaGreyWorld : Node3D
         this.shineMat = shineMat;
         TwoLightVisuals = twoLightVisuals;
         DecorateLibrary = decorateLibrary;
+        this.tall = tall;
 
         glassMat = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.55f, 0.72f, 0.78f, 0.34f),
+            AlbedoColor = new Color(0.55f, 0.72f, 0.78f, 0.32f),
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
             Roughness = 0.12f,
             Metallic = 0.25f,
@@ -76,13 +104,39 @@ public sealed partial class VillaGreyWorld : Node3D
         BuildFloorAndPerimeter();
         BuildObstacles();
         BuildInteractiveFixtures();
+        if (tall) BuildFlatCameraDepth();
+
+        if (sharedFloorBin.TriangleCount > 0) Put(sharedFloorBin, floorMat);
+        if (sharedFixtureWallBin.TriangleCount > 0) Put(sharedFixtureWallBin, wallMat);
+        if (sharedDepthGlowBin.TriangleCount > 0) Put(sharedDepthGlowBin, glowMat);
+        PutShadowCaster(sharedStaticCast);
+        SyncRoomDividers(sim.CurrentRoom);
     }
+
+    private MeshInstance3D Put(MeshBin bin, Material mat, Node3D? parent = null, bool castsShadow = false)
+    {
+        Triangles += bin.TriangleCount;
+        var node = bin.Node(mat, castsShadow);
+        (parent ?? this).AddChild(node);
+        return node;
+    }
+
+    private MeshInstance3D? PutShadowCaster(MeshBin castBin, Node3D? parent = null)
+    {
+        if (castBin.TriangleCount == 0) return null;
+        var caster = castBin.Node(shadowOnlyMat);
+        caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        (parent ?? this).AddChild(caster);
+        return caster;
+    }
+
+    private static bool IsEastWestDivider(string name) =>
+        name is "WallConsLibWest" or "WallConsLibEast"
+            or "WallKitGalWest" or "WallKitGalEast"
+            or "WallHallChapelWest" or "WallHallChapelEast";
 
     private void BuildFloorAndPerimeter()
     {
-        var floorBin = new MeshBin();
-        var trimBin = new MeshBin();
-
         // Neutral grey floor slabs (skip Library slab if decorated Library builds its own slate floor)
         foreach (var room in sim.Layout.Rooms)
         {
@@ -97,126 +151,152 @@ public sealed partial class VillaGreyWorld : Node3D
                 VillaRoomId.Gallery => new Color(0.45f, 0.42f, 0.43f),
                 _ => new Color(0.49f, 0.48f, 0.47f)
             };
-            AddTileGrid(floorBin, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.0, baseCol, (int)room.Id * 137);
+            AddTileGrid(sharedFloorBin, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.0, baseCol, (int)room.Id * 137);
         }
 
         // Fill doorway threshold strips so there are zero floor seams between rooms
-        AddQuad(floorBin, 19.5, 12.6, 20.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(floorBin, 39.5, 12.6, 40.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(floorBin, 19.5, 31.6, 20.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(floorBin, 39.5, 31.6, 40.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(floorBin, 7.8, 19.0, 11.8, 20.0, 0.002, new Color(0.44f, 0.44f, 0.45f));
-        AddQuad(floorBin, 48.2, 19.0, 52.2, 20.0, 0.002, new Color(0.45f, 0.44f, 0.43f));
-        AddQuad(floorBin, 28.0, 26.5, 32.0, 27.5, 0.002, new Color(0.47f, 0.46f, 0.45f));
+        AddQuad(sharedFloorBin, 19.5, 12.6, 20.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddQuad(sharedFloorBin, 39.5, 12.6, 40.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddQuad(sharedFloorBin, 19.5, 31.6, 20.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddQuad(sharedFloorBin, 39.5, 31.6, 40.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddQuad(sharedFloorBin, 7.8, 19.0, 11.8, 20.0, 0.002, new Color(0.44f, 0.44f, 0.45f));
+        AddQuad(sharedFloorBin, 48.2, 19.0, 52.2, 20.0, 0.002, new Color(0.45f, 0.44f, 0.43f));
+        AddQuad(sharedFloorBin, 28.0, 26.5, 32.0, 27.5, 0.002, new Color(0.47f, 0.46f, 0.45f));
 
-        AddChild(floorBin.Node(floorMat));
+        // Subtle carpet runner markers in Entrance Hall and Gallery (flat on the floor, <= 2 cm)
+        AddQuad(sharedFloorBin, 28.4, 2.0, 31.6, 25.0, 0.015, new Color(0.52f, 0.40f, 0.40f));
+        AddQuad(sharedFloorBin, 48.6, 21.5, 51.4, 38.2, 0.015, new Color(0.52f, 0.40f, 0.40f));
 
-        // Exterior boundary walls (1.0 m thick outside 0..60 x 0..40)
-        var outerBin = new MeshBin();
-        var outerCast = new MeshBin();
+        // Rule-boundary exterior shadow casters (batched into sharedStaticCast)
         var wallCol = new Color(0.56f, 0.56f, 0.58f);
-        AddBox(outerBin, outerCast, -1.0, -1.0, 61.0, 0.0, 0.0, 3.6, wallCol, castShadow: true);
-        AddBox(outerBin, outerCast, -1.0, 40.0, 61.0, 41.0, 0.0, 3.6, wallCol, castShadow: true);
-        AddBox(outerBin, outerCast, -1.0, 0.0, 0.0, 40.0, 0.0, 3.6, wallCol, castShadow: true);
-        AddBox(outerBin, outerCast, 60.0, 0.0, 61.0, 40.0, 0.0, 3.6, wallCol, castShadow: true);
-
-        // Subtle carpet runner markers in Entrance Hall and Gallery (grey-tinted strips in grey mode)
-        AddQuad(trimBin, 28.4, 2.0, 31.6, 25.0, 0.015, new Color(0.52f, 0.40f, 0.40f));
-        AddQuad(trimBin, 48.6, 21.5, 51.4, 38.2, 0.015, new Color(0.52f, 0.40f, 0.40f));
-
-        AddChild(outerBin.Node(wallMat));
-        AddChild(trimBin.Node(floorMat));
-        var caster = outerCast.Node(shadowOnlyMat);
-        caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
-        AddChild(caster);
+        if (!tall)
+        {
+            AddBox(sharedFixtureWallBin, sharedStaticCast, -1.0, -0.5, 61.0, 0.0, 0.0, 0.45, wallCol, castShadow: true);
+            AddBox(sharedFixtureWallBin, sharedStaticCast, -1.0, 40.0, 61.0, 41.0, 0.0, 3.6, wallCol, castShadow: true);
+            AddBox(sharedFixtureWallBin, sharedStaticCast, -1.0, 0.0, 0.0, 40.0, 0.0, 3.6, wallCol, castShadow: true);
+            AddBox(sharedFixtureWallBin, sharedStaticCast, 60.0, 0.0, 61.0, 40.0, 0.0, 3.6, wallCol, castShadow: true);
+        }
+        else
+        {
+            StoneMason.ShadowCaster(sharedStaticCast, Rect(-1.0, 40.0, 61.0, 41.0), 4.0);
+            StoneMason.ShadowCaster(sharedStaticCast, Rect(-1.0, 0.0, 0.0, 40.0), 4.0);
+            StoneMason.ShadowCaster(sharedStaticCast, Rect(60.0, 0.0, 61.0, 40.0), 4.0);
+        }
     }
 
     private void BuildObstacles()
     {
+        // Batch static obstacles into two regional meshes (West+Center vs East) so draw calls stay well under 100
+        var westCenterBin = new MeshBin();
+        var eastBin = new MeshBin();
+        var glassBin = new MeshBin();
+
+        MeshBin RegionBin(VillaRoomId room) => room is VillaRoomId.Kitchen or VillaRoomId.Gallery ? eastBin : westCenterBin;
+
         foreach (var obs in sim.Geometry.Obstacles)
         {
             if (DecorateLibrary && obs.Def.Room == VillaRoomId.Library && obs.Def.PropKind != VillaPropKind.Wall)
                 continue;
 
-            var node = new Node3D { Name = obs.Def.Name };
-            AddChild(node);
-            BuildObstacleVisual(node, obs);
-            obstacleNodes[obs.Def.Id] = node;
+            var def = obs.Def;
+            var poly = obs.Geometry.Polygon;
+
+            if (def.Cuttable || def.PropKind == VillaPropKind.ShortcutGate)
+            {
+                var node = new Node3D { Name = def.Name };
+                AddChild(node);
+                BuildDynamicObstacleVisual(node, obs);
+                dynamicObstacleNodes[def.Id] = node;
+                continue;
+            }
+
+            if (def.PropKind == VillaPropKind.GlassWall)
+            {
+                AddExtrudedPoly(glassBin, poly, 0.14, def.Height - 0.12, new Color(0.75f, 0.88f, 0.92f));
+                var rBin = RegionBin(def.Room);
+                AddExtrudedPoly(rBin, poly, 0.0, 0.16, new Color(0.28f, 0.30f, 0.32f));
+                AddExtrudedPoly(rBin, poly, def.Height - 0.14, def.Height, new Color(0.28f, 0.30f, 0.32f));
+                continue;
+            }
+
+            if (def.BlocksLight)
+                StoneMason.ShadowCaster(sharedStaticCast, poly, Math.Max(def.Height, 3.6));
+
+            if (tall && def.PropKind == VillaPropKind.Wall && IsEastWestDivider(def.Name))
+            {
+                AddExtrudedPoly(RegionBin(def.Room), poly, 0.0, 0.48, new Color(0.56f, 0.56f, 0.58f));
+                continue;
+            }
+
+            double visHeight = tall && def.PropKind == VillaPropKind.Wall ? 6.6 : def.Height;
+            var col = ColorForProp(def.PropKind);
+            var bin = RegionBin(def.Room);
+            AddExtrudedPoly(bin, poly, 0.0, visHeight, col);
+            AddPropAccentDetails(bin, def);
         }
+
+        if (westCenterBin.TriangleCount > 0) Put(westCenterBin, wallMat);
+        if (eastBin.TriangleCount > 0) Put(eastBin, wallMat);
+        if (glassBin.TriangleCount > 0) Put(glassBin, glassMat, castsShadow: false);
     }
 
-    private void BuildObstacleVisual(Node3D parent, VillaObstacleState obs)
+    private void BuildDynamicObstacleVisual(Node3D parent, VillaObstacleState obs)
     {
         var def = obs.Def;
         var poly = obs.Geometry.Polygon;
-
-        if (def.PropKind == VillaPropKind.GlassWall)
-        {
-            // Translucent glass pane + thin iron mullion frame (casts NO shadow so light passes through visually too!)
-            var glassBin = new MeshBin();
-            AddExtrudedPoly(glassBin, poly, 0.15, def.Height - 0.15, new Color(0.75f, 0.88f, 0.92f));
-            parent.AddChild(glassBin.Node(glassMat, castsShadow: false));
-
-            var frameBin = new MeshBin();
-            AddExtrudedPoly(frameBin, poly, 0.0, 0.18, new Color(0.28f, 0.30f, 0.32f));
-            AddExtrudedPoly(frameBin, poly, def.Height - 0.16, def.Height, new Color(0.28f, 0.30f, 0.32f));
-            parent.AddChild(frameBin.Node(wallMat, castsShadow: false));
-            return;
-        }
-
-        var col = def.PropKind switch
-        {
-            VillaPropKind.Wall => new Color(0.58f, 0.58f, 0.60f),
-            VillaPropKind.ShortcutGate => new Color(0.36f, 0.37f, 0.40f),
-            VillaPropKind.ChandelierAnchor => new Color(0.68f, 0.62f, 0.46f),
-            VillaPropKind.Hearth => new Color(0.60f, 0.48f, 0.44f),
-            VillaPropKind.Bookshelf => new Color(0.48f, 0.45f, 0.42f),
-            VillaPropKind.Pillar => new Color(0.64f, 0.63f, 0.61f),
-            _ => new Color(0.52f, 0.52f, 0.54f)
-        };
-
         var bin = new MeshBin();
-        AddExtrudedPoly(bin, poly, 0.0, def.Height, col);
-
-        // Add subtle grey silhouette accents for the 3 recognisable props per room (pure grey shapes)
-        AddGreyPropDetail(bin, def, poly);
-        parent.AddChild(bin.Node(wallMat));
+        AddExtrudedPoly(bin, poly, 0.0, def.Height, ColorForProp(def.PropKind));
+        AddPropAccentDetails(bin, def);
+        Put(bin, wallMat, parent);
 
         if (def.BlocksLight)
         {
             var cast = new MeshBin();
             StoneMason.ShadowCaster(cast, poly, Math.Max(def.Height, 3.6));
-            var caster = cast.Node(shadowOnlyMat);
-            caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
-            parent.AddChild(caster);
+            var caster = PutShadowCaster(cast, parent);
+            if (caster != null && def.PropKind != VillaPropKind.ShortcutGate)
+                dynamicShadowCasters.Add((def.Room, caster));
         }
     }
 
-    private static void AddGreyPropDetail(MeshBin bin, VillaObstacleDef def, GeneralPolygon2d poly)
+    private static Color ColorForProp(VillaPropKind kind) => kind switch
     {
-        var b = poly.Outer.Bounds;
-        var c = b.Center;
+        VillaPropKind.Wall => new Color(0.56f, 0.56f, 0.58f),
+        VillaPropKind.ShortcutGate => new Color(0.36f, 0.37f, 0.40f),
+        VillaPropKind.ChandelierAnchor => new Color(0.68f, 0.62f, 0.46f),
+        VillaPropKind.Hearth => new Color(0.60f, 0.48f, 0.44f),
+        VillaPropKind.Bookshelf => new Color(0.48f, 0.45f, 0.42f),
+        VillaPropKind.Pillar => new Color(0.64f, 0.63f, 0.61f),
+        _ => new Color(0.52f, 0.52f, 0.54f)
+    };
+
+    private static void AddPropAccentDetails(MeshBin bin, VillaObstacleDef def)
+    {
+        var poly = new Polygon2d(def.Ring);
+        var b = poly.Bounds;
         switch (def.PropKind)
         {
             case VillaPropKind.StairStub:
-                // Stepped grey treads on front of stair stub
-                for (int s = 0; s < 5; s++)
+                for (int s = 0; s < 7; s++)
                 {
-                    double y0 = b.Min.y + s * (b.Height / 5.0);
-                    double y1 = y0 + b.Height / 5.0;
-                    AddBox(bin, null, b.Min.x + 0.1, y0, b.Max.x - 0.1, y1, 0.0, 0.35 + s * 0.35, new Color(0.50f, 0.48f, 0.46f), false);
+                    double t0 = s / 7.0;
+                    double t1 = (s + 1) / 7.0;
+                    double y0 = b.Min.y + (b.Max.y - b.Min.y) * t0;
+                    double y1 = b.Min.y + (b.Max.y - b.Min.y) * t1;
+                    double z = 0.28 + t1 * (def.Height - 0.15);
+                    AddBox(bin, null, b.Min.x + 0.08, y0, b.Max.x - 0.08, y1, z - 0.14, z, new Color(0.66f, 0.65f, 0.64f), false);
                 }
                 break;
-            case VillaPropKind.GrandfatherClock:
-                // Pendulum dial face plate on south side
-                AddBox(bin, null, c.x - 0.35, b.Min.y - 0.06, c.x + 0.35, b.Min.y + 0.02, 1.75, 2.25, new Color(0.76f, 0.74f, 0.68f), false);
-                break;
             case VillaPropKind.Hearth:
-                // Chimney hood tapering above hearth
-                AddBox(bin, null, b.Min.x + 0.25, b.Min.y + 0.45, b.Max.x - 0.25, b.Max.y - 0.45, def.Height, def.Height + 1.4, new Color(0.56f, 0.46f, 0.42f), false);
+                AddBox(bin, null, b.Min.x - 0.15, b.Min.y - 0.1, b.Max.x, b.Max.y + 0.1, 2.2, 2.5, new Color(0.72f, 0.66f, 0.62f), false);
+                break;
+            case VillaPropKind.GrandfatherClock:
+                AddBox(bin, null, b.Min.x + 0.15, b.Min.y - 0.08, b.Max.x - 0.15, b.Min.y + 0.05, 1.85, 2.35, new Color(0.82f, 0.78f, 0.66f), false);
+                break;
+            case VillaPropKind.ChevalMirror:
+                AddBox(bin, null, b.Min.x - 0.06, b.Min.y + 0.25, b.Min.x + 0.05, b.Max.y - 0.25, 0.35, 2.1, new Color(0.78f, 0.84f, 0.88f), false);
                 break;
             case VillaPropKind.ShortcutGate:
-                // Vertical iron gate bars
                 for (int i = 0; i < 7; i++)
                 {
                     double x = b.Min.x + 0.25 + i * ((b.Width - 0.5) / 6.0);
@@ -245,13 +325,10 @@ public sealed partial class VillaGreyWorld : Node3D
             if (i % 2 == 0)
                 AddBox(chGlow, null, p0.x - 0.07, p0.y - 0.07, p0.x + 0.07, p0.y + 0.07, 3.12, 3.38, new Color(1f, 0.84f, 0.48f), false);
         }
-        // Chain line visually connecting chandelier to cuttable anchor
         var anchor = sim.Geometry.FindObstacle(sim.Layout.ChandelierAnchorId)!;
         AddBeam(chBin, new Vector3d(cp.x, cp.y, 3.15), new Vector3d(anchor.Geometry.Center.x, anchor.Geometry.Center.y, 1.95), 0.05, new Color(0.75f, 0.65f, 0.38f));
-        chandelierHangNode.AddChild(chBin.Node(wallMat));
-        var chGlowNode = chGlow.Node(glowMat);
-        chandelierHangNode.AddChild(chGlowNode);
-        switchableFlames[sim.Layout.ChandelierLightId] = chGlowNode;
+        Put(chBin, wallMat, chandelierHangNode);
+        chandelierFlameNode = Put(chGlow, glowMat, chandelierHangNode);
 
         // Fallen chandelier rubble (hidden until cut)
         chandelierFallenNode = new Node3D { Name = "ChandelierFallen", Visible = false };
@@ -264,7 +341,7 @@ public sealed partial class VillaGreyWorld : Node3D
             var q = cp + new Vector2d(Math.Cos(a) * r, Math.Sin(a) * r);
             AddBox(rubBin, null, q.x - 0.22, q.y - 0.14, q.x + 0.22, q.y + 0.14, 0.02, 0.20, new Color(0.34f, 0.34f, 0.36f), false);
         }
-        chandelierFallenNode.AddChild(rubBin.Node(floorMat));
+        Put(rubBin, floorMat, chandelierFallenNode);
 
         // 2. Behind-only shortcut latch indicator on Chapel side
         shortcutLatchNode = new Node3D { Name = "ShortcutLatch" };
@@ -272,70 +349,60 @@ public sealed partial class VillaGreyWorld : Node3D
         var latchBin = new MeshBin();
         var lp = sim.Layout.ShortcutLatchPos;
         AddBox(latchBin, null, lp.x - 0.28, lp.y - 0.28, lp.x + 0.28, lp.y + 0.28, 0.05, 0.85, new Color(0.95f, 0.78f, 0.38f), false);
-        shortcutLatchNode.AddChild(latchBin.Node(glowMat));
+        Put(latchBin, glowMat, shortcutLatchNode);
 
-        // 3. House Chapel Door to the Kuester (warm golden doorway once unlocked)
-        var doorFrame = new MeshBin();
+        // 3. House Chapel Door to the Kuester + sconce brackets + Kuester dark exit frames batched into sharedFixtureWallBin
         var dp = sim.Layout.KuesterDoorPos;
-        AddBox(doorFrame, null, dp.x - 1.9, 39.55, dp.x - 1.55, 40.05, 0.0, 3.0, new Color(0.68f, 0.65f, 0.60f), false);
-        AddBox(doorFrame, null, dp.x + 1.55, 39.55, dp.x + 1.9, 40.05, 0.0, 3.0, new Color(0.68f, 0.65f, 0.60f), false);
-        AddBox(doorFrame, null, dp.x - 1.9, 39.55, dp.x + 1.9, 40.05, 2.7, 3.15, new Color(0.68f, 0.65f, 0.60f), false);
-        AddChild(doorFrame.Node(wallMat));
+        AddBox(sharedFixtureWallBin, null, dp.x - 1.9, 39.55, dp.x - 1.55, 40.05, 0.0, 3.1, new Color(0.68f, 0.65f, 0.60f), false);
+        AddBox(sharedFixtureWallBin, null, dp.x + 1.55, 39.55, dp.x + 1.9, 40.05, 0.0, 3.1, new Color(0.68f, 0.65f, 0.60f), false);
+        AddBox(sharedFixtureWallBin, null, dp.x - 1.9, 39.55, dp.x + 1.9, 40.05, 2.75, 3.20, new Color(0.68f, 0.65f, 0.60f), false);
 
         kuesterGlowNode = new Node3D { Name = "KuesterDoorGlow", Visible = false };
         AddChild(kuesterGlowNode);
         var doorGlow = new MeshBin();
-        AddBox(doorGlow, null, dp.x - 1.5, 39.62, dp.x + 1.5, 39.95, 0.05, 2.7, new Color(1.0f, 0.76f, 0.38f), false);
-        kuesterGlowNode.AddChild(doorGlow.Node(glowMat));
+        AddBox(doorGlow, null, dp.x - 1.5, 39.62, dp.x + 1.5, 39.95, 0.05, 2.75, new Color(1.0f, 0.76f, 0.38f), false);
+        Put(doorGlow, glowMat, kuesterGlowNode);
 
-        // 4. Kitchen Hearth warm flame glow + shadow-casting 2nd light (when 2-light mode is enabled)
+        // 4. Kitchen Hearth warm flame glow
         var hearthGlow = new MeshBin();
         AddBox(hearthGlow, null, 57.3, 8.9, 57.7, 11.1, 0.15, 1.35, new Color(1.0f, 0.58f, 0.18f), false);
-        var hearthGlowNode = hearthGlow.Node(glowMat);
-        AddChild(hearthGlowNode);
-        switchableFlames[3] = hearthGlowNode;
+        hearthFlameNode = Put(hearthGlow, glowMat);
 
-        // 5. Switchable candles and wall lamps across every room (Gallery candles, WallLamps, Chapel altar candles)
+        // 5. Batched switchable candle/wall-lamp brackets + single dynamic flame mesh
         foreach (var cl in sim.Layout.RoomLights.Where(l => l.Kind is VillaLightKind.GalleryCandle or VillaLightKind.WallLamp or VillaLightKind.ChapelCandle).OrderBy(l => l.Id))
         {
             if (DecorateLibrary && cl.Room == VillaRoomId.Library) continue;
-            var sconce = new Node3D { Name = cl.Name };
-            AddChild(sconce);
-            var sBin = new MeshBin();
             double zBase = cl.Height - 0.35;
-            AddBox(sBin, null, cl.Origin.x - 0.13, cl.Origin.y - 0.13, cl.Origin.x + 0.13, cl.Origin.y + 0.13, zBase, cl.Height, new Color(0.56f, 0.50f, 0.36f), false);
-            sconce.AddChild(sBin.Node(wallMat));
-
-            var flameNode = new Node3D { Name = cl.Name + "_Flame" };
-            sconce.AddChild(flameNode);
-            var fBin = new MeshBin();
-            AddBox(fBin, null, cl.Origin.x - 0.08, cl.Origin.y - 0.08, cl.Origin.x + 0.08, cl.Origin.y + 0.08, cl.Height + 0.02, cl.Height + 0.32, new Color(1.0f, 0.80f, 0.36f), false);
-            flameNode.AddChild(fBin.Node(glowMat));
-            switchableFlames[cl.Id] = flameNode;
+            AddBox(sharedFixtureWallBin, null, cl.Origin.x - 0.13, cl.Origin.y - 0.13, cl.Origin.x + 0.13, cl.Origin.y + 0.13, zBase, cl.Height, new Color(0.56f, 0.50f, 0.36f), false);
+            flameDefs.Add((cl, false));
         }
 
-        // 5b. Grey recessed dark ways out for future Kuester encounters (Entrance Hall & Gallery, grey shapes only)
-        var exitFrame = new MeshBin();
-        var exitDark = new MeshBin();
+        // 5b. Grey recessed dark ways out for future Kuester encounters (Entrance Hall & Gallery)
         foreach (var ex in sim.Layout.KuesterDarkExits)
         {
             var b = ex.RecessBounds;
-            var darkCol = new Color(0.05f, 0.05f, 0.07f);
-            var jambCol = new Color(0.32f, 0.32f, 0.36f);
-            AddBox(exitDark, null, b.Min.x + 0.12, b.Min.y + 0.12, b.Max.x - 0.12, b.Max.y - 0.12, 0.02, 2.35, darkCol, false);
-            AddBox(exitFrame, null, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.35, 2.68, jambCol, false);
+            AddBox(sharedFloorBin, null, b.Min.x + 0.12, b.Min.y + 0.12, b.Max.x - 0.12, b.Max.y - 0.12, 0.02, 2.35, new Color(0.05f, 0.05f, 0.07f), false);
+            AddBox(sharedFixtureWallBin, null, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.35, 2.68, new Color(0.32f, 0.32f, 0.36f), false);
         }
-        AddChild(exitDark.Node(floorMat));
-        AddChild(exitFrame.Node(wallMat));
 
-        // 6. Dynamic Room Lights (always <= 1 active extra shadow-casting light in 2-light mode so GPU shadow atlas stays sharp)
-        chandelierLight = new OmniLight3D
+        AddChild(new MeshInstance3D
         {
-            Position = MeshBin.ToGodot(sim.Layout.ChandelierPos, 3.0),
+            Mesh = flameMesh,
+            MaterialOverride = glowMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        });
+        RebuildFlames(force: true);
+
+        // 6. Dynamic Room Lights (SpotLight3D for Chandelier & Moonlight = 1 shadow pass each instead of 6 Omni cube faces!)
+        chandelierLight = new SpotLight3D
+        {
+            Position = MeshBin.ToGodot(sim.Layout.ChandelierPos, 4.4),
+            RotationDegrees = new Vector3(-90, 0, 0),
             LightColor = new Color(1.0f, 0.82f, 0.54f),
-            LightEnergy = TwoLightVisuals ? 2.8f : 0.0f,
-            OmniRange = 13.0f,
-            OmniAttenuation = 1.0f,
+            LightEnergy = TwoLightVisuals ? 3.2f : 0.0f,
+            SpotRange = 14.5f,
+            SpotAngle = 72f,
+            SpotAttenuation = 0.9f,
             ShadowEnabled = TwoLightVisuals,
             ShadowBias = 0.03f,
             Visible = TwoLightVisuals
@@ -355,13 +422,15 @@ public sealed partial class VillaGreyWorld : Node3D
         };
         AddChild(hearthLight);
 
-        moonlightLight = new OmniLight3D
+        moonlightLight = new SpotLight3D
         {
-            Position = MeshBin.ToGodot(new Vector2d(9.8, 38.2), 2.9),
+            Position = MeshBin.ToGodot(new Vector2d(9.8, 39.2), 4.0),
+            RotationDegrees = new Vector3(-28, 180, 0),
             LightColor = new Color(0.55f, 0.72f, 1.0f),
-            LightEnergy = 2.6f,
-            OmniRange = 14.0f,
-            OmniAttenuation = 0.9f,
+            LightEnergy = 3.2f,
+            SpotRange = 17.0f,
+            SpotAngle = 62f,
+            SpotAttenuation = 0.85f,
             ShadowEnabled = TwoLightVisuals,
             ShadowBias = 0.03f
         };
@@ -390,14 +459,47 @@ public sealed partial class VillaGreyWorld : Node3D
         AddChild(galleryActiveLight);
     }
 
+    private void RebuildFlames(bool force = false)
+    {
+        bool changed = force;
+        foreach (var (def, _) in flameDefs)
+        {
+            bool on = sim.IsLightOn(def.Id);
+            if (!lastFlameStates.TryGetValue(def.Id, out bool prev) || prev != on)
+            {
+                lastFlameStates[def.Id] = on;
+                changed = true;
+            }
+        }
+        if (!changed) return;
+
+        flameBin.Clear();
+        foreach (var (cl, _) in flameDefs)
+        {
+            if (!sim.IsLightOn(cl.Id)) continue;
+            AddBox(flameBin, null, cl.Origin.x - 0.08, cl.Origin.y - 0.08, cl.Origin.x + 0.08, cl.Origin.y + 0.08, cl.Height + 0.02, cl.Height + 0.32, new Color(1.0f, 0.80f, 0.36f), false);
+        }
+        flameBin.Commit(flameMesh);
+    }
+
+    private void SyncRoomDividers(VillaRoomId room)
+    {
+        foreach (var (r, caster) in dynamicShadowCasters) caster.Visible = r == room;
+        if (!tall) return;
+        // Hide the upper half of an east-west divider when standing north of it so the camera side stays <= 0.48 m kerb
+        if (divConsLibUpper != null) divConsLibUpper.Visible = room != VillaRoomId.Library;
+        if (divKitGalUpper != null) divKitGalUpper.Visible = room != VillaRoomId.Gallery;
+        if (divHallChapelUpper != null) divHallChapelUpper.Visible = room != VillaRoomId.HouseChapel;
+        foreach (var (r, l) in outsideLights) l.Visible = r == room;
+    }
+
     public void Sync(double dt)
     {
         clock += dt;
 
-        // Disable destroyed or opened obstacle nodes
         foreach (var obs in sim.Geometry.Obstacles)
         {
-            if (obstacleNodes.TryGetValue(obs.Def.Id, out var node))
+            if (dynamicObstacleNodes.TryGetValue(obs.Def.Id, out var node))
                 node.Visible = obs.Active;
         }
 
@@ -421,8 +523,14 @@ public sealed partial class VillaGreyWorld : Node3D
             if (kuesterGlowNode != null) kuesterGlowNode.Visible = sim.KuesterDoorOpen;
         }
 
-        // Only keep the nearest room's secondary shadow-casting light enabled at a time so Godot renders 1 extra shadow map max
         var room = sim.CurrentRoom;
+        SyncRoomDividers(room);
+
+        if (chandelierFlameNode != null)
+            chandelierFlameNode.Visible = sim.ChandelierIntact && sim.IsLightOn(sim.Layout.ChandelierLightId);
+        if (hearthFlameNode != null)
+            hearthFlameNode.Visible = sim.IsLightOn(3);
+
         if (chandelierLight != null)
             chandelierLight.Visible = TwoLightVisuals && sim.ChandelierIntact && sim.IsLightOn(sim.Layout.ChandelierLightId) && room == VillaRoomId.EntranceHall;
         if (hearthLight != null)
@@ -441,8 +549,7 @@ public sealed partial class VillaGreyWorld : Node3D
             lightningLight.LightEnergy = sim.LightningActive ? 6.5f : 0.0f;
         }
 
-        foreach (var (id, flame) in switchableFlames)
-            flame.Visible = sim.IsLightOn(id);
+        RebuildFlames();
 
         if (galleryActiveLight != null)
         {
@@ -485,24 +592,28 @@ public sealed partial class VillaGreyWorld : Node3D
     public static void AddBox(MeshBin bin, MeshBin? cast, double x0, double y0, double x1, double y1, double z0, double z1, Color col, bool castShadow)
     {
         var gp = Rect(x0, y0, x1, y1);
-        AddExtrudedPoly(bin, gp, z0, z1, col);
+        AddExtrudedPoly(bin, gp, z0, z1, col, includeBottom: z0 > 0.05);
         if (castShadow && cast != null)
             StoneMason.ShadowCaster(cast, gp, Math.Max(z1, 3.6));
     }
 
-    public static void AddExtrudedPoly(MeshBin bin, GeneralPolygon2d gp, double z0, double z1, Color col)
+    public static void AddExtrudedPoly(MeshBin bin, GeneralPolygon2d gp, double z0, double z1, Color col, bool includeBottom = false)
     {
         var topCol = new Color(Math.Min(1f, col.R * 1.08f), Math.Min(1f, col.G * 1.08f), Math.Min(1f, col.B * 1.08f));
+        var botCol = new Color(col.R * 0.76f, col.G * 0.76f, col.B * 0.80f);
         var m = Triangulate(gp);
         if (m != null)
         {
             var up = new Vector3d(0, 0, 1);
+            var down = new Vector3d(0, 0, -1);
             foreach (var t in m.Triangles)
             {
                 var a = m.Positions[t.a];
                 var b = m.Positions[t.b];
                 var c = m.Positions[t.c];
                 bin.Tri(new(a.x, a.y, z1), new(b.x, b.y, z1), new(c.x, c.y, z1), up, topCol);
+                if (includeBottom)
+                    bin.Tri(new(a.x, a.y, z0), new(c.x, c.y, z0), new(b.x, b.y, z0), down, botCol);
             }
         }
 

@@ -368,17 +368,17 @@ public sealed class VillaLayout
 
         // ---------------- Conservatory (room_conservatory.jpg) ----------------
         // Clear combat square: X 4.8..15.2, Y 4.2..15.0 (10.4 x 10.8 m)
-        // Glass walls: BlocksMovement = true, BlocksLight = false
+        // Glass walls: BlocksMovement = true, BlocksLight = false (south glass kept low so camera side stays open)
         AddRect("GlassScreenWest", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 2.3, 4.8, 2.7, 13.8, 3.1, blocksMovement: true, blocksLight: false);
-        AddRect("GlassScreenSouth", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 4.6, 2.3, 12.6, 2.7, 3.1, blocksMovement: true, blocksLight: false);
+        AddRect("GlassScreenSouth", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 4.6, 2.3, 12.6, 2.7, 1.15, blocksMovement: true, blocksLight: false);
         AddRect("GlassScreenEast", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 16.0, 3.4, 16.4, 11.4, 3.1, blocksMovement: true, blocksLight: false);
         AddRect("GlassScreenNorthWest", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 4.4, 15.8, 7.2, 16.2, 3.1, blocksMovement: true, blocksLight: false);
         AddRect("GlassScreenNorthEast", VillaRoomId.Conservatory, VillaPropKind.GlassWall, ObstacleKind.SolidWall, 12.4, 15.8, 15.6, 16.2, 3.1, blocksMovement: true, blocksLight: false);
 
-        // 3 recognisable Conservatory props (planters, plant stands, corner ironwork)
-        AddRect("ConservatoryPlanterSW", VillaRoomId.Conservatory, VillaPropKind.Planter, ObstacleKind.SolidWall, 0.6, 0.6, 3.2, 2.2, 1.0);
+        // 3 recognisable Conservatory props (low planter on SW, tall plant stands tucked on north corners away from camera)
+        AddRect("ConservatoryPlanterSW", VillaRoomId.Conservatory, VillaPropKind.Planter, ObstacleKind.SolidWall, 0.6, 0.6, 3.2, 2.2, 0.72);
         AddOctagon("ConservatoryPlantStandNW", VillaRoomId.Conservatory, VillaPropKind.PlantStand, ObstacleKind.SolidPillar, 2.1, 17.2, 0.75, 1.9);
-        AddOctagon("ConservatoryPlantStandSE", VillaRoomId.Conservatory, VillaPropKind.PlantStand, ObstacleKind.SolidPillar, 17.8, 2.1, 0.75, 1.9);
+        AddOctagon("ConservatoryPlantStandSE", VillaRoomId.Conservatory, VillaPropKind.PlantStand, ObstacleKind.SolidPillar, 17.8, 17.2, 0.75, 1.9);
 
         // ---------------- Library (room_library.jpg — FINISHED STYLE SAMPLE) ----------------
         // Clear combat square: X 4.4..15.2, Y 23.0..34.8 (10.8 x 11.8 m)
@@ -398,20 +398,22 @@ public sealed class VillaLayout
 
         // ---------------- Kitchen (room_kitchen.jpg) ----------------
         // Clear combat square: X 45.2..55.6, Y 4.8..14.6 (10.4 x 9.8 m)
+        // Tall pantry relocated to north wall away from flat camera; south dining table kept low (< 0.85 m)
         AddRect("KitchenHearth", VillaRoomId.Kitchen, VillaPropKind.Hearth, ObstacleKind.SolidWall, 57.6, 7.6, 59.8, 12.4, 3.2);
-        AddRect("KitchenPantrySouth", VillaRoomId.Kitchen, VillaPropKind.PantryShelf, ObstacleKind.SolidWall, 41.2, 0.7, 46.8, 2.2, 2.4);
-        AddRect("KitchenDiningTable", VillaRoomId.Kitchen, VillaPropKind.DiningTable, ObstacleKind.SolidWall, 49.4, 1.2, 55.2, 3.1, 1.1);
+        AddRect("KitchenPantryNorth", VillaRoomId.Kitchen, VillaPropKind.PantryShelf, ObstacleKind.SolidWall, 41.2, 17.0, 46.8, 18.5, 2.4);
+        AddRect("KitchenDiningTable", VillaRoomId.Kitchen, VillaPropKind.DiningTable, ObstacleKind.SolidWall, 49.4, 1.2, 55.2, 3.1, 0.82);
         // Two kitchen columns positioned outside the 9x9 clearing to cast crisp two-direction shadows from Hearth + Lantern
         AddOctagon("KitchenPillarSW", VillaRoomId.Kitchen, VillaPropKind.Pillar, ObstacleKind.BrittlePillar, 43.8, 5.2, 0.62, 2.9, cuttable: true);
         AddOctagon("KitchenPillarNE", VillaRoomId.Kitchen, VillaPropKind.Pillar, ObstacleKind.BrittlePillar, 54.0, 15.8, 0.62, 2.9, cuttable: true);
 
         // ---------------- Gallery (room_gallery.jpg) ----------------
         // Clear combat square: X 44.5..55.5, Y 24.0..36.0 (11.0 x 12.0 m)
-        AddRect("GalleryBalustrade", VillaRoomId.Gallery, VillaPropKind.Balustrade, ObstacleKind.SolidWall, 41.4, 21.2, 46.8, 22.3, 1.2);
+        // South balustrade kept low (0.52 m); east column shifted north off camera-side edge
+        AddRect("GalleryBalustrade", VillaRoomId.Gallery, VillaPropKind.Balustrade, ObstacleKind.SolidWall, 41.4, 21.2, 46.8, 22.3, 0.52);
         AddRect("GalleryChevalMirror", VillaRoomId.Gallery, VillaPropKind.ChevalMirror, ObstacleKind.SolidWall, 57.4, 28.8, 58.8, 31.2, 2.3);
         AddRect("GalleryArmchairTable", VillaRoomId.Gallery, VillaPropKind.ArmchairTable, ObstacleKind.SolidWall, 56.2, 35.8, 58.8, 38.4, 1.4);
         AddOctagon("GalleryPillarSW", VillaRoomId.Gallery, VillaPropKind.Pillar, ObstacleKind.BrittlePillar, 43.2, 26.8, 0.58, 3.0, cuttable: true);
-        AddOctagon("GalleryPillarSE", VillaRoomId.Gallery, VillaPropKind.Pillar, ObstacleKind.BrittlePillar, 56.6, 23.0, 0.58, 3.0, cuttable: true);
+        AddOctagon("GalleryPillarSE", VillaRoomId.Gallery, VillaPropKind.Pillar, ObstacleKind.BrittlePillar, 56.6, 27.6, 0.58, 3.0, cuttable: true);
 
         // ---------------- House Chapel (Door to the Kuester) ----------------
         // Clear combat square: X 24.5..35.5, Y 28.5..38.8 (11.0 x 10.3 m)
@@ -421,29 +423,30 @@ public sealed class VillaLayout
         AddRect("ChapelAltarEast", VillaRoomId.HouseChapel, VillaPropKind.AltarRail, ObstacleKind.SolidWall, 35.8, 37.8, 38.8, 38.8, 1.1);
 
         // ---------------- Room Light Fixtures (every candle & lamp has an explicit on/off state) ----------------
+        // Decorative lamps outside the fighting floor stay weak and short-range (3.5 - 4.8 m)
         const int chandelierLightId = 1;
         var roomLights = new List<VillaRoomLightDef>
         {
             // Entrance Hall: cuttable chandelier + two wall lamps
             new(chandelierLightId, "FoyerChandelier", VillaRoomId.EntranceHall, VillaLightKind.Chandelier, new Vector2d(30.0, 14.5), 11.5, 3.1, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
-            new(20, "FoyerLampWest", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(21.4, 10.5), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(21, "FoyerLampEast", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(38.6, 10.5), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(20, "FoyerLampWest", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(21.4, 10.5), 4.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(21, "FoyerLampEast", VillaRoomId.EntranceHall, VillaLightKind.WallLamp, new Vector2d(38.6, 10.5), 4.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
 
             // Conservatory: entry wall lamp
-            new(22, "ConservatoryLamp", VillaRoomId.Conservatory, VillaLightKind.WallLamp, new Vector2d(18.2, 14.6), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(22, "ConservatoryLamp", VillaRoomId.Conservatory, VillaLightKind.WallLamp, new Vector2d(18.2, 14.6), 4.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
 
             // Library: natural moonlight window (not a candle/lamp) + two desk candles + four hanging brass lanterns
             new(2, "LibraryMoonlight", VillaRoomId.Library, VillaLightKind.Moonlight, new Vector2d(9.8, 38.6), 12.0, 2.8, IsSwitchable: false, DefaultOn: true, AffectsRules: true),
-            new(23, "LibraryDeskLampWest", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(2.6, 31.2), 4.8, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(24, "LibraryDeskLampEast", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(18.2, 31.2), 4.8, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(26, "LibraryLanternSW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 25.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(27, "LibraryLanternSE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 25.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(28, "LibraryLanternNW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 34.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(29, "LibraryLanternNE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 34.5), 6.0, 2.95, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(23, "LibraryDeskLampWest", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(2.6, 31.2), 4.2, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(24, "LibraryDeskLampEast", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(18.2, 31.2), 4.2, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(26, "LibraryLanternSW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 25.5), 4.6, 3.35, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(27, "LibraryLanternSE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 25.5), 4.6, 3.35, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(28, "LibraryLanternNW", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(4.6, 34.5), 4.6, 3.35, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(29, "LibraryLanternNE", VillaRoomId.Library, VillaLightKind.WallLamp, new Vector2d(15.0, 34.5), 4.6, 3.35, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
 
             // Kitchen: active second-light hearth + wall lamp
             new(3, "KitchenHearth", VillaRoomId.Kitchen, VillaLightKind.Hearth, new Vector2d(56.8, 10.0), 14.5, 1.2, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
-            new(25, "KitchenLamp", VillaRoomId.Kitchen, VillaLightKind.WallLamp, new Vector2d(41.8, 14.6), 5.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(25, "KitchenLamp", VillaRoomId.Kitchen, VillaLightKind.WallLamp, new Vector2d(41.8, 14.6), 4.5, 2.0, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
 
             // Gallery: 5 sequential wind-snuffed wall candles
             new(10, "GalleryCandle1", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 22.8), 6.2, 1.8, SequenceOrder: 0, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
@@ -453,8 +456,8 @@ public sealed class VillaLayout
             new(14, "GalleryCandle5", VillaRoomId.Gallery, VillaLightKind.GalleryCandle, new Vector2d(58.4, 37.4), 6.2, 1.8, SequenceOrder: 4, IsSwitchable: true, DefaultOn: true, AffectsRules: true),
 
             // House Chapel: two altar candles beside the Door to the Kuester
-            new(30, "ChapelAltarCandleWest", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(24.0, 38.2), 5.2, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
-            new(31, "ChapelAltarCandleEast", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(36.0, 38.2), 5.2, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false)
+            new(30, "ChapelAltarCandleWest", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(24.0, 38.2), 4.6, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false),
+            new(31, "ChapelAltarCandleEast", VillaRoomId.HouseChapel, VillaLightKind.ChapelCandle, new Vector2d(36.0, 38.2), 4.6, 1.5, IsSwitchable: true, DefaultOn: true, AffectsRules: false)
         };
 
         // ---------------- Dark ways out for future Kuester encounters (Entrance Hall & Gallery, no boss behaviour) ----------------

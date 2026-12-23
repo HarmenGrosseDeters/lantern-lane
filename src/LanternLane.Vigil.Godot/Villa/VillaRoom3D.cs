@@ -4,31 +4,32 @@ using g3;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Villa;
 using LanternLane.Vigil.Godot.Room3D;
-using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// Playable 3D scene for the connected 60 x 40 m Villa level.
-/// Supports:
+/// Playable 3D scene for the connected 60 x 40 m Villa level using the shared camera (<see cref="Eye.Low"/>,
+/// <see cref="Eye.High"/>, <see cref="Eye.Mouse"/>). Supports:
 ///   --lights=1|2          1-light (lantern only) vs 2-light (lantern + room light) rules &amp; shadows
-///   --grey                pure grey blockout without Library style sample (for baseline grey measurement)
-///   --bench=FILE          runs a 300-frame live FPS &amp; rule-step benchmark and writes results to FILE
+///   --grey                pure grey blockout without Library style sample
+///   --view=low|high       starts in flat camera (Eye.Low, default) or top view (Eye.High); F2 switches live
+///   --check-views=N       headless view check over N fights per room across all 6 Villa rooms
+///   --bench=FILE          runs a live FPS &amp; rule-step benchmark and writes results to FILE
 ///   --demo=west|east      runs Route A (West) or Route B (East) practice player live
-///   --tour=DIR            captures one screenshot of each of the 6 rooms into DIR and exits
-///   --record=DIR          records 60 seconds (1800 frames at 30 fps) into DIR for video assembly
-///   --shot=FILE --room=NAME  captures a single room screenshot and exits
+///   --tour=DIR            captures one flat-camera in-fight screenshot of each of the 6 rooms into DIR and exits
+///   --record=DIR          records frames into DIR for video assembly
+///   --shot=FILE --room=NAME  captures a single room in-fight screenshot and exits
 /// </summary>
 public sealed partial class VillaRoom3D : Node3D
 {
-    private const double CameraDistance = 25.5;
-
     private VillaSimulation sim = null!;
     private VillaGreyWorld world = null!;
+    private VillaLibraryArt? libraryArt;
     private Hunter3D hunter = null!;
     private readonly List<(VillaGhostState State, Warden3D Show)> wardens = new();
     private readonly List<(VillaGhostState State, Lurker3D Show)> lurkers = new();
 
+    private Eye eye = Eye.Low;
     private Camera3D cam = null!;
     private OmniLight3D halo = null!, ghostLight = null!, rim = null!;
     private SpotLight3D cone = null!;
@@ -64,6 +65,7 @@ public sealed partial class VillaRoom3D : Node3D
     private Vector2d demoCutStart, demoCutEnd;
 
     // CLI automation modes
+    private int checkViews;
     private string? benchFile;
     private string? tourDir;
     private string? recordDir;
@@ -114,8 +116,18 @@ public sealed partial class VillaRoom3D : Node3D
         };
         AddChild(rim);
 
-        cam = new Camera3D { Fov = 19, Near = 1, Far = 95 };
+        cam = eye.Camera();
         AddChild(cam);
+        cam.MakeCurrent();
+
+        if (checkViews > 0)
+        {
+            VillaEyeCheck.Run(checkViews, cam, Middle);
+            SetProcess(false);
+            GetTree().Quit();
+            return;
+        }
+
         sounds = new DuelSounds();
         AddChild(sounds);
         Stage.Quality(GetViewport(), fine: profile.Fine && benchFile == null && recordDir == null);
@@ -138,6 +150,8 @@ public sealed partial class VillaRoom3D : Node3D
             else if (arg == "--lights=2") twoLights = true;
             else if (arg == "--grey") decorateLibrary = false;
             else if (arg == "--perf") showPerf = true;
+            else if (arg.StartsWith("--view=")) eye = arg[7..] == "high" ? Eye.High : Eye.Low;
+            else if (arg.StartsWith("--check-views=")) checkViews = int.Parse(arg[14..]);
             else if (arg.StartsWith("--bench=")) { benchFile = arg[8..]; demoRoute = VillaRoute.EastRouteB; showPerf = true; }
             else if (arg.StartsWith("--tour=")) tourDir = arg[7..];
             else if (arg.StartsWith("--record=")) { recordDir = arg[9..]; demoRoute = VillaRoute.WestRouteA; }
@@ -148,6 +162,33 @@ public sealed partial class VillaRoom3D : Node3D
         }
     }
 
+    private void BuildWorldGeometry()
+    {
+        world?.QueueFree();
+        libraryArt?.QueueFree();
+        libraryArt = null;
+
+        world = new VillaGreyWorld(sim, floorMat, wallMat, glowMat, shineMat, twoLights, decorateLibrary, tall: eye.Deep);
+        AddChild(world);
+
+        if (decorateLibrary)
+        {
+            libraryArt = new VillaLibraryArt(sim, floorMat, wallMat, glowMat, shineMat);
+            AddChild(libraryArt);
+        }
+
+        int totalTris = world.Triangles + (libraryArt?.Triangles ?? 0);
+        GD.Print($"villa: built world ({eye.Title}), {totalTris} triangles");
+    }
+
+    private void SwitchEye(Eye to)
+    {
+        eye = to;
+        (cam.Fov, cam.Near) = (eye.Lens, eye.Near);
+        BuildWorldGeometry();
+        eye.Aim(cam, look);
+    }
+
     private void StartVilla()
     {
         var mode = twoLights ? VillaLightMode.TwoLights : VillaLightMode.OneLight;
@@ -155,11 +196,7 @@ public sealed partial class VillaRoom3D : Node3D
         grip = new DuelGrip();
         bladePressed = dodgePressed = glarePressed = false;
 
-        world = new VillaGreyWorld(sim, floorMat, wallMat, glowMat, shineMat, twoLights, decorateLibrary);
-        AddChild(world);
-
-        if (decorateLibrary)
-            AddLibraryStyleSampleIfPresent();
+        BuildWorldGeometry();
 
         AddChild(new MeshInstance3D { Mesh = darkMesh, MaterialOverride = veilMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = fxMesh, MaterialOverride = shineMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -196,26 +233,44 @@ public sealed partial class VillaRoom3D : Node3D
         }
 
         if (shotRoom != null && Enum.TryParse<VillaRoomId>(shotRoom, ignoreCase: true, out var targetRoom))
-            TeleportForInspection(targetRoom);
+            StageRoomFight(targetRoom);
         else if (tourDir != null)
-            TeleportForInspection(tourRooms[0]);
+            StageRoomFight(tourRooms[0]);
         else
         {
-            look = sim.Hunter;
-            cam.Fov = 22;
-            Stage.Look(cam, look, CameraDistance);
+            look = Middle(sim);
+            eye.Aim(cam, look);
         }
         SyncVisuals(VillaSimulation.Dt);
     }
 
-    private void AddLibraryStyleSampleIfPresent()
+    /// <summary>
+    /// Shared flat-camera target between the hunter and the nearest awake room enemy (preferring primary Warden/Guard),
+    /// clamped relative to the hunter and current room bounds so the hunter never leaves the picture.
+    /// </summary>
+    private static Vector2d Middle(VillaSimulation sim)
     {
-        var artType = typeof(VillaRoom3D).Assembly.GetType("LanternLane.Vigil.Godot.Villa.VillaLibraryArt");
-        if (artType != null)
-        {
-            var node = Activator.CreateInstance(artType, sim, floorMat, wallMat, glowMat, shineMat) as Node3D;
-            if (node != null) AddChild(node);
-        }
+        var room = sim.Layout.GetRoom(sim.CurrentRoom);
+        var b = room.Bounds;
+
+        var g = sim.Ghosts
+            .Where(s => s.Awake && s.Ghost.Alive && s.Spawn.Room == sim.CurrentRoom)
+            .OrderByDescending(s => s.Ghost.Mood == GhostMood.Windup)
+            .ThenByDescending(s => s.Ghost.Kind == GhostKind.Warden)
+            .ThenBy(s => (s.Ghost.Position - sim.Hunter).LengthSquared)
+            .Select(s => s.Ghost)
+            .FirstOrDefault();
+
+        var m = g == null ? sim.Hunter : sim.Hunter * 0.62 + g.Position * 0.38;
+        m = new Vector2d(
+            Math.Clamp(m.x, sim.Hunter.x - 4.0, sim.Hunter.x + 4.0),
+            Math.Clamp(m.y, sim.Hunter.y - 2.6, sim.Hunter.y + 2.6));
+
+        return new Vector2d(
+            Keep(m.x, b.Min.x + 4.8, b.Max.x - 4.8),
+            Keep(m.y, b.Min.y + 3.6, b.Max.y - 3.0));
+
+        static double Keep(double v, double low, double high) => low < high ? Math.Clamp(v, low, high) : (low + high) / 2;
     }
 
     private void BuildHud()
@@ -252,6 +307,7 @@ public sealed partial class VillaRoom3D : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { SwitchEye(eye == Eye.Low ? Eye.High : Eye.Low); return; }
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F3 }) { showPerf = !showPerf; hudPerf.Visible = showPerf; return; }
         if (DuelMenu.Pressed(e) is not { } key) return;
         if (key == "Escape") { GetTree().Quit(); return; }
@@ -294,6 +350,7 @@ public sealed partial class VillaRoom3D : Node3D
             if (frameIndex >= 6)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(shotFile))!);
+                GD.Print($"villa shot: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world tris {world.Triangles + (libraryArt?.Triangles ?? 0)}");
                 GetViewport().GetTexture().GetImage().SavePng(shotFile);
                 GetTree().Quit();
             }
@@ -313,7 +370,6 @@ public sealed partial class VillaRoom3D : Node3D
             return;
         }
 
-        // Standard interactive or live demo loop at fixed 60 Hz rule steps
         accumulator = Math.Min(0.10, accumulator + delta);
         while (accumulator >= VillaSimulation.Dt)
         {
@@ -334,7 +390,7 @@ public sealed partial class VillaRoom3D : Node3D
         if (benchFrames == 0)
         {
             sim.Hunter = new Vector2d(48.0, 10.0);
-            look = sim.Hunter;
+            look = Middle(sim);
         }
 
         var inp = ReadDemoInput();
@@ -378,8 +434,11 @@ public sealed partial class VillaRoom3D : Node3D
         Directory.CreateDirectory(tourDir!);
         var roomId = tourRooms[tourIndex];
         string file = Path.Combine(tourDir!, $"{tourIndex + 1:00}_{roomId}.png");
+        var drawCalls = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
+        var primitives = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame);
+        int worldTris = world.Triangles + (libraryArt?.Triangles ?? 0);
         GetViewport().GetTexture().GetImage().SavePng(file);
-        GD.Print($"[VILLA_TOUR] Saved {file}");
+        GD.Print($"[VILLA_TOUR] {roomId}: {drawCalls} draw calls, {primitives} primitives, {worldTris} world tris -> {file}");
 
         tourIndex++;
         tourWarmup = 0;
@@ -388,7 +447,7 @@ public sealed partial class VillaRoom3D : Node3D
             GetTree().Quit();
             return;
         }
-        TeleportForInspection(tourRooms[tourIndex]);
+        StageRoomFight(tourRooms[tourIndex]);
     }
 
     private void ProcessVideoRecord()
@@ -423,69 +482,108 @@ public sealed partial class VillaRoom3D : Node3D
             demoWpIndex = 0;
         }
 
-        for (int s = 0; s < 6; s++)
+        for (int s = 0; s < 4; s++)
         {
             var inp = ReadDemoInput();
             StepVillaOnce(inp);
         }
+        SyncVisuals(VillaSimulation.Dt * 4);
 
-        SyncVisuals(VillaSimulation.Dt * 6.0);
-
-        string path = Path.Combine(recordDir!, $"frame_{recordFrame:0000}.jpg");
-        GetViewport().GetTexture().GetImage().SaveJpg(path, 0.86f);
+        string framePath = Path.Combine(recordDir!, $"frame_{recordFrame:0000}.png");
+        GetViewport().GetTexture().GetImage().SavePng(framePath);
         recordFrame++;
 
         if (recordFrame >= totalFrames)
         {
-            GD.Print($"[VILLA_RECORD] Captured {recordFrame} frames to {recordDir}");
+            GD.Print($"[VILLA_RECORD] Saved {recordFrame} frames to {recordDir}");
             GetTree().Quit();
         }
     }
 
-    private void TeleportForInspection(VillaRoomId roomId)
+    /// <summary>
+    /// Stages a real live combat moment inside <paramref name="roomId"/> for the flat-camera screenshot:
+    /// spawns fresh room state, enters the room, and advances the practice bot until a room ghost is mid-windup
+    /// or engaged right beside the hunter.
+    /// </summary>
+    private void StageRoomFight(VillaRoomId roomId)
     {
-        sim.Hunter = roomId switch
+        var mode = twoLights ? VillaLightMode.TwoLights : VillaLightMode.OneLight;
+        sim = new VillaSimulation(seed: (uint)(10 + (int)roomId), lightMode: mode, hearthAffectsRules: twoLights);
+        BuildWorldGeometry();
+
+        // Rebuild figures bound to the fresh simulation
+        hunter?.QueueFree();
+        hunter = new Hunter3D(stone, glowMat, sim.Hunter);
+        AddChild(hunter);
+        effects?.QueueFree();
+        effects = new DuelEffects(stone);
+        AddChild(effects);
+
+        foreach (var (_, w) in wardens) w.QueueFree();
+        foreach (var (_, l) in lurkers) l.QueueFree();
+        wardens.Clear();
+        lurkers.Clear();
+        foreach (var st in sim.Ghosts)
         {
-            VillaRoomId.EntranceHall => new Vector2d(29.8, 11.4),
-            VillaRoomId.Conservatory => new Vector2d(13.2, 8.8),
-            VillaRoomId.Library => new Vector2d(9.8, 27.6),
-            VillaRoomId.Kitchen => new Vector2d(48.2, 10.0),
-            VillaRoomId.Gallery => new Vector2d(50.0, 28.0),
-            _ => new Vector2d(30.0, 31.4)
-        };
-        var aimTarget = roomId switch
-        {
-            VillaRoomId.EntranceHall => new Vector2d(30.0, 18.0),
-            VillaRoomId.Conservatory => new Vector2d(16.2, 8.2),
-            VillaRoomId.Library => new Vector2d(9.8, 39.2),
-            VillaRoomId.Kitchen => new Vector2d(57.2, 10.0),
-            VillaRoomId.Gallery => new Vector2d(50.2, 35.0),
-            _ => sim.Layout.KuesterDoorPos
-        };
-        if (hunter != null)
-        {
-            hunter.QueueFree();
-            hunter = new Hunter3D(stone, glowMat, sim.Hunter);
-            AddChild(hunter);
+            if (st.Ghost.Kind == GhostKind.Warden)
+            {
+                var w = new Warden3D(stone, glowMat, st.Ghost);
+                AddChild(w);
+                wardens.Add((st, w));
+            }
+            else
+            {
+                var l = new Lurker3D(glowMat, st.Ghost);
+                AddChild(l);
+                lurkers.Add((st, l));
+            }
         }
-        sim.Step(new DuelInput(Vector2d.Zero, aimTarget), computeDarkPolygons: true);
-        look = roomId switch
+
+        // Enter the room and wake its ghosts
+        sim.Hunter = VillaEyeCheck.RoomEntryPoint(roomId, sim.Layout);
+        foreach (var g in sim.Ghosts)
         {
-            VillaRoomId.EntranceHall => new Vector2d(30.0, 18.8),
-            VillaRoomId.Conservatory => new Vector2d(11.6, 9.2),
-            VillaRoomId.Library => new Vector2d(9.8, 33.0),
-            VillaRoomId.Kitchen => new Vector2d(52.2, 9.5),
-            VillaRoomId.Gallery => new Vector2d(50.8, 31.2),
-            _ => new Vector2d(30.0, 34.4)
-        };
-        cam.Fov = tourDir != null || shotFile != null ? 27 : 22;
-        double dist = tourDir != null || shotFile != null ? 31.5 : CameraDistance;
-        Stage.Look(cam, look, dist, tilt: roomId == VillaRoomId.Library && (tourDir != null || shotFile != null) ? 43 : 50);
+            if (g.Spawn.Room == roomId) g.Awake = true;
+            else { g.Awake = false; g.Ghost.Mood = GhostMood.Gone; }
+        }
+        var roomCenter = sim.Layout.GetRoom(roomId).Center;
+        sim.Step(new DuelInput(Vector2d.Zero, roomCenter), computeDarkPolygons: false);
+
+        // Run live bot steps until an enemy in this room is visibly winding up or clashing with the hunter
+        var wps = new[] { roomCenter };
+        int wpIdx = 0, cPhase = 0;
+        Vector2d cStart = Vector2d.Zero, cEnd = Vector2d.Zero;
+        int minTicks = 95;
+        int maxTicks = 420;
+        for (int t = 0; t < maxTicks && !sim.Lost; t++)
+        {
+            var inp = VillaBots.StepRouteAgent(sim, wps, ref wpIdx, cutChandelier: false, ref cPhase, ref cStart, ref cEnd);
+            StepVillaOnce(inp);
+
+            // Step visual figure poses smoothly during the fight
+            hunter.Act(sim.Duel);
+            hunter.Step(VillaSimulation.Dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
+            foreach (var (st, w) in wardens) if (st.Spawn.Room == roomId && st.Ghost.Alive) w.Step(VillaSimulation.Dt, st.Ghost, sim.Hunter);
+            foreach (var (st, l) in lurkers) if (st.Spawn.Room == roomId && st.Ghost.Alive) l.Step(VillaSimulation.Dt, st.Ghost, sim.Light.IsLit(st.Ghost.Position));
+
+            if (t >= minTicks)
+            {
+                bool activeWindup = sim.Ghosts.Any(s =>
+                    s.Spawn.Room == roomId && s.Ghost.Alive &&
+                    s.Ghost.Mood == GhostMood.Windup && s.Ghost.Timer > 0.25 &&
+                    (s.Ghost.Position - sim.Hunter).Length < 4.5);
+                if (activeWindup) break;
+            }
+        }
+
+        look = Middle(sim);
+        eye.Aim(cam, look);
     }
 
     private DuelInput ReadPlayerInput()
     {
-        var aim = Stage.MouseAt(cam, GetViewport().GetMousePosition());
+        var mp = GetViewport().GetMousePosition();
+        var aim = Eye.Mouse(cam.ProjectRayOrigin(mp), cam.ProjectRayNormal(mp), sim.Duel);
         var inp = VillaInput.Read(profile.Keys, grip, sim.Duel, DuelMenu.Held, aim, bladePressed, glarePressed, dodgePressed);
         bladePressed = dodgePressed = glarePressed = false;
         return inp;
@@ -510,20 +608,15 @@ public sealed partial class VillaRoom3D : Node3D
 
         if (tourDir == null && shotFile == null)
         {
-            var desiredLook = sim.Hunter + sim.Aim * 1.5;
-            desiredLook.x = Math.Clamp(desiredLook.x, 5.5, VillaLayout.Width - 5.5);
-            desiredLook.y = Math.Clamp(desiredLook.y, 4.0, VillaLayout.Depth - 4.0);
-            look += (desiredLook - look) * Math.Min(1.0, dt * 6.5);
-            cam.Fov = 22;
-            Stage.Look(cam, look, CameraDistance);
+            var desiredLook = Middle(sim);
+            look += (desiredLook - look) * (1 - Math.Exp(-3.0 * dt));
+            eye.Aim(cam, look);
         }
 
-        // Update Hunter3D using DuelSimulation state directly (glare, strike, cut, dodge, dim)
         hunter.Act(sim.Duel);
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         hunter.Draw();
 
-        // Update lights attached to hunter's lantern (including glare & sunk flame)
         double burns = sim.ShutterClosed || sim.Lost || sim.Duel.Sunk ? 0.04 : sim.Low > 0 ? 0.35 : 0.90 + 0.13 * sim.Charge;
         lamp += (burns - lamp) * Math.Min(1.0, dt * 16.0);
         var lPos = MeshBin.ToGodot(sim.Eye, Hunter3D.LanternHeight);
@@ -534,14 +627,13 @@ public sealed partial class VillaRoom3D : Node3D
         cone.LightEnergy = (float)(6.8 * lamp + 12.0 * (sim.Duel.Glaring ? 1.0 : glare));
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.4, 1.5);
 
-        // Update ghosts & collect nearest figures for stone.gdshader cutaway
+        // Update ghosts & feed nearest 3 living ghosts + hunter into stone.gdshader cutaway
         var figArray = new Vector3[4];
-        figArray[0] = MeshBin.ToGodot(sim.Hunter, 1.0);
+        figArray[0] = MeshBin.ToGodot(sim.Hunter, 0.85);
         for (int k = 1; k < 4; k++) figArray[k] = new Vector3(0, -100, 0);
 
         DuelGhost? nearestGhost = null;
         double nearestDistSq = double.PositiveInfinity;
-        int figSlot = 1;
 
         foreach (var (st, w) in wardens)
         {
@@ -553,7 +645,6 @@ public sealed partial class VillaRoom3D : Node3D
             w.Draw(st.Ghost);
             double dSq = (st.Ghost.Position - sim.Hunter).LengthSquared;
             if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestGhost = st.Ghost; }
-            if (figSlot < 4) figArray[figSlot++] = MeshBin.ToGodot(st.Ghost.Position, 1.1);
         }
 
         foreach (var (st, l) in lurkers)
@@ -566,9 +657,14 @@ public sealed partial class VillaRoom3D : Node3D
             l.Draw(st.Ghost);
             double dSq = (st.Ghost.Position - sim.Hunter).LengthSquared;
             if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestGhost = st.Ghost; }
-            if (figSlot < 4) figArray[figSlot++] = MeshBin.ToGodot(st.Ghost.Position, 0.8);
         }
 
+        int figSlot = 1;
+        foreach (var g in sim.Ghosts.Where(s => s.Ghost.Alive).OrderBy(s => (s.Ghost.Position - sim.Hunter).LengthSquared))
+        {
+            if (figSlot >= 4) break;
+            figArray[figSlot++] = MeshBin.ToGodot(g.Ghost.Position, g.Ghost.Kind == GhostKind.Warden ? 1.1 : 0.7);
+        }
         wallMat.SetShaderParameter("figures", figArray);
 
         if (nearestGhost != null)
@@ -593,7 +689,6 @@ public sealed partial class VillaRoom3D : Node3D
         darkBin.Clear();
         fxBin.Clear();
 
-        // Draw Gallery gust visual sweep
         if (sim.ActiveGustPulse > 0.05 && sim.CurrentRoom == VillaRoomId.Gallery)
         {
             double y = 21.0 + (1.2 - sim.ActiveGustPulse) * 14.5;
@@ -618,12 +713,12 @@ public sealed partial class VillaRoom3D : Node3D
     {
         var roomDef = sim.Layout.GetRoom(sim.CurrentRoom);
         string styleTag = decorateLibrary && sim.CurrentRoom == VillaRoomId.Library ? " (Stilmuster)" : " (Grau)";
-        hudTitle.Text = $"{roomDef.DisplayName}{styleTag}";
+        hudTitle.Text = $"{roomDef.DisplayName}{styleTag}  —  {eye.Title}";
 
         string state = sim.Won ? "GESCHAFFT — Tür zum Küster erreicht!"
             : sim.Lost ? "GEFALLEN — [R] neu beginnen"
             : $"LP {sim.HunterHp:0}/{VillaSimulation.MaxHunterHp:0}  |  Ladung {sim.Charge}/{DuelSimulation.FullCharge}  |  Kronleuchter: {(sim.ChandelierIntact ? "an (Kette schneidbar)" : "zerbrochen")}  |  Abkürzung: {(sim.ShortcutOpen ? "offen" : "von Kapelle öffnen")}  |  Galerie-Kerzen: {sim.GalleryCandlesRemaining}/5";
-        hudStatus.Text = state + "\nWASD/Pfeile Bewegen | LMB tippen Hieb / ziehen Schnitt | RMB Blenden | Leertaste Ausweichen | E/Umschalt Salz | Q Laterne/Blitz | F3 Messung";
+        hudStatus.Text = state + "\nWASD/Pfeile Bewegen | LMB tippen Hieb / ziehen Schnitt | RMB Blenden | Leertaste Ausweichen | E/Umschalt Salz | Q Laterne/Blitz | F2 Kamera | F3 Messung";
 
         if (showPerf)
         {

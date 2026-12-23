@@ -181,8 +181,8 @@ public sealed partial class DuelSimulation
         if (to.Length < 0.08) { g.Velocity *= 0.8; return; }
         if (!Level.HasLineOfSight(g.Position, goal, 0.05) || Blocked(g.Position, goal))
         {
-            double repath = IsLargeLevel && to.Length > 10 ? 0.6 : 0.3;
-            if (g.GoalAge > repath || g.Path.Count == 0)
+            double repath = IsLargeLevel && to.Length > 10 ? 1.2 + (g.Id % 5) * 0.15 : 0.3;
+            if (g.GoalAge > repath || (g.Path.Count == 0 && (!IsLargeLevel || g.GoalAge > 0.25)))
             {
                 g.GoalAge = 0;
                 g.Path.Clear();
@@ -635,8 +635,8 @@ public sealed partial class DuelSimulation
         Walk(g, g.Goal, lit ? 3.3 : 4.4);
 
         if (IsLargeLevel && dist > 12) return;
-        bool noShade = Light.Open && Light.Dark.Count == 0;
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
+        bool noShade = Light.Open && Light.Dark.Count == 0;
         var start = g.Position;
         if (Light.Open && !noShade && Low <= 0)
         {

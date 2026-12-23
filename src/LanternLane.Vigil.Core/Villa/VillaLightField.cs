@@ -43,6 +43,7 @@ public sealed class VillaLightField
     private int cachedLightVersion = -1;
     private bool cachedOpen;
     private readonly Dictionary<int, (int Version, Polygon2d Vis)> staticVisCache = new();
+    private readonly Dictionary<int, (int Version, IReadOnlyList<GeneralPolygon2d> Polys)> staticClippedCache = new();
     private Polygon2d? lastLanternVis;
 
     /// <summary>
@@ -71,6 +72,7 @@ public sealed class VillaLightField
         if (geoChanged)
         {
             staticVisCache.Clear();
+            staticClippedCache.Clear();
             lastLanternVis = null;
         }
 
@@ -332,11 +334,17 @@ public sealed class VillaLightField
             var s = sec[i];
             if (s.Range < windowHalf * 0.9)
             {
-                var disc = VigilLevelGeometry.BuildDiscPolygon(s.Origin, s.Range, sides: 16);
-                var lit = Clipper2Polygons.Intersection(
-                    new[] { new GeneralPolygon2d(s.VisibilityPolygon) },
-                    new[] { new GeneralPolygon2d(disc) });
-                if (lit.Ok) subtract.AddRange(lit.Polygons);
+                if (!staticClippedCache.TryGetValue(s.Id, out var cached) || cached.Version != geo.LightRebuildVersion)
+                {
+                    var disc = VigilLevelGeometry.BuildDiscPolygon(s.Origin, s.Range, sides: 16);
+                    var lit = Clipper2Polygons.Intersection(
+                        new[] { new GeneralPolygon2d(s.VisibilityPolygon) },
+                        new[] { new GeneralPolygon2d(disc) });
+                    IReadOnlyList<GeneralPolygon2d> polys = lit.Ok ? lit.Polygons : Array.Empty<GeneralPolygon2d>();
+                    cached = (geo.LightRebuildVersion, polys);
+                    staticClippedCache[s.Id] = cached;
+                }
+                subtract.AddRange(cached.Polys);
             }
             else
             {
