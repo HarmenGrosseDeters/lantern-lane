@@ -12,16 +12,19 @@ uniform float metres = 0.5;
 uniform float tint = 0.6;
 // how far the relief rises, in metres
 uniform float depth = 0.004;
-// drawings from the front and the back, see HunterPaint; scale and offset take (right, up) of the picture in metres to it
+// drawings from the front, the left side and the back, see HunterPaint; scale and offset take (right, up) of the picture in metres to it
 uniform bool drawn = false;
 uniform sampler2D front : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D back : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 front_scale;
 uniform vec2 front_offset;
+uniform sampler2D flank : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 flank_scale;
+uniform vec2 flank_offset;
 uniform vec2 back_scale;
 uniform vec2 back_offset;
-// the drawings are painted darker than the night can show
-uniform vec3 lift = vec3(1.30, 1.18, 1.05);
+// the drawings are made in an even daylight; this brings them to the lantern
+uniform vec3 lift = vec3(0.95, 0.88, 0.80);
 varying vec3 rest;
 varying vec3 side;
 
@@ -39,6 +42,7 @@ vec2 face_uv() {
 void fragment() {
 	vec3 colour = pow(COLOR.rgb, vec3(2.2));
 	float height = 0.5;
+	float on_face = 0.0;
 	if (kind == 1) {
 		vec3 w = pow(abs(normalize(side)), vec3(6.0));
 		w /= w.x + w.y + w.z;
@@ -50,9 +54,9 @@ void fragment() {
 		colour *= seen * (pow(tint, 2.2) / pow(0.6, 4.4));
 	} else if (kind == 2) {
 		vec2 uv = face_uv();
-		float on = smoothstep(0.15, 0.55, side.y) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-		vec3 seen = mix(mean, texture(face, uv).rgb, on);
-		height = mix(0.5, texture(relief, uv).b, on);
+		on_face = smoothstep(0.15, 0.55, side.y) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+		vec3 seen = mix(mean, texture(face, uv).rgb, on_face);
+		height = mix(0.5, texture(relief, uv).b, on_face);
 		colour *= seen / pow(0.6, 2.2);
 	}
 	if (drawn) {
@@ -61,11 +65,11 @@ void fragment() {
 		vec3 ahead = texture(front, vec2(-rest.x, rest.z) * front_scale + front_offset).rgb;
 		vec3 behind = texture(back, rest.xz * back_scale + back_offset).rgb;
 		vec3 seen = way.y > 0.0 ? ahead : behind;
-		// what neither drawing sees, the flanks, takes the same height of the front drawing, going inwards as the flank goes back:
-		// laid straight through, the outline's colours would be drawn out into stripes
-		vec2 within = vec2(-sign(rest.x) * (0.05 + 0.6 * abs(rest.y)), rest.z);
-		vec3 both = texture(front, within * front_scale + front_offset).rgb;
-		colour = mix(both, seen, smoothstep(0.18, 0.50, abs(way.y))) * (COLOR.r / 0.6) * lift;
+		// the left side as drawn, where the hunter looks to the picture's left; the right side is its mirror image
+		vec3 beside = texture(flank, vec2(-rest.y, rest.z) * flank_scale + flank_offset).rgb;
+		vec3 drawing = mix(beside, seen, smoothstep(-0.15, 0.15, abs(way.y) - abs(way.x))) * (COLOR.r / 0.6);
+		// the face has a picture of its own, much finer than the drawing
+		colour = mix(drawing, colour, on_face) * lift;
 		height = 0.5 + 0.35 * (dot(colour, vec3(0.3, 0.59, 0.11)) - 0.1);
 	}
 	// relief from the brightness of the picture, without tangents

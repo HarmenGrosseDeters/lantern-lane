@@ -11,8 +11,8 @@ public sealed partial class SkinnedFigure : Skeleton3D
 {
     private static List<(ArrayMesh Mesh, Material Skin)>? shared;
 
-    /// <summary>The drawings of the hunter, if both are there.</summary>
-    public static (HunterPaint.View Front, HunterPaint.View Back)? Painting =>
+    /// <summary>The drawing of the hunter, if it is there.</summary>
+    public static (HunterPaint.View Front, HunterPaint.View Side, HunterPaint.View Back)? Painting =>
         HunterPaint.Views(HunterBody.Parts.Max(p => p.Mesh.CachedBounds.Max.z));
 
     public SkinnedFigure()
@@ -97,12 +97,15 @@ public sealed partial class SkinnedFigure : Skeleton3D
     {
         var m = Stage.Shade("hunter");
         // hair has no skin of its own, but the drawings paint it like the rest
-        if (Painting is var (front, back))
+        if (Painting is var (front, flank, back))
         {
             m.SetShaderParameter("drawn", true);
             m.SetShaderParameter("front", front.Picture);
             m.SetShaderParameter("front_scale", front.Scale);
             m.SetShaderParameter("front_offset", front.Offset);
+            m.SetShaderParameter("flank", flank.Picture);
+            m.SetShaderParameter("flank_scale", flank.Scale);
+            m.SetShaderParameter("flank_offset", flank.Offset);
             m.SetShaderParameter("back", back.Picture);
             m.SetShaderParameter("back_scale", back.Scale);
             m.SetShaderParameter("back_offset", back.Offset);

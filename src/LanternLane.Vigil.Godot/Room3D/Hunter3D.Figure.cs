@@ -8,7 +8,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public sealed partial class Hunter3D
 {
-    private static readonly Color Strap = new(0.56f, 0.34f, 0.19f), Sack = new(0.62f, 0.44f, 0.28f), Boot = new(0.42f, 0.27f, 0.18f), Band = new(0.24f, 0.15f, 0.11f),
+    private static readonly Color Boot = new(0.42f, 0.27f, 0.18f), Band = new(0.24f, 0.15f, 0.11f),
         Steel = new(0.86f, 0.90f, 0.98f), Brass = new(0.86f, 0.64f, 0.28f), DarkBrass = new(0.52f, 0.37f, 0.17f), Buckle = new(0.72f, 0.72f, 0.70f);
 
     private static readonly Vector3d Up = new(0, 0, 1);
@@ -45,14 +45,14 @@ public sealed partial class Hunter3D
 
         var top = Lantern + Up * 0.225;
         var shoulder = Body(-0.19, 0, 1.10 + bob);
-        var elbow = Bend(shoulder, top, HunterBody.ArmHalf, HunterBody.ArmHalf, shoulder - right * 0.6 - Up * 0.6);
+        var elbow = Bend(shoulder, top, ArmPose, ArmPose, shoulder - right * 0.6 - Up * 0.6);
         var shoulder2 = Body(0.19, 0, 1.10 + bob);
         var hand = Hand;
-        var elbow2 = Bend(shoulder2, hand, HunterBody.ArmHalf, HunterBody.ArmHalf, shoulder2 + right * 0.5 - fwd * 0.7);
+        var elbow2 = Bend(shoulder2, hand, ArmPose, ArmPose, shoulder2 + right * 0.5 - fwd * 0.7);
         Arm(HunterBody.ArmL, shoulder, elbow, top, turned);
         Arm(HunterBody.ArmR, shoulder2, elbow2, hand, turned);
 
-        BeltAndBags();
+        Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
         DrawLantern(top);
         Sabre(hand, Along, right);
@@ -98,15 +98,15 @@ public sealed partial class Hunter3D
                 double turn = heading + Math.IEEERemainder(hemHeading - heading, Math.PI * 2) * t;
                 Vector2d f = new(Math.Cos(turn), Math.Sin(turn)), r = new(f.y, -f.x), at = middle + hem * (t * t);
                 double a = HunterBody.Strips[s] * Math.PI * (0.95 - 0.07 * t);
-                var way = r * (Math.Sin(a) * 1.08) - f * (Math.Cos(a) * 0.94);
-                double far = 0.176 + 0.115 * t, push = 0;
+                var way = r * (Math.Sin(a) * HunterBody.SkirtWide) - f * (Math.Cos(a) * HunterBody.SkirtDeep);
+                double far = HunterBody.SkirtWaist + HunterBody.SkirtFlare * t, push = 0;
                 foreach (var (hip, knee, foot) in legs)
                 {
                     Vector3d q = z > knee.z ? knee + (hip - knee) * Math.Clamp((z - knee.z) / Math.Max(0.05, hip.z - knee.z), 0, 1)
                                             : foot + (knee - foot) * Math.Clamp((z - foot.z) / Math.Max(0.05, knee.z - foot.z), 0, 1);
                     var d = q.xy - at;
                     double along = d.Dot(way), beside = Math.Abs(d.DotPerp(way));
-                    push = Math.Max(push, (along + 0.115 - far) * Math.Clamp(1.8 - beside / 0.13, 0, 1));
+                    push = Math.Max(push, (along + 0.100 - far) * Math.Clamp(1.8 - beside / 0.13, 0, 1));
                 }
                 push = Math.Min(push, 0.26);
                 var o = at + way * (far + push);
@@ -117,13 +117,17 @@ public sealed partial class Hunter3D
         }
     }
 
+    // a little longer than the arm as made, so that the hand reaches where the poses want it
+    private const double ArmPose = 0.31;
+
     private void Arm(int first, Vector3d shoulder, Vector3d elbow, Vector3d end, double turned)
     {
         var way = (end - elbow).Normalized;
-        var wrist = elbow + way * 0.24;
+        // the glove goes where the hand is, the forearm from the elbow towards it
+        var wrist = elbow + way * ((end - elbow).Length - (HunterBody.ArmHalf - 0.22));
         body.Place(first, shoulder, elbow, turned);
         body.Place(first + 1, elbow, wrist, turned);
-        body.Place(first + 2, wrist, elbow + way * 0.33, turned);
+        body.Place(first + 2, wrist, wrist + way * 0.09, turned);
     }
 
     /// <summary>Two rows of brass buttons on the breast.</summary>
@@ -137,41 +141,13 @@ public sealed partial class Hunter3D
             }
     }
 
-    private void BeltAndBags()
+    /// <summary>The empty scabbard on the left; belt and bags are part of the body.</summary>
+    private void Scabbard()
     {
-        // beside the leather of the coat the plain colours would glare
-        float shade = 0.55f;
-        Color sack = Sack * shade, strap = Strap * shade;
-        Vector3d f = Local(0, 1, 0) - Local(0, 0, 0), r = Local(1, 0, 0) - Local(0, 0, 0);
-        for (int i = 0; i < 12; i++)
-        {
-            double a0 = Math.PI * 2 * i / 12, a1 = Math.PI * 2 * (i + 1) / 12;
-            Vector3d P(double a, double up) => Body(Math.Sin(a) * 0.188, Math.Cos(a) * 0.162, up);
-            var o = P((a0 + a1) / 2, Belt) - Body(0, 0, Belt);
-            bin.Tri(P(a0, Belt - 0.030), P(a1, Belt - 0.030), P(a1, Belt + 0.030), o, Worn(strap, 2, i));
-            bin.Tri(P(a0, Belt - 0.030), P(a1, Belt + 0.030), P(a0, Belt + 0.030), o, Worn(strap, 2, i));
-        }
-        Vector3d At(double a, double far, double up) => Body(Math.Sin(a) * far * 1.1, -Math.Cos(a) * far, up);
-        // four sacks of salt at the back, tied at the neck
-        for (int i = 0; i < 4; i++)
-        {
-            double a = (i - 1.5) * 0.52;
-            Vector3d t = At(a, 0.195, Belt - 0.01), m = At(a, 0.215, Belt - 0.070), b = At(a, 0.205, Belt - 0.135);
-            Tube(t + (t - m) * 0.45, t, 0.034, 0.016, Worn(sack, 50, i), 6);
-            Tube(t, m, 0.018, 0.052, Worn(sack, 51, i), 7);
-            Tube(m, b, 0.052, 0.026, Worn(sack, 52, i), 7);
-        }
-        // boxes at the sides, the buckle in front
-        foreach (double a in new[] { 1.75, 2.35, -2.35 }) Tube(At(a, 0.205, Belt + 0.035), At(a, 0.205, Belt - 0.065), 0.045, 0.045, Worn(strap, 53, (int)(a * 9)), 4);
-        Tube(At(Math.PI, 0.150, Belt), At(Math.PI, 0.180, Belt), 0.040, 0.040, Buckle, 4);
-        // the scabbard on the left
-        Vector3d top = Body(-0.235, 0.05, Belt - 0.02), end = Body(-0.30, -0.40, 0.30);
-        Tube(top, end, 0.026, 0.016, Boot, 6);
-        Tube(top - (end - top) * 0.02, top + (end - top) * 0.05, 0.031, 0.029, Buckle, 6);
-        Tube(end - (end - top) * 0.09, end + (end - top) * 0.03, 0.021, 0.004, Buckle, 6);
-        // the strap across the chest
-        for (int side = -1; side <= 1 && SkinnedFigure.Painting == null; side += 2)
-            Tube(Body(-0.17, 0.03 * side, 1.10), Body(0.15, 0.135 * side, Belt + 0.03), 0.020, 0.020, strap, 4);
+        Vector3d top = Body(-0.215, 0.03, Belt - 0.02), end = Body(-0.29, -0.36, 0.30);
+        Tube(top, end, 0.024, 0.015, Boot, 6);
+        Tube(top - (end - top) * 0.02, top + (end - top) * 0.05, 0.029, 0.027, Buckle, 6);
+        Tube(end - (end - top) * 0.09, end + (end - top) * 0.03, 0.020, 0.004, Buckle, 6);
     }
 
     private Vector3d Hand => Body(pose.Hand.x, pose.Hand.y + (acting ? 0 : 0.03 * Math.Sin(clock * 2.2)), pose.Hand.z);

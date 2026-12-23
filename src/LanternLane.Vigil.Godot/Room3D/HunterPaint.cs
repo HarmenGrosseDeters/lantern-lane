@@ -3,32 +3,26 @@ using Godot;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// Drawings of the hunter from the front and the back (res://Textures/hunter-front.png and hunter-back.png), laid on the body straight
-/// ahead. Each drawing shows the whole figure, standing, on a transparent or one-coloured ground: its height is taken as the figure's
-/// height and the middle of the hat as the middle. Colours are carried on past the outline, so that a body that is a little wider than
-/// the drawing still gets paint. Without both files the hunter wears the plain skins of <see cref="Surfaces"/>.
+/// The drawing of the hunter, res://Textures/hunter-turnaround.png: front, left side and back beside each other, the whole figure each
+/// time and equally tall, on a transparent or one-coloured ground. Each is laid on the body straight ahead: its height is taken as the
+/// figure's height and the middle of the hat as the middle. Colours are carried on past the outline, so that a body that is a little
+/// wider than the drawing still gets paint. Without the file the hunter wears the plain skins of <see cref="Surfaces"/>.
 /// </summary>
 public static class HunterPaint
 {
     /// <summary><see cref="Scale"/> and <see cref="Offset"/> take (metres to the picture's right, metres up) to texture coordinates.</summary>
     public sealed record View(ImageTexture Picture, Vector2 Scale, Vector2 Offset);
 
-    private static (View Front, View Back)? made;
+    private const string Path = "res://Textures/hunter-turnaround.png";
+    private static (View Front, View Side, View Back)? made;
     private static bool tried;
 
-    public static (View Front, View Back)? Views(double height)
+    public static (View Front, View Side, View Back)? Views(double height)
     {
         if (tried) return made;
         tried = true;
-        if (Load("hunter-front", height) is { } front && Load("hunter-back", height) is { } back) made = (front, back);
-        return made;
-    }
-
-    private static View? Load(string name, double height)
-    {
-        string path = $"res://Textures/{name}.png";
-        if (!ResourceLoader.Exists(path)) return null;
-        var image = GD.Load<Texture2D>(path).GetImage();
+        if (!ResourceLoader.Exists(Path)) return null;
+        var image = GD.Load<Texture2D>(Path).GetImage();
         if (image.IsCompressed()) image.Decompress();
         image.ClearMipmaps();
         image.Convert(Image.Format.Rgba8);
@@ -37,11 +31,41 @@ public static class HunterPaint
         var inside = new bool[w * h];
         for (int i = 0; i < inside.Length; i++) inside[i] = px[4 * i + 3] > 128;
         if (inside.All(a => a)) KeyOut(px, inside, w, h);
+        // the pixels along the outline are half ground: take them away, or it shows as a light rim on the body
+        for (int round = 0; round < 4; round++)
+        {
+            var was = (bool[])inside.Clone();
+            for (int i = w; i < was.Length - w; i++) inside[i] = was[i] && was[i - 1] && was[i + 1] && was[i - w] && was[i + w];
+        }
+
+        // the three figures are the three fullest runs of columns
+        var runs = new List<(int From, int To, int Full)>();
+        int start = -1, full = 0;
+        for (int x = 0; x <= w; x++)
+        {
+            int n = x == w ? 0 : Enumerable.Range(0, h).Count(y => inside[y * w + x]);
+            if (n > 2) { if (start < 0) start = x; full += n; }
+            else if (start >= 0) { runs.Add((start, x, full)); (start, full) = (-1, 0); }
+        }
+        if (runs.Count < 3) { GD.PushWarning($"{Path}: {runs.Count} figures found, three are needed"); return null; }
+        var three = runs.OrderByDescending(r => r.Full).Take(3).OrderBy(r => r.From).Select(r => Cut(px, inside, w, h, r.From, r.To, height)).ToArray();
+        return made = (three[0], three[1], three[2]);
+    }
+
+    private static View Cut(byte[] sheet, bool[] all, int sheetWide, int h, int from, int to, double height)
+    {
+        int w = to - from;
+        var px = new byte[w * h * 4];
+        var inside = new bool[w * h];
+        for (int y = 0; y < h; y++)
+        {
+            Array.Copy(sheet, 4 * (y * sheetWide + from), px, 4 * y * w, 4 * w);
+            Array.Copy(all, y * sheetWide + from, inside, y * w, w);
+        }
 
         int top = -1, bottom = -1;
         for (int y = 0; y < h; y++)
             if (Enumerable.Range(0, w).Any(x => inside[y * w + x])) { if (top < 0) top = y; bottom = y; }
-        if (top < 0) return null;
         // the hat: the rows of the first tenth
         int left = w, right = 0;
         for (int y = top; y <= top + (bottom - top) / 14; y++)
@@ -61,7 +85,7 @@ public static class HunterPaint
         var queue = new Queue<int>();
         void Try(int i)
         {
-            if (!inside[i] || Math.Abs(px[4 * i] - px[0]) + Math.Abs(px[4 * i + 1] - px[1]) + Math.Abs(px[4 * i + 2] - px[2]) > 36) return;
+            if (!inside[i] || Math.Abs(px[4 * i] - px[0]) + Math.Abs(px[4 * i + 1] - px[1]) + Math.Abs(px[4 * i + 2] - px[2]) > 60) return;
             inside[i] = false;
             queue.Enqueue(i);
         }

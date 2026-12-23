@@ -10,6 +10,8 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public static class HunterBody
 {
     public const double Belt = 0.68, CoatLong = 0.46;
+    // the skirt: half as wide as deep times these, at the belt and how much more at the hem
+    public const double SkirtWaist = 0.165, SkirtFlare = 0.060, SkirtWide = 1.10, SkirtDeep = 0.76;
     private const double Cell = 0.009;
 
     // the bones
@@ -42,15 +44,15 @@ public static class HunterBody
     /// <summary>A point of the skirt at rest: <paramref name="u"/> around, <paramref name="t"/> from belt (0) to hem (1).</summary>
     public static Vector3d SkirtRest(double u, double t)
     {
-        double a = u * Math.PI * (0.95 - 0.07 * t), far = 0.176 + 0.115 * t;
-        return new Vector3d(Math.Sin(a) * 1.08 * far, -Math.Cos(a) * 0.94 * far, Belt - CoatLong * t);
+        double a = u * Math.PI * (0.95 - 0.07 * t), far = SkirtWaist + SkirtFlare * t;
+        return new Vector3d(Math.Sin(a) * SkirtWide * far, -Math.Cos(a) * SkirtDeep * far, Belt - CoatLong * t);
     }
 
     public static Vector3d Shoulder(int side) => new(0.19 * side, 0, 1.10);
     public static Vector3d ArmWay(int side) => new Vector3d(0.22 * side, 0, -0.975).Normalized;
     public static Vector3d Elbow(int side) => Shoulder(side) + ArmWay(side) * ArmHalf;
     public static Vector3d Fist(int side) => Elbow(side) + ArmWay(side) * ArmHalf;
-    public const double ArmHalf = 0.30, Thigh = 0.35, Shin = 0.37;
+    public const double ArmHalf = 0.28, Thigh = 0.35, Shin = 0.37;
     public static Vector3d Hip(int side) => new(0.085 * side, 0, 0.64);
     public static Vector3d Knee(int side) => new(0.112 * side, 0.030, 0.358);
     public static Vector3d Ankle(int side) => new(0.132 * side, 0, 0.075);
@@ -72,7 +74,7 @@ public static class HunterBody
         for (int k = 0; k < 2; k++)
         {
             int s = k == 0 ? -1 : 1, arm = k == 0 ? ArmL : ArmR, leg = k == 0 ? LegL : LegR;
-            var wrist = Elbow(s) + ArmWay(s) * 0.24;
+            var wrist = Elbow(s) + ArmWay(s) * 0.22;
             b[arm] = (Shoulder(s), Elbow(s));
             b[arm + 1] = (Elbow(s), wrist);
             b[arm + 2] = (wrist, Fist(s) + ArmWay(s) * 0.03);
@@ -126,27 +128,27 @@ public static class HunterBody
 
     private static double Torso(Vector3d p)
     {
-        double d = Rod(p, new(0, 0, 0.60), new(0, 0, 0.76), 0.150, 0.150, 0.86);
-        d = Join(d, Rod(p, new(0, 0, 0.76), new(0, 0.004, 0.98), 0.150, 0.180, 0.80), 0.05);
-        d = Join(d, Rod(p, new(-0.075, 0, 1.075), new(0.075, 0, 1.075), 0.095, 0.095, 1.05), 0.06);
+        double d = Rod(p, new(0, 0, 0.60), new(0, 0, 0.76), 0.146, 0.146, 0.78);
+        d = Join(d, Rod(p, new(0, 0, 0.76), new(0, 0.004, 0.98), 0.146, 0.176, 0.70), 0.05);
+        d = Join(d, Rod(p, new(-0.075, 0, 1.075), new(0.075, 0, 1.075), 0.092, 0.092, 0.92), 0.06);
         d = Join(d, Rod(p, new(0, 0, 1.06), new(0, 0, 1.19), 0.105, 0.060), 0.05);
         // the two lapels folded back, and the edge of the coat down the front
         foreach (int s in new[] { -1, 1 })
         {
-            d = Join(d, Rod(p, new(0.050 * s, 0.085, 1.185), new(0.100 * s, 0.145, 1.050), 0.026, 0.030), 0.008);
-            d = Join(d, Rod(p, new(0.100 * s, 0.145, 1.050), new(0.022 * s, 0.150, 0.900), 0.030, 0.012), 0.008);
-            d = Join(d, Rod(p, new(0.022 * s, 0.140, 0.900), new(0.020 * s, 0.140, 0.690), 0.012, 0.012), 0.006);
+            d = Join(d, Rod(p, new(0.050 * s, 0.075, 1.185), new(0.100 * s, 0.122, 1.050), 0.026, 0.030), 0.008);
+            d = Join(d, Rod(p, new(0.100 * s, 0.122, 1.050), new(0.022 * s, 0.122, 0.900), 0.030, 0.012), 0.008);
+            d = Join(d, Rod(p, new(0.022 * s, 0.112, 0.900), new(0.020 * s, 0.112, 0.690), 0.012, 0.012), 0.006);
         }
         return d;
     }
 
     private static double Skirt(Vector3d p)
     {
-        double x = p.x / 1.08, y = p.y / 0.94, around = Math.Atan2(x, -y), far = Math.Sqrt(x * x + y * y);
+        double x = p.x / SkirtWide, y = p.y / SkirtDeep, around = Math.Atan2(x, -y), far = Math.Sqrt(x * x + y * y);
         double t = Math.Clamp((Belt - p.z) / CoatLong, 0, 1.2);
         // folds that deepen towards the hem, and a hem that is nowhere quite level
         double fold = t * (0.017 * Math.Sin(11 * around) + 0.007 * Math.Sin(23 * around + 2));
-        double sheet = Math.Abs(far - (0.176 + 0.115 * t + fold)) - 0.012;
+        double sheet = Math.Abs(far - (SkirtWaist + SkirtFlare * t + fold)) - 0.012;
         double hem = Belt - CoatLong * (1 + 0.045 * Math.Sin(5 * around + 1) + 0.035 * Math.Sin(13 * around) + 0.05 * Math.Pow(Math.Cos(around / 2), 8));
         double open = (Math.Abs(around) - Math.PI * (0.95 - 0.13 * t)) * far;
         double slit = (Math.PI * 0.05 * Math.Max(0, t - 0.35) - Math.Abs(around)) * far;
@@ -156,7 +158,7 @@ public static class HunterBody
     private static double Cape(Vector3d p)
     {
         double around = Math.Atan2(p.x, p.y), t = Math.Clamp((1.215 - p.z) / 0.215, 0, 1.3);
-        double wx = 0.085 + 0.235 * Math.Sqrt(t), wy = 0.078 + 0.142 * Math.Sqrt(t) + 0.008 * t * Math.Sin(7 * around);
+        double wx = 0.085 + 0.200 * Math.Sqrt(t), wy = 0.075 + 0.075 * Math.Sqrt(t) + 0.008 * t * Math.Sin(7 * around);
         double far = Math.Sqrt(p.x * p.x / (wx * wx) + p.y * p.y / (wy * wy));
         double sheet = Math.Abs(far - 1) * Math.Min(wx, wy) - 0.011;
         double hem = 1.000 - 0.020 * Math.Pow(Math.Cos(around), 2) - 0.010 * Math.Sin(5 * around + 0.6) + 0.035 * Math.Pow(Math.Sin(around), 2);
@@ -165,7 +167,7 @@ public static class HunterBody
 
         // the collar stands up, high at the back, open in front
         double high = 1.215 + 0.058 - 0.035 * Math.Max(0, Math.Cos(around)), lift = Math.Clamp((p.z - 1.185) / 0.10, 0, 1.2);
-        double rx = 0.080 + 0.050 * lift, ry = 0.078 + 0.038 * lift, out_ = Math.Sqrt(p.x * p.x / (rx * rx) + p.y * p.y / (ry * ry));
+        double rx = 0.078 + 0.040 * lift, ry = 0.074 + 0.020 * lift, out_ = Math.Sqrt(p.x * p.x / (rx * rx) + p.y * p.y / (ry * ry));
         double collar = Math.Max(Math.Abs(out_ - 1) * ry - 0.010, Math.Max(1.175 - p.z, p.z - high));
         collar = Math.Max(collar, (0.62 - Math.Abs(around)) * Math.Sqrt(p.x * p.x + p.y * p.y));
         return Join(cape, collar, 0.015);
@@ -174,15 +176,15 @@ public static class HunterBody
     private static double Sleeve(Vector3d p, int s)
     {
         Vector3d sh = Shoulder(s), el = Elbow(s), way = ArmWay(s);
-        double d = Join(Rod(p, sh - way * 0.015, el, 0.074, 0.060), Rod(p, el, el + way * 0.215, 0.062, 0.050), 0.03);
+        double d = Join(Rod(p, sh - way * 0.015, el, 0.074, 0.060), Rod(p, el, el + way * 0.200, 0.062, 0.050), 0.03);
         // the turned-up cuff
-        return Join(d, Rod(p, el + way * 0.158, el + way * 0.230, 0.060, 0.074), 0.008);
+        return Join(d, Rod(p, el + way * 0.145, el + way * 0.215, 0.060, 0.074), 0.008);
     }
 
     private static double Glove(Vector3d p, int s)
     {
         Vector3d el = Elbow(s), way = ArmWay(s), fist = Fist(s);
-        double d = Rod(p, el + way * 0.21, fist - way * 0.02, 0.040, 0.036);
+        double d = Rod(p, el + way * 0.195, fist - way * 0.02, 0.040, 0.036);
         d = Join(d, Egg(p, fist, 0.042, 0.046, 0.052), 0.02);
         return Join(d, Rod(p, fist - way * 0.02 + new Vector3d(0, 0.02, 0), fist + new Vector3d(-0.030 * s, 0.050, -0.012), 0.022, 0.016), 0.012);
     }
@@ -225,8 +227,8 @@ public static class HunterBody
     {
         double x = p.x, y = p.y - 0.012, around = Math.Atan2(x, y), side = Math.Pow(Math.Sin(around), 2);
         // the brim curls up at the sides and dips in front and behind
-        double flat = Math.Sqrt(x * x / (0.200 * 0.200) + y * y / (0.222 * 0.222));
-        double brimZ = 1.425 + Math.Min(1, flat * flat) * (0.040 * side - 0.022 * (1 - side)) - 0.06 * y * (1 - side);
+        double flat = Math.Sqrt(x * x / (0.192 * 0.192) + y * y / (0.222 * 0.222));
+        double brimZ = 1.400 + Math.Min(1, flat * flat) * (0.040 * side - 0.022 * (1 - side)) - 0.06 * y * (1 - side);
         double brim = Math.Max(Math.Abs(p.z - brimZ) - 0.009, (flat - 1) * 0.20);
         // the crown: narrower at the top, pinched in front, with a fold along it
         double up = Math.Clamp((p.z - 1.40) / 0.15, 0, 1);
@@ -234,7 +236,7 @@ public static class HunterBody
         double rx = (0.096 - 0.020 * up) * pinch, ry = 0.106 - 0.018 * up;
         double wall = (Math.Sqrt(x * x / (rx * rx) + y * y / (ry * ry)) - 1) * rx;
         double top = 1.548 - 0.030 * Math.Exp(-x * x / 0.0006) - 0.05 * y;
-        double crown = Math.Max(Math.Max(wall, p.z - top), 1.41 - p.z);
+        double crown = Math.Max(Math.Max(wall, p.z - top), 1.39 - p.z);
         return Join(brim, crown, 0.012);
     }
 
@@ -242,7 +244,7 @@ public static class HunterBody
     {
         double x = p.x, y = p.y - 0.012;
         double wall = Math.Abs(Math.Sqrt(x * x / (0.097 * 0.097) + y * y / (0.107 * 0.107)) - 1) * 0.097 - 0.008;
-        return Math.Max(wall, Math.Abs(p.z - (1.427 - 0.03 * y)) - 0.016);
+        return Math.Max(wall, Math.Abs(p.z - (1.405 - 0.03 * y)) - 0.016);
     }
 
     private static double Scarf(Vector3d p)
@@ -257,6 +259,31 @@ public static class HunterBody
         }
         d = Join(d, Rod(p, new(0, 0.070, 1.170), new(0.006, 0.118, 1.095), 0.030, 0.034, 0.9), 0.015);
         return Join(d, Rod(p, new(0.006, 0.118, 1.105), new(-0.004, 0.142, 1.030), 0.034, 0.010, 0.9), 0.012);
+    }
+
+    private static double Block(Vector3d p, Vector3d c, Vector3d half, double round)
+    {
+        var q = new Vector3d(Math.Abs(p.x - c.x), Math.Abs(p.y - c.y), Math.Abs(p.z - c.z)) - half + round * Vector3d.One;
+        var out_ = new Vector3d(Math.Max(q.x, 0), Math.Max(q.y, 0), Math.Max(q.z, 0));
+        return out_.Length + Math.Min(Math.Max(q.x, Math.Max(q.y, q.z)), 0) - round;
+    }
+
+    /// <summary>Four sacks of salt at the back, two pouches in front, two holsters at the hips. Heights are those of the layout, where the belt is narrow.</summary>
+    private static double Bags(Vector3d p)
+    {
+        double d = double.MaxValue;
+        for (int i = 0; i < 4; i++)
+        {
+            double x = (i - 1.5) * 0.072;
+            var sack = Join(Egg(p, new(x, -0.148, 0.652), 0.037, 0.036, 0.022), Rod(p, new(x, -0.140, 0.668), new(x, -0.136, 0.684), 0.016, 0.022), 0.012);
+            d = Math.Min(d, sack);
+        }
+        foreach (int s in new[] { -1, 1 })
+        {
+            d = Math.Min(d, Block(p, new(0.108 * s, 0.122, 0.668), new(0.036, 0.022, 0.016), 0.010));
+            d = Math.Min(d, Block(p, new(0.184 * s, 0.030, 0.615), new(0.022, 0.036, 0.030), 0.012));
+        }
+        return d;
     }
 
     // ---------------------------------------------------------------- meshing
@@ -303,6 +330,7 @@ public static class HunterBody
                 Add("leg", "trousers-cloth", 0.60f, grey, () => Facets(p => Leg(p, s), new(0.11 * s - 0.11, -0.11, 0.08), new(0.11 * s + 0.11, 0.12, 0.76), 420), Pelvis, leg, leg + 1);
                 Add("boot", "coat-leather", 0.46f, grey, () => Facets(p => Boot(p, s), new(0.12 * s - 0.12, -0.11, 0.0), new(0.12 * s + 0.12, 0.20, 0.43), 460), leg + 1, leg + 2);
             }
+            Add("bags", "coat-leather", 0.66f, grey, () => Facets(Bags, new(-0.22, -0.20, 0.56), new(0.22, 0.16, 0.72), 560), Pelvis, Belly);
             Add("head", "hunter-face", 0.60f, grey, () => Facets(Skull, new(-0.11, -0.10, 1.12), new(0.11, 0.14, 1.46), 1100), Neck, Head);
             Add("hair", null, 0, new(0.16f, 0.11f, 0.09f), () => Facets(Hair, new(-0.10, -0.11, 1.24), new(0.10, 0.07, 1.46), 300), Head);
             Add("hat", "hat-felt", 0.60f, grey, () => Facets(HatShape, new(-0.22, -0.23, 1.35), new(0.22, 0.25, 1.60), 1100), Head);
