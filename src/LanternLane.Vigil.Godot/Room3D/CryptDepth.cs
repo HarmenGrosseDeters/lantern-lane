@@ -19,6 +19,7 @@ public sealed partial class ChoirPlace
         var northBin = new MeshBin();
         var eastBin = new MeshBin();
         var westBin = new MeshBin();
+        var southBin = new MeshBin();
         var glowBin = new MeshBin();
 
         var wallGrey = new Color(0.50f, 0.50f, 0.53f);
@@ -34,10 +35,29 @@ public sealed partial class ChoirPlace
         const double eastLowZ = -1.50;
         const double westLowZ = -1.40;
 
-        // 1. South side (camera side): low 0.38 m kerb only, leaving sightlines completely open
-        AddCryptBox(northBin, 0.9, -0.36, east - 0.9, 0.02, -0.05, 0.38, darkGrey);
-        AddCryptBeam(northBin, new Vector3d(-0.18, 1.05, 0.18), new Vector3d(1.05, -0.18, 0.18), 0.20, darkGrey);
-        AddCryptBeam(northBin, new Vector3d(east - 1.05, -0.18, 0.18), new Vector3d(east + 0.18, 1.05, 0.18), 0.20, darkGrey);
+        // 1. South side (camera side): low 0.16 m chamfered stone kerb continuing flat as stone paving down to Y = -5.8
+        // (no south-facing vertical drop-off cliff, so the lower edge of Eye.Low is solid lit stonework with zero black strip)
+        const double kerbZ = 0.16;
+        AddCryptBox(southBin, -5.8, -5.8, east + 5.8, 0.02, -0.20, kerbZ - 0.02, new Color(0.30f, 0.30f, 0.33f));
+        // Paved stone courses across the kerb/apron from Y = 0.02 down to Y = -5.8
+        for (int row = 0; row < 5; row++)
+        {
+            double ry1 = 0.02 - row * 1.16;
+            double ry0 = ry1 - 1.12;
+            double stagger = (row % 2) * 0.72;
+            for (double sx = -5.6 + stagger; sx < east + 5.6; sx += 1.44)
+            {
+                double x0 = Math.Max(-5.6, sx);
+                double x1 = Math.Min(east + 5.6, sx + 1.38);
+                if (x1 - x0 < 0.12) continue;
+                float tone = 0.90f + 0.18f * (float)(0.5 + 0.5 * StoneMason.Noise(x0 * 1.3, ry0 * 1.3, 0.7));
+                var slabCol = new Color(0.44f * tone, 0.42f * tone, 0.43f * tone);
+                AddCryptBox(southBin, x0, ry0, x1, ry1, kerbZ - 0.03, kerbZ, slabCol);
+            }
+        }
+        // Subtle chamfer edge coping along the two 45-degree south corners of the fighting floor
+        AddCryptBeam(southBin, new Vector3d(-0.18, 1.05, kerbZ - 0.01), new Vector3d(1.05, -0.18, kerbZ - 0.01), 0.18, darkGrey);
+        AddCryptBeam(southBin, new Vector3d(east - 1.05, -0.18, kerbZ - 0.01), new Vector3d(east + 0.18, 1.05, kerbZ - 0.01), 0.18, darkGrey);
 
         // 2. North far wall (Y = 14..14.65, full height 6.6 m) with 5 lower arches + 5 upper gallery arches
         var northBays = new (double X0, double X1)[]
@@ -93,10 +113,10 @@ public sealed partial class ChoirPlace
         var sideBays = new (double Y0, double Y1)[] { (1.8, 4.6), (5.6, 8.4), (9.4, 12.2) };
         BuildArchedSideWall(eastBin, east, east + 0.65, 0.8, north - 0.8, 0.0, wallH, sideBays, sillZ: 0.45, crownZ: 3.15, wallGrey, paleGrey);
         // Lower sunken east catacomb floor (1.5 m below fighting floor)
-        AddCryptBox(eastBin, east + 0.6, -1.6, east + 5.4, north + 4.6, eastLowZ - 0.25, eastLowZ, stairGrey);
+        AddCryptBox(eastBin, east + 0.6, -5.8, east + 5.4, north + 4.6, eastLowZ - 0.25, eastLowZ, stairGrey);
         // Far east enclosing wall (X = 27.4..28.0) with piers & ceiling slab
-        AddCryptBox(eastBin, east + 5.4, -1.8, east + 6.0, north + 4.8, eastLowZ, wallH + 0.2, darkGrey);
-        AddCryptBox(eastBin, east + 0.4, -1.6, east + 5.6, north + 4.8, 6.25, wallH + 0.2, darkGrey);
+        AddCryptBox(eastBin, east + 5.4, -5.8, east + 6.0, north + 4.8, eastLowZ, wallH + 0.2, darkGrey);
+        AddCryptBox(eastBin, east + 0.4, -5.8, east + 5.6, north + 4.8, 6.25, wallH + 0.2, darkGrey);
         for (double y = 1.5; y <= north + 2.5; y += 3.6)
             AddCryptBox(eastBin, east + 4.95, y - 0.30, east + 5.45, y + 0.30, eastLowZ, wallH, wallGrey);
         // Show-only grey stone stair climbing northwards in the sunken east aisle from z = -1.5 m up to z = 3.1 m
@@ -114,9 +134,9 @@ public sealed partial class ChoirPlace
 
         // 5. West arcade wall (X = -0.65..0.0, full height 6.6 m) + sunken west undercroft (z = -1.4 m) + stair down from Villa above
         BuildArchedSideWall(westBin, -0.65, 0.0, 0.8, north - 0.8, 0.0, wallH, sideBays, sillZ: 0.45, crownZ: 3.15, wallGrey, paleGrey);
-        AddCryptBox(westBin, -5.4, -1.6, -0.6, north + 4.6, westLowZ - 0.25, westLowZ, stairGrey);
-        AddCryptBox(westBin, -6.0, -1.8, -5.4, north + 4.8, westLowZ, wallH + 0.2, darkGrey);
-        AddCryptBox(westBin, -5.6, -1.6, -0.4, north + 4.8, 6.25, wallH + 0.2, darkGrey);
+        AddCryptBox(westBin, -5.4, -5.8, -0.6, north + 4.6, westLowZ - 0.25, westLowZ, stairGrey);
+        AddCryptBox(westBin, -6.0, -5.8, -5.4, north + 4.8, westLowZ, wallH + 0.2, darkGrey);
+        AddCryptBox(westBin, -5.6, -5.8, -0.4, north + 4.8, 6.25, wallH + 0.2, darkGrey);
         for (double y = 1.5; y <= north + 2.5; y += 3.6)
             AddCryptBox(westBin, -5.45, y - 0.30, -4.95, y + 0.30, westLowZ, wallH, wallGrey);
         // Show-only grand stair descending from Villa floor above (z = 3.6 m at north down to z = 0.0 m)
@@ -151,6 +171,7 @@ public sealed partial class ChoirPlace
         Put(northBin, stone);
         Put(eastBin, stone);
         Put(westBin, stone);
+        Put(southBin, stone);
         Put(glowBin, glow);
     }
 

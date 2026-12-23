@@ -52,7 +52,7 @@ Measured with `--headless res://Room3D/DuelRoom3D.tscn -- --check-views=15` over
 | any ghost winding up outside the picture | 0.1 to 0.2 % | 0.1 to 0.2 % | 0.5 % |
 | hunter behind stone (seen through the grid) | 0 to 7.7 %, once 5.4 s on end | 0 to 2.0 % | 8 % |
 
-Rooms that are about hiding or cutting stone may be over the last line: rooms 1, 4 and 5 are (up to 45 %), from above as well.
+Rooms that are about hiding or cutting stone may be over the last line: rooms 1, 4 and 5 are (up to 45 %), from above as well, and the low crypt (Die Gruft, 10.6 to 15.9 %, where the hunter hides behind pillars from the bell-ringer's sound).
 A lurker is outside the picture 8 to 25 % of the time in both views; its attack line reaches into the picture.
 
 The choir costs 137 000 triangles and 61 draw calls. Stay under 200 000 and 100 until a real graphics card has been measured.

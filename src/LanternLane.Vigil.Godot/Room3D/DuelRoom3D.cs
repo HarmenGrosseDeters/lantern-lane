@@ -33,6 +33,7 @@ public partial class DuelRoom3D : Node3D
 
     private Vector2d look, shake;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
+    private float bellOffscreen;
     private int frame, steps, drawn;
     private uint seed = 1;
     private bool paused, log;
@@ -231,6 +232,16 @@ public partial class DuelRoom3D : Node3D
             sim.StartAttack(bell, GhostAttack.Toll);
             return;
         }
+        if (mode == "offscreen")
+        {
+            // Showcase Hunter on the west side while the Bell-Ringer stands off-screen to the east
+            sim.Hunter = new Vector2d(3.8, 5.2);
+            bell.Position = new Vector2d(19.4, 7.6);
+            bell.Heading = Math.PI;
+            bell.Knows = bell.Position;
+            bell.Cooldown = 99;
+            return;
+        }
         // Clear showcase stage between central tomb and east aisle so every pose silhouette reads cleanly
         bell.Position = new Vector2d(15.6, 7.0);
         bell.Heading = Math.PI * 1.15;
@@ -420,6 +431,9 @@ public partial class DuelRoom3D : Node3D
             if (g.Alive) l.Draw(g);
             l.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
         }
+        eye.Aim(cam, look + shake);
+        place.Seen(cam.Position);
+        UpdateBellOffscreenCue(delta);
         effects.Draw(sim);
 
         var lantern = sim.Eye;
@@ -438,8 +452,6 @@ public partial class DuelRoom3D : Node3D
         var none = new Vector3(0, -100, 0);
         wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
-        eye.Aim(cam, look + shake);
-        place.Seen(cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
@@ -475,5 +487,60 @@ public partial class DuelRoom3D : Node3D
             GetViewport().GetTexture().GetImage().SavePng(shot);
             GetTree().Quit();
         }
+    }
+
+    /// <summary>
+    /// Tracks whether a living Bell-Ringer stands outside the current camera frame, feeding her off-screen blend
+    /// to <see cref="DuelEffects"/> (incoming pale-silver floor echo rings) and <see cref="DuelHud"/> (faint edge glow).
+    /// </summary>
+    private void UpdateBellOffscreenCue(double dt)
+    {
+        var bell = sim.Ghosts.FirstOrDefault(g => g.Alive && g.Kind == GhostKind.BellRinger);
+        if (bell == null || sim.Won || sim.Lost)
+        {
+            bellOffscreen = 0f;
+            effects.BellOffscreenAlpha = 0;
+            hud.BellEdgeAt = null;
+            hud.BellEdgeStrength = 0f;
+            return;
+        }
+
+        var worldPos = MeshBin.ToGodot(bell.Position, 1.0);
+        var v = cam.GlobalBasis.Inverse() * (worldPos - cam.GlobalPosition);
+        var vp = GetViewport().GetVisibleRect().Size;
+        double aspect = vp.X / Math.Max(1.0, vp.Y);
+        double tanHalf = Math.Tan(cam.Fov * Math.PI / 360.0);
+
+        double nx, ny;
+        if (v.Z < -0.1f)
+        {
+            nx = v.X / (-v.Z * tanHalf * aspect);
+            ny = -v.Y / (-v.Z * tanHalf);
+        }
+        else
+        {
+            // Behind the camera: clamp firmly to the bottom/side edge toward her X direction
+            nx = Math.Abs(v.X) > 1e-3f ? Math.Sign(v.X) * 1.5 : 0.0;
+            ny = 2.0;
+        }
+
+        double outAmt = Math.Max(Math.Abs(nx) - 0.90, Math.Abs(ny) - 0.90);
+        float target = (float)Math.Clamp(outAmt / 0.25, 0.0, 1.0);
+        if (shot != null) bellOffscreen = target;
+        else bellOffscreen += (target - bellOffscreen) * (float)(1.0 - Math.Exp(-6.0 * dt));
+
+        effects.BellOffscreenAlpha = bellOffscreen;
+        if (bellOffscreen <= 0.01f)
+        {
+            hud.BellEdgeAt = null;
+            hud.BellEdgeStrength = 0f;
+            return;
+        }
+
+        double maxAbs = Math.Max(Math.Max(Math.Abs(nx), Math.Abs(ny)), 1e-4);
+        double ex = (nx / maxAbs * 0.5 + 0.5) * vp.X;
+        double ey = (ny / maxAbs * 0.5 + 0.5) * vp.Y;
+        hud.BellEdgeAt = new Vector2((float)Math.Clamp(ex, 0, vp.X), (float)Math.Clamp(ey, 0, vp.Y));
+        hud.BellEdgeStrength = bellOffscreen;
     }
 }

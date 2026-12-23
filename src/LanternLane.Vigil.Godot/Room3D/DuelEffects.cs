@@ -45,6 +45,10 @@ public sealed partial class DuelEffects : Node3D
     private static readonly Color White = new(1f, 0.97f, 0.86f);
     private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
     private static readonly Color Brass = new(0.96f, 0.78f, 0.42f);
+    private static readonly Color BellEcho = new(0.66f, 0.78f, 0.92f);
+
+    /// <summary>0..1 blend driven by the camera when a living Bell-Ringer stands outside the picture.</summary>
+    public double BellOffscreenAlpha { get; set; }
 
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
     {
@@ -146,6 +150,7 @@ public sealed partial class DuelEffects : Node3D
         grains.Clear();
         DrawDark(s);
         DrawSoundRings(s);
+        DrawOffscreenBellEcho(s);
         DrawTelegraph(s);
         DrawOpenSides(s);
         DrawStroke(s);
@@ -170,6 +175,49 @@ public sealed partial class DuelEffects : Node3D
         flames.Commit(flameMesh);
         shade.Commit(shadeMesh);
         grains.Commit(grainMesh);
+    }
+
+    /// <summary>
+    /// Calm, cool pale-silver floor ripples radiating from an off-screen Bell-Ringer into the visible room so the player
+    /// can always read which side she is on. Kept flat, thin, and cool-toned so it never reads like an attack warning.
+    /// </summary>
+    private void DrawOffscreenBellEcho(DuelSimulation s)
+    {
+        if (BellOffscreenAlpha <= 0.01 || s.Won || s.Lost) return;
+        var bell = s.Ghosts.FirstOrDefault(g => g.Alive && g.Kind == GhostKind.BellRinger);
+        if (bell == null) return;
+
+        const double period = 2.6;
+        const double maxRadius = 23.0;
+        const int segs = 96;
+        var outer = s.Level.OuterBoundary;
+
+        for (int k = 0; k < 2; k++)
+        {
+            double u = ((clock / period) + k * 0.5) % 1.0;
+            double radius = 1.4 + u * (maxRadius - 1.4);
+            double env = Math.Sin(u * Math.PI);
+            double alpha = env * BellOffscreenAlpha;
+            if (alpha <= 0.01) continue;
+
+            var coreCol = Fade(BellEcho, 0.34 * alpha);
+            var mistCol = Fade(BellEcho, 0.11 * alpha);
+
+            for (int i = 0; i < segs; i++)
+            {
+                double a0 = Math.PI * 2.0 * i / segs;
+                double a1 = Math.PI * 2.0 * (i + 1) / segs;
+                var p0 = bell.Position + new Vector2d(Math.Cos(a0), Math.Sin(a0)) * radius;
+                var p1 = bell.Position + new Vector2d(Math.Cos(a1), Math.Sin(a1)) * radius;
+                var mid = (p0 + p1) * 0.5;
+                if (!outer.Contains(mid)) continue;
+                var d = p1 - p0;
+                if (d.LengthSquared < 1e-8) continue;
+                var perp = d.Normalized.Perp;
+                Quad(light, p0, p1, perp * 0.18, 0.092, mistCol);
+                Quad(light, p0, p1, perp * 0.055, 0.096, coreCol);
+            }
+        }
     }
 
     /// <summary>

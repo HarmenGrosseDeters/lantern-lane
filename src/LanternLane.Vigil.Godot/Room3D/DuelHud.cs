@@ -94,6 +94,10 @@ public sealed partial class DuelHud : Control
         shownHp += (Sim.Hp - shownHp) * (1 - Math.Exp(-6 * dt));
     }
 
+    /// <summary>Viewport-edge position and 0..1 strength for a faint cool mist glow when the Bell-Ringer is off-screen.</summary>
+    public Vector2? BellEdgeAt;
+    public float BellEdgeStrength;
+
     public override void _Process(double delta)
     {
         Size = GetViewportRect().Size;
@@ -104,6 +108,7 @@ public sealed partial class DuelHud : Control
     public override void _Draw()
     {
         var size = Size;
+        DrawBellEdgeGlow(size);
         Color wax = new(0.93f, 0.84f, 0.66f), dim = new(0.02f, 0.02f, 0.04f, 0.72f), pale = new(0.90f, 0.90f, 0.96f);
         Candle(new Vector2(34, size.Y - 40), 260, (float)(Math.Max(0, Sim.Hp) / DuelSimulation.FullHp), (float)(Math.Max(0, shownHp) / DuelSimulation.FullHp), wax, new Color(1f, 0.62f, 0.22f));
         Candle(new Vector2(34, size.Y - 20), 170, (float)(Sim.Salt / DuelSimulation.SaltFull), 0, new Color(0.80f, 0.86f, 0.95f), null);
@@ -249,6 +254,38 @@ public sealed partial class DuelHud : Control
         if (flame == null || full <= 0) return;
         float x = at.X + length * full, f = 1 + 0.15f * MathF.Sin((float)clock * 11);
         DrawColoredPolygon(new[] { new Vector2(x, at.Y - 5), new Vector2(x + 7, at.Y - 3), new Vector2(x + 17 * f, at.Y), new Vector2(x + 7, at.Y + 3), new Vector2(x, at.Y + 5) }, flame.Value);
+    }
+
+    /// <summary>
+    /// Faint cool pale-silver glow along the screen edge toward an off-screen Bell-Ringer.
+    /// Deliberately soft, wide, and cool-toned with no icons or urgent pulses so it never reads as an attack warning.
+    /// </summary>
+    private void DrawBellEdgeGlow(Vector2 size)
+    {
+        if (BellEdgeAt is not { } edge || BellEdgeStrength <= 0.01f || Paused || Sim.Won || Sim.Lost) return;
+        var center = size * 0.5f;
+        var inward = (center - edge).Normalized();
+        var tangent = new Vector2(-inward.Y, inward.X);
+        float breath = 0.84f + 0.16f * MathF.Sin((float)clock * 2.2f);
+        var origin = edge - inward * 18f;
+
+        const int layers = 7;
+        const int steps = 24;
+        var pts = new Vector2[steps];
+        for (int k = 0; k < layers; k++)
+        {
+            float t = (k + 1f) / layers;
+            float along = Mathf.Lerp(72f, 225f, t);
+            float reach = Mathf.Lerp(26f, 96f, t);
+            float alpha = 0.032f * (1.15f - 0.55f * t) * BellEdgeStrength * breath;
+            var col = new Color(0.64f, 0.76f, 0.90f, alpha);
+            for (int i = 0; i < steps; i++)
+            {
+                float a = i * MathF.Tau / steps;
+                pts[i] = origin + tangent * (MathF.Cos(a) * along) + inward * (MathF.Sin(a) * reach);
+            }
+            DrawColoredPolygon(pts, col);
+        }
     }
 
     private void Text(string s, Vector2 at, int size, Color c, bool centre)
