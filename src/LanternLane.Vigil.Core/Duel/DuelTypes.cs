@@ -55,6 +55,8 @@ public enum DuelEventKind
     /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
     Evaded,
     DoorOpened,
+    /// <summary>The head of a pole hit the floor in a heavy blow; the amount is how hard.</summary>
+    FloorStruck,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned
 }
