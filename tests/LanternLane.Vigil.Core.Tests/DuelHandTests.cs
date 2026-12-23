@@ -73,7 +73,7 @@ public class DuelHandTests
             g.Position = s.Hunter + new Vector2d(0, 1.7);
             g.SteadyUntil = 99;
             s.StartAttack(g, GhostAttack.Sweep);
-            for (int i = 0; i < 160; i++) { g.Cooldown = 99; s.Step(new DuelInput(Vector2d.Zero, g.Position, Parry: i == 33)); }
+            for (int i = 0; i < 160; i++) { g.Cooldown = 99; s.Step(new DuelInput(Vector2d.Zero, g.Position, Glare: i == 33)); }
         }
         var seen = new List<DuelEventKind>();
         for (int i = 0; i < 60; i++) { grip.Step(false, i < held, false, s); s.Step(new DuelInput(Vector2d.Zero, g.Position, ShutterHeld: grip.Shut)); seen.AddRange(s.Events.Select(e => e.Kind)); }

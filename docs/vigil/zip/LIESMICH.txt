@@ -12,7 +12,7 @@ Windows warnt vor einem unbekannten Programm?
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
 
 Der Weg
-  Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Abwehren, Schnitt, Schatten, Salz, Schleichen, Blitz.
+  Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
   Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 
@@ -21,7 +21,8 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
   Maus                                zielen, die Laterne zeigt dorthin
   Linke Maustaste tippen              Hieb
   Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
-  Rechte Maustaste                    parieren
+  Rechte Maustaste                    blenden: ein heller Lichtkegel zur Maus. Im richtigen Augenblick trifft er seine Augen.
+                                      Zu früh: das Licht sinkt, und du stehst kurz im Dunkeln
   Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
   E (oder Umschalt)                   einmal drücken: im Laufen Salz streuen, noch einmal: aufhören;
                                       ein geschlossener Ring hält den Geist fest,
@@ -34,14 +35,15 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
   F11                                 Vollbild
 
 Wie man den Küster verletzt
-  Vorne hält seine Platte jeden Hieb auf. Wehre seinen Schlag mit der rechten Maustaste ab, wenn sich der Ring schließt.
-  Dann ist er kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
+  Vorne hält seine Platte jeden Hieb auf. Richte die Maus auf ihn und blende ihn mit der rechten Maustaste,
+  wenn sich der Ring schließt. Er hält den Arm vor die Augen, taumelt herum und ist kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
 
   Oder schneide die Platte auf: Linke Maustaste neben ihm drücken, Maus quer über ihn ziehen, loslassen. Wo die Linie
   golden ist, nimmt sie Eisen weg. Fällt ein Stück, taumelt er kurz: dann zwei, drei schnelle Hiebe in das Loch.
 
 Tipps
-  Jede Abwehr lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.
+  Jedes gute Blenden lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.
+  Pfeiler halten auch das Blendlicht auf, und eine geschlossene Laterne blendet niemanden.
   Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
   Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
   Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.

@@ -14,10 +14,10 @@ east, y to the north. Angles are counted from where the ghost looks, positive to
 | Strike | reach 1.80, arc 120°, wind-up 0.10, active 0.10, recovery 0.17, 7 damage | bounces off plate |
 | Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force. A stroke that passes within 1.35 of a ghost is drawn across it (`Pulled`). When more than 0.15 m² of plate falls, the ghost reels for 1.5, at most every 10 |
 | Dodge | 0.24, safe for the first 0.20, rest 0.30 | |
-| Parry | catches for 0.18 of 0.62 | a caught blow opens the attacker for 1.15: the open side turns to the hunter; if a parry was expected, nothing opens |
+| Glare | bright for 0.14 of 0.62, then dark; cone of 64°, reach 5 from the lantern | blinds whoever strikes within 0.10 or is striking, if the cone reaches it and no stone is between (`GlareCone`, the drawn cone is the one that counts). The blow breaks off, the ghost covers its eyes for 0.20 and then stands open for 1.15. If it expected the glare, it shields its eyes and nothing opens. A glare for nothing leaves the hunter in the dark until 0.62 |
 | Lantern | stands 0.45 in front of the hunter at height 0.95; stone throws exact shadows | a ghost in the dark cannot be touched; the edge of a shadow is a wall for armoured ghosts; the shutter makes everything dark |
-| Flash | three parries charge the lantern (it begins with one); closing it for less than 0.25 lets the flash out; reach 7, dazzles for 1.8; then the lantern burns low for 5 | breaks off any blow of whoever stands in the light, plate or not; blows do not count double; a lurker leaps from anywhere while the lantern is low |
-| Sneaking | with the lantern closed 2.4 per second, unheard | opened after at least 0.8 and within 3.4 of a ghost that is searching, it opens like after a parry, once in 10; with a full charge it is dazzled for 3.1 instead |
+| Flash | three good glares charge the lantern (it begins with one); closing it for less than 0.25 lets the flash out; reach 7, dazzles for 1.8; then the lantern burns low for 5 | breaks off any blow of whoever stands in the light, plate or not; blows do not count double; a lurker leaps from anywhere while the lantern is low |
+| Sneaking | with the lantern closed 2.4 per second, unheard | opened after at least 0.8 and within 3.4 of a ghost that is searching, it opens like after a glare, once in 10; with a full charge it is dazzled for 3.1 instead |
 | Salt | 17 of line, comes back with 2 per second, lies 12; whoever lets go within 1.6 of its end goes on with it | a closed ring (0.8 to 24 m²) holds ghosts; below 3.5 m² it has full force; walls and pillars count as part of the ring |
 
 A ghost that is held or stunned takes double damage. The hunter has 100 health, radius 0.34, and walks 4.3 per second.
@@ -44,7 +44,7 @@ DuelBots.Play(bot, seed, fight: s => new DuelSimulation(room, s, new[] { DuelGho
 ```
 
 First steps for a new ghost: a value in `GhostKind`, a `Step...` method beside `StepWarden`, and, where the table under "against" names something
-that is not a dodge or a parry (keeping your distance, standing behind a pillar), a new value in `Habit` that is noted in `NoteAnswer` or
+that is not a dodge or a glare (keeping your distance, standing behind a pillar), a new value in `Habit` that is noted in `NoteAnswer` or
 `EndAttack`.
 
 
@@ -52,7 +52,7 @@ that is not a dodge or a parry (keeping your distance, standing behind a pillar)
 |---|---|
 | standing still, only striking, only chopping | 0 of 60 |
 | clinging to the ghost and cutting (`Cling(false)`) | at most 10 % |
-| clinging and walking aside, no dodge, no parry (`Cling(true)`) | at most 50 % |
+| clinging and walking aside, no dodge, no glare (`Cling(true)`) | at most 50 % |
 | the same answer every time | at most 40 % |
 | adapting | 65 to 90 % |
 | the one tactic the sheet names as the answer | at least 70 % |
@@ -80,7 +80,7 @@ He puts out the lights. A sheet, a bell-shaped iron plate, and a long pole with 
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Sweep | pole back, level | 0.62 / 0.14 / 0.60 | 140°, reach 2.35 | 22 | |
-| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.35 | 28 | parry |
+| Late sweep | pole held high first, then back | 1.02 / 0.14 / 0.60 | 140°, reach 2.35 | 28 | glare |
 | Hook left | leans left, pole across the front | 0.66 / 0.14 / 0.60 | 120° around +62°, reach 2.65 | 22 | dodging to his left |
 | Hook right | leans right, pole trails behind | 0.66 / 0.14 / 0.60 | 120° around -62°, reach 2.65 | 22 | dodging to his right |
 | Blow down | stretches up, pole behind the head | 0.78 / 0.12 / 0.85 | 0.9 wide, 3.4 long, breaks pillars | 30 | stepping back |
@@ -95,7 +95,7 @@ A hunched thing on long limbs. In the dark only its eyes show.
   be hit then. Pull the shadow away from it and it hides its face for 0.75.
 - **Leap:** wind-up 0.72 (0.95 when there is no shadow left), 0.42 in the air at 13 per second falling to 8.5, touches within 0.80,
   20 damage. Lies open for 1.35 in the light, 0.7 in the dark. It jumps 11° to the side you usually dodge to.
-- **Answers:** a step aside, a parry, light, or a pillar cut down.
+- **Answers:** a step aside, a glare, light, or a pillar cut down.
 
 ---
 
@@ -117,8 +117,8 @@ Blind. A heavy woman of wax-coloured cloth with a hand bell as large as her head
 | Swing | bell far to one side, body turned | 0.55 / 0.14 / 0.60 | 150°, reach 1.7 | 20 | standing behind a pillar |
 | Double toll | bell over the head, one knee down | 0.90 and again after 0.45 / 0.80 / 1.10 | two rings | 18 each | dodging through the ring |
 
-- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20). She cannot be parried, and as she is blind
-  neither the flash nor a glare from the lantern does anything to her. A salt ring around **you** stops the sound once and breaks.
+- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20). She is blind: neither the flash nor a glare from
+  the lantern does anything to her. A salt ring around **you** stops the sound once and breaks.
 - **Trick for the player:** a falling piece of pillar makes noise within 9. Cut one down and she goes there.
 - **Named tactic:** walk quietly, make a noise elsewhere, cut from behind.
 - **Look:** the ring lifts dust from the slabs. Her cloth trembles in step with the bell. Warm brass, no blue.
@@ -139,11 +139,11 @@ Thin and tall, a frame with panes on his back. Almost invisible in plain light: 
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Set a pane | draws a pane over his shoulder with both hands | 0.80 / - / 0.50 | 2.0 in front of him, across the line to you | - | |
-| Thrown splinter | one arm back, a glint in the hand | 0.60 / flies 9 per second / 0.50 | 0.16 wide, stops at panes and stone | 14 | parry (he throws two, 0.25 apart) |
+| Thrown splinter | one arm back, a glint in the hand | 0.60 / flies 9 per second / 0.50 | 0.16 wide, stops at panes and stone | 14 | glare (he throws two, 0.25 apart) |
 | Shoulder charge | frame turned to you, body low | 0.75 / 0.45 / 0.90 | 1.2 wide, 4 long; breaks his own panes | 26 | stepping back |
 
 - **Answers:** go round so that a pane stands between you and him, then strike; lure his charge through his own panes (stunned for 1.4);
-  parry a splinter back, which is always solid to him.
+  a glare through one of his own panes: the cone takes its colour and he is solid in it.
 - **Named tactic:** keep one pane whole and fight in its light.
 - **Look:** this is the place for stained glass: every pane throws its colour on the floor, as the choir's windows do.
 
@@ -163,7 +163,7 @@ Always two, small, in white. A glowing cord joins them. Alone they are harmless.
 |---|---|---|---|---|---|
 | Run | both crouch, cord goes tight and bright | 0.70 / until 2 past you / 0.80 | the cord between them, 0.2 wide | 12 | standing still behind a pillar: they go round it |
 | Snare | run in opposite circles around you | 0.60 / 1.6 / 0.90 | the loop closes from 2.4 to 0.6 | 18, holds 0.8 | dodging back |
-| Skip | cord hangs low, then swings up | 0.85 / 0.20 / 0.60 | the whole cord, 0.8 wide | 14 | parry |
+| Skip | cord hangs low, then swings up | 0.85 / 0.20 / 0.60 | the whole cord, 0.8 wide | 14 | glare |
 
 - **Answers:** cut the cord; dodge through it; make them wrap it around a pillar, where it is caught for 2.0 and they with it.
 - **Both in one salt ring:** full force whatever its size up to 8 m². That is worth a big ring.
@@ -186,7 +186,7 @@ A shapeless mountain of dripping candles, some of them burning. Slow, and the fl
 | Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
 | Pour | leans back, a bulge rises | 0.90 / 0.30 / 0.80 | 70°, 1 to 4 away; leaves wax | 10 | keeping your distance |
-| Press | widens and sinks | 0.70 / 0.16 / 0.90 | circle of 1.7 | 28 | parry |
+| Press | widens and sinks | 0.70 / 0.16 / 0.90 | circle of 1.7 | 28 | glare |
 | Blow out | draws all flames in, gets dark | 1.10 / 0.20 / 0.70 | cone 60°, 5 long: your lantern goes out for 2.0 | 0 | a shutter kept open |
 
 - **Answers:** close the shutter before "blow out"; melt a way before you need it; cut off the hardened segments.
@@ -229,7 +229,7 @@ A figure from a niche. In plain light it walks. Caught in a glare it turns to st
 
 - **Named tactic:** turn it to stone where its shadow helps. It comes only together with others; alone it asks nothing.
 
-Both need the glare from the lantern, which is not built yet. They wait until it has been played and liked.
+Both wait until the glare itself has been played and liked.
 
 ---
 

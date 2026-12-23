@@ -12,24 +12,24 @@ The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder onl
 | WASD, mouse | walk, aim |
 | left button, tap | strike |
 | left button, hold and move | draw the cut, let go to strike |
-| right button | parry; a caught blow opens the attacker, the golden arc on the floor shows where |
+| right button | glare: a bright cone towards the mouse. Whoever is about to strike with it in the eyes breaks off, covers them and reels round; the golden arc shows the open side. Too early, and the flame sinks for half a second |
 | space | dodge |
 | E (or shift), once on, once off | salt line while walking; it also ends with the pouch; back to its start or to a wall closes it |
-| Q, tap, with a charged lantern | the flash, when three parries have charged the lantern; it dazzles whoever stands in the light |
+| Q, tap, with a charged lantern | the flash, when three good glares have charged the lantern; it dazzles whoever stands in the light |
 | Q, once closed, once open | the lantern (`DuelGrip`; the key page can turn both back into holding; charged, a longer press closes): walk slowly and unheard; opened close to a ghost that is searching, it startles it |
 | Esc, R, F11 | pause (begin again, choose a room, change the keys, picture fine or plain), again at the end, full screen |
 
 These keys are only the start: `DuelMenu` lets every action have another key or mouse button, and hints name the player's own keys
 (`DuelKeys`, `{dodge}` in a text stands for the key). Keys, the room reached and the picture setting are kept in `user://duel_profile.json`.
 
-Eight small rooms come first (`DuelRooms`): light, dodge, parry, cut, shadow, salt, sneaking, flash. Each has a door that opens only for
+Eight small rooms come first (`DuelRooms`): light, dodge, glare, cut, shadow, salt, sneaking, flash. Each has a door that opens only for
 what the room teaches. `DuelPupil` is the practice player for them: it knows what the earlier rooms have taught and reads the card.
 The tests ask that it gets through with the card (19 of 20) and not without (at most 1 of 20). It cannot say whether a text is understood.
 Whoever goes straight to the verger gets the lessons inside the fight (`DuelLessons`).
 
 The picture setting "fein" draws 1.5 times the points of the screen in each direction with an 8192 shadow map, "einfach" 0.85 times with 2048.
 
-After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `parry`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
+After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `glare`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
 `--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
 
 | File | What it shows |

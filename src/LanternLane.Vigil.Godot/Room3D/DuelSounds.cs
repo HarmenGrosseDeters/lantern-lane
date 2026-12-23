@@ -49,7 +49,7 @@ public sealed partial class DuelSounds : Node
         BuildBuses();
         foreach (string file in ResourceLoader.ListDirectory("res://Room3D/Sounds"))
         {
-            // parry_3.wav is the third take of "parry"
+            // steel_3.wav is the third take of "steel"
             int cut = file.LastIndexOf('_');
             if (cut < 0 || !file.EndsWith(".wav", StringComparison.Ordinal) && !file.EndsWith(".ogg", StringComparison.Ordinal)) continue;
             Takes(file[..cut]).Add(GD.Load<AudioStream>("res://Room3D/Sounds/" + file));
@@ -63,7 +63,6 @@ public sealed partial class DuelSounds : Node
         Make("swing", 0.18, (t, n) => n * Bell(t, 0.07, 0.035) * 0.55, smooth: 0.25);
         Make("cut", 0.34, (t, n) => n * Bell(t, 0.17, 0.05) * 0.9 + Ring(t - 0.14, 2400, 14) * 0.12, smooth: 0.35);
         Make("clang", 0.5, (t, n) => Ring(t, 620, 9) * 0.5 + Ring(t, 1490, 12) * 0.35 + n * Fall(t, 90) * 0.4);
-        Make("parried", 0.9, (t, n) => Ring(t, 990, 5) * 0.45 + Ring(t, 1985, 6) * 0.3 + Ring(t, 2960, 9) * 0.2 + n * Fall(t, 120) * 0.4);
         Make("wound", 0.35, (t, n) => Sweep(t, 420, 130, 0.3) * Fall(t, 9) * 0.5 + n * Fall(t, 40) * 0.4);
         Make("armour", 0.8, (t, n) => Ring(t, 410, 6) * 0.35 + Ring(t, 733, 7) * 0.35 + Ring(t, 1210, 8) * 0.25 + n * Fall(t, 25) * 0.6);
         Make("stone", 0.9, (t, n) => n * (Fall(t, 14) + 0.5 * Bell(t, 0.30, 0.05) + 0.4 * Bell(t, 0.5, 0.05)) * 0.8 + Sweep(t, 90, 45, 0.6) * Fall(t, 7) * 0.8, smooth: 0.6);
@@ -180,7 +179,9 @@ public sealed partial class DuelSounds : Node
         DuelEventKind.Swing => new[] { ("swish", -9.0, 1.0, 0.0), ("swing", -13, 1, 0) },
         DuelEventKind.CutSwing => new[] { ("swish", -5.0, 0.8, 0.10), ("cut", -9, 1, 0) },
         DuelEventKind.Dodge => new[] { ("cloth", -5.0, 1.0, 0.0), ("dodge", -13, 1, 0) },
-        DuelEventKind.Parried => new[] { ("steel", 0.0, 1.0, 0.0), ("bell", -7, 1.5, 0), ("parried", -12, 1, 0) },
+        DuelEventKind.Glare => One("flash", -15, 1.7),
+        DuelEventKind.Glared => new[] { ("glass", -2.0, 1.25, 0.0), ("flash", -5, 1.35, 0), ("startled", -8, 1.1, 0.05) },
+        DuelEventKind.GlareShut => One("latch", -11, 1.3),
         DuelEventKind.Learned => One("sealend", -10),
         DuelEventKind.Wound => new[] { ("thump", -6.0, 1.3, 0.0), ("cloth", -4, 0.7, 0), ("wound", -13, 1, 0) },
         DuelEventKind.Clang => new[] { ("clank", -5.0, 1.0, 0.0), ("clang", -17, 1, 0) },

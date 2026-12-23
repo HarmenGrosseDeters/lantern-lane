@@ -108,7 +108,7 @@ public sealed class DuelPupil
             // stands still: after a while the asked key is found, a wrong one first
             wait++;
             bool found = wait > 50 && wait % 13 == 0 && shown != null;
-            return new(found ? Left(u) : Vector2d.Zero, g.Position, Parry: found && teaches == Lesson.Parry, Dodge: found && teaches == Lesson.Dodge, BladeHeld: wait % 17 == 0);
+            return new(found ? Left(u) : Vector2d.Zero, g.Position, Glare: found && teaches == Lesson.Glare, Dodge: found && teaches == Lesson.Dodge, BladeHeld: wait % 17 == 0);
         }
         wait = 0;
 
@@ -173,13 +173,13 @@ public sealed class DuelPupil
             miss = (r.NextDouble() - 0.5) * (clumsy ? 0.26 : 0.18);
             overlooks = r.Next(7) == 0;
         }
-        bool dodges = knows.Contains(Lesson.Dodge), parries = knows.Contains(Lesson.Parry);
-        if (overlooks || !dodges && !parries) return null;
-        bool parry = parries && (teaches is Lesson.Parry or Lesson.Flash || !dodges || r.Next(3) == 0 && o.Attack!.Shape != AttackShape.Slam);
+        bool dodges = knows.Contains(Lesson.Dodge), glares = knows.Contains(Lesson.Glare);
+        if (overlooks || !dodges && !glares) return null;
+        bool glare = glares && (teaches is Lesson.Glare or Lesson.Flash || !dodges || r.Next(3) == 0 && o.Attack!.Shape != AttackShape.Slam);
         double left = o.Attack!.Windup - o.Timer;
         if (left > 0.10 + miss) return new(Vector2d.Zero, o.Position);
         overlooks = true; // one answer to each blow
-        return new(Left((s.Hunter - o.Position).Normalized) * (r.Next(2) * 2 - 1), o.Position, Parry: parry, Dodge: !parry);
+        return new(Left((s.Hunter - o.Position).Normalized) * (r.Next(2) * 2 - 1), o.Position, Glare: glare, Dodge: !glare);
     }
 
     private DuelInput Draw(Vector2d a, Vector2d b)
@@ -231,7 +231,7 @@ public static class DuelFumbler
             if (blade <= 0 && r.NextDouble() < 0.03) { blade = r.NextDouble() < 0.7 ? 5 : 30; aim = new Vector2d(r.NextDouble() - 0.5, r.NextDouble() - 0.5) * 0.05; }
             blade--;
             grip.Step(r.NextDouble() < 0.004, r.NextDouble() < 0.004, false, s);
-            return new DuelInput(way.Length > 0.1 ? way.Normalized : Vector2d.Zero, to + aim * Math.Max(0, blade), Dodge: r.NextDouble() < 0.012, Parry: r.NextDouble() < 0.012,
+            return new DuelInput(way.Length > 0.1 ? way.Normalized : Vector2d.Zero, to + aim * Math.Max(0, blade), Dodge: r.NextDouble() < 0.012, Glare: r.NextDouble() < 0.012,
                 SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade > 0);
         }, seed, limit, null, DuelRooms.All[room].Enter);
     }

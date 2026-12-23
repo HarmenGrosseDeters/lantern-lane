@@ -20,12 +20,15 @@ public sealed partial class DuelSimulation
     public const double StaggerTime = 1.5, StaggerRest = 10;
     public const double StrikeWindup = 0.10, StrikeActive = 0.10, StrikeRecovery = 0.17;
     public const double DodgeTime = 0.24, DodgeSafe = 0.20, DodgeRest = 0.30;
-    public const double ParryWindow = 0.18, ParryTotal = 0.62;
+    /// <summary>The lifted lantern glares for the first time, then its flame sinks and the hunter stands in the dark until the second.</summary>
+    public const double GlareTime = 0.14, GlareTotal = 0.62;
+    /// <summary>So long before a blow lands the eyes behind it can be blinded.</summary>
+    public const double GlareMoment = 0.10;
     /// <summary>A button that is still down this long after the press draws a stroke instead of striking.</summary>
     public const double HoldForCut = 0.18;
     /// <summary>A mouse that has moved this far with the button down has drawn a stroke, however fast it was.</summary>
     public const double Drawn = 0.30;
-    /// <summary>So long a parried ghost stands with its open side to the hunter.</summary>
+    /// <summary>So long a blinded ghost stands with its open side to the hunter.</summary>
     public const double OpenTime = 1.15;
     public const double FullHp = 100;
 
@@ -175,13 +178,13 @@ public sealed partial class DuelSimulation
 
     // ---------------------------------------------------------------- hunter
 
-    private enum Wish { None, Strike, Dodge, Parry }
+    private enum Wish { None, Strike, Dodge, Glare }
     private Wish wish;
     private double wishAge;
 
     private void Remember(in DuelInput input)
     {
-        var w = input.Dodge ? Wish.Dodge : input.Parry ? Wish.Parry : input.Strike ? Wish.Strike : Wish.None;
+        var w = input.Dodge ? Wish.Dodge : input.Glare ? Wish.Glare : input.Strike ? Wish.Strike : Wish.None;
         if (w == Wish.None) return;
         wish = w;
         wishAge = 0;
@@ -196,7 +199,7 @@ public sealed partial class DuelSimulation
             bladeAge = bladeMoved = 0;
             bladeFrom = bladeTo = Reach(input.Aim - Hunter);
             bladeAim = input.Aim;
-            if (!input.Dodge && !input.Parry) (wish, wishAge) = (Wish.Strike, 0);
+            if (!input.Dodge && !input.Glare) (wish, wishAge) = (Wish.Strike, 0);
         }
         // whoever keeps it down while still busy wants the stroke as soon as they are free
         else if (input.BladeHeld && wish == Wish.Strike) wishAge = 0;
@@ -250,7 +253,7 @@ public sealed partial class DuelSimulation
             case HunterState.DrawCut:
                 speed = 1.7;
                 CutTo = Reach(input.Aim - Hunter);
-                if (wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
+                if (wish is Wish.Dodge or Wish.Glare) Begin(move, false, input.Aim);
                 else if (raised && !input.BladeHeld && StateTime < 0.16 && bladeMoved < Drawn)
                 {
                     // a slow click, not a stroke
@@ -267,9 +270,9 @@ public sealed partial class DuelSimulation
                 HunterVelocity = dodgeDir * (9.6 * (1 - 0.35 * StateTime / DodgeTime));
                 if (StateTime >= DodgeTime) { Enter(HunterState.Free); dodgeRest = DodgeRest; }
                 break;
-            case HunterState.Parry:
+            case HunterState.Glare:
                 speed = 0.8;
-                if (StateTime >= ParryTotal) Enter(HunterState.Free);
+                if (StateTime >= GlareTotal) Enter(HunterState.Free);
                 break;
             case HunterState.Strike:
                 speed = StateTime < StrikeWindup + StrikeActive ? 1.4 : 2.2;
@@ -293,7 +296,7 @@ public sealed partial class DuelSimulation
                     else
                     {
                         StateTime = StrikeWindup - 1e-6;
-                        if (wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
+                        if (wish is Wish.Dodge or Wish.Glare) Begin(move, false, input.Aim);
                         break;
                     }
                 }
@@ -304,7 +307,7 @@ public sealed partial class DuelSimulation
                 double before = StateTime - Dt;
                 if (before < CutWindup && StateTime >= CutWindup) LandCut();
                 if (StateTime >= CutWindup + CutActive + CutRecovery) Enter(HunterState.Free);
-                else if (StateTime >= CutWindup + CutActive + 0.12 && wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
+                else if (StateTime >= CutWindup + CutActive + 0.12 && wish is Wish.Dodge or Wish.Glare) Begin(move, false, input.Aim);
                 break;
             case HunterState.Hurt:
                 HunterVelocity *= 0.86;
@@ -359,11 +362,13 @@ public sealed partial class DuelSimulation
             Tell(DuelEventKind.Dodge, Hunter);
             foreach (var g in Ghosts) g.Escaped = g.Busy && WouldTouch(g);
         }
-        else if (w == Wish.Parry)
+        else if (w == Wish.Glare)
         {
             wish = Wish.None;
-            Enter(HunterState.Parry);
-            Tell(DuelEventKind.Parry, Hunter);
+            if (ShutterClosed) { Tell(DuelEventKind.GlareShut, Hunter); return; }
+            astray = false;
+            Enter(HunterState.Glare);
+            Tell(DuelEventKind.Glare, Hunter);
         }
         else if (w == Wish.Strike)
         {
@@ -475,7 +480,7 @@ public sealed partial class DuelSimulation
                 }
             }
         if (StateTime >= StrikeWindup + StrikeActive + StrikeRecovery) Enter(HunterState.Free);
-        else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Parry) Begin(move, false, aim);
+        else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Glare) Begin(move, false, aim);
     }
 
     /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring.</summary>
@@ -605,12 +610,12 @@ public sealed partial class DuelSimulation
         g.Timer = -seconds;
         g.Attack = null;
         g.Smashing = false;
-        g.Dazzled = false;
+        g.Dazzled = g.Blinded = false;
         g.ThrownTo = null;
     }
 
     /// <summary>
-    /// A parry beats the pole aside, or a cut takes plate off, and throws the ghost round, so that its most open side faces the hunter for a moment. Blows do not
+    /// A glare hits its eyes, or a cut takes plate off, and the ghost reels round, so that its most open side faces the hunter for a moment. Blows do not
     /// count double then: it staggers, but nothing holds it.
     /// </summary>
     private void Open(DuelGhost g, double time = OpenTime, DuelEventKind how = DuelEventKind.Opened)
@@ -650,7 +655,7 @@ public sealed partial class DuelSimulation
         Pause = 0.10;
         HunterVelocity = (Hunter - by.Position).Normalized * 6.5;
         Tell(DuelEventKind.HunterHurt, Hunter, damage);
-        if (State == HunterState.Parry && StateTime > ParryWindow) Tell(DuelEventKind.ParriedTooEarly, Hunter);
+        if (Sunk && !astray) Tell(DuelEventKind.GlaredTooEarly, Hunter);
         if (Hp > 0) { Enter(HunterState.Hurt); return; }
         Enter(HunterState.Down);
         Tell(DuelEventKind.HunterDown, Hunter);

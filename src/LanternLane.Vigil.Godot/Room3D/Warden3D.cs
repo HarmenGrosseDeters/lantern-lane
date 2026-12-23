@@ -23,6 +23,8 @@ public sealed partial class Warden3D : Node3D
     private readonly Cloth skirt;
     private readonly List<Cloth.Ball> body = new();
     private int plateVersion = -1;
+    private bool covers;
+    private double cover;
     private double clock, heading, seen = 1, blaze = 1;
     private Vector2d pos, vel;
     private Vector3d skull, tip;
@@ -102,6 +104,7 @@ public sealed partial class Warden3D : Node3D
         var (want, rate) = Want(g);
         pose = Pose.Blend(pose, want, 1 - Math.Exp(-rate * dt));
         seen += ((g.InDark ? 0.42 : 1) - seen) * (1 - Math.Exp(-6 * dt));
+        cover += ((covers ? 1 : 0) - cover) * (1 - Math.Exp(-34 * dt));
         blaze += ((g.Mood == GhostMood.Windup && g.Timer > g.Attack!.Windup - GhostAttack.Lock ? 2.6 : 1) - blaze) * (1 - Math.Exp(-30 * dt));
         spirit.SetShaderParameter("glow", (float)(seen * (g.Flash > 0 ? 2.4 : g.Seal != null ? 1.5 : 1.0)));
         Place();
@@ -114,6 +117,14 @@ public sealed partial class Warden3D : Node3D
     /// </summary>
     private (Pose, double Rate) Want(DuelGhost g)
     {
+        covers = g.Blinded && (g.Mood is GhostMood.Stunned or GhostMood.Recover);
+        if (covers && g.Mood == GhostMood.Recover) return (new(new(0.30, -0.60, 0.80), -0.5, 0.5, 1.35, -0.15, -0.15, 0, 1.2), 14);
+        if (covers)
+        {
+            // leans back from the light, the pole drops, the free arm goes before the eyes
+            double sway = 0.10 * Math.Sin(clock * 9);
+            return (new(new(0.20, -0.70, 0.60), -1.0, -0.45, 1.3, -0.35, 0.25 + sway, -0.10, 2.2), 16);
+        }
         if (g.Mood == GhostMood.Stunned)
         {
             double shake = 0.05 * Math.Sin(clock * 21);
@@ -206,7 +217,13 @@ public sealed partial class Warden3D : Node3D
         {
             var shoulder = At(0.05 + pose.LeanForward * 0.2, 0.36 * s, 1.24 + pose.Rise);
             var hand = grip + d * (s > 0 ? 0.24 : -0.22);
-            var elbow = Hunter3D.Bend(shoulder, hand, 0.55, 0.55, shoulder + Turn(-0.2, 0.8 * s, -0.35));
+            var bend = shoulder + Turn(-0.2, 0.8 * s, -0.35);
+            if (s > 0 && cover > 0.01)
+            {
+                hand += (skull + look(0.30, -0.16, 0.11) - hand) * cover;
+                bend += (skull + look(0.45, 0.60, -0.10) - bend) * cover;
+            }
+            var elbow = Hunter3D.Bend(shoulder, hand, 0.55, 0.55, bend);
             Hunter3D.Ring(veil, shoulder, elbow, 0.10, 0.075, white, 7);
             Hunter3D.Ring(veil, elbow, hand, 0.085, 0.045, white, 7);
             Hunter3D.Ring(veil, hand - d * 0.05, hand + d * 0.05, 0.055, 0.055, white, 6);

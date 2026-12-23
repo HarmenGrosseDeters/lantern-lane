@@ -311,7 +311,7 @@ public class DuelTests
         Assert.Equal(Habit.None, m.Expect);
         m.Note(Habit.DodgeLeft);
         Assert.Equal(Habit.DodgeLeft, m.Expect);
-        m.Note(Habit.Parry);
+        m.Note(Habit.Glare);
         m.Note(Habit.DodgeRight);
         Assert.Equal(Habit.None, m.Expect);
     }
@@ -348,7 +348,7 @@ public class DuelTests
                 var left = new Vector2d(-line.y, line.x);
                 var move = answer switch { "left" => left, "right" => -1 * left, "back" => line, _ => Vector2d.Zero };
                 bool now = i == press;
-                s.Step(new DuelInput(i >= press && i < press + 20 ? move : Vector2d.Zero, g.Position, Dodge: now && answer != "parry", Parry: now && answer == "parry"));
+                s.Step(new DuelInput(i >= press && i < press + 20 ? move : Vector2d.Zero, g.Position, Dodge: now && answer != "glare", Glare: now && answer == "glare"));
                 if (s.HitsTaken > 0) return false;
                 if (g.Mood is GhostMood.Recover or GhostMood.Exposed) return true;
             }
@@ -356,7 +356,7 @@ public class DuelTests
         }
         Assert.False(Survives("stand", 999));
         var works = new List<string>();
-        foreach (string answer in new[] { "left", "right", "back", "parry" })
+        foreach (string answer in new[] { "left", "right", "back", "glare" })
         {
             int run = 0, best = 0;
             for (int press = 12; press < 80; press++) { run = Survives(answer, press) ? run + 1 : 0; best = Math.Max(best, run); }
@@ -408,7 +408,7 @@ public class DuelTests
         Assert.True(adapting >= n * 0.65, $"adapting wins {adapting} of {n}");
         int cling = Wins(DuelBots.Cling(true));
         Assert.True(cling <= adapting * 0.75, $"clinging and walking aside wins {cling}, adapting {adapting}");
-        foreach (var h in new[] { Habit.DodgeLeft, Habit.DodgeRight, Habit.DodgeBack, Habit.Parry })
+        foreach (var h in new[] { Habit.DodgeLeft, Habit.DodgeRight, Habit.DodgeBack, Habit.Glare })
         {
             int w = Wins(DuelBots.Always(h));
             Assert.True(w <= adapting * 0.65, $"always {h} wins {w}, adapting {adapting}");
@@ -422,9 +422,9 @@ public class DuelTests
     {
         var (s, _) = Fight(new(9, 2), new(9, 11));
         var aim = new Vector2d(9, 4);
-        s.Step(new DuelInput(Vector2d.Zero, aim, Parry: true));
-        while (s.StateTime < DuelSimulation.ParryTotal - 0.08) s.Step(new DuelInput(Vector2d.Zero, aim));
-        Assert.Equal(HunterState.Parry, s.State);
+        s.Step(new DuelInput(Vector2d.Zero, aim, Glare: true));
+        while (s.StateTime < DuelSimulation.GlareTotal - 0.08) s.Step(new DuelInput(Vector2d.Zero, aim));
+        Assert.Equal(HunterState.Glare, s.State);
         bool swung = false;
         for (int i = 0; i < 60; i++)
         {
@@ -610,7 +610,7 @@ public class DuelTests
 
     [Theory]
     [InlineData("dodge")]
-    [InlineData("parry")]
+    [InlineData("glare")]
     [InlineData("strike")]
     [InlineData("cut")]
     public void PressesDuringTheShortStop_AreKept(string what)
@@ -620,16 +620,16 @@ public class DuelTests
         for (bool pressed = false; s.Pause <= 0;)
         {
             bool now = !pressed && g.Timer > 0.56;
-            s.Step(new DuelInput(Vector2d.Zero, g.Position, Parry: now));
+            s.Step(new DuelInput(Vector2d.Zero, g.Position, Glare: now));
             pressed |= now;
         }
         Assert.Equal(0, s.HitsTaken);
         // pressed and let go again before the fight goes on
-        s.Step(new DuelInput(Vector2d.Zero, g.Position, Dodge: what == "dodge", Parry: what == "parry", Strike: what == "strike", CutHeld: what == "cut"));
+        s.Step(new DuelInput(Vector2d.Zero, g.Position, Dodge: what == "dodge", Glare: what == "glare", Strike: what == "strike", CutHeld: what == "cut"));
         Assert.True(s.Pause > 0);
         var seen = new HashSet<HunterState>();
         Run(s, 0.4, () => new DuelInput(Vector2d.Zero, g.Position), () => seen.Add(s.State));
-        Assert.Contains(what switch { "dodge" => HunterState.Dodge, "parry" => HunterState.Parry, "strike" => HunterState.Strike, _ => HunterState.Cut }, seen);
+        Assert.Contains(what switch { "dodge" => HunterState.Dodge, "glare" => HunterState.Glare, "strike" => HunterState.Strike, _ => HunterState.Cut }, seen);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum Habit { None, DodgeLeft, DodgeRight, DodgeBack, Parry }
+public enum Habit { None, DodgeLeft, DodgeRight, DodgeBack, Glare }
 
 /// <summary>
 /// What the hunter did against the last attacks. Two of the last three answers alike, and the ghosts expect it again and prepare

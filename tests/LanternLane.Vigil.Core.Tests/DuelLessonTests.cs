@@ -4,7 +4,7 @@ using Xunit;
 
 namespace LanternLane.Vigil.Core.Tests;
 
-/// <summary>One button for strike and cut, the parry that opens the verger, and the lessons of the first fight.</summary>
+/// <summary>One button for strike and cut, the glare that opens the verger, and the lessons of the first fight.</summary>
 public class DuelLessonTests
 {
     private static (DuelSimulation, DuelGhost) Fight(Vector2d hunter, Vector2d warden, DuelLessons? lessons = null)
@@ -67,23 +67,23 @@ public class DuelLessonTests
         Assert.DoesNotContain(DuelEventKind.Swing, kinds);
     }
 
-    private static DuelSimulation Parry(Habit expects, int press)
+    private static DuelSimulation Lift(Habit expects, int press)
     {
         var (s, g) = Fight(new(9, 6), new(9, 7.7));
         s.StartAttack(g, GhostAttack.Sweep);
         g.Expects = expects;
         for (int i = 0; i < 70 && g.Mood is GhostMood.Windup or GhostMood.Attack; i++)
         {
-            s.Step(new DuelInput(Vector2d.Zero, g.Position, Parry: i == press));
-            if (s.Events.Any(e => e.Kind is DuelEventKind.Opened or DuelEventKind.Braced or DuelEventKind.ParriedTooEarly)) break;
+            s.Step(new DuelInput(Vector2d.Zero, g.Position, Glare: i == press));
+            if (s.Events.Any(e => e.Kind is DuelEventKind.Opened or DuelEventKind.Braced or DuelEventKind.GlaredTooEarly)) break;
         }
         return s;
     }
 
     [Fact]
-    public void AParry_TurnsTheOpenSideToTheHunter_AndAStrikeWounds()
+    public void AGlare_TurnsTheOpenSideToTheHunter_AndAStrikeWounds()
     {
-        var s = Parry(Habit.None, 33);
+        var s = Lift(Habit.None, 33);
         var g = s.Ghosts[0];
         Assert.Contains(s.Events, e => e.Kind == DuelEventKind.Opened);
         Assert.True(g.Bare(s.Hunter) < 0.5);
@@ -95,14 +95,14 @@ public class DuelLessonTests
     }
 
     [Fact]
-    public void AnExpectedParry_AndAnEarlyOne_OpenNothing()
+    public void AnExpectedGlare_AndAnEarlyOne_OpenNothing()
     {
-        var braced = Parry(Habit.Parry, 33);
+        var braced = Lift(Habit.Glare, 33);
         Assert.Contains(braced.Events, e => e.Kind == DuelEventKind.Braced);
         Assert.NotEqual(GhostMood.Stunned, braced.Ghosts[0].Mood);
         Assert.Equal(0, braced.HitsTaken);
-        var early = Parry(Habit.None, 15);
-        Assert.Contains(early.Events, e => e.Kind == DuelEventKind.ParriedTooEarly);
+        var early = Lift(Habit.None, 15);
+        Assert.Contains(early.Events, e => e.Kind == DuelEventKind.GlaredTooEarly);
         Assert.Equal(1, early.HitsTaken);
     }
 
@@ -176,19 +176,19 @@ public class DuelLessonTests
     }
 
     [Fact]
-    public void TheFirstBlow_WaitsForTheParry_HoweverLong()
+    public void TheFirstBlow_WaitsForTheGlare_HoweverLong()
     {
         var s = DuelBots.FirstFight(3);
-        DuelInput Walk(bool parry = false) => new(new(0, 1), s.Ghosts[0].Position, Parry: parry);
+        DuelInput Walk(bool glare = false) => new(new(0, 1), s.Ghosts[0].Position, Glare: glare);
         for (int i = 0; i < 600 && !s.Lessons!.Waiting; i++) s.Step(Walk());
         Assert.True(s.Lessons!.Waiting);
-        Assert.Equal("Jetzt!", s.Lessons.Shown(s)!.Value.Text);
+        Assert.Equal("Jetzt! Maus auf ihn", s.Lessons.Shown(s)!.Value.Text);
         double time = s.Time;
         for (int i = 0; i < 3000; i++) s.Step(new DuelInput(new(0, 1), s.Ghosts[0].Position, Dodge: i % 7 == 0, BladeHeld: i % 9 < 4));
         Assert.True(s.Lessons.Waiting);
         Assert.Equal(time, s.Time);
         s.Step(Walk(true));
-        for (int i = 0; i < 20 && s.Lessons.Current == Lesson.Parry; i++) s.Step(Walk());
+        for (int i = 0; i < 20 && s.Lessons.Current == Lesson.Glare; i++) s.Step(Walk());
         Assert.Equal(Lesson.Strike, s.Lessons.Current);
         Assert.Equal(0, s.HitsTaken);
     }
@@ -197,8 +197,8 @@ public class DuelLessonTests
     public void Nobody_DiesDuringTheLessons_AndTheRealFightStartsUnhurt()
     {
         var s = DuelBots.FirstFight(2);
-        // does nothing right but the first parry: hit again and again, still there
-        for (int i = 0; i < 60 * 90; i++) s.Step(new DuelInput(new(0, 1), s.Ghosts[0].Position, Parry: s.Lessons!.Waiting));
+        // does nothing right but the first glare: hit again and again, still there
+        for (int i = 0; i < 60 * 90; i++) s.Step(new DuelInput(new(0, 1), s.Ghosts[0].Position, Glare: s.Lessons!.Waiting));
         Assert.False(s.Lost);
         Assert.False(s.Lessons!.Over);
         Assert.True(s.HitsTaken > 5);
@@ -216,12 +216,12 @@ public class DuelLessonTests
         var (s, g) = Fight(new(9, 6), new(9, 7.7), lessons);
         while (lessons.Current != Lesson.Strike)
         {
-            if (lessons.Current == Lesson.Parry && g.Mood == GhostMood.Hunt) s.StartAttack(g, GhostAttack.Sweep);
-            s.Step(new DuelInput(Vector2d.Zero, g.Position, Parry: lessons.Waiting));
+            if (lessons.Current == Lesson.Glare && g.Mood == GhostMood.Hunt) s.StartAttack(g, GhostAttack.Sweep);
+            s.Step(new DuelInput(Vector2d.Zero, g.Position, Glare: lessons.Waiting));
             Assert.True(s.Time < 60);
         }
         // the opening passes unused; afterwards the hunter strikes his bare back a hundred times
-        for (int i = 0; i < 200; i++) s.Step(new DuelInput(Vector2d.Zero, g.Position));
+        for (int i = 0; i < 260; i++) s.Step(new DuelInput(Vector2d.Zero, g.Position));
         Assert.Null(g.ThrownTo);
         double before = g.Hp;
         for (int i = 0; i < 1500; i++)
@@ -243,11 +243,11 @@ public class DuelLessonTests
     [Fact]
     public void WhoeverHasNeverPlayed_LearnsTheFightFromTheScreen()
     {
-        const int n = 24;
+        const int n = 60;
         var with = Enumerable.Range(1, n).AsParallel().Select(i => DuelBots.Play(DuelBots.Newcomer, (uint)i, 240, null, DuelBots.FirstFight)).ToList();
         Assert.All(with, r => Assert.True(r.Sim.Lessons!.Over));
         int wins = with.Count(r => r.Won);
-        Assert.InRange(wins, n / 3, n * 9 / 10);
+        Assert.InRange(wins, n / 3, n * 9 / 10); // about 7 of 10
         Assert.Equal(0, Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(DuelBots.Newcomer, (uint)i, 240).Won));
     }
 
