@@ -369,6 +369,7 @@ public partial class DuelRoom3D : Node3D
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
         eye.Aim(cam, look + shake);
         place.Seen(cam.Position);
+        place.Shafts(shot != null ? 1 : delta, cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;

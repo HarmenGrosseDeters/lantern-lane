@@ -52,6 +52,7 @@ public sealed partial class ChoirPlace : Node3D
         BuildWindow();
         if (door != null) BuildDoor();
         BuildGround();
+        if (tall) BuildShafts();
         Refresh();
     }
 
@@ -554,11 +555,11 @@ public sealed partial class ChoirPlace : Node3D
         return new Pillar { Shape = shape, Node = node, At = at, Name = name, Caster = Cast(node, shape), Drums = r.Rest };
     }
 
-    private static MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
+    private MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
     {
         if (shape == null) return null;
         var cast = new MeshBin();
-        StoneMason.ShadowCaster(cast, shape, 4);
+        StoneMason.ShadowCaster(cast, shape, tall ? Foot : 4);
         var caster = cast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         node.AddChild(caster);
@@ -607,6 +608,7 @@ public sealed partial class ChoirPlace : Node3D
             (body.CollisionLayer, body.CollisionMask, body.Freeze) = (1, 1, false);
             body.LinearVelocity = MeshBin.ToGodot(v, 0.6 + 0.8 * dice.NextDouble());
             body.AngularVelocity = new Vector3((float)Roll(), (float)Roll(), (float)Roll()) * 3.5f;
+            if (b.Bite == null) heap.Add(new Lump { Body = body, Hull = p.Hull, Low = 0.10 + 0.14 * dice.NextDouble() });
         }
     }
 
