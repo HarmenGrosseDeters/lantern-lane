@@ -45,6 +45,8 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | `StoneStock`, `StoneSolid` | what a heavy blow makes of a pillar, as closed solids, prepared for every place it can land |
 | `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
+| `HunterBody`, `SkinnedFigure`, `Skinning` | the hunter as one body on 29 bones: rounded shapes meshed and reduced with geometry3Sharp, bone weights from heat on the mesh |
+| `HunterPaint`, `hunter.gdshader` | the drawing in `Characters/hunter/turnaround.png` laid on the body at rest; without it, plain painted skins |
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
 | `WardenPlate`, `iron.gdshader` | the bell of the verger: panels, bands, rivets, hem and dents over the polygon of the rules, rebuilt aside after each cut. Its marks go by the place on the piece, so no texture and no unwrapping is needed and a cut does not shift them |
 | `DuelMenu` | the pause, rooms, keys, picture |
@@ -67,6 +69,14 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 | `-- --shadowcheck` (square window) | compares the drawn shadow with the visibility polygon of the rules |
 | `-- --aimcheck` | aiming error with the mouse, floor plane against chest height |
 
+## A figure from a drawing
+
+1. One folder per figure: `Characters/NAME/turnaround.png`, front, left side and back beside each other, standing in an A-pose with empty
+   hands on a plain ground, all equally tall.
+2. Its shapes and bones in code, like `HunterBody`. This part is made by hand for each figure.
+3. Compare the outlines: `-- --dump-figure=/tmp/f.obj --shot=/tmp/x.png`, then `tools/vigil/outline_fit.py /tmp/f.obj
+   Characters/NAME/turnaround.png overlay.png`, and change the shapes until they match (the hunter: 1.5 to 2 cm apart on average).
+
 ## How it holds together
 
 - **Shadows.** Each obstacle throws its shadow from an invisible prism with exactly the polygon of the rules, higher than the lantern.
@@ -82,7 +92,7 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
   what hits a ghost is decided by the flat pieces of the rules.
 - **Mouse.** Read it with `Stage.MouseAt` on a plane at chest height, not on the floor.
 - **Walls** in front of a figure turn into a fine grid (`stone.gdshader`).
-- **Cloth.** The hunter's cloak and the ghosts are flat patterns, filled by `QualityMesh2` and moved as cloth over a few spheres.
+- **Cloth.** The ghosts are flat patterns, filled by `QualityMesh2` and moved as cloth over a few spheres.
 
 ## Measured on 2026-12-22 (software rendering, no graphics card)
 

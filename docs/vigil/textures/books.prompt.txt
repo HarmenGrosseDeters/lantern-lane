@@ -1,0 +1,10 @@
+Style reference: ../concepts/gothic/07-library.jpg
+Aspect ratio: 16:9 request with explicit 2048 x 614 strip spec (native generator output: 2048 x 614 PNG, horizontal left-to-right repeat only)
+Physical coverage: 1 m wide, 0.3 m high
+
+Prompt:
+Seamless horizontally tileable game texture, wide strip, 2048 x 614. A flat surface filling the whole image, seen exactly straight on, like a scan. No perspective, no shelf wood, no objects, no border, no text.
+One single tight row of old leather book spines standing upright side by side, muted red, green and brown, worn leather bands, no lettering, filling the full height from top edge to bottom edge. The image covers 1 m wide, 0.3 m high in reality.
+Style: hand-painted dark Gothic fantasy, visible broad brush strokes, slightly faceted edges, worn and centuries old. Use the attached picture only for style and colour mood, not for its content or light.
+Evenly lit: no light direction, no cast shadows, no highlights, no glow, no fog. Only joints and cracks are darker. Medium brightness, muted colours.
+Detail spread evenly, no eye-catching single spot. The left edge continues seamlessly into the right edge.
