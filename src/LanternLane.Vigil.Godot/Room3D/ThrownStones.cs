@@ -170,7 +170,7 @@ public sealed partial class ThrownStones : Node3D
 
     public void Draw()
     {
-        foreach (var b in blocks.Values) (b.Node.Position, b.Node.Quaternion) = (MeshBin.ToGodot(b.At), b.Turn);
-        foreach (var c in chips) c.Node.Position = MeshBin.ToGodot(c.At);
+        foreach (var b in blocks.Values) (b.Node.Position, b.Node.Quaternion) = (Stage.At(new Vector2d(b.At.x, b.At.y), b.At.z), b.Turn);
+        foreach (var c in chips) c.Node.Position = Stage.At(new Vector2d(c.At.x, c.At.y), c.At.z);
     }
 }

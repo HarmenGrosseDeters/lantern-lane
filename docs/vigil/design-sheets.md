@@ -341,6 +341,9 @@ the shadows from the starting point. The script checks that a ghost of radius 0.
 Teaches cutting and shadows. The four pillars stand far enough apart for a salt ring in the middle and near enough that there is always
 one within three steps.
 
+**With the organ loft** (built, not yet in the game's menu, start with `-- --loft`): in the east a stair of 1.5 m leads to a small loft with the
+organ. The verger follows up and down. How stairs work: [Rooms for the flat camera](rooms-for-the-flat-camera.md), "Raised floors and stairs".
+
 ### 2 The low crypt
 
 ![Plan of the crypt](pictures/room-crypt.png)

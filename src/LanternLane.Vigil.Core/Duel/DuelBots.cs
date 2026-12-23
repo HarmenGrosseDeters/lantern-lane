@@ -222,6 +222,20 @@ public static class DuelBots
         return input with { ShutterHeld = true };
     };
 
+    /// <summary>Goes up to the loft, stays there and lets everything come; answers attacks like the other. How far back: 0 at the upper step, 1 at the far wall.</summary>
+    public static Bot UpThere(Bot other, double back = 0.5) => (s, r, m) =>
+    {
+        var i = other(s, r, m);
+        if (s.Loft == null || i.Dodge || i.Glare || s.State != HunterState.Free) return i;
+        Vector2d h = s.Hunter, place = new(s.Loft.Floor.Bounds.Center.x, s.Loft.Floor.Bounds.Min.y + back * s.Loft.Floor.Bounds.Height), foot = new(place.x, s.Loft.Stairs.Bounds.Min.y - 1.3);
+        double inside = s.Loft.Floor.Bounds.Min.x;
+        var goal = h.x > inside + 0.1 ? place : Math.Abs(h.y - foot.y) > 0.8 ? new Vector2d(Math.Min(h.x, inside - 1.7), foot.y) : foot;
+        var to = goal - h;
+        double near = s.Ghosts.Where(g => g.Alive).Select(g => (g.Position - h).Length).DefaultIfEmpty(9).Min();
+        if (to.Length < 0.35) return i with { Move = Vector2d.Zero };
+        return near < 2.2 && to.Length < 1.2 ? i : i with { Move = to.Normalized };
+    };
+
     /// <summary>
     /// Closes the lantern, slips aside, opens it beside the searching warden and strikes. <paramref name="other"/> plays the rest of the time.
     /// </summary>
