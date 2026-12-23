@@ -20,7 +20,7 @@ public sealed partial class ChoirPlace
     {
         MeshBin near = new(), far = new(), light = new();
         Apse(near, light);
-        Aisle(far, light);
+        if (sim.Loft == null) Aisle(far, light);
         Night(near);
         SouthRail(near);
         SmallThings(near, light);
@@ -282,6 +282,7 @@ public sealed partial class ChoirPlace
     }
 
     private Node3D? before;
+    private ShaderMaterial? dissolves;
     private const double Nearness = 4.5;
 
     /// <summary>
@@ -309,12 +310,22 @@ public sealed partial class ChoirPlace
         }
         AddChild(before = new Node3D());
         // the shader opens these where they would hide a figure
-        Put(bin, wall, before);
+        if (sim.Loft == null) { Put(bin, wall, before); return; }
+        dissolves = (ShaderMaterial)wall.Duplicate();
+        Put(bin, dissolves, before);
     }
 
     /// <summary>Tells the shapes in front where the camera stands.</summary>
     public void Seen(Vector3 camera)
     {
+        if (dissolves != null)
+        {
+            // inside the stair its own walls frame the picture
+            float gone = Mathf.Clamp((camera.X - 15.2f) / 1.6f, 0, 1);
+            dissolves.SetShaderParameter("open", gone * 1.2f);
+            dissolves.SetShaderParameter("figures", wall.GetShaderParameter("figures"));
+            before!.Visible = gone < 1;
+        }
         if (before != null) before.Position = new Vector3(9 + (camera.X - 9) * 0.88f, 0, camera.Z - (float)Nearness);
     }
 
@@ -353,7 +364,7 @@ public sealed partial class ChoirPlace
             StoneMason.Block(bin, Disc(p, s, 5, rng.NextDouble() * 6), 0, floor + s * (0.6 + 0.7 * rng.NextDouble()), Vary(Pale, 0.2), new StoneMason.Cut { Bevel = s * 0.3, Relief = 0, MaxArea = 1, Tilt = 0.35, AllSides = true }, mark++);
         }
         // candles that have burnt down in the corners; they glow but give no light
-        foreach (var c in new[] { new Vector2d(2.75, 12.62), new(15.2, 12.62), new(17.62, 10.2), new(0.38, 7.0), new(17.62, 6.45), new(17.62, 3.0) })
+        foreach (var c in new[] { new Vector2d(2.75, 12.62), new(15.2, 12.62), new(17.62, 10.2), new(0.38, 7.0), new(17.62, 6.45), sim.Loft == null ? new(17.62, 3.0) : new(17.62, 8.3) })
             for (int i = 0; i < 5; i++)
             {
                 var p = c + new Vector2d(0.18 * Math.Cos(i * 1.7), 0.16 * Math.Sin(i * 2.3)) * (i == 0 ? 0 : 1);
@@ -418,7 +429,7 @@ public sealed partial class ChoirPlace
         }
         var cold = new Color(0.34f, 0.46f, 0.66f, 0.42f);
         for (int i = 0; i < 4; i++) Sheet(new(-7 - i * 2, 6 + i, -1.2 - i * 0.9), 12, 26, true, cold);
-        for (int i = 0; i < 3; i++) Sheet(new(21.6, 8, AisleFloor + 0.25 + 0.3 * i), 6.5f, 17, true, new Color(0.45f, 0.44f, 0.50f, 0.22f));
+        for (int i = 0; i < 3 && sim.Loft == null; i++) Sheet(new(21.6, 8, AisleFloor + 0.25 + 0.3 * i), 6.5f, 17, true, new Color(0.45f, 0.44f, 0.50f, 0.22f));
         Sheet(new(9, 14.2, 1.4), 15, 2.6f, false, new Color(0.60f, 0.52f, 0.46f, 0.13f));
         Sheet(new(9, 6.5, 0.16), 17, 12.4f, true, new Color(0.42f, 0.50f, 0.66f, 0.13f));
         // dust in the light

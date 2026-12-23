@@ -33,6 +33,26 @@ North is up in the picture. The camera never turns. At the fighters the picture 
 - **Whatever can stand between camera and fighter** uses the `stone` shader with `cutaway`: it opens as a grid around each figure. Pass
   the figures every picture, as `DuelRoom3D` does. At most four.
 
+## Raised floors and stairs
+
+The example is the organ loft beside the choir: rules in `Duel/Loft.cs`, stones in `Room3D/ChoirLoft.cs`, room `DuelRoom.ChoirWithLoft()`,
+started with `-- --loft`.
+
+- **In plan the upper floor lies beside the lower one, never above it.** Walking, blows and sight stay flat; only the light and the display know
+  the height. Two floors that can be walked on above each other are two rooms.
+- **A solid wall divides the two floors**, 1.3 m higher than the upper one, except at the stairs. So no lantern looks over it and each floor keeps
+  its own light. No blow and no blade goes through it. Stones he throws fly over it.
+- **Light on the stairs:** the upper step throws the shadow. From below the loft is dark, from about half way up it is lit, and from the loft the step
+  shades the stairs. `DuelLoftTests` compares this with rays through the real heights.
+- **Built and tested:** 1.5 m high, stairs 2.8 m long and 3 m wide, loft 3 x 3.3 m. Keep the slope (28 degrees). One loft in a room so far.
+- **Stairs climb to the north**, away from the camera. To the side is not tried. To the south the wall would cover the fight.
+- **The camera rises with the hunter.** `Stage.Ground` gives the height of the floor at a place; ask it for everything that stands or lies on the floor.
+- **Give a reason to climb.** Standing at the top wins less (varied player 37 of 100 fights, below 78), so nobody goes there for the fight alone.
+- **The camera at the stairs is written by hand** (`DuelRoom3D.Middle`): at their foot it still shows the choir, on them it looks straight up and keeps
+  whoever comes up from below in the picture. `-- --loft --check-views=12` measures it. The first version hid 4 to 9 % of all blows being wound up;
+  now none that can reach the hunter.
+- Dropping over the wall and ladders do not exist.
+
 ## Light
 
 - Lamps outside the fighting floor are weak and short, 3 to 5 m. A candle that lights up a shadow on the floor would lie to the player: only

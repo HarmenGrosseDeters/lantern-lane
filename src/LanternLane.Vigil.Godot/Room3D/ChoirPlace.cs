@@ -49,6 +49,7 @@ public sealed partial class ChoirPlace : Node3D
         }
         BuildFloor();
         if (this.deep) BuildDepth(); else BuildWalls();
+        if (sim.Loft is { } loft) BuildLoft(loft);
         BuildWindow();
         if (door != null) BuildDoor();
         BuildGround();
@@ -77,7 +78,15 @@ public sealed partial class ChoirPlace : Node3D
         _ => new Color(0.93f, 0.72f, 0.22f)
     };
 
-    private GeneralPolygon2d Room => new(new Polygon2d(sim.Level.OuterBoundary));
+    /// <summary>The level ground of the room, without stairs and loft.</summary>
+    private GeneralPolygon2d Room
+    {
+        get
+        {
+            var all = new GeneralPolygon2d(new Polygon2d(sim.Level.OuterBoundary));
+            return sim.Loft is not { } loft ? all : Minus(new[] { all }, new[] { new GeneralPolygon2d(new Polygon2d(loft.Stairs)), new GeneralPolygon2d(new Polygon2d(loft.Floor)) }).MaxBy(p => p.Area)!;
+        }
+    }
 
     // ---------------------------------------------------------------- floor
 
@@ -582,7 +591,8 @@ public sealed partial class ChoirPlace : Node3D
     {
         var ground = new StaticBody3D { PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.9f, Bounce = 0.12f } };
         ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, 0) } });
-        var outer = sim.Level.OuterBoundary;
+        // walls for falling stone: beside the choir only the choir's own, since these planes have no end
+        var outer = sim.Loft == null ? sim.Level.OuterBoundary : DuelRoom.Choir().Outer;
         var middle = outer.Bounds.Center;
         for (int i = 0; i < outer.VertexCount; i++)
         {
