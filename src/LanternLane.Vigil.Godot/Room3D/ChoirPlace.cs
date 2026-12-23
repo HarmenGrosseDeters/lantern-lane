@@ -1,0 +1,357 @@
+using Godot;
+using g3;
+using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Geometry;
+using static LanternLane.Vigil.Godot.Study.StudyGeometry;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// The chapel choir around a fight: paving, walls, a window of leaded glass that throws its colours on the floor, and pillars that are
+/// rebuilt from the polygon of the rules whenever the blade or the pole has changed it.
+/// </summary>
+public sealed partial class ChoirPlace : Node3D
+{
+    private readonly DuelSimulation sim;
+    private readonly ShaderMaterial stone, wall, shine, glow;
+    private readonly Random rng = new(12);
+    private readonly Dictionary<int, (GeneralPolygon2d Shape, Node3D Node)> pillars = new();
+    private readonly Dictionary<int, GeneralPolygon2d> whole = new();
+    private readonly Dictionary<int, Rubble> rubble = new();
+    private sealed record Rubble(CutPiece Piece, List<(Node3D Node, double Bottom, double Lies, Vector3 Axis, float Tip, double Delay, double Far)> Parts);
+
+    public int Triangles { get; private set; }
+
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow)
+    {
+        (this.sim, this.stone, this.wall, this.shine, this.glow) = (sim, stone, wall, shine, glow);
+        foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
+        BuildFloor();
+        BuildWalls();
+        BuildWindow();
+        Refresh();
+    }
+
+    private void Put(MeshBin bin, Material m, Node3D? on = null)
+    {
+        Triangles += bin.TriangleCount;
+        (on ?? this).AddChild(bin.Node(m));
+    }
+
+    private Color Vary(Color c, double amount)
+    {
+        float k = 1f + (float)((rng.NextDouble() * 2 - 1) * amount), t = (float)((rng.NextDouble() * 2 - 1) * amount * 0.3);
+        return new Color(c.R * k * (1 + t), c.G * k, c.B * k * (1 - t));
+    }
+
+    public static Color Glass(int i) => (((i % 5) + 5) % 5) switch
+    {
+        0 => new Color(0.95f, 0.42f, 0.08f),
+        1 => new Color(0.10f, 0.28f, 0.85f),
+        2 => new Color(0.85f, 0.10f, 0.14f),
+        3 => new Color(0.08f, 0.58f, 0.50f),
+        _ => new Color(0.93f, 0.72f, 0.22f)
+    };
+
+    private GeneralPolygon2d Room => new(new Polygon2d(sim.Level.OuterBoundary));
+
+    // ---------------------------------------------------------------- floor
+
+    private void BuildFloor()
+    {
+        var bin = new MeshBin();
+        var room = Room;
+        var joints = Triangulate(room, 27, 0.4)!;
+        foreach (var t in joints.Triangles)
+        {
+            Vector2d a = joints.Positions[t.a], b = joints.Positions[t.b], c = joints.Positions[t.c];
+            bin.Tri(new(a.x, a.y, -0.02), new(b.x, b.y, -0.02), new(c.x, c.y, -0.02), new(0, 0, 1), new Color(0.34f, 0.32f, 0.31f));
+        }
+
+        var middle = new Vector2d(9, 6.5);
+        var sites = new List<Vector2d>();
+        for (double y = 0.5; y < 13.5; y += 1.06)
+            for (double x = -0.4; x < 19; x += 1.20)
+                sites.Add(new Vector2d(x + ((int)(y / 1.06) % 2) * 0.6 + (rng.NextDouble() - 0.5) * 0.5, y + (rng.NextDouble() - 0.5) * 0.42));
+        int n = 0;
+        foreach (var part in Minus(new[] { room }, new[] { Disc(middle, 2.62, 48) }))
+            foreach (var cell in Cells(part, sites))
+            {
+                n++;
+                var pieces = new List<GeneralPolygon2d> { cell };
+                if (rng.NextDouble() < 0.14 && cell.Area > 0.6)
+                {
+                    var c = Centre(cell);
+                    pieces = Cells(cell, new[] { c + new Vector2d(0.3, 0.1), c + new Vector2d(-0.25, 0.28), c + new Vector2d(-0.1, -0.3) });
+                }
+                foreach (var s in pieces.SelectMany(p => Offset(p, -0.020)))
+                    if (s.Area > 0.02)
+                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(new Color(0.60f, 0.60f, 0.64f), 0.15),
+                            new StoneMason.Cut { Bevel = 0.032, Relief = 0.013, Grain = 0.42, MaxArea = 0.034, Tilt = 0.03, Wear = 0.010, AllSides = true }, n);
+            }
+
+        // a rosette of two stones in the middle
+        double[] radii = { 0.0, 0.55, 1.20, 1.90, 2.60 };
+        int[] counts = { 1, 8, 16, 24 };
+        for (int r = 0; r < 4; r++)
+            for (int i = 0; i < counts[r]; i++)
+            {
+                GeneralPolygon2d s0;
+                if (r == 0) s0 = Disc(middle, radii[1], 16);
+                else
+                {
+                    double a0 = Math.PI * 2 * i / counts[r] + r * 0.13, a1 = a0 + Math.PI * 2 / counts[r];
+                    var pts = new List<Vector2d>();
+                    for (int k = 0; k <= 4; k++) pts.Add(Pol(radii[r + 1], a0 + (a1 - a0) * k / 4));
+                    for (int k = 4; k >= 0; k--) pts.Add(Pol(radii[r], a0 + (a1 - a0) * k / 4));
+                    s0 = Poly(pts.ToArray());
+                }
+                foreach (var s in Offset(s0, -0.018))
+                    StoneMason.Block(bin, s, -0.03, 0.06, Vary((i + r) % 2 == 0 ? new Color(0.62f, 0.52f, 0.42f) : new Color(0.36f, 0.35f, 0.40f), 0.09),
+                        new StoneMason.Cut { Bevel = 0.026, Relief = 0.006, MaxArea = 0.03, Tilt = 0.01, AllSides = true }, 900 + r * 40 + i);
+            }
+        Put(bin, stone);
+        Vector2d Pol(double r, double a) => middle + new Vector2d(Math.Cos(a), Math.Sin(a)) * r;
+    }
+
+    // ---------------------------------------------------------------- walls and window
+
+    private void BuildWalls()
+    {
+        var bin = new MeshBin();
+        var ring = sim.Level.OuterBoundary;
+        int seed = 2000;
+        for (int e = 0; e < ring.VertexCount; e++)
+        {
+            Vector2d a = ring[e], b = ring[(e + 1) % ring.VertexCount];
+            var d = (b - a).Normalized;
+            double len = (b - a).Length;
+            var outside = new Vector2d(d.y, -d.x);
+            bool front = outside.y < -0.1; // between the camera and the room: only a low kerb
+            double height = front ? 0.36 : outside.y > 0.1 ? 3.7 : 3.1;
+            int layers = Math.Max(1, (int)Math.Round(height / 0.62));
+            for (int layer = 0; layer < layers; layer++)
+            {
+                double z0 = height * layer / layers, z1 = height * (layer + 1) / layers - 0.012, s = layer % 2 == 0 ? -0.3 : -0.9;
+                while (s < len + 0.3)
+                {
+                    double w = 1.2 + rng.NextDouble() * 0.6, x0 = Math.Max(-0.35, s), x1 = Math.Min(len + 0.35, s + w);
+                    s += w;
+                    if (x1 - x0 < 0.12) continue;
+                    if (outside.y > 0.9 && z1 > 0.7 && WindowSpans.Any(o => a.x + d.x * x0 < o.Item2 + 0.02 && a.x + d.x * x1 > o.Item1 - 0.02 || a.x + d.x * x1 < o.Item2 && a.x + d.x * x0 > o.Item1))
+                    {
+                        // leave the windows open: cut the stone at their edges
+                        double left = Math.Min((a + d * x0).x, (a + d * x1).x), right = Math.Max((a + d * x0).x, (a + d * x1).x);
+                        var rest = new List<(double, double)> { (left, right) };
+                        foreach (var (o0, o1) in WindowSpans) rest = rest.SelectMany(q => new[] { (q.Item1, Math.Min(q.Item2, o0)), (Math.Max(q.Item1, o1), q.Item2) }).Where(q => q.Item2 - q.Item1 > 0.08).ToList();
+                        foreach (var (l, r) in rest) Stone(Rect(l, a.y, r, a.y + 0.7));
+                        continue;
+                    }
+                    Vector2d p = a + d * x0, q1 = a + d * x1;
+                    Stone(Poly(p, q1, q1 + outside * 0.7, p + outside * 0.7));
+
+                    void Stone(GeneralPolygon2d cell)
+                    {
+                        foreach (var q in Offset(cell, -0.010))
+                            StoneMason.Block(bin, q, z0, z1, Vary(new Color(0.60f, 0.61f, 0.68f), 0.12),
+                                new StoneMason.Cut { Bevel = 0.045, Relief = 0.030, Grain = 0.38, MaxArea = 0.045, Tilt = layer == layers - 1 ? 0.05 : 0, Wear = 0.02 }, seed++);
+                    }
+                }
+            }
+        }
+        Put(bin, stone);
+    }
+
+    private static readonly (double, double)[] WindowSpans = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
+
+    /// <summary>Three lancets of leaded glass. The moon stands behind them, so each pane is thrown on the floor as well.</summary>
+    private void BuildWindow()
+    {
+        var glass = new MeshBin();
+        var lead = new MeshBin();
+        var cast = new MeshBin();
+        var room = Room;
+        const double y = 13.18;
+        var moon = new Vector3d(-0.10, -0.62, -0.60).Normalized;
+        int tint = 0;
+        foreach (var (x0, x1) in WindowSpans)
+        {
+            bool big = x1 - x0 > 2;
+            double foot = 0.75, spring = big ? 2.75 : 2.3, w = x1 - x0, cx = (x0 + x1) / 2;
+            var arch = new List<Vector2d> { new(x0, foot), new(x1, foot) };
+            for (int i = 0; i <= 8; i++) arch.Add(new Vector2d(x0 + w * Math.Cos(Math.PI / 3 * i / 8), spring + w * 0.80 * Math.Sin(Math.PI / 3 * i / 8)));
+            for (int i = 7; i >= 0; i--) arch.Add(new Vector2d(x1 - w * Math.Cos(Math.PI / 3 * i / 8), spring + w * 0.80 * Math.Sin(Math.PI / 3 * i / 8)));
+            var pane = Poly(arch.ToArray());
+            // rows of panes, with a round light in the head of the big one
+            var parts = new List<(GeneralPolygon2d, int)>();
+            var body = new List<GeneralPolygon2d> { pane };
+            if (big)
+            {
+                var eye = Disc(new Vector2d(cx, 2.62), 0.62, 20);
+                body = Minus(body, new[] { eye });
+                var petals = Enumerable.Range(0, 7).Select(i => i == 6 ? new Vector2d(cx, 2.62) : new Vector2d(cx + 0.42 * Math.Cos(i * Math.PI / 3), 2.62 + 0.42 * Math.Sin(i * Math.PI / 3))).ToList();
+                int k = 0;
+                foreach (var c in Cells(eye, petals)) parts.Add((c, k++ % 2 == 0 ? 0 : 4));
+            }
+            var sites = new List<Vector2d>();
+            for (int j = 0; j < 9; j++)
+                for (int i = 0; i < (big ? 5 : 4); i++)
+                    sites.Add(new Vector2d(x0 + w * (i + 0.5 + 0.35 * (rng.NextDouble() - 0.5)) / (big ? 5 : 4), foot + 0.42 * j + 0.18 * rng.NextDouble()));
+            foreach (var c in body.SelectMany(b => Cells(b, sites))) parts.Add((c, tint++ * 3 + (int)(Centre(c).y * 2)));
+            foreach (var (cell, k) in parts)
+            {
+                var col = Vary(Glass(k), 0.18);
+                foreach (var q in Offset(cell, -0.016))
+                {
+                    var m = Triangulate(q);
+                    if (m == null) continue;
+                    foreach (var t in m.Triangles)
+                        glass.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(col.R * 0.75f, col.G * 0.75f, col.B * 0.75f));
+                    var thrown = Poly(q.Outer.Vertices.Select(v => { var p = On(v); double f = p.z / -moon.z; return new Vector2d(p.x + moon.x * f, p.y + moon.y * f); }).ToArray());
+                    foreach (var c in Clip(thrown, new[] { room }))
+                    {
+                        var fm = Triangulate(c);
+                        if (fm == null) continue;
+                        foreach (var t in fm.Triangles) cast.Tri(F(fm.Positions[t.a]), F(fm.Positions[t.b]), F(fm.Positions[t.c]), new(0, 0, 1), new Color(col.R, col.G, col.B, 0.13f));
+                    }
+                }
+            }
+            // the lead between the panes, and a stone frame
+            foreach (var l in Minus(new[] { pane }, parts.SelectMany(p => Offset(p.Item1, -0.014))))
+            {
+                var m = Triangulate(l);
+                if (m == null) continue;
+                foreach (var t in m.Triangles) lead.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(0.05f, 0.05f, 0.06f));
+            }
+            var frame = Minus(Offset(pane, 0.17), new[] { pane });
+            foreach (var f in frame)
+                StoneMason.Block(lead, f, -0.05, 0.22, Vary(new Color(0.66f, 0.62f, 0.60f), 0.05), new StoneMason.Cut
+                {
+                    Bevel = 0.05, Relief = 0.012, MaxArea = 0.03, AllSides = true, Place = p => new Vector3d(p.x, y - p.z, p.y)
+                }, 7000);
+            foreach (var f in Minus(new[] { Rect(x0 - 0.02, 0.62, x1 + 0.02, 3.70) }, new[] { pane }))
+            {
+                var m = Triangulate(f);
+                if (m == null) continue;
+                foreach (var t in m.Triangles) lead.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(0.42f, 0.43f, 0.48f));
+            }
+        }
+        Put(glass, glow);
+        Put(lead, stone);
+        Put(cast, shine);
+        Vector3d On(Vector2d v) => new(v.x, y, v.y);
+        Vector3d F(Vector2d v) => new(v.x, v.y, 0.085);
+    }
+
+    // ---------------------------------------------------------------- pillars and what falls off them
+
+    /// <summary>Brings pillars and shadow casters in line with the rules. Cheap when nothing has changed.</summary>
+    public void Refresh()
+    {
+        foreach (var o in sim.Level.Obstacles)
+        {
+            bool have = pillars.TryGetValue(o.Id, out var old);
+            if (have && o.Active && ReferenceEquals(old.Shape, o.Polygon)) continue;
+            if (have) { old.Node.QueueFree(); pillars.Remove(o.Id); }
+            if (!o.Active) continue;
+            var node = new Node3D();
+            AddChild(node);
+            BuildPillar(node, o.Polygon, o.Id);
+            pillars[o.Id] = (o.Polygon, node);
+        }
+        foreach (var p in sim.Pieces)
+            if (!rubble.ContainsKey(p.Id)) rubble[p.Id] = BuildRubble(p);
+    }
+
+    private static readonly double[] Drums = { 0, 0.34, 0.86, 1.40, 1.94, 2.24 };
+
+    private void BuildPillar(Node3D node, GeneralPolygon2d shape, int id)
+    {
+        var bin = new MeshBin();
+        var col = new Color(0.76f, 0.70f, 0.66f);
+        var first = whole[id].Outer;
+        var pale = new Color(1.10f, 0.96f, 0.80f);
+        for (int i = 0; i < Drums.Length - 1; i++)
+        {
+            // every drum has the footprint of the rules: one set back would stand in the shadow of its own caster, so they stand out by a centimetre
+            foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, Drums[i], Drums[i + 1] - 0.01, Tone(id * 10 + i, col), new StoneMason.Cut
+            {
+                Bevel = 0.05, Relief = 0.012, Grain = 0.30, MaxArea = 0.020, Tilt = 0,
+                Side = (a, b) => Math.Sqrt(first.DistanceSquared((a + b) / 2)) > 0.05 ? pale : null
+            }, 3000 + id * 10 + i);
+        }
+        Put(bin, wall, node);
+        var cast = new MeshBin();
+        StoneMason.ShadowCaster(cast, shape, 4);
+        var caster = cast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
+        caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        node.AddChild(caster);
+    }
+
+    private static Color Tone(int seed, Color c)
+    {
+        float k = 1f + 0.10f * (float)StoneMason.Noise(seed * 3.7, 0.5, 0.5);
+        return new Color(c.R * k, c.G * k, c.B * k);
+    }
+
+    private Rubble BuildRubble(CutPiece p)
+    {
+        var parts = new List<(Node3D, double, double, Vector3, float, double, double)>();
+        var ring = new GeneralPolygon2d(new Polygon2d(p.Ring));
+        if (ring.Outer.SignedArea < 0) ring.Outer.Reverse();
+        var c = Centre(ring);
+        var dice = new Random(p.Id * 31 + 7);
+        Vector3 Axis() => new Vector3((float)dice.NextDouble() - 0.5f, 0, (float)dice.NextDouble() - 0.5f).Normalized();
+        if (p.Iron)
+        {
+            var bin = new MeshBin();
+            Warden3D.Shell(bin, ring, q => new Vector3d(q.x - c.x, q.y - c.y, -0.6 * (q - c).LengthSquared), null);
+            var node = bin.Node(stone);
+            AddChild(node);
+            parts.Add((node, 0.95, 0.12, Axis(), 0.35f, 0, 1));
+        }
+        else
+        {
+            int layers = ring.Area < 0.12 ? 2 : 4;
+            for (int i = 0; i < layers; i++)
+            {
+                double h = Math.Min(0.46, 0.25 + 0.4 * Math.Sqrt(ring.Area));
+                var bin = new MeshBin();
+                StoneMason.Block(bin, ring, -h / 2, h / 2, Tone(p.Id + i * 5, new Color(0.80f, 0.73f, 0.66f)), new StoneMason.Cut
+                {
+                    Bevel = 0.03, Relief = 0.012, MaxArea = 0.03, AllSides = true, Place = q => new Vector3d(q.x - c.x, q.y - c.y, q.z)
+                }, 8000 + p.Id * 7 + i);
+                var node = bin.Node(stone);
+                AddChild(node);
+                // the drums slide off one after the other; what lies on the floor has sunk in and broken up to a low heap
+                parts.Add((node, 0.25 + i * 1.9 / layers, 0.02 + 0.07 * i, Axis(), (float)(0.3 + 0.9 * dice.NextDouble()), 0.03 * i, 1 + 0.16 * i));
+            }
+        }
+        var r = new Rubble(p, parts);
+        Move(r);
+        return r;
+    }
+
+    public void Animate()
+    {
+        foreach (var r in rubble.Values)
+            if (r.Piece.Age < 2.2) Move(r);
+    }
+
+    private static void Move(Rubble r)
+    {
+        var c = VigilLevelGeometry.ComputeCentroid(r.Piece.Ring);
+        foreach (var (node, bottom, rest, axis, tip, delay, far) in r.Parts)
+        {
+            double t = Math.Max(0, r.Piece.Age - delay), z = Math.Max(rest, bottom - 0.5 * 9.8 * t * t);
+            double ground = Math.Sqrt(2 * Math.Max(0, bottom - rest) / 9.8) + 0.12, u = Math.Clamp(t / ground, 0, 1);
+            // a small bounce
+            if (t > ground) z += 0.05 * Math.Abs(Math.Sin((t - ground) * 14)) * Math.Exp(-(t - ground) * 7);
+            var at = c + r.Piece.Shift * (1 + (far - 1) * u);
+            node.Position = MeshBin.ToGodot(at, z);
+            node.Quaternion = new Quaternion(axis, (float)(tip * u * u));
+            float s = r.Piece.Iron ? 1 : (float)(1 - 0.12 * u);
+            node.Scale = new Vector3(s, r.Piece.Iron ? 1 : (float)(1 - 0.35 * u), s);
+        }
+    }
+}

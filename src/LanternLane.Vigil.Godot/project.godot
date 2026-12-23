@@ -8,6 +8,7 @@ config_version=5
 config/name="Lantern Lane — Vigil"
 config/description="2D Top-Down Polygon Soulslite Ghost-Hunter RPG powered by geometry3Sharp and Godot 4.8 (.NET 10)."
 run/main_scene="res://Scenes/Main.tscn"
+run/main_scene.duel="res://Room3D/DuelRoom3D.tscn"
 config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
 
 [display]

@@ -1,0 +1,190 @@
+using g3;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+/// <summary>
+/// Players made of rules. They see an attack 0.2 s after it starts and miss their moment by up to 0.05 s. The simple ones repeat one
+/// tactic; <see cref="Adapting"/> uses everything the room offers and changes its answers.
+/// </summary>
+public static class DuelBots
+{
+    public delegate DuelInput Bot(DuelSimulation s, Random r, Dictionary<string, double> m);
+
+    public sealed record Result(bool Won, bool Lost, double Time, double Hp, int Hits, int Attacks, DuelSimulation Sim);
+
+    public static Result Play(Bot bot, uint seed, double limit = 120, Action<DuelSimulation, DuelInput>? watch = null, Func<uint, DuelSimulation>? fight = null)
+    {
+        var s = fight?.Invoke(seed) ?? new DuelSimulation(null, seed);
+        var r = new Random((int)seed * 77 + 5);
+        var m = new Dictionary<string, double>();
+        while (!s.Won && !s.Lost && s.Time < limit)
+        {
+            var i = bot(s, r, m);
+            s.Step(i);
+            watch?.Invoke(s, i);
+        }
+        return new Result(s.Won, s.Lost, s.Time, s.Hp, s.HitsTaken, s.Attacks, s);
+    }
+
+    private static double Get(this Dictionary<string, double> m, string k, double d = 0) => m.TryGetValue(k, out var v) ? v : d;
+    private static Vector2d Left(Vector2d v) => new(-v.y, v.x);
+
+    private static DuelGhost? Target(DuelSimulation s) => s.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - s.Hunter).Length + (s.IsSolid(g) ? 0 : 3)).FirstOrDefault();
+
+    /// <summary>
+    /// The attack that will land within reach soon, once the bot has had time to see it. By heart: it goes by the usual time of a sweep
+    /// and does not notice that this one is held back.
+    /// </summary>
+    private static DuelGhost? Threat(DuelSimulation s, Random r, Dictionary<string, double> m, double before, bool byHeart = false)
+    {
+        foreach (var g in s.Ghosts)
+        {
+            if (!g.Alive || g.Mood != GhostMood.Windup || g.Timer < 0.2) continue;
+            if ((g.Position - s.Hunter).Length > (g.Kind == GhostKind.Lurker ? 6 : g.Attack!.Reach + 0.9)) continue;
+            string key = "jitter" + g.Id;
+            if (m.Get("atk" + g.Id) != s.Attacks + 1) { m["atk" + g.Id] = s.Attacks + 1; m[key] = (r.NextDouble() - 0.5) * 0.10; }
+            double flight = g.Kind == GhostKind.Lurker ? Math.Max(0, (g.Position - s.Hunter).Length - 0.9) / 12 : 0.02;
+            double windup = byHeart && g.Attack!.Shape == AttackShape.LateSweep ? GhostAttack.Sweep.Windup : g.Attack!.Windup;
+            if (windup + flight - g.Timer <= before + m[key]) return g;
+        }
+        return null;
+    }
+
+    public static DuelInput Idle(DuelSimulation s, Random r, Dictionary<string, double> m) => new(Vector2d.Zero, s.Hunter + new Vector2d(0, 1));
+
+    public static DuelInput Mash(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var d = g.Position - s.Hunter;
+        return new(d.Length > 1.3 ? d.Normalized : Vector2d.Zero, g.Position, Strike: d.Length < 2.1);
+    }
+
+    /// <summary>Only chops, straight ahead.</summary>
+    public static DuelInput Chop(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var d = g.Position - s.Hunter;
+        bool held = d.Length < 2.4 && s.State != HunterState.DrawCut;
+        return new(d.Length > 1.7 ? d.Normalized : Vector2d.Zero, g.Position, CutHeld: held);
+    }
+
+    /// <summary>
+    /// Clings to the ghost and cuts through it. With <paramref name="walk"/> it steps aside from blows it has seen for 0.2 s, but never
+    /// dodges or parries.
+    /// </summary>
+    public static Bot Cling(bool walk) => (s, r, m) =>
+    {
+        var g = s.Ghosts.FirstOrDefault(o => o.Alive && o.Kind == GhostKind.Warden) ?? Target(s);
+        if (g == null) return Idle(s, r, m);
+        var threat = s.Ghosts.FirstOrDefault(o => o.Alive && o.Mood == GhostMood.Windup && o.Timer > 0.2);
+        if (walk && threat != null && (threat.Kind == GhostKind.Lurker || threat.Attack!.Shape is AttackShape.Slam or AttackShape.HookLeft or AttackShape.HookRight))
+        {
+            var side = Left(threat.AttackDir) * (threat.Attack!.Shape == AttackShape.HookLeft ? -1 : 1);
+            return new((side - threat.AttackDir * (threat.Kind == GhostKind.Lurker ? 0 : 1)).Normalized, g.Position);
+        }
+        var d = g.Position - s.Hunter;
+        var to = d * 8;
+        bool drawing = s.State == HunterState.DrawCut;
+        var across = d.Length > 0.3 ? d + Left(d.Normalized) * (drawing ? 0.9 : -0.9) : g.Facing.Perp * (drawing ? 1 : -1);
+        return new(to.Length > 1 ? to.Normalized : to, s.Hunter + across, CutHeld: d.Length < 1.4 && !(drawing && s.StateTime > 0.05));
+    };
+
+    /// <summary>One answer to everything, and strikes and chops in between.</summary>
+    public static Bot Always(Habit answer, bool chop = true) => (s, r, m) =>
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var t = Threat(s, r, m, answer == Habit.Parry ? 0.09 : 0.10, byHeart: true);
+        if (t != null)
+        {
+            var line = (s.Hunter - t.Position).Normalized;
+            var move = answer switch { Habit.DodgeLeft => Left(line), Habit.DodgeRight => -1 * Left(line), _ => line };
+            return new(move, t.Position, Dodge: answer != Habit.Parry, Parry: answer == Habit.Parry);
+        }
+        return Fight(s, g, m, flank: false, chop);
+    };
+
+    private static DuelInput Fight(DuelSimulation s, DuelGhost g, Dictionary<string, double> m, bool flank, bool chop)
+    {
+        var d = g.Position - s.Hunter;
+        double dist = d.Length;
+        if (!s.IsSolid(g))
+        {
+            // walk round until light falls on it
+            var way = Left(d.Normalized) * (m.Get("turn", 1) > 0 ? 1 : -1);
+            return new((way + (dist > 4 ? d.Normalized * 0.5 : dist < 2.5 ? d.Normalized * -0.6 : Vector2d.Zero)).Normalized, g.Position);
+        }
+        if (s.State == HunterState.DrawCut)
+        {
+            var side = Left(d.Normalized) * 0.75;
+            var end = m.Get("cutside", 1) > 0 ? side : -1 * side;
+            return new(dist > 1.5 ? d.Normalized : Vector2d.Zero, g.Position - d.Normalized * 0.25 + end, CutHeld: s.StateTime < 0.12);
+        }
+        bool bare = g.Bare(s.Hunter) >= 0.5;
+        if (bare && dist < 1.95) return new(dist > 1.2 ? d.Normalized : Vector2d.Zero, g.Position, Strike: true);
+        if (chop && dist < 2.1 && !g.Busy && s.State == HunterState.Free)
+        {
+            m["cutside"] = -m.Get("cutside", 1);
+            var side = Left(d.Normalized) * -0.75;
+            return new(Vector2d.Zero, g.Position - d.Normalized * 0.25 + (m["cutside"] > 0 ? side : -1 * side), CutHeld: true);
+        }
+        var go = d.Normalized;
+        if (flank && dist < 3) go = (Left(d.Normalized) * (m.Get("turn", 1) > 0 ? 1 : -1) + d.Normalized * (dist > 1.7 ? 0.5 : -0.2)).Normalized;
+        else if (dist < 1.4) go = Vector2d.Zero;
+        return new(go, g.Position);
+    }
+
+    /// <summary>Varies its answers, goes for bare sides, rings a ghost with salt when it can, and stays away from the dark.</summary>
+    public static DuelInput Adapting(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var t = Threat(s, r, m, 0.10);
+        if (t != null)
+        {
+            if (m.Get("answered") != s.Attacks + 1)
+            {
+                m["answered"] = s.Attacks + 1;
+                double pick = r.NextDouble();
+                // a hook comes from one side: go to the other
+                m["answer"] = t.Attack!.Shape switch
+                {
+                    AttackShape.HookLeft => 2, AttackShape.HookRight => 1,
+                    AttackShape.Slam or AttackShape.Leap => pick < 0.5 ? 1 : 2,
+                    _ => (m.Get("answer") + 1 + (pick < 0.5 ? 1 : 0)) % 4
+                };
+                m["turn"] = pick < 0.5 ? 1 : -1;
+            }
+            var line = (s.Hunter - t.Position).Normalized;
+            int a = (int)m["answer"];
+            // sides are seen from the ghost, as the hooks are
+            var move = a switch { 1 => Left(line), 2 => -1 * Left(line), _ => line };
+            return new(move, t.Position, Dodge: a != 3, Parry: a == 3);
+        }
+        return Fight(s, g, m, flank: true, chop: true);
+    }
+
+    /// <summary>Runs rings of salt around the warden and strikes it only while it is held.</summary>
+    public static DuelInput Salter(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var t = Threat(s, r, m, 0.10);
+        if (t != null) return Adapting(s, r, m) with { SaltHeld = s.SaltLine.Count > 0 && g.Seal == null };
+        bool drawing = s.SaltLine.Count > 0 && s.SaltLine[^1].Age < 0.3;
+        if (g.Seal != null || g.Kind == GhostKind.Lurker || !drawing && (s.Salt < 14 || g.Busy)) return Adapting(s, r, m);
+        var d = g.Position - s.Hunter;
+        double dist = d.Length;
+        if (!drawing && dist > 2.6) return new(d.Normalized, g.Position);
+        // round it, and at the end back to where the line began
+        var go = (Left(d.Normalized) + d.Normalized * Math.Clamp((dist - 1.7) * 1.5, -1, 1)).Normalized;
+        if (s.SaltLine.Count > 22)
+        {
+            var home = s.SaltLine[0].At - s.Hunter;
+            if (home.Length < 4) go = home.Normalized;
+        }
+        return new(go, g.Position, SaltHeld: true);
+    }
+}

@@ -1,0 +1,98 @@
+using g3;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+/// <summary>
+/// One step of input. <see cref="Aim"/> is a point in the room, not a direction: holding <see cref="CutHeld"/> and moving it draws
+/// the stroke. Strike, Dodge and Parry are presses, the others are held.
+/// </summary>
+public readonly record struct DuelInput(
+    Vector2d Move,
+    Vector2d Aim,
+    bool Strike = false,
+    bool CutHeld = false,
+    bool Dodge = false,
+    bool Parry = false,
+    bool SaltHeld = false,
+    bool ShutterHeld = false);
+
+public enum HunterState { Free, Dodge, Parry, Strike, DrawCut, Cut, Hurt, Down }
+
+public enum DuelEventKind
+{
+    Step, Swing, CutSwing, Dodge, Parry, Parried,
+    Wound, Clang, Nothing,
+    ArmourCut, ArmourFell, StoneCut, StoneFell, StoneShattered, ChunkHit,
+    HunterHurt, HunterDown,
+    SaltScattered, SealClosed, SealFizzled, SealBurnt,
+    Swallowed, Freed, Pinned, Caught,
+    Windup, Crouch, GhostStrike, Leap, LearnedHabit, LurkerCame, GhostGone, Won, ShutterClosed, ShutterOpened
+}
+
+public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);
+
+/// <summary>A piece the blade has cut off. It slides off, hits what is in its way once, and stays as rubble.</summary>
+public sealed class CutPiece
+{
+    public int Id { get; init; }
+    public required Polygon2d Ring { get; init; }
+    public bool Iron { get; init; }
+    public double Bottom { get; init; }
+    public Vector2d Shift { get; set; }
+    public Vector2d Velocity { get; set; }
+    public double Age { get; set; }
+    public HashSet<int> Hit { get; } = new();
+    public Polygon2d Now
+    {
+        get
+        {
+            var p = new Polygon2d(Ring);
+            p.Translate(Shift);
+            return p;
+        }
+    }
+}
+
+public sealed class SaltSeal
+{
+    public required Polygon2d Ring { get; init; }
+    public double Area { get; init; }
+    /// <summary>1 for a ring tight around the ghost, falling with the area.</summary>
+    public double Power { get; init; }
+    public double Life { get; set; }
+    public double FullLife { get; init; }
+    public int Holds { get; set; }
+}
+
+public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden)
+{
+    /// <summary>
+    /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".
+    /// </summary>
+    public static DuelRoom FromJson(string json, string name)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var room = doc.RootElement.GetProperty(name);
+        static Vector2d Point(System.Text.Json.JsonElement e) => new(e[0].GetDouble(), e[1].GetDouble());
+        IEnumerable<LevelObstacle> Stones(string key, string title, ObstacleKind kind, int first) => room.GetProperty(key).EnumerateArray()
+            .Select((ring, i) => VigilLevelGeometry.CreateObstacle(first + i, title, kind, ring.EnumerateArray().Select(Point).ToArray(), 2.1));
+        var stones = Stones("pillars", "Pfeiler", ObstacleKind.BrittlePillar, 1).ToList();
+        stones.AddRange(Stones("walls", "Mauer", ObstacleKind.SolidWall, 1 + stones.Count).ToList());
+        return new DuelRoom(new Polygon2d(room.GetProperty("outer").EnumerateArray().Select(Point)), stones, Point(room.GetProperty("start")),
+            Point(room.GetProperty("ghosts")[0].GetProperty("at")));
+    }
+
+    /// <summary>A chapel choir: 18 by 13 with cut corners and four pillars.</summary>
+    public static DuelRoom Choir()
+    {
+        var outer = new Polygon2d(new[]
+        {
+            new Vector2d(2.4, 0), new(15.6, 0), new(18, 2.4), new(18, 10.6), new(15.6, 13), new(2.4, 13), new(0, 10.6), new(0, 2.4)
+        });
+        var at = new[] { new Vector2d(5.4, 4.1), new(12.6, 4.1), new(5.4, 8.9), new(12.6, 8.9) };
+        var pillars = at.Select((c, i) => VigilLevelGeometry.CreateObstacle(1 + i, "Pfeiler", ObstacleKind.BrittlePillar,
+            Enumerable.Range(0, 8).Select(k => c + new Vector2d(Math.Cos(Math.PI / 8 + k * Math.PI / 4), Math.Sin(Math.PI / 8 + k * Math.PI / 4)) * 0.85).ToArray(), 2.1)).ToList();
+        return new DuelRoom(outer, pillars, new Vector2d(9, 2.6), new Vector2d(9, 10.4));
+    }
+}

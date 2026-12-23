@@ -1,0 +1,68 @@
+using g3;
+using g3.Clipper2;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+/// <summary>
+/// Where the lantern reaches and where the pillars keep it off. The dark is the room without the visibility polygon and without the
+/// pillars; the borders between light and dark are the walls that an armoured ghost cannot cross.
+/// </summary>
+public sealed class LightField
+{
+    public required Vector2d Eye { get; init; }
+    public required bool Open { get; init; }
+    public Polygon2d? Seen { get; init; }
+    public IReadOnlyList<GeneralPolygon2d> Dark { get; init; } = Array.Empty<GeneralPolygon2d>();
+    public IReadOnlyList<Segment2d> Borders { get; init; } = Array.Empty<Segment2d>();
+
+    /// <summary>Slivers of shadow smaller than this cannot hold or hide anyone.</summary>
+    private const double SmallestShadow = 0.12;
+
+    public static LightField Compute(VigilLevelGeometry level, Vector2d eye, bool open)
+    {
+        if (!open) return new LightField { Eye = eye, Open = false };
+        var vis = level.VisibilitySolver.Compute(eye);
+        if (!vis.Ok || vis.Polygon.VertexCount < 3) return new LightField { Eye = eye, Open = true };
+
+        var solid = level.Obstacles.Where(o => o.Active).Select(o => o.Polygon).Append(new GeneralPolygon2d(vis.Polygon)).ToList();
+        var dark = Clipper2Polygons.Difference(new[] { new GeneralPolygon2d(level.OuterBoundary) }, solid).Polygons
+            .Where(p => p.Area > SmallestShadow).ToList();
+
+        var borders = new List<Segment2d>();
+        foreach (var gp in dark)
+            foreach (var ring in gp.Holes.Prepend(gp.Outer))
+                for (int i = 0; i < ring.VertexCount; i++)
+                {
+                    Vector2d a = ring[i], b = ring[(i + 1) % ring.VertexCount];
+                    if ((b - a).Length < 1e-3) continue;
+                    // light and dark only meet along a ray from the lantern; the other sides are stone
+                    var d = (b - a).Normalized;
+                    var r = ((a + b) * 0.5 - eye);
+                    if (r.Length > 1e-6 && Math.Abs(d.DotPerp(r.Normalized)) < 0.02 && !OnStone(level, (a + b) * 0.5)) borders.Add(new Segment2d(a, b));
+                }
+        return new LightField { Eye = eye, Open = true, Seen = vis.Polygon, Dark = dark, Borders = borders };
+    }
+
+    private static bool OnStone(VigilLevelGeometry level, Vector2d p) =>
+        level.OuterBoundary.DistanceSquared(p) < 1e-4 || level.Obstacles.Any(o => o.Active && o.Polygon.Outer.DistanceSquared(p) < 1e-4);
+
+    /// <summary>With the shutter closed everything is dark, but nothing has a border.</summary>
+    public bool IsDark(Vector2d p) => !Open || Dark.Any(d => d.Contains(p));
+
+    public bool IsLit(Vector2d p) => Open && !IsDark(p);
+
+    /// <summary>The closest point on a border between light and dark, or null if there is none.</summary>
+    public (Vector2d Point, double Distance)? NearestBorder(Vector2d p)
+    {
+        double best = double.MaxValue;
+        Vector2d at = default;
+        foreach (var s in Borders)
+        {
+            var q = s.NearestPoint(p);
+            double d = (q - p).Length;
+            if (d < best) { best = d; at = q; }
+        }
+        return best < double.MaxValue ? (at, best) : null;
+    }
+}

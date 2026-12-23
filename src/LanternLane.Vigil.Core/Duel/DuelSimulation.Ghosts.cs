@@ -1,0 +1,631 @@
+using g3;
+using g3.Clipper2;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Duel;
+
+public sealed partial class DuelSimulation
+{
+    /// <summary>The border of a shadow pushes the warden at most this fast. A faster border runs over it.</summary>
+    public const double BorderPush = 6.5;
+    public const double BetweenAttacks = 0.42;
+
+    private bool lurkerCame;
+    private double sinceAttack = 1;
+
+    /// <summary>Only one ghost attacks at a time, and there is a breath between two attacks.</summary>
+    private bool MayAttack(DuelGhost me)
+    {
+        if (sinceAttack < BetweenAttacks || Lost || Ghosts.Any(g => g != me && g.Busy)) return false;
+        // they take turns: whoever attacked last lets a partner go first who is ready, for a moment
+        return lastAttacker != me.Id || sinceAttack > 1.6 ||
+               !Ghosts.Any(g => g != me && g.Alive && g.Cooldown <= 0 && g.Seal == null && g.Mood is GhostMood.Hunt);
+    }
+
+    private int lastAttacker;
+
+    private void Hear(Vector2d at, double range)
+    {
+        foreach (var g in Ghosts)
+            if (g.Alive && (g.Position - at).Length < range) { g.Knows = at; g.KnowsAge = 0; }
+    }
+
+    private void StepGhosts()
+    {
+        if (!lurkerCame)
+        {
+            var w = Ghosts[0];
+            if (Time > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive) Summon();
+        }
+        sinceAttack += Dt;
+        foreach (var g in Ghosts)
+        {
+            if (!g.Alive) continue;
+            g.Timer += Dt;
+            g.Cooldown = Math.Max(0, g.Cooldown - Dt);
+            g.Flash = Math.Max(0, g.Flash - Dt);
+            g.Slow = Math.Max(0, g.Slow - Dt);
+            g.PinRest = Math.Max(0, g.PinRest - Dt);
+            g.KnowsAge += Dt;
+            g.GoalAge += Dt;
+            // whoever stands in the light sees who carries it
+            if (Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
+            if (g.Kind == GhostKind.Warden) StepWarden(g);
+            else StepLurker(g);
+            if (!g.Alive) continue;
+
+            var want = g.Position + g.Velocity * Dt;
+            g.Position = Level.ResolveCircleCollision(want, g.Radius * 0.85);
+            if (g.Kind == GhostKind.Warden) KeepToItsSide(g);
+            else g.InDark = Light.IsDark(g.Position);
+            if (g.Seal != null) KeepInside(g, g.Seal.Ring);
+        }
+    }
+
+    private void Summon()
+    {
+        lurkerCame = true;
+        var spots = DarkSpots(0.42).ToList();
+        var at = spots.Count > 0 ? spots.MaxBy(p => (p - Hunter).Length) : Level.ResolveCircleCollision(new Vector2d(18, 13) - Hunter, 0.5);
+        Ghosts.Add(DuelGhost.Lurker(at, Hunter));
+        Tell(DuelEventKind.LurkerCame, at);
+    }
+
+    // ---------------------------------------------------------------- borders
+
+    /// <summary>
+    /// The warden stays on its side of the border between light and dark. A slow border pushes it along; a fast one runs over it and
+    /// then holds it on the other side. Between a border and a wall it is crushed.
+    /// </summary>
+    private void KeepToItsSide(DuelGhost g)
+    {
+        bool dark = Light.Open && Light.IsDark(g.Position);
+        var near = Light.NearestBorder(g.Position);
+        g.Forces = Math.Max(0, g.Forces - Dt);
+        if (near == null || g.Forces > 0)
+        {
+            if (g.InDark && !dark) Tell(DuelEventKind.Freed, g.Position);
+            g.InDark = dark;
+            g.DarkTime = g.InDark ? g.DarkTime + Dt : 0;
+            g.PinTime = 0;
+            return;
+        }
+        double room = g.Radius * 0.6, d = near.Value.Distance;
+        var away = d > 1e-6 ? (g.Position - near.Value.Point) / d : g.Facing;
+        double push = 0;
+        if (dark == g.InDark) push = Math.Max(0, room - d);
+        else if (d > 0.5)
+        {
+            g.InDark = dark;
+            Tell(dark ? DuelEventKind.Swallowed : DuelEventKind.Freed, g.Position);
+        }
+        else
+        {
+            away = -away;
+            push = d + room;
+        }
+        g.DarkTime = g.InDark ? g.DarkTime + Dt : 0;
+        if (push > 1e-6)
+        {
+            double step = Math.Min(push, BorderPush * Dt);
+            var was = g.Position;
+            g.Position = Level.ResolveCircleCollision(was + away * step, g.Radius * 0.85);
+            double into = g.Velocity.Dot(away);
+            if (into < 0) g.Velocity -= away * into;
+            bool stuck = step > 0.02 && (g.Position - was).Dot(away) < step * 0.6;
+            g.PinTime = stuck ? g.PinTime + Dt : Math.Max(0, g.PinTime - Dt);
+            if (g.PinTime > 0.09 && g.PinRest <= 0)
+            {
+                g.PinTime = 0;
+                g.PinRest = 6;
+                Tell(DuelEventKind.Pinned, g.Position);
+                Wound(g, 10);
+                if (g.Alive) Stun(g, 1.9);
+            }
+        }
+        else g.PinTime = 0;
+    }
+
+    private static void KeepInside(DuelGhost g, Polygon2d ring)
+    {
+        const double room = 0.22;
+        for (int k = 0; k < 3; k++)
+        {
+            double best = double.MaxValue;
+            Vector2d at = default;
+            for (int i = 0; i < ring.VertexCount; i++)
+            {
+                var q = new Segment2d(ring[i], ring[(i + 1) % ring.VertexCount]).NearestPoint(g.Position);
+                double l = (q - g.Position).Length;
+                if (l < best) { best = l; at = q; }
+            }
+            bool inside = ring.Contains(g.Position);
+            if (inside && best >= room) return;
+            var dir = best > 1e-6 ? (g.Position - at) / best : Vector2d.Zero;
+            g.Position = at + (inside ? dir : -dir) * room;
+            double into = g.Velocity.Dot(inside ? dir : -dir);
+            if (into < 0) g.Velocity -= (inside ? dir : -dir) * into;
+        }
+    }
+
+    // ---------------------------------------------------------------- moving
+
+    private void Turn(DuelGhost g, double want, double rate)
+    {
+        if (g.Seal != null) rate *= 0.4;
+        double d = Math.IEEERemainder(want - g.Heading, Math.PI * 2);
+        g.Heading += Math.Clamp(d, -rate * Dt, rate * Dt);
+    }
+
+    private static double Angle(Vector2d v) => Math.Atan2(v.y, v.x);
+
+    private void Walk(DuelGhost g, Vector2d goal, double speed)
+    {
+        if (g.Slow > 0) speed *= 0.45;
+        if (g.Seal != null) speed *= 0.5;
+        var to = goal - g.Position;
+        if (to.Length < 0.08) { g.Velocity *= 0.8; return; }
+        if (!Level.HasLineOfSight(g.Position, goal, 0.05) || Blocked(g.Position, goal))
+        {
+            if (g.GoalAge > 0.3 || g.Path.Count == 0)
+            {
+                g.GoalAge = 0;
+                g.Path.Clear();
+                var r = Level.FindNavPath(g.Position, goal);
+                if (r.Ok) g.Path.AddRange(r.Path);
+            }
+            while (g.Path.Count > 0 && (g.Path[0] - g.Position).Length < 0.25) g.Path.RemoveAt(0);
+            if (g.Path.Count > 0) to = g.Path[0] - g.Position;
+        }
+        else g.Path.Clear();
+        if (to.Length > 1e-6) g.Velocity += (to.Normalized * speed - g.Velocity) * 0.16;
+    }
+
+    /// <summary>Would the body, not only its middle, touch stone on the straight way?</summary>
+    private bool Blocked(Vector2d a, Vector2d b)
+    {
+        var d = b - a;
+        if (d.Length < 0.3) return false;
+        var side = d.Normalized.Perp * 0.36;
+        return !Level.HasLineOfSight(a + side, b + side, 0.3) || !Level.HasLineOfSight(a - side, b - side, 0.3);
+    }
+
+    // ---------------------------------------------------------------- the warden
+
+    private void StepWarden(DuelGhost g)
+    {
+        var to = Hunter - g.Position;
+        double dist = to.Length;
+        switch (g.Mood)
+        {
+            case GhostMood.Stunned:
+                g.Velocity *= 0.85;
+                if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); }
+                return;
+
+            case GhostMood.Windup:
+                if (g.Timer > 0.2) NoteAnswer(g);
+                g.Velocity *= 0.80;
+                if (g.Timer < g.Attack!.Windup - GhostAttack.Lock)
+                {
+                    if (!g.Smashing && Light.IsLit(g.Position)) g.AttackDir = to.Normalized;
+                    Turn(g, Angle(g.AttackDir), 7);
+                }
+                if (g.Timer < g.Attack.Windup) return;
+                g.Mood = GhostMood.Attack;
+                g.Timer = 0;
+                g.HasHit = false;
+                g.BlowFrom = g.Position;
+                g.Heading = Angle(g.AttackDir);
+                g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
+                Attacks++;
+                Tell(DuelEventKind.GhostStrike, g.Position);
+                if (g.Attack.Shape == AttackShape.Slam) BreakPillars(g);
+                return;
+
+            case GhostMood.Attack:
+                g.Velocity *= 0.90;
+                TryHit(g);
+                if (g.Timer < g.Attack!.Active) return;
+                EndAttack(g);
+                return;
+
+            case GhostMood.Recover:
+                g.Velocity *= 0.82;
+                if (g.Timer < (g.Attack?.Recovery ?? 0.4)) return;
+                g.Mood = GhostMood.Hunt;
+                g.Attack = null;
+                g.Cooldown = 0.55 + 0.35 * Roll();
+                return;
+        }
+
+        if (g.Seal != null)
+        {
+            // held fast: it can only turn its plate towards the hunter and hit whoever comes close
+            g.Velocity *= 0.9;
+            Turn(g, Angle(to) + Guard(g), 2.6);
+            if (dist < 2.1 && g.Cooldown <= 0 && MayAttack(g)) Begin(g, GhostAttack.Sweep, to);
+            return;
+        }
+
+        var gap = WidestGap(g);
+        // it takes a moment to understand what the line is for
+        g.GapTime = gap.Gap < Math.PI * 0.75 ? g.GapTime + Dt : 0;
+        bool closing = g.GapTime > 0.35;
+        if (closing && !g.RunsForGap) Tell(DuelEventKind.Caught, g.Position);
+        g.RunsForGap = closing;
+        if (closing)
+        {
+            var out1 = new Vector2d(Math.Cos(gap.Direction), Math.Sin(gap.Direction));
+            Walk(g, Level.ResolveCircleCollision(g.Position + out1 * 2.2, 0.6), 2.9);
+            Turn(g, gap.Direction, 5);
+            return;
+        }
+
+        if (g.InDark && Light.Open)
+        {
+            // shut in by a shadow: after a while it breaks the pillar that throws it
+            if (g.DarkTime > ForcesAfter)
+            {
+                g.Forces = 1.6;
+                g.DarkTime = 0;
+                Tell(DuelEventKind.Freed, g.Position);
+            }
+            if (g.Forces > 0)
+            {
+                Walk(g, Hunter, 3.3);
+                Turn(g, Angle(to), 4);
+                return;
+            }
+            var pillar = Shading(g.Position);
+            if (pillar == null) { g.Velocity *= 0.8; Turn(g, Angle(to), 3); return; }
+            var tp = pillar.Center - g.Position;
+            if (g.DarkTime < 1.6)
+            {
+                Walk(g, g.Position + (Light.NearestBorder(g.Position)?.Point - g.Position ?? Vector2d.Zero), 1.4);
+                Turn(g, Angle(to), 3);
+                return;
+            }
+            Turn(g, Angle(tp), 4);
+            if (tp.Length > 2.3) Walk(g, g.Position + tp.Normalized * (tp.Length - 2.0), 2.4);
+            else
+            {
+                g.Velocity *= 0.8;
+                if (g.Cooldown <= 0 && MayAttack(g)) { g.Smashing = true; Begin(g, GhostAttack.Slam with { Windup = 1.15 }, tp); }
+            }
+            return;
+        }
+
+        if (g.KnowsAge > 0.4)
+        {
+            // it no longer sees the hunter: go to where they were, then listen
+            g.Mood = GhostMood.Search;
+            var there = g.Knows - g.Position;
+            if (there.Length > 0.9) { Walk(g, g.Knows, 2.5); Turn(g, Angle(there), 3); }
+            else
+            {
+                g.Velocity *= 0.85;
+                g.Heading += Math.Sin(Time * 1.8) * 1.6 * Dt;
+                if (g.KnowsAge > 4.5) { g.Knows = Level.ResolveCircleCollision(new Vector2d(2 + 14 * Roll(), 2 + 9 * Roll()), 0.6); g.KnowsAge = 0.5; }
+            }
+            if (dist < 1.3 && g.Cooldown <= 0 && MayAttack(g) && HunterVelocity.Length > 1) Begin(g, GhostAttack.Sweep, g.Knows - g.Position);
+            return;
+        }
+        g.Mood = GhostMood.Hunt;
+
+        // while the other one attacks it keeps its distance and shows its plate
+        bool mine = Ghosts.All(o => o == g || !o.Busy);
+        double keep = mine ? 1.7 : 3.4;
+        if (dist > keep) Walk(g, Hunter, dist > 5 ? 3.3 : 2.7);
+        else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
+        else g.Velocity *= 0.85;
+        Turn(g, Angle(to) + Guard(g), 2.3);
+
+        if (g.Cooldown > 0 || !MayAttack(g) || dist > 3.0) return;
+        g.Expects = Memory.Expect;
+        var attack = g.Expects switch
+        {
+            Habit.Parry => GhostAttack.LateSweep,
+            Habit.DodgeLeft => GhostAttack.HookLeft,
+            Habit.DodgeRight => GhostAttack.HookRight,
+            Habit.DodgeBack => GhostAttack.Slam,
+            _ => dist > 2.2 || Roll() < 0.35 ? GhostAttack.Slam : Roll() < 0.25 ? GhostAttack.LateSweep : GhostAttack.Sweep
+        };
+        if (g.Expects != Habit.None) Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
+        Begin(g, attack, to);
+    }
+
+    /// <summary>A shadow it cannot break holds it no longer than this; then it forces its way through the border.</summary>
+    public const double ForcesAfter = 6;
+
+    /// <summary>The stone that keeps the lantern off this place, the last one on the way.</summary>
+    private LevelObstacle? Shading(Vector2d at)
+    {
+        var ray = new Segment2d(Light.Eye, at);
+        return Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && o.Polygon.Outer.Intersects(ray)).MinBy(o => (o.Center - at).Length);
+    }
+
+    /// <summary>How far it turns away from the hunter so that whole plate, not a hole, points at them.</summary>
+    private double Guard(DuelGhost g)
+    {
+        if (g.Armour == null) return 0;
+        double best = 0, least = double.MaxValue;
+        double toHunter = Angle(Hunter - g.Position);
+        foreach (double o in new[] { 0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.1, -2.1 })
+        {
+            // the plate is fixed to the body: what would face the hunter if it stood turned by o?
+            double local = -o;
+            int bare = 0;
+            for (int i = -3; i <= 3; i++)
+                if (!g.Armour.Contains(new Vector2d(Math.Cos(local + i * 0.21), Math.Sin(local + i * 0.21)) * (g.Radius * 0.92))) bare++;
+            double cost = bare + Math.Abs(o) * 0.35 + Math.Abs(Math.IEEERemainder(toHunter + o - g.Heading, Math.PI * 2)) * 0.15;
+            if (cost < least) { least = cost; best = o; }
+        }
+        return best;
+    }
+
+    /// <summary>Starts an attack on the hunter at once, for practice and tests.</summary>
+    public void StartAttack(DuelGhost g, GhostAttack attack) => Begin(g, attack, Hunter - g.Position);
+
+    private void Begin(DuelGhost g, GhostAttack attack, Vector2d dir)
+    {
+        g.Attack = attack;
+        g.AttackDir = dir.Length > 1e-6 ? dir.Normalized : g.Facing;
+        g.Mood = GhostMood.Windup;
+        g.Timer = 0;
+        g.HasHit = false;
+        answer = Habit.None;
+        hunterStood = Hunter;
+        Tell(g.Kind == GhostKind.Lurker ? DuelEventKind.Crouch : DuelEventKind.Windup, g.Position, (int)attack.Shape);
+    }
+
+    private void EndAttack(DuelGhost g)
+    {
+        g.Mood = GhostMood.Recover;
+        g.Timer = 0;
+        g.Expects = Habit.None;
+        sinceAttack = 0;
+        lastAttacker = g.Id;
+        // whoever walks out of the way gives an answer too
+        var walked = Hunter - hunterStood;
+        if (answer == Habit.None && !g.HasHit && !g.Smashing && walked.Length > 0.8) answer = Side(hunterStood - g.Position, walked.Normalized);
+        g.Smashing = false;
+        Memory.Note(answer);
+    }
+
+    private Habit answer;
+    private Vector2d hunterStood;
+
+    private static Habit Side(Vector2d fromGhost, Vector2d dir)
+    {
+        var line = fromGhost.Normalized;
+        return dir.Dot(line) > 0.75 ? Habit.DodgeBack : line.DotPerp(dir) > 0 ? Habit.DodgeLeft : Habit.DodgeRight;
+    }
+
+    /// <summary>
+    /// The ground a blow has covered after the share <paramref name="t"/> of its time, for the hit test and for drawing. At 1 it is the
+    /// marked area. The pole does not reach through stone: what the ghost cannot see from where it stands is left out. The blow down
+    /// breaks stone and covers its whole length at once.
+    /// </summary>
+    public IReadOnlyList<GeneralPolygon2d> Swing(DuelGhost g, GhostAttack a, double t)
+    {
+        var from = g.Mood == GhostMood.Attack ? g.BlowFrom : g.Position;
+        if (a.Shape == AttackShape.Slam)
+            return new[] { new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.SlamHalfWidth, 1).Polygon)) };
+        // always the same corners, so that no part of a blow leaves the marked area
+        double first = Angle(g.AttackDir) + (a.Offset - a.Arc / 2) * Math.PI / 180;
+        int all = (int)Math.Ceiling(a.Arc / 6), n = (int)Math.Ceiling(all * Math.Clamp(t * 1.2, 0.2, 1));
+        var fan = new Polygon2d(new[] { from });
+        for (int i = 0; i <= n; i++)
+        {
+            double angle = first + a.Arc * Math.PI / 180 * i / all;
+            fan.AppendVertex(from + new Vector2d(Math.Cos(angle), Math.Sin(angle)) * a.Reach);
+        }
+        var whole = new[] { new GeneralPolygon2d(fan) };
+        if (!Level.WallSegments.Any(w => new Segment2d(w.A, w.B).DistanceSquared(from) < a.Reach * a.Reach)) return whole;
+        var seen = Level.VisibilitySolver.Compute(from);
+        return seen.Ok && seen.Polygon.VertexCount > 2 ? Clipper2Polygons.Intersection(whole, new[] { new GeneralPolygon2d(seen.Polygon) }).Polygons : whole;
+    }
+
+    private static bool Covers(IReadOnlyList<GeneralPolygon2d> area, Vector2d at, double radius) =>
+        area.Any(p => HitboxGeometry.CircleIntersectsPolygon(at, radius, p.Outer));
+
+    /// <summary>What the hunter does about an attack is remembered, whether it works or not, also when it comes too early.</summary>
+    private void NoteAnswer(DuelGhost g)
+    {
+        if (State == HunterState.Dodge && answer == Habit.None) answer = Side(Hunter - g.Position, dodgeDir);
+        if (State == HunterState.Parry) answer = Habit.Parry;
+    }
+
+    private void TryHit(DuelGhost g)
+    {
+        var a = g.Attack!;
+        bool touches = a.Shape == AttackShape.Leap
+            ? (Hunter - g.Position).Length < a.Reach
+            : Covers(Swing(g, a, g.Timer / a.Active), Hunter, HunterRadius * 0.85);
+        NoteAnswer(g);
+        if (!touches || g.HasHit || Lost) return;
+        if (State == HunterState.Parry && StateTime <= ParryWindow && Aim.Dot((g.Position - Hunter).Normalized) > 0)
+        {
+            g.HasHit = true;
+            Pause = 0.09;
+            Tell(DuelEventKind.Parried, Hunter);
+            g.Velocity = (g.Position - Hunter).Normalized * 3.0;
+            Enter(HunterState.Free);
+            Safe = Math.Max(Safe, 0.15);
+            return;
+        }
+        if (Safe > 0) return;
+        g.HasHit = true;
+        Hurt(g, a.Damage);
+    }
+
+    private void BreakPillars(DuelGhost g)
+    {
+        var swing = Swing(g, g.Attack!, 1)[0].Outer;
+        foreach (var o in Level.Obstacles.ToList())
+        {
+            if (!o.Active || o.Kind != ObstacleKind.BrittlePillar || !HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer)) continue;
+            var shards = Level.FracturePolygon(o.Polygon, g.Position + g.AttackDir * 1.2, 7, o.Id * 31, "stone");
+            o.Active = false;
+            Level.RebuildAll();
+            Pause = 0.08;
+            Tell(DuelEventKind.StoneShattered, o.Center);
+            foreach (var s in shards)
+            {
+                var ring = new Polygon2d(s.LocalPolygon);
+                ring.Translate(s.Position);
+                var piece = new CutPiece { Id = nextPiece++, Ring = ring, Velocity = s.Velocity * 0.55, Bottom = 0 };
+                piece.Hit.Add(g.Id); // its own rubble does not hurt it, but it may hit the other one
+                Pieces.Add(piece);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- the lurker
+
+    private IEnumerable<Vector2d> DarkSpots(double radius)
+    {
+        foreach (var d in Light.Dark)
+        {
+            var b = d.Outer.Bounds;
+            for (double y = b.Min.y + 0.4; y < b.Max.y; y += 0.8)
+                for (double x = b.Min.x + 0.4; x < b.Max.x; x += 0.8)
+                {
+                    var p = new Vector2d(x, y);
+                    if (!d.Contains(p) || (Level.ResolveCircleCollision(p, radius) - p).Length > 1e-6) continue;
+                    if ((Light.NearestBorder(p)?.Distance ?? 9) < radius * 0.8) continue;
+                    yield return p;
+                }
+        }
+    }
+
+    private void StepLurker(DuelGhost g)
+    {
+        var to = Hunter - g.Position;
+        double dist = to.Length;
+        bool lit = Light.IsLit(g.Position);
+        switch (g.Mood)
+        {
+            case GhostMood.Stunned:
+            case GhostMood.Exposed:
+                g.Velocity *= 0.84;
+                if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.GoalAge = 99; }
+                return;
+
+            case GhostMood.Windup:
+                if (g.Timer > 0.2) NoteAnswer(g);
+                // it leans out of the shadow first: from here on light falls on it and the blade can touch it
+                if (g.Timer < g.Attack!.Windup * 0.6) Walk(g, g.Goal, 2.6);
+                else g.Velocity *= 0.7;
+                if (g.Timer < g.Attack.Windup - GhostAttack.Lock)
+                {
+                    var lead = to.Normalized;
+                    // it has learnt which way the hunter dodges and jumps a little to that side
+                    if (g.Expects == Habit.DodgeLeft) lead = Rotate(lead, 0.20);
+                    if (g.Expects == Habit.DodgeRight) lead = Rotate(lead, -0.20);
+                    g.AttackDir = lead;
+                    Turn(g, Angle(lead), 9);
+                }
+                if (g.Timer < g.Attack.Windup) return;
+                g.Mood = GhostMood.Attack;
+                g.Timer = 0;
+                g.HasHit = false;
+                Attacks++;
+                g.Velocity = g.AttackDir * 13;
+                Tell(DuelEventKind.Leap, g.Position);
+                return;
+
+            case GhostMood.Attack:
+                g.Velocity = g.AttackDir * (13 * (1 - 0.35 * g.Timer / g.Attack!.Active));
+                TryHit(g);
+                if (g.Timer < g.Attack.Active && !g.HasHit) return;
+                EndAttack(g);
+                g.Mood = GhostMood.Exposed;
+                g.Timer = lit ? -1.35 : -0.7;
+                g.Attack = null;
+                g.Cooldown = 2.2 + 1.2 * Roll();
+                return;
+        }
+
+        if (g.Seal != null) { g.Velocity *= 0.9; Turn(g, Angle(to), 5); return; }
+
+        if (lit && g.InDark)
+        {
+            // the shadow has been pulled away from it
+            g.Mood = GhostMood.Exposed;
+            g.Timer = -0.75;
+            Tell(DuelEventKind.Caught, g.Position);
+            return;
+        }
+
+        Turn(g, Angle(to), 6);
+        g.DarkTime += Dt;
+        if (g.DarkTime > 0.35)
+        {
+            g.DarkTime = 0;
+            g.Goal = ChooseSpot(g);
+        }
+        Walk(g, g.Goal, lit ? 3.3 : 4.4);
+
+        bool noShade = Light.Open && Light.Dark.Count == 0;
+        if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
+        var start = g.Position;
+        if (Light.Open && !noShade)
+        {
+            if (lit) return;
+            var edge = Light.NearestBorder(g.Position);
+            if (edge == null || edge.Value.Distance > 0.75) return;
+            start = edge.Value.Point + (edge.Value.Point - g.Position).Normalized * 0.45;
+        }
+        if (Blocked(start, Hunter) || !Level.HasLineOfSight(start, Hunter, 0.05)) return;
+        g.Goal = start;
+        g.Expects = Memory.Expect;
+        Begin(g, noShade ? GhostAttack.Leap with { Windup = 0.95 } : GhostAttack.Leap, to);
+        if (g.Expects is Habit.DodgeLeft or Habit.DodgeRight) Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
+    }
+
+    private static Vector2d Rotate(Vector2d v, double a) => new(v.x * Math.Cos(a) - v.y * Math.Sin(a), v.x * Math.Sin(a) + v.y * Math.Cos(a));
+
+    /// <summary>
+    /// Where to wait: in the dark, behind the hunter's back, on the other side from the warden, near enough to jump.
+    /// </summary>
+    private Vector2d ChooseSpot(DuelGhost g)
+    {
+        if (!Light.Open)
+        {
+            var behind = g.Knows - Aim * 2.6;
+            return Level.ResolveCircleCollision(behind, 0.5);
+        }
+        var warden = Ghosts.FirstOrDefault(o => o.Alive && o.Kind == GhostKind.Warden);
+        Vector2d? best = null;
+        double most = double.MinValue;
+        foreach (var p in DarkSpots(g.Radius).Concat(EdgeSpots(g)))
+        {
+            var d = p - Hunter;
+            double l = d.Length;
+            if (l < 1.5) continue;
+            var u = d / l;
+            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (p - g.Position).Length;
+            if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
+            if (g.Cooldown <= 0.3 && (Light.NearestBorder(p)?.Distance ?? 9) < 0.5) score += 0.8;
+            if (score > most) { most = score; best = p; }
+        }
+        if (best != null) return best.Value;
+        // no shadow left anywhere: keep away, on the far side
+        var away = Hunter + Rotate((g.Position - Hunter).Normalized, 0.5) * 4.4;
+        return Level.ResolveCircleCollision(away, 0.6);
+    }
+
+    private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
+    {
+        foreach (var s in Light.Borders)
+            foreach (double t in new[] { -0.6, 0.0, 0.6 })
+            {
+                var p = s.Center + s.Direction * (s.Extent * t);
+                var n = s.Direction.Perp * 0.38;
+                foreach (var q in new[] { p + n, p - n })
+                    if (Light.IsDark(q) && (Level.ResolveCircleCollision(q, g.Radius) - q).Length < 1e-6) yield return q;
+            }
+    }
+}

@@ -1,0 +1,300 @@
+using Godot;
+using g3;
+using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Geometry;
+using static LanternLane.Vigil.Godot.Study.StudyGeometry;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// What the player has to read: where the dark is and that its edge is a wall, the stroke being drawn, the area the blade really
+/// swept, salt, the seal as a window of glass on the floor, and where a blow will fall.
+/// </summary>
+public sealed partial class DuelEffects : Node3D
+{
+    private readonly MeshBin light = new(), shade = new(), grains = new();
+    private readonly ArrayMesh lightMesh = new(), shadeMesh = new(), grainMesh = new(), sealMesh = new();
+    private readonly MeshInstance3D sealNode;
+    private readonly List<(PolygonMesh2d Area, double Age, double Life, Color Colour, double Height)> trails = new();
+    private readonly List<(Vector2d A, Vector2d B, double Age)> strokes = new();
+    private readonly List<(Vector3d At, Vector3d Speed, double Age, double Life, Color Colour, double Size)> sparks = new();
+    private readonly List<(Vector2d At, double Age, double Reach, Color Colour)> rings = new();
+    private readonly Random rng = new(3);
+    private SaltSeal? drawnSeal;
+    private double clock;
+
+    public DuelEffects(Material stone)
+    {
+        AddChild(new MeshInstance3D { Mesh = shadeMesh, MaterialOverride = Stage.Shade("veil"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(sealNode = new MeshInstance3D { Mesh = sealMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(new MeshInstance3D { Mesh = lightMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(new MeshInstance3D { Mesh = grainMesh, MaterialOverride = stone, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+    }
+
+    private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
+
+    public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
+    {
+        switch (e.Kind)
+        {
+            case DuelEventKind.CutSwing: strokes.Add((s.Hunter + s.CutFrom, s.Hunter + s.CutTo, -DuelSimulation.CutWindup)); break;
+            case DuelEventKind.Wound: Burst(e.At, 1.0, 14, Cold, 3.5, 0.45); break;
+            case DuelEventKind.Clang: Burst(e.At, 0.9, 12, Ember, 4.5, 0.30); break;
+            case DuelEventKind.ArmourCut: Burst(e.At, 1.1, 30, Ember, 5.5, 0.45); break;
+            case DuelEventKind.StoneCut: Burst(e.At, 0.9, 20, Ember, 5, 0.35); Burst(e.At, 0.5, 26, Dust, 2.0, 0.9); break;
+            case DuelEventKind.StoneShattered: Burst(e.At, 0.9, 60, Dust, 3.5, 1.1); break;
+            case DuelEventKind.StoneFell: Burst(e.At, 0.2, 24, Dust, 2.2, 0.9); break;
+            case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
+            case DuelEventKind.Parried: Burst(e.At + s.Aim * 0.5, 1.0, 40, Steel, 6, 0.35); rings.Add((e.At + s.Aim * 0.4, 0, 1.6, Steel)); break;
+            case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
+            case DuelEventKind.Pinned: rings.Add((e.At, 0, 1.8, Cold)); Burst(e.At, 0.6, 26, Cold, 4, 0.5); break;
+            case DuelEventKind.Swallowed: rings.Add((e.At, 0, 1.3, new Color(0.25f, 0.25f, 0.9f))); break;
+            case DuelEventKind.SealClosed: rings.Add((e.At, 0, 3.2, new Color(1f, 0.85f, 0.5f))); break;
+            case DuelEventKind.SaltScattered: Burst(e.At, 0.1, 18, Steel, 2.5, 0.4); break;
+            case DuelEventKind.LurkerCame: rings.Add((e.At, 0, 2.0, new Color(0.45f, 0.3f, 1f))); break;
+            case DuelEventKind.GhostGone:
+                Burst(e.At, 1.0, 90, Cold, 4, 1.3);
+                for (int i = 0; i < 40; i++) sparks.Add((new(e.At.x, e.At.y, 0.3 + 1.4 * rng.NextDouble()), new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5, 1.5 + 2 * rng.NextDouble()), 0, 1.6, Cold, 0.035));
+                break;
+            case DuelEventKind.GhostStrike: if (poleTip.z < 0.6) Burst(new(poleTip.x, poleTip.y), 0.1, 12, Dust, 2, 0.5); break;
+        }
+    }
+
+    private void Burst(Vector2d at, double h, int n, Color c, double speed, double life)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            double a = rng.NextDouble() * 6.283, v = speed * (0.3 + 0.7 * rng.NextDouble());
+            sparks.Add((new(at.x, at.y, h), new(Math.Cos(a) * v, Math.Sin(a) * v, speed * (0.1 + 0.5 * rng.NextDouble())), 0, life * (0.5 + 0.5 * rng.NextDouble()), c, 0.014 + 0.020 * rng.NextDouble()));
+        }
+    }
+
+    public void Step(double dt, DuelSimulation s)
+    {
+        clock += dt;
+        if (s.Pause <= 0)
+        {
+            // each step adds what the blade has swept so far; together they fade like one stroke
+            if (s.Swept is { } swept && Triangulate(new GeneralPolygon2d(new Polygon2d(swept.Polygon))) is { } m) trails.Add((m, 0, 0.16, Steel, 0.80));
+            foreach (var g in s.Ghosts)
+                if (g.Mood == GhostMood.Attack && g.Attack!.Shape != AttackShape.Leap)
+                    foreach (var part in s.Swing(g, g.Attack, g.Timer / g.Attack.Active))
+                        if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, Cold, 0.55));
+            for (int i = 0; i < trails.Count; i++) trails[i] = trails[i] with { Age = trails[i].Age + dt };
+            for (int i = 0; i < strokes.Count; i++) strokes[i] = strokes[i] with { Age = strokes[i].Age + dt };
+        }
+        trails.RemoveAll(t => t.Age > t.Life);
+        strokes.RemoveAll(t => t.Age > 0.45);
+        for (int i = 0; i < rings.Count; i++) rings[i] = rings[i] with { Age = rings[i].Age + dt };
+        rings.RemoveAll(r => r.Age > 0.5);
+        for (int i = 0; i < sparks.Count; i++)
+        {
+            var p = sparks[i];
+            var v = p.Speed * (1 - 1.5 * dt) + new Vector3d(0, 0, p.Life > 1.2 ? 0 : -7 * dt);
+            var at = p.At + v * dt;
+            if (at.z < 0.07) { at = new(at.x, at.y, 0.07); v = new(v.x * 0.6, v.y * 0.6, -v.z * 0.3); }
+            sparks[i] = p with { At = at, Speed = v, Age = p.Age + dt };
+        }
+        sparks.RemoveAll(p => p.Age > p.Life);
+    }
+
+    public void Draw(DuelSimulation s)
+    {
+        light.Clear();
+        shade.Clear();
+        grains.Clear();
+        DrawDark(s);
+        DrawTelegraph(s);
+        DrawStroke(s);
+        DrawSalt(s);
+        DrawSeal(s);
+        foreach (var t in trails) Fill(light, t.Area, t.Height, Fade(t.Colour, 0.10 * (1 - t.Age / t.Life)));
+        foreach (var r in rings)
+        {
+            double u = r.Age / 0.5;
+            Band(Circle(r.At, r.Reach * (1 - (1 - u) * (1 - u))), 0.12, 0.10 * (1 - u) + 0.01, Fade(r.Colour, 0.8 * (1 - u)));
+        }
+        foreach (var p in sparks)
+        {
+            var tail = p.At - p.Speed * 0.022;
+            var side = new Vector3d(p.Speed.y, -p.Speed.x, 0);
+            side = side.Length > 1e-6 ? side.Normalized * p.Size : new Vector3d(p.Size, 0, 0);
+            light.Tri(p.At - side, p.At + side, tail, new(0, 0, 1), Fade(p.Colour, 0.9 * (1 - p.Age / p.Life)));
+            light.Tri(p.At - side, p.At + side, p.At + (p.At - tail).Normalized * p.Size * 2, new(0, 0, 1), Fade(p.Colour, 0.9 * (1 - p.Age / p.Life)));
+        }
+        light.Commit(lightMesh);
+        shade.Commit(shadeMesh);
+        grains.Commit(grainMesh);
+    }
+
+    private void DrawDark(DuelSimulation s)
+    {
+        if (!s.Light.Open) return;
+        foreach (var d in s.Light.Dark)
+            if (Triangulate(d) is { } m) Fill(shade, m, 0.092, new Color(0.004f, 0.006f, 0.030f, 0.50f));
+        var w = s.Ghosts.FirstOrDefault(g => g.Kind == GhostKind.Warden && g.Alive);
+        foreach (var b in s.Light.Borders)
+        {
+            int n = Math.Max(1, (int)(b.Length / 0.25));
+            Vector2d a = b.P0, step = (b.P1 - b.P0) / n, side = (b.P1 - b.P0).Normalized.Perp * 0.022;
+            for (int i = 0; i < n; i++)
+            {
+                Vector2d p = a + step * i, q = a + step * (i + 1);
+                // the edge lights up where the warden runs into it
+                double near = w == null ? 0 : Math.Clamp(1.4 - ((p + q) / 2 - w.Position).Length, 0, 1);
+                var c = Fade(new Color(0.42f, 0.55f, 1f), 0.16 + 0.84 * near);
+                Quad(light, p, q, side * (1 + 1.5 * near), 0.10, c);
+                if (near > 0.05) Wall(p, q, 0.10, 0.10 + 0.9 * near, Fade(new Color(0.35f, 0.5f, 1f), 0.35 * near));
+            }
+        }
+    }
+
+    /// <summary>The area a blow will cover shows faintly on the floor in the second half of the wind-up; the figure says it first.</summary>
+    private void DrawTelegraph(DuelSimulation s)
+    {
+        foreach (var g in s.Ghosts)
+        {
+            if (g.Mood != GhostMood.Windup || g.Attack == null) continue;
+            double u = g.Timer / g.Attack.Windup;
+            if (u < 0.35) continue;
+            double a = (u - 0.35) / 0.65 * 0.32;
+            bool locked = g.Timer > g.Attack.Windup - GhostAttack.Lock;
+            var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : Cold, locked ? 0.45 : a);
+            if (g.Attack.Shape == AttackShape.Leap)
+            {
+                var side = g.AttackDir.Perp * 0.10;
+                Quad(light, g.Position + g.AttackDir * 0.6, g.Position + g.AttackDir * 4.6, side, 0.11, c);
+                continue;
+            }
+            foreach (var area in s.Swing(g, g.Attack, 1))
+            {
+                if (Triangulate(area) is { } m) Fill(light, m, 0.10, Fade(c, c.A * 0.45));
+                Band(area.Outer.Vertices.ToList(), 0.11, 0.02, c);
+            }
+        }
+    }
+
+    private void DrawStroke(DuelSimulation s)
+    {
+        if (s.State == HunterState.DrawCut)
+        {
+            Vector2d a = s.Hunter + s.CutFrom, b = s.Hunter + s.CutTo;
+            var d = b - a;
+            if (d.Length > 0.05)
+            {
+                Quad(light, a, b, d.Normalized.Perp * 0.02, 0.95, Fade(Steel, 0.9));
+                Quad(light, a, b, d.Normalized.Perp * 0.05, 0.11, Fade(Steel, 0.35));
+            }
+            Band(Circle(a, 0.07), 0.95, 0.02, Steel);
+        }
+        foreach (var (a, b, age) in strokes)
+        {
+            if (age < 0) { Quad(light, a, b, (b - a).Normalized.Perp * 0.015, 0.95, Fade(Steel, 0.8)); continue; }
+            double u = Math.Clamp(age / DuelSimulation.CutActive, 0, 1), fade = 1 - age / 0.45;
+            Wall(a, a + (b - a) * u, 0.12, 1.25, Fade(Steel, 0.55 * fade * fade));
+            Quad(light, a, a + (b - a) * u, (b - a).Normalized.Perp * (Blade.Kerf * 0.5 + 0.03 * fade), 0.12, Fade(Ember, fade));
+        }
+    }
+
+    private void DrawSalt(DuelSimulation s)
+    {
+        var white = new Color(1.5f, 1.45f, 1.35f);
+        for (int i = 0; i < s.SaltLine.Count; i++)
+        {
+            var (at, age) = s.SaltLine[i];
+            double left = Math.Clamp((DuelSimulation.SaltLife - age) / 1.5, 0, 1);
+            var h = new Random(i * 7919 + (int)(at.x * 100));
+            for (int k = 0; k < 9; k++)
+            {
+                var p = at + new Vector2d(h.NextDouble() - 0.5, h.NextDouble() - 0.5) * 0.24;
+                double r = (0.018 + 0.020 * h.NextDouble()) * left, a = h.NextDouble() * 6.28;
+                Vector3d top = new(p.x, p.y, 0.075 + r * 1.6);
+                Vector3d C(int j) => new(p.x + Math.Cos(a + j * 2.094) * r, p.y + Math.Sin(a + j * 2.094) * r, 0.07);
+                for (int j = 0; j < 3; j++) grains.Tri(C(j), C(j + 1), top, new(Math.Cos(a + j * 2.094 + 1.05), Math.Sin(a + j * 2.094 + 1.05), 1), white);
+            }
+            if (i > 0 && (at - s.SaltLine[i - 1].At).Length < 0.75)
+                Quad(light, s.SaltLine[i - 1].At, at, (at - s.SaltLine[i - 1].At).Normalized.Perp * 0.05, 0.085, Fade(Steel, 0.28 * left));
+        }
+        // where the line begins: come back here to close it
+        if (s.SaltLine.Count > 8) Band(Circle(s.SaltLine[0].At, 0.45 + 0.05 * Math.Sin(clock * 6)), 0.10, 0.02, Fade(new Color(1f, 0.8f, 0.4f), 0.7));
+    }
+
+    private void DrawSeal(DuelSimulation s)
+    {
+        sealNode.Visible = s.Seal != null;
+        if (s.Seal == null) { drawnSeal = null; return; }
+        if (!ReferenceEquals(s.Seal, drawnSeal))
+        {
+            // the closed ring becomes a window: Voronoi panes with lead between them
+            drawnSeal = s.Seal;
+            var ring = new GeneralPolygon2d(new Polygon2d(s.Seal.Ring));
+            if (ring.Outer.SignedArea < 0) ring.Outer.Reverse();
+            var b = ring.Outer.Bounds;
+            var dice = new Random(5);
+            var sites = new List<Vector2d>();
+            double gap = Math.Sqrt(ring.Area / 26);
+            for (double y = b.Min.y; y < b.Max.y; y += gap)
+                for (double x = b.Min.x; x < b.Max.x; x += gap)
+                {
+                    var p = new Vector2d(x + gap * dice.NextDouble(), y + gap * dice.NextDouble());
+                    if (ring.Contains(p)) sites.Add(p);
+                }
+            var bin = new MeshBin();
+            int k = 0;
+            foreach (var cell in sites.Count > 1 ? Cells(ring, sites) : new List<GeneralPolygon2d> { ring })
+            {
+                var c = ChoirPlace.Glass(k++);
+                foreach (var q in Offset(cell, -0.028))
+                    if (Triangulate(q) is { } m) Fill(bin, m, 0.098, Fade(c, 0.35 + 0.45 * s.Seal.Power));
+            }
+            bin.Commit(sealMesh);
+        }
+        double left = Math.Clamp(s.Seal.Life / s.Seal.FullLife, 0, 1), flicker = s.Seal.Life < 1.2 ? 0.6 + 0.4 * Math.Sin(clock * 26) : 1;
+        var r = s.Seal.Ring;
+        var gold = new Color(1f, 0.82f, 0.45f);
+        for (int i = 0; i < r.VertexCount; i++)
+            Wall(r[i], r[(i + 1) % r.VertexCount], 0.09, 0.15 + 1.1 * left, Fade(gold, 0.42 * flicker));
+        Band(r.Vertices.ToList(), 0.11, 0.035, Fade(gold, 0.9 * flicker));
+    }
+
+    // ---------------------------------------------------------------- shapes
+
+    private static Color Fade(Color c, double a) => new(c.R, c.G, c.B, (float)Math.Clamp(a, 0, 1));
+
+    private static List<Vector2d> Circle(Vector2d c, double r) => Enumerable.Range(0, 28).Select(i => c + new Vector2d(Math.Cos(i * Math.PI / 14), Math.Sin(i * Math.PI / 14)) * r).ToList();
+
+    private static void Fill(MeshBin bin, PolygonMesh2d m, double h, Color c)
+    {
+        foreach (var t in m.Triangles)
+        {
+            Vector2d p = m.Positions[t.a], q = m.Positions[t.b], r = m.Positions[t.c];
+            bin.Tri(new(p.x, p.y, h), new(q.x, q.y, h), new(r.x, r.y, h), new(0, 0, 1), c);
+        }
+    }
+
+    private static void Quad(MeshBin bin, Vector2d a, Vector2d b, Vector2d side, double h, Color c)
+    {
+        Vector3d V(Vector2d p) => new(p.x, p.y, h);
+        bin.Tri(V(a - side), V(b - side), V(b + side), new(0, 0, 1), c);
+        bin.Tri(V(a - side), V(b + side), V(a + side), new(0, 0, 1), c);
+    }
+
+    private void Band(IReadOnlyList<Vector2d> ring, double h, double half, Color c)
+    {
+        for (int i = 0; i < ring.Count; i++)
+        {
+            Vector2d a = ring[i], b = ring[(i + 1) % ring.Count];
+            if ((b - a).Length > 1e-6) Quad(light, a, b, (b - a).Normalized.Perp * half, h, c);
+        }
+    }
+
+    /// <summary>An upright sheet of light that fades towards the top.</summary>
+    private void Wall(Vector2d a, Vector2d b, double h0, double h1, Color c)
+    {
+        if ((b - a).Length < 1e-6) return;
+        var n = new Vector3d(b.y - a.y, a.x - b.x, 0);
+        var none = new Color(c.R, c.G, c.B, 0);
+        light.Tri(new(a.x, a.y, h0), new(b.x, b.y, h0), new(b.x, b.y, h1), n, c, c, none);
+        light.Tri(new(a.x, a.y, h0), new(b.x, b.y, h1), new(a.x, a.y, h1), n, c, none, none);
+    }
+}

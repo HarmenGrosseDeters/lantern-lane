@@ -1,0 +1,68 @@
+# Vigil in real 3D
+
+The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder only shows them, with a camera tilted by 50 degrees.
+
+## The fight room
+
+`res://Room3D/DuelRoom3D.tscn` is playable: open the project in Godot, open this scene and press F6. `DuelSimulation` decides everything,
+`DuelRoom3D` shows it.
+
+| Key | What it does |
+|---|---|
+| WASD, mouse | walk, aim |
+| left button | strike |
+| right button, hold and move | draw the cut, let go to strike |
+| space, E | dodge, parry |
+| shift, hold and walk | salt line; back to its start or to a wall closes it |
+| Q, hold | close the lantern |
+| Esc, R, F11 | pause, again (at the end or in the pause), full screen |
+
+After `--`: `--demo=adapting`, `salter` or `parry` lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
+`--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
+
+| File | What it shows |
+|---|---|
+| `ChoirPlace` | floor, walls, windows; pillars and rubble, rebuilt from the polygon of the rules after each cut |
+| `Hunter3D.Moves` | the hunter's poses for each state |
+| `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
+| `DuelEffects` | shadow edges, stroke, swept areas, salt, seal |
+| `DuelSounds` | computed sounds; levels were checked, nobody has listened to them yet |
+
+Ghosts and rooms still to be built: [`docs/vigil/design-sheets.md`](../../../docs/vigil/design-sheets.md).
+
+## The courtyard and the checks
+
+A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file inside comes from
+`docs/vigil/zip/LIESMICH.txt`).
+
+| Start | What it does |
+|---|---|
+| `res://Room3D/Courtyard3D.tscn` | the courtyard, standing still |
+| `-- --walk` | the hunter walks around the pillar (for films, `--from=N` skips N frames) |
+| `-- --behind` | the hunter behind a wall |
+| `-- --shadowcheck` (square window) | compares the drawn shadow with the visibility polygon of the rules |
+| `-- --aimcheck` | aiming error with the mouse, floor plane against chest height |
+
+## How it holds together
+
+- **Shadows.** Each obstacle throws its shadow from an invisible prism with exactly the polygon of the rules, higher than the lantern.
+  The lantern burns at the point the rules look from. All edges are vertical, so uneven paving does not move the shadow's edge.
+- **Mouse.** Read it with `Stage.MouseAt` on a plane at chest height, not on the floor.
+- **Walls** in front of a figure turn into a fine grid (`stone.gdshader`).
+- **Cloth.** The hunter's cloak and the ghosts are flat patterns, filled by `QualityMesh2` and moved as cloth over a few spheres.
+
+## Measured on 2026-12-22 (software rendering, no graphics card)
+
+- Shadow: 24 lamp places, 1,066,344 pixels, 0.017 % differ, at most 1.4 cm from the edge in the rules (one pixel is 2.1 cm).
+- Aim at a figure 3 m away: up to 12.9 degrees off with the floor plane, 0 with the chest plane.
+- 105,000 triangles in 29 draw calls; two steps of both cloths and redrawing the figures take 3 ms per frame optimised.
+- Fight room in a Debug build, as started from the editor: 3.4 ms per step of rules and figures and 2.4 ms per drawing. The time on a real
+  graphics card has not been measured.
+
+## Wishes for geometry3Sharp
+
+- A bevel is made from a mitred inset and the ring between. There is no straight skeleton, so a bevel wider than the shape fails, and
+  roofs cannot be made.
+- A way to give a polygon thickness with bevelled edges, quality triangles on top and sides, and shared edge points. Here top, bevel
+  and sides are meshed separately and only meet along straight lines.
+- `QualityMesh2` reports which points are on the border only through the edges; a flag per vertex would save a pass.
