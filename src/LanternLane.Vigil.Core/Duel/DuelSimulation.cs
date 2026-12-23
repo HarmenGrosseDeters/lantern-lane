@@ -164,6 +164,7 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
+        StepStones();
         if (Door is { } door)
         {
             if (DoorOpen && !Won && (Hunter - door).Length < DoorReach) { Won = true; Tell(DuelEventKind.Won, Hunter); }
@@ -483,8 +484,8 @@ public sealed partial class DuelSimulation
         else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Glare) Begin(move, false, aim);
     }
 
-    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring.</summary>
-    public bool IsSolid(DuelGhost g) => g.Seal != null || Light.IsLit(g.Position);
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded.</summary>
+    public bool IsSolid(DuelGhost g) => g.Seal != null || !g.Faded && Light.IsLit(g.Position);
 
     private void LandCut()
     {
@@ -551,6 +552,7 @@ public sealed partial class DuelSimulation
                 Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, cut.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
             else o.Active = false;
             Level.RebuildAll();
+            if (cut.Stays == null) LeaveBlocks(o.Center, Aim, 2);
             foreach (var f in cut.Falls)
             {
                 var c = VigilLevelGeometry.ComputeCentroid(f.Outer);

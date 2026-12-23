@@ -6,7 +6,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// One playable fight. <see cref="DuelSimulation"/> decides everything in flat space, 60 steps a second; this shows it. Start:
-/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|glare|newcomer|lantern|sneak|pupil] [--room=1..9] [--show=cut|shadow|salt|glare] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
+/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|glare|newcomer|lantern|sneak|pupil] [--room=1..9] [--show=cut|shadow|salt|glare|throw] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
 /// </summary>
 public partial class DuelRoom3D : Node3D
 {
@@ -17,6 +17,7 @@ public partial class DuelRoom3D : Node3D
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private DuelEffects effects = null!;
+    private ThrownStones thrown = null!;
     private DuelSounds sounds = null!;
     private DuelAmbience ambience = null!;
     private DuelHud hud = null!;
@@ -188,6 +189,7 @@ public partial class DuelRoom3D : Node3D
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
+        thrown = Add(new ThrownStones(rock));
         look = Middle();
         grip = new DuelGrip();
         blade = dodge = parry = false;
@@ -269,12 +271,13 @@ public partial class DuelRoom3D : Node3D
             }
             double kick = e.Kind switch
             {
-                DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
                 DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);
             if (e.Kind == DuelEventKind.StoneShattered) marks.Stone(e.At);
+            if (e.Kind == DuelEventKind.StoneLanded) marks.Floor(e.At, 0.9 * e.Amount);
             if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
             if (e.Kind == DuelEventKind.Glared) glare = 1;
             if (e.Kind == DuelEventKind.LurkerCame) Show(sim.Ghosts[^1]);
@@ -298,6 +301,7 @@ public partial class DuelRoom3D : Node3D
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
         foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position));
+        thrown.Step(dt, sim, g => wardens.Where(w => w.Ghost == g).Select(w => (Vector3d?)w.Show.Overhead).FirstOrDefault());
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
         if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
     }
@@ -353,6 +357,7 @@ public partial class DuelRoom3D : Node3D
             if (g.Alive) l.Draw(g);
             l.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
         }
+        thrown.Draw();
         effects.Draw(sim);
 
         var lantern = sim.Eye;
@@ -369,6 +374,7 @@ public partial class DuelRoom3D : Node3D
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
         eye.Aim(cam, look + shake);
         place.Seen(cam.Position);
+        place.Shafts(shot != null ? 1 : delta, cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
