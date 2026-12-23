@@ -107,7 +107,8 @@ One pair of hands with the hall, because it touches the fight.
 - **Weapon:** his long pole. Its head is a heavy smoking brass bell that puts out lamps, not a spiked ball.
 - **New:** at the end of part 1 he flees up the stairs and cannot be hurt on the way. His wounds stay for part 2. The largest piece cut off him is
   what the hunter gets as armour; whoever cut nothing gets a rim piece.
-- **Health of part 1:** tests with 90 let "always dodge back" win 87 %, with 160 still 57 %. The limit is 40 %, so start at 160 and tune in the hall.
+- **Health of part 1:** 215. Measured in the hall over 200 fights each: varied play wins 79 %, "always dodge back" 31 %, any other single answer less.
+  With 160 stepping back still won half of them.
 - **The plate as a tool:** set down, it is a small wall with an exact shadow. It breaks after two blows until the next night light. A plate that
   swallows a blow while worn was tested and is too strong.
 - **Before anything is shown:** the finished model. The hunter's hat, coat, cold rim of light and red scarf belong to the same picture.

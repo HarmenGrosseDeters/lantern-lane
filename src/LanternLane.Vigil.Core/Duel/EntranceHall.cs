@@ -41,13 +41,28 @@ public static class EntranceHall
     /// <summary>The walls are straight. To the south the hall is open for the camera, but too far out it would see the walls' ends.</summary>
     public static QuietView Quiet() => new() { Focus = Focus, Allowed = p => p.x is > 0.35 and < 18 - 0.35 && p.y is > -1.2 and < 13 - 0.35 };
 
+    /// <summary>His health until he flees: with less, stepping back from every blow wins more than two fights in five. What the hunter has taken from him then stays for the next time.</summary>
+    public const double FirstPart = 215;
+
+    /// <summary>The foot of the stair in the room, then up: the landing, along the back wall, the gallery and out of sight.</summary>
+    public static readonly IReadOnlyList<Vector2d> Flight = new Vector2d[] { new(1.6, 9.7), new(1.6, 14.2), new(3.2, 14.35), new(9.3, 14.35), new(14.6, 14.35), new(14.6, 15.4) };
+
+    /// <summary>The first part of the Küster: at the end of it he runs up the stair.</summary>
+    public static DuelSimulation Fight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
+    {
+        room ??= Room();
+        var sim = new DuelSimulation(room, seed, lessons: lessons);
+        sim.Ghosts[0] = DuelGhost.Warden(room.Warden, room.Hunter, health: FirstPart, fleesTo: Flight);
+        return sim;
+    }
+
     /// <summary>The room for a hunter who walks in: he is there but sleeps, or, once he is beaten, nobody.</summary>
     public static DuelSimulation Enter(string door, uint seed, bool beaten, DuelTeacher? lessons = null)
     {
         var room = Room() with { Hunter = Arrival(door)!.Value.At };
         if (beaten) return new DuelSimulation(room, seed, Array.Empty<DuelGhost>());
         // the same fight as without the way in, shadows and all
-        var sim = new DuelSimulation(room, seed, lessons: lessons);
+        var sim = Fight(seed, lessons, room);
         sim.Ghosts[0].Asleep = true;
         return sim;
     }
@@ -55,7 +70,7 @@ public static class EntranceHall
     /// <summary>Wakes him once the hunter is near. True in the step in which that happens.</summary>
     public static bool Wake(DuelSimulation sim)
     {
-        if (sim.Ghosts.FirstOrDefault(g => g is { Alive: true, Asleep: true }) is not { } g || g.Position.Distance(sim.Hunter) > WakesAt) return false;
+        if (sim.Ghosts.FirstOrDefault(g => g is { Alive: true, Asleep: true } && g.Mood != GhostMood.Flee) is not { } g || g.Position.Distance(sim.Hunter) > WakesAt) return false;
         (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }

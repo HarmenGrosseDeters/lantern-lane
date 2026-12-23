@@ -68,7 +68,15 @@ public enum DuelEventKind
     /// <summary>A salt ring around the hunter stopped a sound ring and broke.</summary>
     SoundBlocked,
     /// <summary>The blind bell-ringer was cut from behind while lured or open and is stunned.</summary>
-    BackstabStun
+    BackstabStun,
+    /// <summary>The ghost gives up this part of the fight and runs.</summary>
+    Fled,
+    /// <summary>It tears open what bars its way.</summary>
+    GrilleTorn,
+    /// <summary>A piece of its plate lies there for the hunter.</summary>
+    PlateLeft,
+    /// <summary>The hunter has picked it up; the amount is the share of a blow it takes.</summary>
+    PlateTaken
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);

@@ -16,7 +16,7 @@ public partial class VillaWalk : Node
     private const double Out = 0.35, In = 0.7;
 
     /// <summary>What has happened in the villa since the hunter came through the gate.</summary>
-    private bool beaten;
+    private readonly HashSet<string> quiet = new();
     private Node? room;
     private Func<Node>? next;
     private double black = 1;
@@ -58,16 +58,17 @@ public partial class VillaWalk : Node
     private Node Yard(string? door)
     {
         ForecourtRoom.ArriveAt = door;
-        if (door == null) beaten = false;
+        if (door == null) quiet.Clear();
         var yard = new ForecourtRoom { Name = "ForecourtRoom" };
         yard.Through += _ => To(Hall);
+        yard.AddChild(new Drizzle());
         return yard;
     }
 
     private Node Hall()
     {
-        var hall = new DuelRoom3D { Name = "DuelRoom3D", ArriveBy = "front", Beaten = beaten };
-        hall.Won += () => beaten = true;
+        var hall = new DuelRoom3D { Name = "DuelRoom3D", Walked = new HallRoom { Door = "front", Beaten = quiet.Contains("hall") } };
+        hall.Won += () => quiet.Add("hall");
         hall.Through += door => To(() => Yard(door));
         return hall;
     }
@@ -109,8 +110,7 @@ public partial class VillaWalk : Node
         var there = next;
         next = null;
         // the hall may have changed the settings
-        var saved = DuelRoom3D.LoadProfile();
-        (profile.Picture, profile.Farthest) = (saved.Picture, saved.Farthest);
+        menu.Profile = profile = DuelRoom3D.LoadProfile();
         AddChild(room = there());
         // light of the hall's vault does not belong in the yard
         if (room is ForecourtRoom) { Surfaces.Everywhere("vault", 0f); ShowPicture(); }

@@ -12,7 +12,9 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public partial class DuelRoom3D : Node3D
 {
     private DuelSimulation sim = null!;
-    private ChoirPlace place = null!;
+    private Node3D around = null!;
+    /// <summary>The same if it is the choir, a small room or the hall.</summary>
+    private ChoirPlace? place;
     private BlowMarks marks = null!;
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
@@ -116,7 +118,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--demo="))
                 demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
-        if (ArriveBy != null)
+        if (Walked != null)
         {
             // walked in: a choice in an earlier menu is over
             villa = true;
@@ -196,7 +198,7 @@ public partial class DuelRoom3D : Node3D
     {
         Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
         // light thrown back by stone is worked out once, when it is first wanted
-        if (Picture.Bounce && place != null && !place.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(place);
+        if (Picture.Bounce && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
     }
 
     internal static DuelProfile LoadProfile()
@@ -235,7 +237,8 @@ public partial class DuelRoom3D : Node3D
     internal static void Enter(SceneTree tree, DuelProfile profile, int to)
     {
         elsewhere = to;
-        (profile.Room, profile.Villa) = (Math.Min(to, DuelRooms.All.Count), false);
+        profile.Room = Math.Min(to, DuelRooms.All.Count);
+        profile.LeaveVilla();
         Save(profile);
         tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/DuelRoom3D.tscn");
     }
@@ -245,7 +248,7 @@ public partial class DuelRoom3D : Node3D
     {
         room = profile.Room = to;
         // only a choice counts: whoever finishes the small rooms finds the villa open the next time
-        if (chose) profile.Villa = false;
+        if (chose) profile.LeaveVilla();
         SaveProfile();
         seed++;
         teach = demo == null && profile.Farthest < DuelRooms.All.Count;
@@ -264,8 +267,9 @@ public partial class DuelRoom3D : Node3D
         var clock = System.Diagnostics.Stopwatch.StartNew();
         sim = Arrive() ?? (inCrypt
             ? DuelSimulation.LowCrypt(seed: seed, withLurker: !cryptSolo)
-            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(villa ? EntranceHall.Room() : loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
+            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
         Stage.Loft = sim.Loft;
+        Stage.Stair = walked?.Ground;
         if (show != null) DuelShow.Place(show, sim);
         if (poseMode != null) StageCryptPose(poseMode);
         if (pupils) pupil = new DuelPupil(room, seed);
@@ -274,21 +278,17 @@ public partial class DuelRoom3D : Node3D
         hud.Place = inCrypt ? "Die Gruft" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
-        if (villa)
+        if (walked != null)
         {
-            slabs = Surfaces.Of("floor-slabs-plain", wet: 1, slabs: true);
-            wall = Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.52f, 0.52f, 0.58f));
-            // wide piers: they open sooner and farther around a figure
-            wall.SetShaderParameter("clear_from", 0.3f);
-            wall.SetShaderParameter("clear_size", new Vector2(0.95f, 1.75f));
-            cam.Environment = Gloom.Air();
+            (slabs, wall) = walked.Stone();
+            cam.Environment = walked.Air();
             halo.LightColor = cone.LightColor = Gloom.Amber;
             halo.OmniAttenuation = 1.6f;
             foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = false;
         }
         marks = new BlowMarks(slabs, wall);
-        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
-        Surfaces.Everywhere("vault", villa ? 1f : 0f);
+        Build();
+        Surfaces.Everywhere("vault", walked is HallRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
@@ -302,7 +302,13 @@ public partial class DuelRoom3D : Node3D
         Settle();
         grip = new DuelGrip();
         blade = dodge = parry = false;
-        GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
+        GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place?.Triangles ?? 0} triangles");
+    }
+
+    private void Build()
+    {
+        around = Add(walked?.Build(new RoomKit(sim, rock, slabs, wall, shine, glow, eye.Deep)) ?? new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, false));
+        place = around as ChoirPlace;
     }
 
     private void StageCryptPose(string mode)
@@ -353,9 +359,9 @@ public partial class DuelRoom3D : Node3D
         eye = to;
         (cam.Fov, cam.Near) = (eye.Lens, eye.Near);
         hud.Say(eye.Title);
-        fight.Remove(place);
-        place.QueueFree();
-        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
+        fight.Remove(around);
+        around.QueueFree();
+        Build();
         ShowPicture();
     }
 
@@ -417,7 +423,8 @@ public partial class DuelRoom3D : Node3D
             effects.Tell(sim, e, wardens.Count == 0 ? default : wardens.MinBy(w => (w.Ghost.Position - e.At).Length).Show.Tip);
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
-            if (e.Kind == DuelEventKind.Won) Won?.Invoke();
+            if (e.Kind == DuelEventKind.GrilleTorn) place?.Tear();
+            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) Won?.Invoke();
             if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
                 leaving = 1e-9;
@@ -427,7 +434,7 @@ public partial class DuelRoom3D : Node3D
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
                 DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
-                DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
+                DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, DuelEventKind.GrilleTorn => 0.12, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);
@@ -509,9 +516,9 @@ public partial class DuelRoom3D : Node3D
             stepping += clock.Elapsed.TotalMilliseconds;
         }
         double before = clock.Elapsed.TotalMilliseconds;
-        place.Expect();
-        place.Refresh();
-        place.Animate();
+        place?.Expect();
+        place?.Refresh();
+        place?.Animate();
         double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
         hunter.Position = new Vector3(0, (float)Stage.Ground(sim.Hunter), 0);
@@ -519,7 +526,7 @@ public partial class DuelRoom3D : Node3D
         foreach (var (g, l) in lurkers) l.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens)
         {
-            w.Visible = g.Alive;
+            w.Visible = g.Alive && !Hidden(g);
             if (g.Alive) w.Draw(g);
             w.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
@@ -530,7 +537,7 @@ public partial class DuelRoom3D : Node3D
         }
         foreach (var (g, l) in lurkers)
         {
-            l.Visible = g.Alive;
+            l.Visible = g.Alive && !Hidden(g);
             if (g.Alive) l.Draw(g);
             l.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
@@ -553,11 +560,12 @@ public partial class DuelRoom3D : Node3D
             cam.LookAt(MeshBin.ToGodot(new Vector3d(st[3], st[4], st[5])), Vector3.Up);
             cam.Fov = (float)st[6];
             hud.Visible = false;
-            place.Bare();
+            place?.Bare();
             foreach (var (_, w) in wardens) w.Visible = false;
             foreach (var (_, b) in bellRingers) b.Visible = false;
         }
-        place.Seen(cam.Position);
+        place?.Seen(cam.Position);
+        walked?.Draw(sim, cam, delta);
         UpdateBellOffscreenCue(delta);
         effects.Draw(sim);
 
@@ -567,7 +575,7 @@ public partial class DuelRoom3D : Node3D
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Stage.Ground(sim.Hunter));
         halo.LightEnergy = (float)((!villa ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
         cone.LightEnergy = (float)((villa && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
-        var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
+        var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive && !Hidden(g)).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null)
         {
             ghostLight.Position = Stage.At(lit.Position, lit.Kind == GhostKind.BellRinger ? 1.5 : 0.9);
@@ -575,16 +583,16 @@ public partial class DuelRoom3D : Node3D
         }
         ghostLight.LightEnergy = stand is { Length: 7 } || lit == null ? 0 : lit.Kind == GhostKind.BellRinger ? 1.35f : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        var figures = sim.Ghosts.Where(g => g.Alive).Select(g => Stage.At(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
+        var figures = sim.Ghosts.Where(g => g.Alive && !Hidden(g)).Select(g => Stage.At(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
             .Prepend(Stage.At(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray();
         wall.SetShaderParameter("figures", figures);
         Surfaces.Everywhere("figures", figures);
-        place.Shafts(shot != null ? 1 : delta, cam.Position);
+        place?.Shafts(shot != null ? 1 : delta, cam.Position);
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
         // many small cleanups of memory instead of one of 20 to 30 ms every two seconds
-        if (GC.GetTotalAllocatedBytes() - cleaned > Nursery && !place.Working)
+        if (GC.GetTotalAllocatedBytes() - cleaned > Nursery && place is not { Working: true })
         {
             GC.Collect(0, GCCollectionMode.Forced, blocking: true);
             cleaned = GC.GetTotalAllocatedBytes();
@@ -596,7 +604,7 @@ public partial class DuelRoom3D : Node3D
         {
             // one whole fight without a person, to see that an exported program works: rules, meshes, sounds and text
             while (!sim.Won && !sim.Lost && sim.Time < 120) StepOnce();
-            var (f, triangles) = (sim, place.Triangles);
+            var (f, triangles) = (sim, place!.Triangles);
             // and the small rooms, with the practice player who knows only what the rooms before have taught
             (pupils, demo) = (true, (s, _, _) => pupil!.Next(s));
             int passed = 0;
