@@ -195,6 +195,25 @@ public class EntranceHallTests
     }
 
     [Fact]
+    public void WhatEndsTheFight_AStoneThatFallsOnHim_DoesNotKeepHimFromFleeing()
+    {
+        var s = Fight(3);
+        var he = s.Ghosts[0];
+        s.ImpactGhost(he, 9999, 1);
+        Assert.Equal(GhostMood.Flee, he.Mood);
+        // nor does one that hits him on the way
+        for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, he.Position));
+        s.ImpactGhost(he, 50, 1);
+        Assert.Equal(GhostMood.Flee, he.Mood);
+        for (int i = 0; i < 900 && !s.Won; i++)
+        {
+            Assert.False(EntranceHall.Wake(s));
+            s.Step(new DuelInput(Vector2d.Zero, he.Position));
+        }
+        Assert.True(s.Won);
+    }
+
+    [Fact]
     public void ThePieceTheHunterCutOff_BecomesArmour_AndWhoeverCutNothingGetsTheRim()
     {
         var rim = Beaten(1).Loot!;

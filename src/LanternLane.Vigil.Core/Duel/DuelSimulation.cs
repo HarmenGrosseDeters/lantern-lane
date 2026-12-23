@@ -643,6 +643,8 @@ public sealed partial class DuelSimulation
 
     private static void Stun(DuelGhost g, double seconds)
     {
+        // what ended the fight, a falling stone or the edge of a shadow, must not hold him back as well
+        if (g.Mood == GhostMood.Flee) return;
         g.Mood = GhostMood.Stunned;
         g.Timer = -seconds;
         g.Attack = null;

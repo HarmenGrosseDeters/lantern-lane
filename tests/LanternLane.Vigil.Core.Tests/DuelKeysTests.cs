@@ -122,6 +122,13 @@ public class DuelKeysTests
         Assert.True(DuelProfile.FromJson("{\"Version\":2,\"Farthest\":" + DuelRooms.All.Count + "}").StartsInVilla);
         Assert.False(DuelProfile.FromJson(new DuelProfile { Farthest = DuelRooms.All.Count, Villa = false }.ToJson()).StartsInVilla);
         Assert.True(DuelProfile.FromJson(new DuelProfile { Villa = true }.ToJson()).StartsInVilla);
+        // a small room chosen while still learning: the villa follows after the last one all the same
+        var learns = new DuelProfile { Farthest = 3 };
+        learns.LeaveVilla();
+        learns.Farthest = DuelRooms.All.Count;
+        Assert.True(learns.StartsInVilla);
+        learns.LeaveVilla();
+        Assert.False(learns.StartsInVilla);
         // written by hand and wrong: as if nobody had chosen
         Assert.Null(DuelProfile.FromJson("{\"Villa\":\"ja\"}").Villa);
     }
