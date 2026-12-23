@@ -91,9 +91,9 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 - Camera, whole fights of practice players (2026-12-23, `--headless ... -- --check-views=20`): numbers in the page above. The choir has
   137 000 triangles and 61 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
 - Breaking a pillar (2026-12-23, exported release build without a window, 4 cores, real time): the pieces come with the blow, 0 ms late in
-  eight chance hits; computed only when the ghost aimed they were up to 0.96 s late. `StoneStock` works out all 32 ways a pillar can break in
+  all chance hits of five fights; computed only when the ghost aimed they were up to 0.96 s late. `StoneStock` works out all 32 ways a pillar can break in
   about 11 s on one quiet thread when the first room opens. Bar set beforehand: at most 8 ms more in any picture than usual (2.2 to 2.6 ms).
-  Once the stock is full the pictures of a break took 5.5 and 8.0 ms. While it fills, 99 of 100 pictures stay under 11 ms, and those of a
+  Once the stock is full the pictures of a bite took 5.5 to 8.1 ms. While it fills, 99 of 100 pictures stay under 11 ms, and those of a
   break took 8.5 to 13.2 ms, so the bar is missed there by up to 3 ms. The graphics card's share has not been measured.
 - The libraries must be built as Release for the export (`LibraryConfiguration` in the project file). Before 2026-12-23 they ran
   unoptimised in every exported build: a usual picture took 3.5 ms instead of 2.5.
