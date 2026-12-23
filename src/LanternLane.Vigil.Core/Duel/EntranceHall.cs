@@ -45,7 +45,7 @@ public static class EntranceHall
     public const double FirstPart = 215;
 
     /// <summary>The foot of the stair in the room, then up: the landing, along the back wall, the gallery and out of sight.</summary>
-    public static readonly IReadOnlyList<Vector2d> Flight = new Vector2d[] { new(1.6, 9.7), new(1.6, 14.2), new(3.2, 14.35), new(9.3, 14.35), new(14.6, 14.35), new(14.6, 15.4) };
+    public static readonly IReadOnlyList<Vector2d> Flight = new Vector2d[] { new(1.6, 9.7), new(2.35, 13.75), new(3.2, 14.35), new(9.3, 14.35), new(14.6, 14.35), new(14.6, 15.4) };
 
     /// <summary>The first part of the Küster: at the end of it he runs up the stair.</summary>
     public static DuelSimulation Fight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
