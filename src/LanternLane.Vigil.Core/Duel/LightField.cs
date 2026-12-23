@@ -17,18 +17,65 @@ public sealed class LightField
     private readonly VigilLevelGeometry? level;
     private IReadOnlyList<GeneralPolygon2d>? dark;
     private IReadOnlyList<Segment2d>? borders;
+    private readonly Func<Vector2d, bool>? isLitOverride;
+    private readonly Func<IReadOnlyList<GeneralPolygon2d>>? darkProvider;
+    private readonly Func<IReadOnlyList<Segment2d>>? bordersProvider;
+    private readonly Func<Vector2d, (Vector2d Point, double Distance)?>? nearestBorderOverride;
 
     public IReadOnlyList<GeneralPolygon2d> Dark
     {
-        get { EnsureDark(); return dark!; }
+        get
+        {
+            if (dark == null)
+            {
+                if (darkProvider != null) dark = darkProvider();
+                else EnsureDark();
+            }
+            return dark!;
+        }
         init => dark = value;
     }
 
     public IReadOnlyList<Segment2d> Borders
     {
-        get { EnsureDark(); return borders!; }
+        get
+        {
+            if (borders == null)
+            {
+                if (bordersProvider != null) borders = bordersProvider();
+                else EnsureDark();
+            }
+            return borders!;
+        }
         init => borders = value;
     }
+
+    public LightField() { }
+
+    private LightField(VigilLevelGeometry level) => this.level = level;
+
+    private LightField(
+        Func<Vector2d, bool>? isLitOverride,
+        Func<IReadOnlyList<GeneralPolygon2d>>? darkProvider,
+        Func<IReadOnlyList<Segment2d>>? bordersProvider,
+        Func<Vector2d, (Vector2d Point, double Distance)?>? nearestBorderOverride)
+    {
+        this.isLitOverride = isLitOverride;
+        this.darkProvider = darkProvider;
+        this.bordersProvider = bordersProvider;
+        this.nearestBorderOverride = nearestBorderOverride;
+    }
+
+    /// <summary>Creates a light field backed by an external multi-light or local-window solver.</summary>
+    public static LightField External(
+        Vector2d eye,
+        bool open,
+        Polygon2d? seen,
+        Func<Vector2d, bool> isLit,
+        Func<IReadOnlyList<GeneralPolygon2d>> dark,
+        Func<IReadOnlyList<Segment2d>> borders,
+        Func<Vector2d, (Vector2d Point, double Distance)?>? nearestBorder = null) =>
+        new(isLit, dark, borders, nearestBorder) { Eye = eye, Open = open, Seen = seen };
 
     /// <summary>Slivers of shadow smaller than this cannot hold or hide anyone.</summary>
     private const double SmallestShadow = 0.12;
@@ -42,10 +89,6 @@ public sealed class LightField
 
         return new LightField(level) { Eye = eye, Open = true, Seen = vis.Polygon };
     }
-
-    public LightField() { }
-
-    private LightField(VigilLevelGeometry level) => this.level = level;
 
     private void EnsureDark()
     {
@@ -82,9 +125,9 @@ public sealed class LightField
         level.OuterBoundary.DistanceSquared(p) < 1e-4 || level.Obstacles.Any(o => o.Active && o.Polygon.Outer.DistanceSquared(p) < 1e-4);
 
     /// <summary>With the shutter closed everything is dark, but nothing has a border.</summary>
-    public bool IsDark(Vector2d p) => !Open || Dark.Any(d => d.Contains(p));
+    public bool IsDark(Vector2d p) => isLitOverride != null ? !isLitOverride(p) : !Open || Dark.Any(d => d.Contains(p));
 
-    public bool IsLit(Vector2d p) => Open && (dark != null ? !IsDark(p) : Seen != null && Seen.Contains(p));
+    public bool IsLit(Vector2d p) => isLitOverride != null ? isLitOverride(p) : Open && (dark != null ? !IsDark(p) : Seen != null && Seen.Contains(p));
 
     /// <summary>The lit ground within this distance.</summary>
     public IReadOnlyList<GeneralPolygon2d> LitWithin(Vector2d at, double reach)
@@ -97,6 +140,7 @@ public sealed class LightField
     /// <summary>The closest point on a border between light and dark, or null if there is none.</summary>
     public (Vector2d Point, double Distance)? NearestBorder(Vector2d p)
     {
+        if (nearestBorderOverride != null) return nearestBorderOverride(p);
         double best = double.MaxValue;
         Vector2d at = default;
         foreach (var s in Borders)

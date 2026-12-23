@@ -178,7 +178,7 @@ public static class StoneSolid
     /// Breaks the drums. <paramref name="first"/> is the outline of the pillar before anything happened to it: faces on it are old
     /// stone, all others fresh and pale.
     /// </summary>
-    public static Broken Break(StoneBreak b, DMesh3[] drums, Polygon2d first, Func<int, Color> tone)
+    public static Broken Break(StoneBreak b, DMesh3[] drums, Polygon2d first, int threads = 0)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var column = b.Bite == null ? null : Column(b);
@@ -186,7 +186,7 @@ public static class StoneSolid
         var left = new DMesh3[n];
         var loose = new DMesh3[n];
         // first the bite out of every drum, then every convex cell for itself: each has its place in a list, so nothing depends on the threads
-        var free = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, System.Environment.ProcessorCount - 1) };
+        var free = new ParallelOptions { MaxDegreeOfParallelism = threads > 0 ? threads : Math.Max(1, System.Environment.ProcessorCount - 1) };
         Parallel.For(0, 2 * n, free, k =>
         {
             int i = k / 2;
@@ -212,12 +212,21 @@ public static class StoneSolid
         {
             var (i, cell) = cells[k];
             var part = Boolean(loose[i], cell, ExactMeshBoolean.Operations.Intersection);
-            if (part.TriangleCount > 0) pieces[k] = Finish(part, i, first, tone(i));
+            if (part.TriangleCount > 0) pieces[k] = Finish(part, i, first, Tone(i));
         });
         var mesh = new MeshBin();
         for (int i = 0; i < drums.Length; i++)
-            if (left[i].TriangleCount > 0) Paint(mesh, left[i], Vector3d.Zero, i, first, tone(i));
+            if (left[i].TriangleCount > 0) Paint(mesh, left[i], Vector3d.Zero, i, first, Tone(i));
         return new Broken(left, mesh, pieces.OfType<Piece>().ToList(), clock.Elapsed.TotalMilliseconds);
+    }
+
+    private static readonly Color Stone = new(0.76f, 0.70f, 0.66f);
+
+    /// <summary>Each drum is of slightly different stone.</summary>
+    public static Color Tone(int drum)
+    {
+        float k = 1f + 0.10f * (float)StoneMason.Noise((10 + drum) * 3.7, 0.5, 0.5);
+        return new Color(Stone.R * k, Stone.G * k, Stone.B * k);
     }
 
     private static Piece Finish(DMesh3 part, int drum, Polygon2d first, Color colour)

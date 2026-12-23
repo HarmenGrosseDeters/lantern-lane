@@ -55,6 +55,7 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.Clang: Burst(e.At, 0.9, 12, Ember, 4.5, 0.30); break;
             case DuelEventKind.ArmourCut: Burst(e.At, 1.1, 30, Ember, 5.5, 0.45); break;
             case DuelEventKind.StoneCut: Burst(e.At, 0.9, 20, Ember, 5, 0.35); Burst(e.At, 0.5, 26, Dust, 2.0, 0.9); break;
+            case DuelEventKind.FloorStruck: Burst(e.At, 0.1, 34, Dust, 2.4, 0.8); break;
             case DuelEventKind.StoneShattered: Burst(e.At, 0.9, 60, Dust, 3.5, 1.1); break;
             case DuelEventKind.StoneFell: Burst(e.At, 0.2, 24, Dust, 2.2, 0.9); break;
             case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;

@@ -14,13 +14,15 @@ public sealed partial class DuelSimulation
     private double sinceLessons;
     private double sinceAttack = 1;
 
+    private bool IsLargeLevel => hooks?.LargeLevel ?? false;
+
     /// <summary>Only one ghost attacks at a time, and there is a breath between two attacks.</summary>
     private bool MayAttack(DuelGhost me)
     {
-        if (sinceAttack < BetweenAttacks || Lost || Ghosts.Any(g => g != me && g.Busy)) return false;
+        if (sinceAttack < BetweenAttacks || Lost || Ghosts.Any(g => g != me && !g.Asleep && g.Busy)) return false;
         // they take turns: whoever attacked last lets a partner go first who is ready, for a moment
         return lastAttacker != me.Id || sinceAttack > 1.6 ||
-               !Ghosts.Any(g => g != me && g.Alive && g.Cooldown <= 0 && g.Seal == null && g.Mood is GhostMood.Hunt);
+               !Ghosts.Any(g => g != me && g.Alive && !g.Asleep && g.Cooldown <= 0 && g.Seal == null && g.Mood is GhostMood.Hunt);
     }
 
     private int lastAttacker;
@@ -28,7 +30,7 @@ public sealed partial class DuelSimulation
     private void Hear(Vector2d at, double range)
     {
         foreach (var g in Ghosts)
-            if (g.Alive && (g.Position - at).Length < range)
+            if (g.Alive && !g.Asleep && (g.Position - at).Length < range)
             {
                 g.Knows = at;
                 g.KnowsAge = 0;
@@ -47,7 +49,7 @@ public sealed partial class DuelSimulation
         sinceAttack += Dt;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive) continue;
+            if (!g.Alive || g.Asleep) continue;
             g.Timer += Dt;
             g.Cooldown = Math.Max(0, g.Cooldown - Dt);
             g.Flash = Math.Max(0, g.Flash - Dt);
@@ -89,6 +91,13 @@ public sealed partial class DuelSimulation
     private void KeepToItsSide(DuelGhost g)
     {
         bool dark = Light.Open && Light.IsDark(g.Position);
+        if (IsLargeLevel && (g.Position - Light.Eye).LengthSquared > 15.0 * 15.0)
+        {
+            g.InDark = dark;
+            g.DarkTime = g.InDark ? g.DarkTime + Dt : 0;
+            g.PinTime = 0;
+            return;
+        }
         var near = Light.NearestBorder(g.Position);
         g.Forces = Math.Max(0, g.Forces - Dt);
         if (near == null || g.Forces > 0)
@@ -178,7 +187,8 @@ public sealed partial class DuelSimulation
         if (to.Length < 0.08) { g.Velocity *= 0.8; return; }
         if (!Level.HasLineOfSight(g.Position, goal, 0.05) || Blocked(g.Position, goal))
         {
-            if (g.GoalAge > 0.3 || g.Path.Count == 0)
+            double repath = IsLargeLevel && to.Length > 10 ? 1.2 + (g.Id % 5) * 0.15 : 0.3;
+            if (g.GoalAge > repath || (g.Path.Count == 0 && (!IsLargeLevel || g.GoalAge > 0.25)))
             {
                 g.GoalAge = 0;
                 g.Path.Clear();
@@ -232,7 +242,11 @@ public sealed partial class DuelSimulation
                 g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
                 Attacks++;
                 Tell(DuelEventKind.GhostStrike, g.Position);
-                if (g.Attack.Shape == AttackShape.Slam) BreakPillars(g);
+                if (g.Attack.Shape == AttackShape.Slam)
+                {
+                    StrikeFloor(g);
+                    BreakPillars(g);
+                }
                 return;
 
             case GhostMood.Attack:
@@ -326,7 +340,12 @@ public sealed partial class DuelSimulation
             {
                 g.Velocity *= 0.85;
                 g.Heading += Math.Sin(Time * 1.8) * 1.6 * Dt;
-                if (g.KnowsAge > 4.5) { g.Knows = Level.ResolveCircleCollision(new Vector2d(2 + (Level.OuterBoundary.Bounds.Width - 4) * Roll(), 2 + (Level.OuterBoundary.Bounds.Height - 4) * Roll()), 0.6); g.KnowsAge = 0.5; }
+                if (g.KnowsAge > 4.5)
+                {
+                    var b = g.HomeBounds ?? Level.OuterBoundary.Bounds;
+                    g.Knows = Level.ResolveCircleCollision(new Vector2d(b.Min.x + 2 + Math.Max(0.5, b.Width - 4) * Roll(), b.Min.y + 2 + Math.Max(0.5, b.Height - 4) * Roll()), 0.6);
+                    g.KnowsAge = 0.5;
+                }
             }
             if (dist < 1.3 && g.Cooldown <= 0 && MayAttack(g) && HunterVelocity.Length > 1) Begin(g, GhostAttack.Sweep, g.Knows - g.Position);
             return;
@@ -334,7 +353,7 @@ public sealed partial class DuelSimulation
         g.Mood = GhostMood.Hunt;
 
         // while the other one attacks it keeps its distance and shows its plate
-        bool mine = Ghosts.All(o => o == g || !o.Busy);
+        bool mine = Ghosts.All(o => o == g || o.Asleep || !o.Busy);
         double keep = mine ? 1.7 : 3.4;
         if (dist > keep) Walk(g, Hunter, dist > 5 ? 3.3 : 2.7);
         else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
@@ -486,31 +505,33 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>
-    /// What the heavy blow it is winding up for would do to the pillars, once its direction is fixed. The display computes the solid pieces
-    /// from it before the blow lands.
+    /// What the heavy blow it is winding up for would do to the pillars if it came now. The display computes the solid pieces from it
+    /// before the blow lands. Until the direction is fixed it may still change with the hunter.
     /// </summary>
     public IReadOnlyList<StoneBreak> Coming(DuelGhost g) =>
-        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } && g.Velocity.Length < 0.02 && (g.Smashing || g.Timer >= g.Attack.Windup - GhostAttack.Lock)
-            ? Breaks(g) : Array.Empty<StoneBreak>();
+        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } ? Breaks(g) : Array.Empty<StoneBreak>();
+
+    private readonly Dictionary<int, StoneBreak> announced = new();
 
     private List<StoneBreak> Breaks(DuelGhost g)
     {
         var swing = Swing(g, g.Attack!, 1)[0].Outer;
         return Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer))
-            .Select(o => Known(StoneBreak.Of(o, g.Position, g.AttackDir))).ToList();
+            .Select(o => announced[o.Id] = StoneBreak.Of(o, g.Position, g.AttackDir, announced.GetValueOrDefault(o.Id))).ToList();
     }
 
-    private readonly Dictionary<int, StoneBreak> announced = new();
-
-    /// <summary>The same blow keeps its shards, which the display may have had computed already.</summary>
-    private StoneBreak Known(StoneBreak b)
+    /// <summary>Where the head of the pole hits the floor, for the marks it leaves; nothing in the rules depends on it.</summary>
+    private void StrikeFloor(DuelGhost g)
     {
-        if (announced.TryGetValue(b.ObstacleId, out var had) && had.Same(b)) return had;
-        return announced[b.ObstacleId] = b;
+        double free = Level.RaycastWalls(g.Position, g.AttackDir, PoleHead + 0.35) - 0.35;
+        if (free > 0.4) Tell(DuelEventKind.FloorStruck, g.Position + g.AttackDir * Math.Min(PoleHead, free), g.Smashing ? 1 : 0.8);
     }
+
+    private const double PoleHead = 2.4;
 
     private void BreakPillars(DuelGhost g)
     {
+        bool changed = false;
         foreach (var b in Breaks(g))
         {
             int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
@@ -519,6 +540,7 @@ public sealed partial class DuelSimulation
                 Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
             else o.Active = false;
             Level.RebuildAll();
+            changed = true;
             Pause = 0.08;
             Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
             foreach (var (ring, speed) in b.Shards)
@@ -528,17 +550,25 @@ public sealed partial class DuelSimulation
                 Pieces.Add(piece);
             }
         }
+        if (changed) hooks?.OnGeometryChanged?.Invoke();
     }
 
     // ---------------------------------------------------------------- the lurker
 
     private IEnumerable<Vector2d> DarkSpots(double radius)
     {
+        bool large = IsLargeLevel;
+        double step = large ? 1.2 : 0.8;
         foreach (var d in Light.Dark)
         {
             var b = d.Outer.Bounds;
-            for (double y = b.Min.y + 0.4; y < b.Max.y; y += 0.8)
-                for (double x = b.Min.x + 0.4; x < b.Max.x; x += 0.8)
+            double minX = large ? Math.Max(b.Min.x, Hunter.x - 10) : b.Min.x;
+            double maxX = large ? Math.Min(b.Max.x, Hunter.x + 10) : b.Max.x;
+            double minY = large ? Math.Max(b.Min.y, Hunter.y - 10) : b.Min.y;
+            double maxY = large ? Math.Min(b.Max.y, Hunter.y + 10) : b.Max.y;
+            if (minX >= maxX || minY >= maxY) continue;
+            for (double y = minY + 0.4; y < maxY; y += step)
+                for (double x = minX + 0.4; x < maxX; x += step)
                 {
                     var p = new Vector2d(x, y);
                     if (!d.Contains(p) || (Level.ResolveCircleCollision(p, radius) - p).Length > 1e-6) continue;
@@ -610,15 +640,16 @@ public sealed partial class DuelSimulation
 
         Turn(g, Angle(to), 6);
         g.DarkTime += Dt;
-        if (g.DarkTime > 0.35)
+        if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
             g.DarkTime = 0;
-            g.Goal = ChooseSpot(g);
+            g.Goal = IsLargeLevel && dist > 12 ? g.Knows : ChooseSpot(g);
         }
         Walk(g, g.Goal, lit ? 3.3 : 4.4);
 
-        bool noShade = Light.Open && Light.Dark.Count == 0;
+        if (IsLargeLevel && dist > 12) return;
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
+        bool noShade = Light.Open && Light.Dark.Count == 0;
         var start = g.Position;
         if (Light.Open && !noShade && Low <= 0)
         {
@@ -646,7 +677,7 @@ public sealed partial class DuelSimulation
             var behind = g.Knows - Aim * 2.6;
             return Level.ResolveCircleCollision(behind, 0.5);
         }
-        var warden = Ghosts.FirstOrDefault(o => o.Alive && o.Kind == GhostKind.Warden);
+        var warden = Ghosts.FirstOrDefault(o => o.Alive && !o.Asleep && o.Kind == GhostKind.Warden);
         Vector2d? best = null;
         double most = double.MinValue;
         foreach (var p in DarkSpots(g.Radius).Concat(EdgeSpots(g)))

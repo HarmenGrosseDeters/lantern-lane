@@ -6,6 +6,7 @@ Starten
   2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
   3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
      Sie haben eigene Tasten, H zeigt sie im Spiel.
+  4. Die zusammenhängende 60x40-m-Villa (Graufassung + ausgearbeitete Bibliothek als Stilmuster) startet "Villa.bat".
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
@@ -47,6 +48,7 @@ Tipps
   Pfeiler halten auch das Blendlicht auf, und eine geschlossene Laterne blendet niemanden.
   Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
   Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
+  Der erste schwere Schlag des Küsters beißt ein Stück aus einem Pfeiler, der zweite bringt ihn zu Fall.
   Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
 
 Es ruckelt?

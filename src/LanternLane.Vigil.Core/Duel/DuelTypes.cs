@@ -55,6 +55,8 @@ public enum DuelEventKind
     /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
     Evaded,
     DoorOpened,
+    /// <summary>The head of a pole hit the floor in a heavy blow; the amount is how hard.</summary>
+    FloorStruck,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned,
     /// <summary>The bell-ringer lets out a ring of sound that stops at pillars.</summary>
@@ -120,6 +122,13 @@ public sealed class SaltSeal
     /// <summary>A ring closed around the hunter stops one sound ring and then breaks.</summary>
     public bool HunterShield { get; init; }
 }
+
+/// <summary>Optional general hooks for larger multi-room levels, multiple light sources, and external geometry sync.</summary>
+public sealed record DuelHooks(
+    VigilLevelGeometry? Level = null,
+    Func<Vector2d, bool, LightField>? ComputeLight = null,
+    Action? OnGeometryChanged = null,
+    bool LargeLevel = false);
 
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
 {

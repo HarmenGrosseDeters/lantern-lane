@@ -12,6 +12,7 @@ public partial class DuelRoom3D : Node3D
 {
     private DuelSimulation sim = null!;
     private ChoirPlace place = null!;
+    private BlowMarks marks = null!;
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
@@ -25,7 +26,7 @@ public partial class DuelRoom3D : Node3D
     private Camera3D cam = null!;
     private OmniLight3D halo = null!, ghostLight = null!, rim = null!;
     private SpotLight3D cone = null!;
-    private ShaderMaterial stone = null!, rock = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
+    private ShaderMaterial stone = null!, rock = null!, slabs = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
     private readonly List<Node> fight = new();
 
     private Eye eye = Eye.Low;
@@ -59,13 +60,21 @@ public partial class DuelRoom3D : Node3D
 
     public override void _Ready()
     {
-        // the zip starts here; its second starter asks for the two rooms of the first version
+        // the zip starts here; its extra starters open the first-version rooms or the 60x40 m Villa
         if (OS.GetCmdlineUserArgs().Contains("--rooms"))
         {
             SetProcess(false);
             SetPhysicsProcess(false);
             SetProcessUnhandledInput(false);
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/Main.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--villa"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Villa/VillaRoom3D.tscn");
             return;
         }
         room = DuelRooms.All.Count;
@@ -91,6 +100,8 @@ public partial class DuelRoom3D : Node3D
         stone = Stage.Shade("stone");
         rock = Stage.Shade("stone");
         rock.SetShaderParameter("rough", 1f);
+        slabs = Stage.Shade("slabs");
+        slabs.SetShaderParameter("rough", 1f);
         wall = Stage.Shade("stone");
         wall.SetShaderParameter("rough", 1f);
         wall.SetShaderParameter("cutaway", true);
@@ -195,7 +206,8 @@ public partial class DuelRoom3D : Node3D
         hud.Place = inCrypt ? "Die Gruft  (Graubau)" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
-        place = Add(new ChoirPlace(sim, rock, wall, shine, glow, eye.Deep));
+        marks = new BlowMarks(slabs, wall);
+        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
         if (StrongLight.Runs) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
@@ -246,7 +258,7 @@ public partial class DuelRoom3D : Node3D
         hud.Say(eye.Title);
         fight.Remove(place);
         place.QueueFree();
-        place = Add(new ChoirPlace(sim, rock, wall, shine, glow, eye.Deep));
+        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
         if (StrongLight.Runs) StrongLight.Bounce(place);
     }
 
@@ -314,11 +326,13 @@ public partial class DuelRoom3D : Node3D
             }
             double kick = e.Kind switch
             {
-                DuelEventKind.HunterHurt => 0.16, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.BackstabStun => 0.12,
-                DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
+                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
                 DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
             };
             shaking = Math.Max(shaking, kick);
+            if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);
+            if (e.Kind == DuelEventKind.StoneShattered) marks.Stone(e.At);
             if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
             if (e.Kind == DuelEventKind.Glared) glare = 1;
             if (e.Kind == DuelEventKind.LurkerCame) Show(sim.Ghosts[^1]);
@@ -326,6 +340,7 @@ public partial class DuelRoom3D : Node3D
         }
         hud.Step(dt);
         effects.Step(dt, sim);
+        marks.Step(dt);
         sounds.Step(dt, sim);
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;

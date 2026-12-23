@@ -61,6 +61,7 @@ public sealed partial class DuelSimulation
     public int Attacks { get; private set; }
     public int HitsTaken { get; private set; }
 
+    private readonly DuelHooks? hooks;
     private readonly List<DuelEvent> events = new();
     private readonly HashSet<int> hitThisSwing = new();
     private Vector2d dodgeDir;
@@ -79,12 +80,13 @@ public sealed partial class DuelSimulation
     /// Without <paramref name="ghosts"/> the verger waits in the room and the lurker comes later. With them only these are there, and the
     /// fight is won when they are gone: this is how a new ghost is tried out alone.
     /// </summary>
-    public DuelSimulation(DuelRoom? room = null, uint seed = 1, IEnumerable<DuelGhost>? ghosts = null, DuelTeacher? lessons = null)
+    public DuelSimulation(DuelRoom? room = null, uint seed = 1, IEnumerable<DuelGhost>? ghosts = null, DuelTeacher? lessons = null, DuelHooks? hooks = null)
     {
+        this.hooks = hooks;
         Lessons = lessons;
         var r = room ?? DuelRoom.Choir();
         dice = seed * 2654435761u + 12345u;
-        Level = new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
+        Level = hooks?.Level ?? new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
         Hunter = r.Hunter;
         if (ghosts != null)
         {
@@ -93,21 +95,31 @@ public sealed partial class DuelSimulation
         }
         else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
         Door = r.Door;
-        Light = LightField.Compute(Level, Eye, true);
+        Light = ComputeLight(true);
     }
+
+    private LightField ComputeLight(bool open) => hooks?.ComputeLight?.Invoke(Eye, open) ?? LightField.Compute(Level, Eye, open);
 
     public const double DoorReach = 1.0;
     /// <summary>In a room with a door the way on is through it, not the end of the fight.</summary>
     public Vector2d? Door { get; }
     public bool DoorOpen { get; private set; }
 
-    /// <summary>What had to be done is done: the ghosts leave and the door opens.</summary>
-    internal void OpenDoor()
+    /// <summary>What had to be done is done: the door opens, and optionally remaining ghosts leave.</summary>
+    public void OpenDoor(bool banishRemaining = true)
     {
         if (DoorOpen || Door == null) return;
         DoorOpen = true;
-        foreach (var g in Ghosts.Where(g => g.Alive)) Leave(g);
+        if (banishRemaining) foreach (var g in Ghosts.Where(g => g.Alive)) Leave(g);
         Tell(DuelEventKind.DoorOpened, Door.Value);
+    }
+
+    /// <summary>Applies environmental hazard damage and stun (such as a falling chandelier) through the standard duel pipeline.</summary>
+    public void ImpactGhost(DuelGhost g, double damage, double stunSeconds = 0)
+    {
+        if (!g.Alive) return;
+        Wound(g, damage);
+        if (g.Alive && stunSeconds > 0) Stun(g, stunSeconds);
     }
 
     private void Leave(DuelGhost g)
@@ -334,7 +346,7 @@ public sealed partial class DuelSimulation
     {
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.Mood == GhostMood.Attack && g.Attack!.Shape == AttackShape.Leap) continue;
+            if (!g.Alive || g.Asleep || g.Mood == GhostMood.Attack && g.Attack!.Shape == AttackShape.Leap) continue;
             var d = Hunter - g.Position;
             double near = HunterRadius + 0.7 * g.Radius - d.Length;
             if (near <= 0) continue;
@@ -361,7 +373,7 @@ public sealed partial class DuelSimulation
             Safe = Math.Max(Safe, DodgeSafe);
             Enter(HunterState.Dodge);
             Tell(DuelEventKind.Dodge, Hunter);
-            foreach (var g in Ghosts) g.Escaped = g.Busy && WouldTouch(g);
+            foreach (var g in Ghosts) g.Escaped = !g.Asleep && g.Busy && WouldTouch(g);
         }
         else if (w == Wish.Glare)
         {
@@ -436,7 +448,7 @@ public sealed partial class DuelSimulation
         var line = new Segment2d(a, b);
         const int n = 24;
         if (Level.Obstacles.Any(o => o.Active && Enumerable.Range(0, n).Count(i => o.Polygon.Contains(a + way * ((i + 0.5) / n))) * way.Length / n > 0.4)) return (from, to);
-        var g = Ghosts.Where(o => o.Alive && (o.Position - Hunter).Length < CutReach + 0.4 && line.DistanceSquared(o.Position) < MeantFor * MeantFor).MinBy(o => line.DistanceSquared(o.Position));
+        var g = Ghosts.Where(o => o.Alive && !o.Asleep && (o.Position - Hunter).Length < CutReach + 0.4 && line.DistanceSquared(o.Position) < MeantFor * MeantFor).MinBy(o => line.DistanceSquared(o.Position));
         if (g == null || g.Armour != null && Blade.Cut(g.Armour, g.ToLocal(a), g.ToLocal(b), 0.16).Falls.Sum(f => f.Area) > 0.25) return (from, to);
         Vector2d d = way.Normalized, side = d.Perp, toHunter = (Hunter - g.Position).Normalized;
         if (side.Dot(toHunter) < 0) side = -side;
@@ -463,7 +475,7 @@ public sealed partial class DuelSimulation
         if (swept != null)
             foreach (var g in Ghosts)
             {
-                if (!g.Alive || hitThisSwing.Contains(g.Id) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
+                if (!g.Alive || g.Asleep || hitThisSwing.Contains(g.Id) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
                 hitThisSwing.Add(g.Id);
                 if (!IsSolid(g)) Tell(DuelEventKind.Nothing, g.Position);
                 else if (g.Bare(Hunter) >= 0.5)
@@ -492,7 +504,7 @@ public sealed partial class DuelSimulation
         Vector2d a = Hunter + CutFrom, b = Hunter + CutTo;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive) continue;
+            if (!g.Alive || g.Asleep) continue;
             if (!IsSolid(g))
             {
                 if (new Segment2d(a, b).DistanceSquared(g.Position) < g.Radius * g.Radius) Tell(DuelEventKind.Nothing, g.Position);
@@ -540,6 +552,7 @@ public sealed partial class DuelSimulation
                 else { Hew(g, baseDmg); Pause = 0.09; }
             }
         }
+        bool geoChanged = false;
         for (int i = 0; i < Level.Obstacles.Count; i++)
         {
             var o = Level.Obstacles[i];
@@ -553,6 +566,7 @@ public sealed partial class DuelSimulation
                 Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, cut.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
             else o.Active = false;
             Level.RebuildAll();
+            geoChanged = true;
             foreach (var f in cut.Falls)
             {
                 var c = VigilLevelGeometry.ComputeCentroid(f.Outer);
@@ -562,6 +576,7 @@ public sealed partial class DuelSimulation
                 Hear(c, 9);
             }
         }
+        if (geoChanged) hooks?.OnGeometryChanged?.Invoke();
     }
 
     private void Drop(Polygon2d ring, bool iron, Vector2d velocity, double bottom) =>
@@ -578,7 +593,7 @@ public sealed partial class DuelSimulation
             if (p.Iron) continue;
             var now = p.Now;
             foreach (var g in Ghosts)
-                if (g.Alive && !p.Hit.Contains(g.Id) && HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, now))
+                if (g.Alive && !g.Asleep && !p.Hit.Contains(g.Id) && HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, now))
                 {
                     // falling stone does not ask for light or armour
                     p.Hit.Add(g.Id);
