@@ -22,7 +22,7 @@ public sealed record Eye(string Title, double Tilt, float Pitch, float Lens, dou
     /// </summary>
     public static Vector2d Mouse(Vector3 from, Vector3 way, DuelSimulation sim)
     {
-        var plain = Stage.MouseAt(from, way);
+        var plain = Stage.MouseAt(from, way, 0.9 + Stage.Ground(sim.Hunter));
         var flat = new Vector2d(way.X, -way.Z);
         if (flat.Length < 0.2) return plain;
         var ahead = flat.Normalized;
@@ -34,7 +34,7 @@ public sealed record Eye(string Title, double Tilt, float Pitch, float Lens, dou
             var to = g.Position - start;
             double far = to.Dot(ahead), beside = to.DotPerp(ahead);
             if (far < 1) continue;
-            double height = from.Y + way.Y * far / flat.Length, top = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.9 : 1.2;
+            double height = from.Y + way.Y * far / flat.Length - Stage.Ground(g.Position), top = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.9 : 1.2;
             double off = Math.Sqrt(beside * beside + Math.Pow(height - Math.Clamp(height, 0, top), 2));
             double t = Math.Clamp((0.75 - off) / 0.35, 0, 1), w = t * t * (3 - 2 * t);
             if (w <= weight) continue;
@@ -48,9 +48,9 @@ public sealed record Eye(string Title, double Tilt, float Pitch, float Lens, dou
     /// The camera sees the fighters under the angle Tilt, which decides how well shapes on the floor can be read. It looks flatter than
     /// that itself (Pitch), so that they stand in the lower half and the picture reaches up to the horizon.
     /// </summary>
-    public void Aim(Camera3D cam, Vector2d target)
+    public void Aim(Camera3D cam, Vector2d target, double rise = 0)
     {
-        Stage.Look(cam, target, Distance, Tilt);
+        Stage.Look(cam, target, Distance, Tilt, rise);
         cam.RotationDegrees = new Vector3(-Pitch, 0, 0);
     }
 }

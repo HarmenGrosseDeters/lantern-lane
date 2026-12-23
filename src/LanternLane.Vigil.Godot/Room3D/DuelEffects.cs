@@ -50,6 +50,9 @@ public sealed partial class DuelEffects : Node3D
     /// <summary>0..1 blend driven by the camera when a living Bell-Ringer stands outside the picture.</summary>
     public double BellOffscreenAlpha { get; set; }
 
+    /// <summary>The drawn shapes follow stairs and loft.</summary>
+    public void On(Func<Vector2d, double>? ground) => light.Ground = flames.Ground = shade.Ground = grains.Ground = ground;
+
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
     {
         switch (e.Kind)
@@ -524,7 +527,7 @@ public sealed partial class DuelEffects : Node3D
                     var p = new Vector2d(x + gap * dice.NextDouble(), y + gap * dice.NextDouble());
                     if (ring.Contains(p)) sites.Add(p);
                 }
-            var bin = new MeshBin();
+            var bin = new MeshBin { Ground = light.Ground };
             int k = 0;
             foreach (var cell in sites.Count > 1 ? Cells(ring, sites) : new List<GeneralPolygon2d> { ring })
             {

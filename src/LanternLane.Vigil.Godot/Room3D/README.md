@@ -46,6 +46,7 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
 | `HunterBody`, `SkinnedFigure`, `Skinning` | the hunter as one body on 29 bones: rounded shapes meshed and reduced with geometry3Sharp, bone weights from heat on the mesh |
+| `HunterMotion`, `HunterMoves`, `Motion/` | how the hunter moves: keys over the rules' time (`Track`), feet that stay where they are put (`Gait`). No Godot types, tested in `HunterMotionTests` |
 | `HunterPaint`, `hunter.gdshader` | the drawing in `Characters/hunter/turnaround.png` laid on the body at rest; without it, plain painted skins |
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
 | `WardenPlate`, `iron.gdshader` | the bell of the verger: panels, bands, rivets, hem and dents over the polygon of the rules, rebuilt aside after each cut. Its marks go by the place on the piece, so no texture and no unwrapping is needed and a cut does not shift them |
@@ -76,6 +77,15 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 2. Its shapes and bones in code, like `HunterBody`. This part is made by hand for each figure.
 3. Compare the outlines: `-- --dump-figure=/tmp/f.obj --shot=/tmp/x.png`, then `tools/vigil/outline_fit.py /tmp/f.obj
    Characters/NAME/turnaround.png overlay.png`, and change the shapes until they match (the hunter: 1.5 to 2 cm apart on average).
+4. Store the finished figure, so the game does not build it at the start: `godot --headless --path src/LanternLane.Vigil.Godot
+   -- --bake-figure=$PWD/src/LanternLane.Vigil.Godot/Characters/NAME/figure.bin`. Do this after every change to its shapes or bones;
+   `HunterFigureTests` fails when the stored figure and the code differ.
+
+## A figure that moves
+
+`Track` and `Gait` know nothing of the hunter, so the next figure uses them with its own keys. A move is a list of keys over the
+time the rules count; while a blow lands the blade is pinned to where the rules have it (`HunterMoves.Aimed`). Walking and running are
+made by hand. For motion capture, [100STYLE](https://www.ianxmason.com/100style/) (CC BY 4.0, needs a credit) has walk, run and idle.
 
 ## How it holds together
 

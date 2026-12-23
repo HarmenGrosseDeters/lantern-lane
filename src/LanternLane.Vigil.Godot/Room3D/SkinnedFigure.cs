@@ -4,8 +4,8 @@ using g3;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// A skeleton with the meshes it bends. Bones have no parents and rest at the origin, so a bone's pose is simply where it takes a point
-/// of the resting body. Points are given as (right, forward, up); Godot sees (right, up, -forward).
+/// A skeleton with the meshes it bends. Bones have no parents. Each rests at its head with its y axis along itself, so that it can be
+/// stretched along its length and the hand ends up where the pose wants it. Points are given as (right, forward, up); Godot sees (right, up, -forward).
 /// </summary>
 public sealed partial class SkinnedFigure : Skeleton3D
 {
@@ -17,7 +17,11 @@ public sealed partial class SkinnedFigure : Skeleton3D
 
     public SkinnedFigure()
     {
-        for (int i = 0; i < HunterBody.BoneCount; i++) AddBone($"bone{i}");
+        for (int i = 0; i < HunterBody.BoneCount; i++)
+        {
+            AddBone($"bone{i}");
+            SetBoneRest(i, RestOf(i));
+        }
         foreach (var (mesh, skin) in shared ??= HunterBody.Parts.Select(Mesh).ToList())
             AddChild(new MeshInstance3D
             {
@@ -29,19 +33,27 @@ public sealed partial class SkinnedFigure : Skeleton3D
             });
     }
 
+    private static Transform3D RestOf(int bone)
+    {
+        var (head, tail) = HunterBody.Rest[bone];
+        var along = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
+        return new Transform3D(new Basis(new Quaternion(Vector3.Up, along)), MeshBin.ToGodot(head));
+    }
+
     /// <summary>
     /// Put bone <paramref name="bone"/> from head to tail, after turning the resting body to <paramref name="heading"/> (game angle).
-    /// The bone turns the shortest way from there.
+    /// The bone turns the shortest way from there. With <paramref name="stretch"/> it also becomes as long as head to tail.
     /// </summary>
-    public void Place(int bone, Vector3d head, Vector3d tail, double heading)
+    public void Place(int bone, Vector3d head, Vector3d tail, double heading, bool stretch = false)
     {
         var (h0, t0) = HunterBody.Rest[bone];
         var turned = new Basis(Vector3.Up, (float)(heading - Math.PI / 2));
         var from = (turned * MeshBin.ToGodot(t0 - h0)).Normalized();
         var to = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
-        var turn = new Basis(new Quaternion(from, to)) * turned;
+        var turn = new Basis(new Quaternion(from, to)) * turned * RestOf(bone).Basis;
+        SetBonePosePosition(bone, MeshBin.ToGodot(head));
         SetBonePoseRotation(bone, turn.GetRotationQuaternion());
-        SetBonePosePosition(bone, MeshBin.ToGodot(head) - turn * MeshBin.ToGodot(h0));
+        SetBonePoseScale(bone, new Vector3(1, stretch ? (float)((tail - head).Length / (t0 - h0).Length) : 1, 1));
     }
 
     private static (ArrayMesh, Material) Mesh(HunterBody.Part part)

@@ -14,6 +14,10 @@
     <LibraryConfiguration Condition="'$(Configuration)' == 'ExportRelease'">Configuration=Release</LibraryConfiguration>
   </PropertyGroup>
   <ItemGroup>
+    <!-- made ahead of time, see HunterBody.Build; a test compares it with the code -->
+    <EmbeddedResource Include="Characters\hunter\figure.bin" LogicalName="hunter.figure" Condition="Exists('Characters\hunter\figure.bin')" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />
     <!-- named here as well, because what comes in through another project keeps the configuration of the game -->
     <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" SetConfiguration="$(LibraryConfiguration)" />
