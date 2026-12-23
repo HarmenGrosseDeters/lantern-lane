@@ -28,12 +28,15 @@ public sealed partial class ChoirPlace : Node3D
     private readonly (double, double)? door;
     /// <summary>With an apse, an aisle and the night around the fighting floor, see BuildDepth.</summary>
     private readonly bool deep;
+    /// <summary>For the flat camera, which sees more than five metres up the far wall.</summary>
+    private readonly bool tall;
+    private const double Tall = 6.4;
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep = false)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep)
     {
-        this.deep = deep && sim.Door == null;
+        (this.deep, tall) = (deep && sim.Door == null, deep);
         (this.sim, this.stone, this.wall, this.shine, this.glow) = (sim, stone, wall, shine, glow);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
@@ -149,7 +152,7 @@ public sealed partial class ChoirPlace : Node3D
             double len = (b - a).Length;
             var outside = new Vector2d(d.y, -d.x);
             bool front = outside.y < -0.1; // between the camera and the room: only a low kerb
-            double height = front ? 0.36 : outside.y > 0.1 ? 3.7 : 3.1;
+            double height = front ? 0.36 : tall ? Tall : outside.y > 0.1 ? 3.7 : 3.1;
             int layers = Math.Max(1, (int)Math.Round(height / 0.62));
             for (int layer = 0; layer < layers; layer++)
             {
@@ -160,7 +163,7 @@ public sealed partial class ChoirPlace : Node3D
                     s += w;
                     if (x1 - x0 < 0.12) continue;
                     var holes = new List<(double, double)>();
-                    if (outside.y > 0.9 && z1 > 0.7) holes.AddRange(windows);
+                    if (outside.y > 0.9 && z1 > 0.7 && z0 < 3.68) holes.AddRange(windows);
                     if (outside.y > 0.9 && door != null && z1 < DoorHeight + 0.1) holes.Add(door.Value);
                     if (holes.Any(o => a.x + d.x * x0 < o.Item2 + 0.02 && a.x + d.x * x1 > o.Item1 - 0.02 || a.x + d.x * x1 < o.Item2 && a.x + d.x * x0 > o.Item1))
                     {
@@ -183,6 +186,7 @@ public sealed partial class ChoirPlace : Node3D
                 }
             }
         }
+        if (tall) RoofBeams(bin);
         Put(bin, stone);
     }
 
@@ -257,7 +261,7 @@ public sealed partial class ChoirPlace : Node3D
                 {
                     Bevel = 0.05, Relief = 0.012, MaxArea = 0.03, AllSides = true, Place = p => new Vector3d(p.x, y - p.z, p.y)
                 }, 7000);
-            foreach (var f in deep ? new() : Minus(new[] { Rect(x0 - 0.02, 0.62, x1 + 0.02, 3.70) }, new[] { pane }))
+            foreach (var f in deep ? new() : Minus(new[] { Rect(x0 - 0.02, 0.62, x1 + 0.02, tall ? 3.86 : 3.70) }, new[] { pane }))
             {
                 var m = Triangulate(f);
                 if (m == null) continue;

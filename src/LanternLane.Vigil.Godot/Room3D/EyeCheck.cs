@@ -12,8 +12,13 @@ public static class EyeCheck
 {
     public static void Run(int fights, Camera3D cam, Func<DuelSimulation, Vector2d> middle)
     {
-        foreach (var eye in Eye.All.Take(2))
-            foreach (var (name, bot) in new (string, DuelBots.Bot)[] { ("adapting", DuelBots.Adapting), ("salter", DuelBots.Salter), ("always back", DuelBots.Always(Habit.DodgeBack)) })
+        foreach (var eye in new[] { Eye.High, Eye.Low })
+            foreach (var (name, play) in new (string, Action<uint, Action<DuelSimulation>>)[]
+            {
+                ("adapting", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s))),
+                ("salter", (seed, watch) => DuelBots.Play(DuelBots.Salter, seed, 120, (s, _) => watch(s))),
+                ("always back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s)))
+            }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))))
             {
                 (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
                 double time = 0, hunterOut = 0, wardenOut = 0, lurkerOut = 0, hunterHid = 0, wardenHid = 0, strikeOut = 0, longest = 0;
@@ -24,7 +29,7 @@ public static class EyeCheck
                     double run = 0;
                     bool started = false;
                     int count = 0;
-                    DuelBots.Play(bot, seed, 120, (s, _) =>
+                    play(seed, s =>
                     {
                         look = started ? look + (middle(s) - look) * (1 - Math.Exp(-3.0 * DuelSimulation.Dt)) : middle(s);
                         started = true;
@@ -59,7 +64,7 @@ public static class EyeCheck
                 }
                 error.Sort();
                 plain.Sort();
-                GD.Print($"view {eye.Name} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s), warden {wardenHid / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
+                GD.Print($"view {(eye == Eye.Low ? "low " : "high")} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s), warden {wardenHid / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
             }
     }
 

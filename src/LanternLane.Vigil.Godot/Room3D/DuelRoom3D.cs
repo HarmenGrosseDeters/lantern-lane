@@ -27,7 +27,7 @@ public partial class DuelRoom3D : Node3D
     private ShaderMaterial stone = null!, rock = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
     private readonly List<Node> fight = new();
 
-    private Eye eye = Eye.All[0];
+    private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
@@ -76,7 +76,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
-            if (a.StartsWith("--view=")) eye = Eye.All.First(e => e.Name == a[7..].ToUpperInvariant());
+            if (a.StartsWith("--view=")) eye = a[7..] == "high" ? Eye.High : Eye.Low;
             if (a == "--log") log = true;
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
@@ -193,11 +193,9 @@ public partial class DuelRoom3D : Node3D
     /// <summary>The same fight seen in another way. Only the room is built again.</summary>
     private void Look(Eye to)
     {
-        bool rebuild = to.Deep != eye.Deep;
         eye = to;
         (cam.Fov, cam.Near) = (eye.Lens, eye.Near);
         hud.Say(eye.Title);
-        if (!rebuild) return;
         fight.Remove(place);
         place.QueueFree();
         place = Add(new ChoirPlace(sim, rock, wall, shine, glow, eye.Deep));
@@ -220,7 +218,7 @@ public partial class DuelRoom3D : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
-        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { Look(Eye.All[(Array.IndexOf(Eye.All, eye) + 1) % Eye.All.Length]); return; }
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { Look(eye == Eye.Low ? Eye.High : Eye.Low); return; }
         if (paused) { menu.Handle(e); return; }
         if (DuelMenu.Pressed(e) is not { } key) return;
         if (key == "Escape") { Pause(true); return; }

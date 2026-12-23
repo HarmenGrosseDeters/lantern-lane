@@ -5,17 +5,12 @@ using LanternLane.Vigil.Core.Duel;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// Three ways to look at the same fight, to compare them (F2 switches, --view=A|B|C chooses): A from high above, B lower with a wider
-/// lens, C as B in a room with depth around the fighting floor. The rules know nothing of it.
+/// How the fight is seen. Low is the standard: a flat view with a wide lens, in rooms with high walls and, in the choir, depth around the
+/// fighting floor. High is the view from above of the first versions (F2 switches, --view=high). The rules know nothing of it.
 /// </summary>
-public sealed record Eye(string Name, string Title, double Tilt, float Pitch, float Lens, double Distance, bool Deep)
+public sealed record Eye(string Title, double Tilt, float Pitch, float Lens, double Distance, bool Deep)
 {
-    public static readonly Eye[] All =
-    {
-        new("A", "Ansicht A: von oben", 50, 50, 19, 22, false),
-        new("B", "Ansicht B: tiefere Kamera", 27, 21, 42, 10.8, false),
-        new("C", "Ansicht C: mit Tiefe", 27, 21, 42, 10.8, true)
-    };
+    public static readonly Eye Low = new("Flache Kamera", 27, 21, 42, 10.8, true), High = new("Kamera von oben", 50, 50, 19, 22, false);
 
     public Camera3D Camera() => new() { Fov = Lens, Near = Near, Far = 120 };
     public float Near => (float)Math.Min(4, Distance * 0.12);

@@ -165,6 +165,20 @@ public sealed partial class ChoirPlace
         Flame(new(13.7, 15.2, 2.3), 2.2f, 3.8f);
     }
 
+    /// <summary>For the small rooms: a tie beam before the far wall and braces that carry it, so that the picture ends in timber.</summary>
+    private void RoofBeams(MeshBin bin)
+    {
+        double y = north - 0.35, z = 4.35;
+        StoneMason.Block(bin, Rect(-0.3, y - 0.16, east + 0.3, y + 0.16), z, z + 0.34, Vary(Wood, 0.05), Carved(0.08, 0.04, 0.012), mark++);
+        foreach (double x in new[] { 1.6, east - 1.6 })
+        {
+            int inward = x < east / 2 ? 1 : -1;
+            StoneMason.Block(bin, Rect(x - 0.13, y - 0.12, x + 0.13, y + 0.36), 2.9, z, Vary(Wood, 0.08), Carved(0.08, 0.03, 0.01), mark++);
+            StoneMason.Block(bin, Poly(new(x, 3.15), new(x + inward * 1.1, z), new(x + inward * 0.82, z), new(x, 3.5)), -0.08, 0.08, Vary(Wood, 0.08), Carved(0.08, 0.02, 0.01, p => new Vector3d(p.x, y - p.z, p.y)), mark++);
+            StoneMason.Block(bin, Rect(x - 0.2, y - 0.2, x + 0.2, y + 0.4), 2.68, 2.92, Pale, Carved(0.05, 0.06), mark++);
+        }
+    }
+
     /// <summary>Links between two points, hanging through by <paramref name="slack"/>.</summary>
     private void Chain(MeshBin bin, Vector3d a, Vector3d b, double slack, Color colour)
     {
