@@ -1,0 +1,5 @@
+Style reference: ../concepts/moonlight/sheet-hunter-gear.jpg
+Aspect ratio: 1:1 (native generator output: 1024 x 1024, saved unmodified as lossless PNG; non-repeating portrait texture)
+
+Prompt:
+Use the attached character sheet. Only this hunter's face, exactly from the front, neutral expression, eyes open, mouth closed, no hat and no scarf. Fills the whole image from hairline to chin. Even, soft light, no shadows, no highlights, plain grey background. Same painted style as the sheet. Square, 2048 x 2048, no text.

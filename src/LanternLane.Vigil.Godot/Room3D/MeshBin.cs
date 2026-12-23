@@ -22,6 +22,12 @@ public sealed class MeshBin
 
     public int TriangleCount => verts.Count / 3;
 
+    /// <summary>The triangles collected so far, in Godot space.</summary>
+    public IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> Triangles()
+    {
+        for (int i = 0; i + 2 < verts.Count; i += 3) yield return (verts[i], verts[i + 1], verts[i + 2]);
+    }
+
     public static Vector3 ToGodot(Vector3d p) => new((float)p.x, (float)p.z, (float)-p.y);
     public static Vector3 ToGodot(Vector2d p, double h = 0) => new((float)p.x, (float)h, (float)-p.y);
     public static Vector2d ToGame(Vector3 p) => new(p.X, -p.Z);

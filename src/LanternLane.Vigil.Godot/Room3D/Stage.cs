@@ -46,6 +46,7 @@ public static class Stage
         on.AddChild(new WorldEnvironment { Environment = env });
         var moon = new DirectionalLight3D { RotationDegrees = new Vector3(-38, -32, 0), LightColor = new Color(0.62f, 0.74f, 1f), LightEnergy = 0.20f, ShadowEnabled = false };
         on.AddChild(moon);
+        moon.AddToGroup("moon");
 
         var warm = new Color(1f, 0.66f, 0.34f);
         var halo = new OmniLight3D { LightColor = warm, LightEnergy = 1.5f, OmniRange = 9, OmniAttenuation = 1.1f, ShadowEnabled = true, ShadowBias = 0.02f, ShadowNormalBias = 0, ShadowBlur = 0.7f };
