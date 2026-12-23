@@ -33,6 +33,7 @@ public partial class DuelRoom3D : Node3D
     private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
+    private bool close;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private float bellOffscreen;
     private int frame, steps, drawn;
@@ -89,6 +90,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--room=")) (room, chosen) = (Math.Clamp(int.Parse(a[7..]), 1, DuelRooms.All.Count + 1) - 1, true);
             if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
+            if (a == "--close") close = true;
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -437,6 +439,14 @@ public partial class DuelRoom3D : Node3D
         }
         thrown.Draw();
         eye.Aim(cam, look + shake);
+        if (close && wardens.Count > 0)
+        {
+            // for pictures of the figure itself
+            var g = wardens[0].Ghost;
+            cam.Position = MeshBin.ToGodot(g.Position + new Vector2d(0.5, -2.4), 1.75);
+            cam.LookAt(MeshBin.ToGodot(g.Position, 1.0), Vector3.Up);
+            cam.Fov = 48;
+        }
         place.Seen(cam.Position);
         UpdateBellOffscreenCue(delta);
         effects.Draw(sim);
