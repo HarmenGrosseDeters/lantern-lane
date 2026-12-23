@@ -90,6 +90,7 @@ public sealed partial class DuelSounds : Node
             DuelEventKind.CutSwing => ("cut", 0),
             DuelEventKind.Dodge => ("dodge", -2),
             DuelEventKind.Parried => ("parried", 0),
+            DuelEventKind.Learned => ("sealend", -1),
             DuelEventKind.Wound => ("wound", 0),
             DuelEventKind.Clang => ("clang", -1),
             DuelEventKind.ArmourCut => ("armour", 0),

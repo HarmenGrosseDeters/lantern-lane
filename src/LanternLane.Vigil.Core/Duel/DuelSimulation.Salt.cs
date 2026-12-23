@@ -5,7 +5,7 @@ namespace LanternLane.Vigil.Core.Duel;
 
 public sealed partial class DuelSimulation
 {
-    public const double SaltFull = 17, SaltSpacing = 0.25, SaltLife = 7.5, LargestSeal = 24, SmallestSeal = 0.8;
+    public const double SaltFull = 17, SaltSpacing = 0.25, SaltResume = 1.6, SaltLife = 12, LargestSeal = 24, SmallestSeal = 0.8;
 
     public double Salt { get; private set; } = SaltFull;
     /// <summary>The line on the floor, oldest first, with the age of each grain.</summary>
@@ -21,7 +21,14 @@ public sealed partial class DuelSimulation
         SaltLine.RemoveAll(s => s.Age > SaltLife);
 
         bool can = input.SaltHeld && Salt > 0 && State is HunterState.Free or HunterState.Dodge && input.SaltHeld;
-        if (can && !saltDrawing) SaltLine.Clear(); // a new line; the old one no longer counts
+        if (can && !saltDrawing && SaltLine.Count > 0)
+        {
+            // who let go, struck or was hit goes on where the line ended; anywhere else a new line begins and the old one no longer counts
+            var end = SaltLine[^1].At;
+            double gap = (Hunter - end).Length;
+            if (gap > SaltResume || SaltLine[^1].Age > SaltLife - 1) SaltLine.Clear();
+            else for (int k = 1, n = (int)(gap / SaltSpacing); k < n; k++) SaltLine.Add((end + (Hunter - end) * k / n, 0));
+        }
         saltDrawing = can && Salt > 0;
         saltRest = saltDrawing ? 0 : saltRest + Dt;
         if (saltRest > 0.8) Salt = Math.Min(SaltFull, Salt + 2.0 * Dt);

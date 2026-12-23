@@ -10,14 +10,17 @@ The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder onl
 | Key | What it does |
 |---|---|
 | WASD, mouse | walk, aim |
-| left button | strike |
-| right button, hold and move | draw the cut, let go to strike |
-| space, E | dodge, parry |
+| left button, tap | strike |
+| left button, hold and move | draw the cut, let go to strike |
+| right button or E | parry; a caught blow opens the attacker, the golden arc on the floor shows where |
+| space | dodge |
 | shift, hold and walk | salt line; back to its start or to a wall closes it |
 | Q, hold | close the lantern |
-| Esc, R, F11 | pause, again (at the end or in the pause), full screen |
+| Esc, R, L, F11 | pause with all keys, again (at the end or in the pause), lessons again (in the pause), full screen |
 
-After `--`: `--demo=adapting`, `salter` or `parry` lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
+The first fight teaches one thing after the other (`DuelLessons`) and is remembered in `user://duel_lessons_done`.
+
+After `--`: `--demo=adapting`, `salter`, `parry` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
 `--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
 
 | File | What it shows |

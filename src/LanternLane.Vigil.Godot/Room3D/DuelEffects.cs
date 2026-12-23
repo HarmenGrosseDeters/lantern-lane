@@ -47,6 +47,7 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
             case DuelEventKind.Parried: Burst(e.At + s.Aim * 0.5, 1.0, 40, Steel, 6, 0.35); rings.Add((e.At + s.Aim * 0.4, 0, 1.6, Steel)); break;
             case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
+            case DuelEventKind.Opened: rings.Add((e.At, 0, 1.9, new Color(1f, 0.74f, 0.22f))); break;
             case DuelEventKind.Pinned: rings.Add((e.At, 0, 1.8, Cold)); Burst(e.At, 0.6, 26, Cold, 4, 0.5); break;
             case DuelEventKind.Swallowed: rings.Add((e.At, 0, 1.3, new Color(0.25f, 0.25f, 0.9f))); break;
             case DuelEventKind.SealClosed: rings.Add((e.At, 0, 3.2, new Color(1f, 0.85f, 0.5f))); break;
@@ -105,6 +106,7 @@ public sealed partial class DuelEffects : Node3D
         grains.Clear();
         DrawDark(s);
         DrawTelegraph(s);
+        DrawOpenSides(s);
         DrawStroke(s);
         DrawSalt(s);
         DrawSeal(s);
@@ -155,6 +157,7 @@ public sealed partial class DuelEffects : Node3D
         foreach (var g in s.Ghosts)
         {
             if (g.Mood != GhostMood.Windup || g.Attack == null) continue;
+            DrawMoment(s, g);
             double u = g.Timer / g.Attack.Windup;
             if (u < 0.35) continue;
             double a = (u - 0.35) / 0.65 * 0.32;
@@ -174,10 +177,51 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
+    /// <summary>
+    /// A golden arc on the floor marks the sides from which a strike goes through. It rises when the hunter stands before it.
+    /// </summary>
+    private void DrawOpenSides(DuelSimulation s)
+    {
+        foreach (var g in s.Ghosts)
+        {
+            if (!g.Alive || g.Armour == null || !s.IsSolid(g)) continue;
+            bool here = g.Bare(s.Hunter) >= 0.5 && (s.Hunter - g.Position).Length < DuelSimulation.StrikeReach + g.Radius + 0.3;
+            var gold = new Color(1f, 0.74f, 0.22f);
+            double half = Math.PI / 48, near = g.Radius + 0.42, wide = here ? 0.085 + 0.02 * Math.Sin(clock * 14) : 0.05;
+            foreach (double a in g.OpenDirections())
+            {
+                Vector2d P(double t) => g.Position + new Vector2d(Math.Cos(t), Math.Sin(t)) * near;
+                Vector2d p = P(a - half), q = P(a + half);
+                Quad(light, p, q, (q - p).Normalized.Perp * wide, 0.115, Fade(gold, here ? 1 : 0.7));
+                if (here) Wall(p, q, 0.12, 0.62, Fade(gold, 0.5));
+            }
+        }
+    }
+
+    /// <summary>A ring closes on the hunter while a blow is coming that would hit them; it turns gold when a parry catches it.</summary>
+    private void DrawMoment(DuelSimulation s, DuelGhost g)
+    {
+        if (g.Attack!.Shape == AttackShape.Leap || !s.WouldTouch(g)) return;
+        double left = g.Attack.Windup - g.Timer;
+        bool now = left < DuelSimulation.ParryWindow - 0.02;
+        Band(Circle(s.Hunter, 0.46 + 2.0 * Math.Max(0, left - 0.06)), 0.13, now ? 0.05 : 0.022, now ? new Color(1f, 0.80f, 0.30f) : Fade(Steel, Math.Clamp(1.2 - left, 0.15, 0.85)));
+    }
+
     private void DrawStroke(DuelSimulation s)
     {
+        var pupil = s.Ghosts[0];
+        if (s.Lessons?.Current == Lesson.Cut && s.State != HunterState.DrawCut && pupil.Armour != null && (pupil.Position - s.Hunter).Length < 3)
+        {
+            // how a stroke is drawn: a spark runs across the plate again and again
+            var across = (pupil.Position - s.Hunter).Normalized.Perp * 1.1;
+            Vector2d from = pupil.Position - across, way = across * 2;
+            double u = clock * 0.8 % 1.0;
+            Quad(light, from, from + way, across.Normalized.Perp * 0.012, 1.45, Fade(Ember, 0.35));
+            Quad(light, from + way * Math.Max(0, u - 0.25), from + way * u, across.Normalized.Perp * 0.045, 1.45, Ember);
+        }
         if (s.State == HunterState.DrawCut)
         {
+            Band(Circle(s.Hunter, DuelSimulation.CutReach), 0.11, 0.012, Fade(Steel, 0.35));
             Vector2d a = s.Hunter + s.CutFrom, b = s.Hunter + s.CutTo;
             var d = b - a;
             if (d.Length > 0.05)
@@ -202,7 +246,7 @@ public sealed partial class DuelEffects : Node3D
         for (int i = 0; i < s.SaltLine.Count; i++)
         {
             var (at, age) = s.SaltLine[i];
-            double left = Math.Clamp((DuelSimulation.SaltLife - age) / 1.5, 0, 1);
+            double left = Math.Clamp((DuelSimulation.SaltLife - age) / 4, 0, 1);
             var h = new Random(i * 7919 + (int)(at.x * 100));
             for (int k = 0; k < 9; k++)
             {
