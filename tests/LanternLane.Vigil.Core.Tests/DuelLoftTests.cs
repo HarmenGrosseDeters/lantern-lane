@@ -191,4 +191,62 @@ public class DuelLoftTests
         Assert.True(below >= 36, $"in the choir {below} of 60");
         Assert.True(above < below, $"upstairs {above}, in the choir {below} of 60");
     }
+
+    [Fact]
+    public void LurkerOnCooldown_DoesNotAskForDark()
+    {
+        int darkCalls = 0;
+        var room = DuelRoom.Choir();
+        var lurker = DuelGhost.Lurker(new(9, 6.2), new(9, 2.6));
+        lurker.Cooldown = 2.0;
+        lurker.DarkTime = 0;
+        lurker.InDark = false;
+        var hooks = new DuelHooks(ComputeLight: (eye, open) => LightField.External(
+            eye, open, null,
+            isLit: _ => true,
+            dark: () => { darkCalls++; return Array.Empty<GeneralPolygon2d>(); },
+            borders: () => Array.Empty<Segment2d>()));
+        var s = new DuelSimulation(room, seed: 1, new[] { lurker }, hooks: hooks);
+
+        darkCalls = 0;
+        s.Step(new DuelInput(Vector2d.Zero, lurker.Position));
+        Assert.Equal(0, darkCalls);
+    }
+
+    [Fact]
+    public void GlareFromBelow_DoesNotDazzleOnDarkLoft()
+    {
+        // Standing low on the stairs (lamp <= High), the loft floor at y = 9.0 is within 2D line of sight
+        // and GlareReach (5 m), yet well behind the upper step in Light.Beyond. LitPart must subtract Beyond
+        // so glaring from below never blinds a ghost standing in the dark loft.
+        var atLoft = new Vector2d(20.1, 9.0);
+        var fromBelow = new Vector2d(20.1, 5.2);
+        Assert.True((atLoft - fromBelow).Length < DuelSimulation.GlareReach);
+
+        bool TryGlare(Vector2d hunterAt, out bool coneCovers, out bool glared)
+        {
+            var g = DuelGhost.Warden(atLoft, hunterAt);
+            var s = new DuelSimulation(DuelRoom.ChoirWithLoft(), seed: 1, new[] { g }) { Hunter = hunterAt };
+            s.Step(new DuelInput(Vector2d.Zero, atLoft));
+            coneCovers = s.GlareCone().Any(p => p.Contains(atLoft));
+            s.StartAttack(g, GhostAttack.Sweep);
+            glared = false;
+            for (int i = 0; i < 60; i++)
+            {
+                bool now = g.Mood == GhostMood.Windup && g.Timer >= g.Attack!.Windup - DuelSimulation.GlareMoment * 0.5;
+                s.Step(new DuelInput(Vector2d.Zero, atLoft, Glare: now));
+                if (s.Events.Any(e => e.Kind == DuelEventKind.Glared)) glared = true;
+            }
+            return s.Light.IsLit(atLoft);
+        }
+
+        Assert.False(TryGlare(fromBelow, out bool belowCovers, out bool belowGlared));
+        Assert.False(belowCovers, "GlareCone from below must not reach the dark loft");
+        Assert.False(belowGlared, "Glaring from below must not blind a ghost in the dark loft");
+
+        // Contrast: standing halfway up the stairs where the loft is lit, the same glare reaches and blinds it.
+        Assert.True(TryGlare(new Vector2d(20.1, 6.9), out bool stairCovers, out bool stairGlared));
+        Assert.True(stairCovers, "GlareCone from the stairs should reach the lit loft");
+        Assert.True(stairGlared, "Glaring from the stairs should blind a ghost on the lit loft");
+    }
 }

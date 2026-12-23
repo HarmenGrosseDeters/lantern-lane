@@ -700,8 +700,8 @@ public sealed partial class DuelSimulation
         Walk(g, g.Goal, lit ? (pack ? 4.6 : 3.3) : (pack ? 4.8 : 4.4));
 
         if (IsLargeLevel && dist > 12) return;
-        bool noShade = Light.Open && (Light.Dark.Count == 0 || Loft != null && noCover);
         if (g.Cooldown > 0 || !MayStrike(g) || dist > (pack ? 5.4 : 5.0) || dist < 0.8) return;
+        bool noShade = Light.Open && (Light.Dark.Count == 0 || Loft != null && noCover);
         var start = g.Position;
         if (Light.Open && !noShade && Low <= 0)
         {

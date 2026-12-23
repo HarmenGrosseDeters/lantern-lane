@@ -32,17 +32,12 @@ public partial class DuelRoom3D : Node3D
     private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
-<<<<<<< HEAD
-    private bool close, self, loft;
-    private double rise, shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
-=======
-    private bool close, self, villa, bare;
+    private bool close, self, loft, villa, bare;
     /// <summary>For a picture from another place: x, y, height of the camera and of what it looks at, then the lens.</summary>
     private double[]? stand;
     private double turn;
     private bool hidden;
-    private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
->>>>>>> origin/feat/vigil-soulslite
+    private double rise, shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private int frame, steps, drawn;
     private uint seed = 1;
     private bool paused, log;
@@ -95,9 +90,7 @@ public partial class DuelRoom3D : Node3D
             if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
-<<<<<<< HEAD
             if (a == "--loft") loft = true;
-=======
             if (a == "--hall") villa = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -105,7 +98,6 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--dump-figure=")) File.WriteAllText(a[14..], HunterBody.Obj());
             if (a == "--no-hunter") hidden = true;
             if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
->>>>>>> origin/feat/vigil-soulslite
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -461,8 +453,8 @@ public partial class DuelRoom3D : Node3D
             var off = self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4);
             // --turn=180 looks from the other side
             off = new Vector2d(off.x * Math.Cos(turn) - off.y * Math.Sin(turn), off.x * Math.Sin(turn) + off.y * Math.Cos(turn));
-            cam.Position = MeshBin.ToGodot(at + off, self ? 1.6 : 1.75);
-            cam.LookAt(MeshBin.ToGodot(at, self ? 0.82 : 1.0), Vector3.Up);
+            cam.Position = Stage.At(at + off, self ? 1.6 : 1.75);
+            cam.LookAt(Stage.At(at, self ? 0.82 : 1.0), Vector3.Up);
             cam.Fov = 48;
         }
         if (stand is { Length: 7 } st)
