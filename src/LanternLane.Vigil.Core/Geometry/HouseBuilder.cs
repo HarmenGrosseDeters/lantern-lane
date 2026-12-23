@@ -4,7 +4,7 @@ using g3;
 namespace LanternLane.Vigil.Core.Geometry;
 
 /// <summary>What a facet of a house is made of; the display gives each its own colour and shader.</summary>
-public enum HousePart { Stone, Wall, Timber, Roof, RoofDark, Glass, Door }
+public enum HousePart { Stone, Wall, Timber, Roof, RoofDark, Glass, Door, DarkGlass }
 
 public readonly record struct HouseFacet(Vector3d A, Vector3d B, Vector3d C, Vector3d Outward, HousePart Part, float Shade);
 
@@ -25,16 +25,26 @@ public sealed record HouseBlock(Vector2d[] Outline)
     public int Door { get; init; } = -1;
     public bool Chimney { get; init; }
     public bool Windows { get; init; } = true;
+    /// <summary>Share of the windows without a light, chosen by <see cref="Seed"/>.</summary>
+    public double DarkWindows { get; init; }
+    public bool HalfTimbered { get; init; }
+    /// <summary>How far the roof has sunk in its middle, in metres.</summary>
+    public double Sag { get; init; }
+    public int Seed { get; init; }
 }
 
 public sealed class BuiltBlock
 {
     public List<HouseFacet> Facets { get; } = new();
+    /// <summary>The walls seen from above, for rules that need them: outer ring counter-clockwise, holes clockwise. Not convex for most plans.</summary>
+    public GeneralPolygon2d Footprint { get; internal set; } = null!;
     public HouseRoof Roof { get; internal set; }
     /// <summary>The closed roof solid, null for a flat roof.</summary>
     public DMesh3? RoofSolid { get; internal set; }
     public int GablesBuilt { get; internal set; }
     public double Top { get; internal set; }
+    /// <summary>Where the smoke comes out.</summary>
+    public Vector3d? ChimneyTop { get; internal set; }
     public string Refusal { get; internal set; } = "";
 }
 
@@ -50,10 +60,12 @@ public static class HouseBuilder
     public static BuiltBlock Build(HouseBlock block, StraightSkeleton2dOptions? skeleton = null)
     {
         Check(block);
-        var house = new BuiltBlock();
+        var house = new BuiltBlock { Footprint = Polygon(block.Outline, block.Holes) };
         AddFooting(house, block);
         AddWalls(house, block);
         AddRoof(house, block, skeleton);
+        Darken(house, block);
+        if (block.Sag > 0) Sag(house, block);
         return house;
     }
 
@@ -206,6 +218,7 @@ public static class HouseBuilder
                 var prev = (a - ring[(i + ring.Length - 1) % ring.Length]).Normalized;
                 if (prev.Dot(d) < 0.85) Beam(h, At(a, Footing), At(a, top), 0.22, 0.22, HousePart.Timber);
                 Beam(h, At(a + n * 0.04, top - 0.55), At(c + n * 0.04, top - 0.55), 0.1, 0.14, HousePart.Timber);
+                if (b.HalfTimbered) Timbering(h, a + n * 0.03, d, len, top);
 
                 bool door = r == 0 && i == b.Door;
                 if (!b.Windows && !door) continue;
@@ -220,6 +233,64 @@ public static class HouseBuilder
                         Arch(h, mid, d, n, 1.05, Math.Min(2.15, top - 0.75), 0.6, HousePart.Glass);
                 }
             }
+        }
+    }
+
+    /// <summary>Studs between the windows and a brace in every other field.</summary>
+    private static void Timbering(BuiltBlock h, Vector2d a, Vector2d d, double len, double top)
+    {
+        int fields = Math.Max(1, (int)Math.Floor(len / 1.7));
+        double rail = top - 0.55;
+        for (int k = 0; k <= fields; k++)
+        {
+            var at = a + d * (len * k / fields);
+            Beam(h, At(at, Footing), At(at, top), 0.1, 0.08, HousePart.Timber);
+            if (k < fields) Beam(h, At(at, k % 2 == 0 ? rail : Footing), At(a + d * (len * (k + 0.28) / fields), k % 2 == 0 ? Footing : rail), 0.08, 0.06, HousePart.Timber);
+        }
+    }
+
+    /// <summary>Puts out the light behind some windows; all panes of one window go together.</summary>
+    private static void Darken(BuiltBlock h, HouseBlock b)
+    {
+        if (b.DarkWindows <= 0) return;
+        for (int i = 0; i < h.Facets.Count; i++)
+        {
+            var f = h.Facets[i];
+            if (f.Part != HousePart.Glass) continue;
+            // the panes of one window fan out from its lower left corner
+            if (Chance(b.Seed, f.A) < b.DarkWindows) h.Facets[i] = f with { Part = HousePart.DarkGlass };
+        }
+    }
+
+    /// <summary>A number in [0, 1) from a seed and a place, the same in every run and on every machine (unlike HashCode).</summary>
+    private static double Chance(int seed, Vector3d at)
+    {
+        ulong x = unchecked((ulong)seed);
+        foreach (double v in new[] { at.x, at.y, at.z })
+        {
+            x = unchecked((x ^ (ulong)(long)Math.Round(v * 1000)) * 0x9E3779B97F4A7C15UL);
+            x ^= x >> 29;
+        }
+        x = unchecked(x * 0xBF58476D1CE4E5B9UL);
+        return (x >> 11) * (1.0 / (1UL << 53));
+    }
+
+    /// <summary>Lets the roof sink towards the middle of the house; everything up to the wall tops stays where it is.</summary>
+    private static void Sag(BuiltBlock h, HouseBlock b)
+    {
+        var box = new AxisAlignedBox2d(b.Outline[0]);
+        foreach (var p in b.Outline) box.Contain(p);
+        double reach = Math.Max(box.Width, box.Height) / 2;
+        Vector3d Down(Vector3d p)
+        {
+            double far = new Vector2d(p.x, p.y).Distance(box.Center) / reach;
+            double up = Math.Clamp((p.z - b.WallHeight) / 1.2, 0, 1);
+            return new Vector3d(p.x, p.y, p.z - b.Sag * up * Math.Max(0, 1 - far * far));
+        }
+        for (int i = 0; i < h.Facets.Count; i++)
+        {
+            var f = h.Facets[i];
+            h.Facets[i] = f with { A = Down(f.A), B = Down(f.B), C = Down(f.C) };
         }
     }
 
@@ -421,6 +492,7 @@ public static class HouseBuilder
         Beam(h, At(at, z - 0.7), At(at, z + 0.75), 0.55, 0.55, HousePart.Stone);
         Beam(h, At(at, z + 0.75), At(at, z + 0.92), 0.72, 0.72, HousePart.Stone);
         h.Top = Math.Max(h.Top, z + 0.92);
+        h.ChimneyTop = At(at, z + 0.95);
     }
 
     /// <summary>The last resort, which needs no skeleton: a flat roof with a low parapet.</summary>

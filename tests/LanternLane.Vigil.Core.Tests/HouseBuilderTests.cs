@@ -69,3 +69,63 @@ public class HouseBuilderTests
         Assert.Equal("", MeshRobustRepair.NotCleanReason(house.RoofSolid!, true));
     }
 }
+
+public class VillageTests
+{
+    private static readonly Village.Plot[] Plots = { new("cottage", 0, 0, 0, 30), new("farmhouse", 20, 0, -2, -20), new("hall", 40, 0, 0, 0) };
+
+    [Fact]
+    public void TheSameSeedLaysTheSameVillage()
+    {
+        static List<HouseFacet> All(int seed) => Village.Lay(Plots, seed).SelectMany(h => h.Facets).ToList();
+        Assert.Equal(All(5), All(5));
+        Assert.NotEqual(All(5), All(6));
+    }
+
+    [Fact]
+    public void HousesDifferAndSomeWindowsAreDark()
+    {
+        var village = Village.Lay(Plots, 5);
+        var parts = village.SelectMany(h => h.Facets).Select(f => f.Part).ToHashSet();
+        Assert.Contains(HousePart.Glass, parts);
+        Assert.Contains(HousePart.DarkGlass, parts);
+        Assert.NotEqual(village[0].Tone, village[1].Tone);
+        // the farmhouse stands two metres lower: its footing starts there
+        Assert.Equal(-2, village[1].Facets.Min(f => Math.Min(f.A.z, Math.Min(f.B.z, f.C.z))), 6);
+    }
+
+    /// <summary>The count is written down, so that a choice that changes from run to run cannot pass.</summary>
+    [Fact]
+    public void TheDarkWindowsAreTheSameInEveryRun()
+    {
+        var plan = HousePlans.All.First(h => h.Name == "cottage").Blocks[0];
+        var facets = HouseBuilder.Build(plan with { DarkWindows = 0.5, Seed = 3 }).Facets;
+        Assert.Equal(35, facets.Count(f => f.Part == HousePart.DarkGlass));
+    }
+
+    [Fact]
+    public void AFootprintIsTurnedAndSetDownWithItsHouse()
+    {
+        var at = Village.Lay(new Village.Plot[] { new("cottage", 10, 5, 0, 90) }, 5)[0].Footprints.Single();
+        var box = new AxisAlignedBox2d(at[0]);
+        foreach (var p in at) box.Contain(p);
+        // the cottage is 8 by 5 metres, turned by a quarter
+        Assert.Equal(5, box.Width, 9);
+        Assert.Equal(8, box.Height, 9);
+        Assert.Equal(10, box.Center.x, 9);
+    }
+
+    /// <summary>A sunken roof keeps its walls and only comes down above them.</summary>
+    [Fact]
+    public void ASunkenRoofComesDownInTheMiddleOnly()
+    {
+        var plan = HousePlans.All.First(h => h.Name == "cottage").Blocks[0];
+        var straight = HouseBuilder.Build(plan).Facets;
+        var sunken = HouseBuilder.Build(plan with { Sag = 0.5 }).Facets;
+        Assert.Equal(straight.Count, sunken.Count);
+        var drop = straight.Zip(sunken, (a, b) => (From: a.A, By: a.A.z - b.A.z)).ToList();
+        Assert.All(drop, d => Assert.InRange(d.By, 0, 0.5));
+        Assert.All(drop.Where(d => d.From.z <= plan.WallHeight), d => Assert.Equal(0, d.By));
+        Assert.Contains(drop, d => d.By > 0.3);
+    }
+}
