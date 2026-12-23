@@ -36,7 +36,7 @@ public sealed partial class ChoirPlace : Node3D
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false)
     {
         crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
@@ -53,9 +53,17 @@ public sealed partial class ChoirPlace : Node3D
             door = (at.x - 0.85, at.x + 0.85);
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
-        BuildFloor();
-        if (this.deep) BuildDepth(); else if (crypt && tall) BuildCryptDepth(); else BuildWalls();
-        if (!crypt) BuildWindow();
+        if (villa)
+        {
+            BuildHallFloor();
+            BuildHall();
+        }
+        else
+        {
+            BuildFloor();
+            if (this.deep) BuildDepth(); else if (crypt && tall) BuildCryptDepth(); else BuildWalls();
+            if (!crypt) BuildWindow();
+        }
         if (door != null) BuildDoor();
         BuildGround();
         if (tall) BuildShafts();
