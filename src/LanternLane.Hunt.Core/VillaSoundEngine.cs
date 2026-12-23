@@ -58,7 +58,8 @@ public enum VillaSoundKind
 /// <summary>What the ghost of the nine-room villa has to say. The numbers travel in <see cref="VillaAudioEvent.Aux"/>.</summary>
 public enum GhostMood
 {
-    None, Sigh, Hum, Giggle, Curious, Startled, Whisper, Tease, Yawn, Sneeze, Knock, Grumble, Struggle, Aww, Boo
+    None, Sigh, Hum, Giggle, Curious, Startled, Whisper, Tease, Yawn, Sneeze, Knock, Grumble, Struggle, Aww, Boo,
+    Cackle, Sweep, Swish, Doll // only the witch
 }
 
 /// <summary>What the children walk on.</summary>
@@ -193,7 +194,11 @@ public sealed class VillaSoundEngine
         [GhostMood.Grumble] = (Takes("ghost_grumble", 4), 0.0),
         [GhostMood.Struggle] = (Takes("ghost_struggle", 4), -4.0),
         [GhostMood.Aww] = (Takes("ghost_aww", 3), 0.0),
-        [GhostMood.Boo] = (Takes("ghost_boo", 3), 1.0)
+        [GhostMood.Boo] = (Takes("ghost_boo", 3), 1.0),
+        [GhostMood.Cackle] = (Takes("witch_cackle", 4), 0.0),
+        [GhostMood.Sweep] = (Takes("witch_sweep", 3), 1.0),
+        [GhostMood.Swish] = (Takes("witch_swish", 3), 1.0),
+        [GhostMood.Doll] = (Takes("witch_doll", 2), -1.0)
     };
     private static readonly string[][] TouchClips = TouchKinds.Select(k => Takes("touch_" + k, 2)).ToArray();
     private static readonly string[] FireworkClips = Takes("firework", 4);
@@ -394,7 +399,7 @@ public sealed class VillaSoundEngine
     /// <summary>The ghost has one throat: a new word waits for the old one, except for fright and surprise.</summary>
     private void Speak(GhostMood mood, double x, double y, int layer, in VillaSoundFrameState st, double delaySec = 0.0)
     {
-        bool urgent = mood is GhostMood.Startled or GhostMood.Boo or GhostMood.Aww;
+        bool urgent = mood is GhostMood.Startled or GhostMood.Boo or GhostMood.Aww or GhostMood.Doll or GhostMood.Swish;
         if (!urgent && st.Time < ghostSpeaksUntil && st.Time > ghostSpeaksUntil - 4.0) return;
         double pitch = st.GhostVoicePitch * (0.95 + NextDouble() * 0.10);
         if (mood is GhostMood.None or GhostMood.Sigh || !MoodClips.TryGetValue(mood, out var set))
@@ -403,8 +408,8 @@ public sealed class VillaSoundEngine
         else
             SpawnVoice(VillaSoundKind.GhostVoice, PickVariant(VillaSoundKind.GhostVoice, set.Clips),
                 VillaSoundBus.Ghost, x, y, layer, baseGainDb: set.GainDb, spatial: true, trackGhost: true,
-                pitch: mood == GhostMood.Knock ? 0.94 + NextDouble() * 0.12 : pitch, delaySec: delaySec);
-        ghostSpeaksUntil = st.Time + delaySec + (mood == GhostMood.Hum ? 2.6 : 1.3);
+                pitch: mood is GhostMood.Knock or GhostMood.Doll ? 0.94 + NextDouble() * 0.12 : pitch, delaySec: delaySec);
+        ghostSpeaksUntil = st.Time + delaySec + (mood is GhostMood.Hum or GhostMood.Sweep ? 2.6 : 1.3);
     }
 
     /// <summary>Updates all active voices, processes every event in this tick, and updates instruments & ambience.</summary>

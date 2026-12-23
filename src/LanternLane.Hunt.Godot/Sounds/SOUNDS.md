@@ -132,6 +132,18 @@ Allowed sources only: **Kenney "RPG Audio"** (CC0 1.0), **Kenney "Impact Sounds"
 | `ghost_tiptoe_2.wav` | Ghost on tiptoe, close by, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `ghost_tiptoe_3.wav` | Ghost on tiptoe, close by, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `ghost_tiptoe_4.wav` | Ghost on tiptoe, close by, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
+| `witch_cackle_1.wav` | Witch: cackle, friendly, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_cackle_2.wav` | Witch: cackle, friendly, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_cackle_3.wav` | Witch: cackle, friendly, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_cackle_4.wav` | Witch: cackle, friendly, take 4 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_sweep_1.wav` | Witch: sweeps the floor with her broom, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_sweep_2.wav` | Witch: sweeps the floor with her broom, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_sweep_3.wav` | Witch: sweeps the floor with her broom, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_swish_1.wav` | Witch: off on the broom, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_swish_2.wav` | Witch: off on the broom, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_swish_3.wav` | Witch: off on the broom, take 3 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_doll_1.wav` | Witch: light finds her, doll plops down, musical box, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
+| `witch_doll_2.wav` | Witch: light finds her, doll plops down, musical box, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-23 | No |
 | `touch_pans_1.wav` | Pans clink in the hiding place, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `touch_pans_2.wav` | Pans clink in the hiding place, take 2 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |
 | `touch_glass_1.wav` | Glasses clink, take 1 | Own procedural code (`tools/villa_sounds/make_sounds.py`) | — | Lantern Lane (generated) | CC0 1.0 (own code) | 2026-12-22 | No |

@@ -301,6 +301,53 @@ def ghost_tiptoe(rng, k):  # bare feet on tiptoe, close by
     return finish(room(rng, out, 0.3, 0.2, 2500), -7)
 
 
+# The witch of the sixth night.
+
+def witch_cackle(rng, k):  # an old throat, but friendly: "hihihihi-hiii"
+    n = [4, 5, 6, 3][k]
+    base, slope = [(400, 1.05), (460, 0.95), (370, 1.07), (430, 1.10)][k]
+    parts = [(rng.uniform(0.09, 0.12), base * slope ** i * 1.15, base * slope ** i * 0.88, 0.7 + 0.06 * i) for i in range(n)]
+    end = base * slope ** n
+    parts.append((0.42, end * 1.2, end * 0.72, 1.0))
+    v = syllables(rng, parts, (430, 1950), breath=0.22, vibrato=0.035, gap=0.03)
+    creak = 0.68 + 0.32 * np.sin(TAU * rng.uniform(38, 50) * np.arange(len(v)) / SR)  # the crackle of an old voice
+    return haunt(rng, v * creak, 0.7, 0.4, 3400)
+
+
+def witch_sweep(rng, k):  # straw over floorboards: schrupp, schrupp, schrupp
+    gaps = [(0, 0.55, 1.10), (0, 0.42, 0.84, 1.45), (0, 0.70)][k]
+    out = np.zeros(int((gaps[-1] + 0.6) * SR))
+    for i, at in enumerate(gaps):
+        n = int(rng.uniform(0.30, 0.38) * SR)
+        x = np.arange(n) / n
+        straw = shaped_noise(rng, n, band(1500, 5200)) * (0.7 + 0.3 * np.sign(np.sin(TAU * rng.uniform(55, 75) * x * n / SR)))
+        put(out, (straw + 0.5 * shaped_noise(rng, n, band(300, 900))) * np.sin(np.pi * x ** 0.7) ** 1.4, at, rng.uniform(0.8, 1) * (1 if i % 2 == 0 else 0.75))
+    return finish(room(rng, out, 0.5, 0.3, 4200), -5)
+
+
+def witch_swish(rng, k):  # up and away on the broom, with a small "hii!"
+    sec = [0.9, 1.1, 0.75][k]
+    n = int(sec * SR)
+    x = np.arange(n) / n
+    low, high = shaped_noise(rng, n, band(300, 1000)), shaped_noise(rng, n, band(1400, 4600))
+    wind = (low * (1 - x) + high * x) * np.sin(np.pi * x ** 0.6) ** 1.6
+    f = [520, 470, 580][k]
+    v = voice(rng, 0.34, [(0, f), (0.12, f * 1.5), (0.34, f * 1.25)], [(0, 320, 2000), (0.34, 350, 2300)], breath=0.2, vibrato=0.04, vib_hz=13)
+    out = wind.copy()
+    put(out, v * envelope(0.34, [(0, 0), (0.03, 1), (0.34, 0)]), 0.16, 0.42 * np.max(np.abs(wind)))
+    return finish(room(rng, out, 0.7, 0.4, 4200), -4)
+
+
+def witch_doll(rng, k):  # the light finds her: stuffed cloth plops down, three notes of an old musical box
+    out = np.zeros(int(2.0 * SR))
+    n = int(0.12 * SR)
+    put(out, shaped_noise(rng, n, band(90, 480)) * np.exp(-np.arange(n) / SR * 42), 0.0, 1.0)
+    for i, m in enumerate([(76, 72, 67), (79, 74, 71)][k]):
+        f = 440 * 2 ** ((m - 69) / 12)
+        put(out, modes(0.9, [(f, 1, 0.8), (f * 2.01, 0.35, 0.5), (f * 5.4, 0.18, 0.12)]), 0.24 + i * 0.23, 0.5 - 0.08 * i)
+    return finish(room(rng, out, 0.9, 0.4, 4500), -6)
+
+
 # What he touches in his hiding place.
 
 def touch_pans(rng, k):
@@ -721,6 +768,7 @@ SOUNDS = {
     **{f"{f.__name__}_{k + 1}": (lambda r, f=f, k=k: f(r, k)) for f, takes in (
         (ghost_giggle, 6), (ghost_hum, 5), (ghost_curious, 4), (ghost_startled, 4), (ghost_whisper, 4), (ghost_tease, 4), (ghost_yawn, 3), (ghost_sneeze, 3),
         (ghost_knock, 4), (ghost_grumble, 4), (ghost_struggle, 4), (ghost_fright_more, 3), (ghost_aww, 3), (ghost_boo, 3), (ghost_tiptoe, 4),
+        (witch_cackle, 4), (witch_sweep, 3), (witch_swish, 3), (witch_doll, 2),
         (touch_pans, 2), (touch_glass, 2), (touch_book, 2), (touch_chain, 2), (touch_leaves, 2), (touch_cloth, 2), (touch_steam, 2), (touch_gears, 2),
         (touch_wood, 2), (touch_metal, 2), (firework, 4)) for k in range(takes)},
     **{f.__name__: f for f in (

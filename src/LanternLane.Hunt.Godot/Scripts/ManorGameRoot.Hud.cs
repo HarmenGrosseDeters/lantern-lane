@@ -8,7 +8,7 @@ namespace LanternLane.Hunt.Godot;
 /// <summary>Everything that lies over the picture: status, the one line that says what to do next, map, album, letters.</summary>
 public sealed partial class ManorGameRoot
 {
-    private static readonly string[] NightWords = ["Erste", "Zweite", "Dritte", "Vierte", "Fünfte"];
+    private static readonly string[] NightWords = ["Erste", "Zweite", "Dritte", "Vierte", "Fünfte", "Sechste"];
 
     private void DrawHud(CanvasItem c)
     {
@@ -112,11 +112,11 @@ public sealed partial class ManorGameRoot
         var night = sim.CurrentNight;
         ManorUi.DrawGlow(c, new Vector2(BaseW * 0.5f, 210f), 940f, 260f, new Color(0.01f, 0.01f, 0.04f, 0.94f * a));
         ManorUi.DrawGlow(c, new Vector2(BaseW * 0.5f, 210f), 760f, 220f, new Color(0.01f, 0.01f, 0.04f, 0.8f * a));
-        ManorUi.Text(c, new Vector2(BaseW * 0.5f, 128f), $"{NightWords[Math.Clamp(night.NightNumber - 1, 0, 4)]} Nacht", 34, new Color(0.86f, 0.84f, 0.78f, a), true, ManorUi.Title);
+        ManorUi.Text(c, new Vector2(BaseW * 0.5f, 128f), $"{NightWords[Math.Clamp(night.NightNumber - 1, 0, NightWords.Length - 1)]} Nacht", 34, new Color(0.86f, 0.84f, 0.78f, a), true, ManorUi.Title);
         ManorUi.Text(c, new Vector2(BaseW * 0.5f, 222f), night.GhostNameDe, 104, new Color(ManorUi.Gold.R, ManorUi.Gold.G, ManorUi.Gold.B, a), true, ManorUi.Title, outline: true);
         ManorUi.Text(c, new Vector2(BaseW * 0.5f, 284f), night.HabitHintDe, 28, new Color(0.99f, 0.95f, 0.84f, a), true);
         if (sim.HoldsNeeded > 1)
-            ManorUi.Text(c, new Vector2(BaseW * 0.5f, 326f), $"Er ist stark: Ihr müsst ihn {(sim.HoldsNeeded == 2 ? "zweimal" : "dreimal")} festhalten.", 25, new Color(0.72f, 0.90f, 1f, a), true);
+            ManorUi.Text(c, new Vector2(BaseW * 0.5f, 326f), sim.ForGhost($"Er ist stark: Ihr müsst ihn {(sim.HoldsNeeded == 2 ? "zweimal" : "dreimal")} festhalten."), 25, new Color(0.72f, 0.90f, 1f, a), true);
     }
 
     private void DrawRestartHold(CanvasItem c)
@@ -152,11 +152,12 @@ public sealed partial class ManorGameRoot
             float half = dir == Vector2.Zero ? (float)Math.PI : 0.85f;
             c.DrawArc(m - dir * 30f, r, ang - half, ang + half, 22, new Color(col.R, col.G, col.B, a * (1f - k * 0.25f)), 6f, true);
         }
-        string what = snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => sim.LastSoundMood switch
+        string what = sim.ForGhost(snd.Kind switch { VillaSignKind.DoorSlam => "Eine Tür knallt", VillaSignKind.LampBlowout => "Eine Lampe geht aus", _ => sim.LastSoundMood switch
         {
             GhostMood.Hum => "Er summt", GhostMood.Giggle => "Er kichert", GhostMood.Curious => "Hm?", GhostMood.Startled => "Er quiekt", GhostMood.Whisper => "Er flüstert",
-            GhostMood.Tease => "Nä-nä-nä!", GhostMood.Yawn => "Er gähnt", GhostMood.Sneeze => "Hatschi!", GhostMood.Knock => "Es klopft", _ => here ? "Ein Rascheln" : "Ein Seufzen"
-        } };
+            GhostMood.Tease => "Nä-nä-nä!", GhostMood.Yawn => "Er gähnt", GhostMood.Sneeze => "Hatschi!", GhostMood.Knock => "Es klopft",
+            GhostMood.Cackle => "Hihihi!", GhostMood.Sweep => "Ein Besen fegt", GhostMood.Swish => "Ein Besen saust davon", _ => here ? "Ein Rascheln" : "Ein Seufzen"
+        } });
         string where = here ? "hier im Raum" : (vy, hx) switch
         {
             ( < 0, < 0) => "oben links", ( < 0, > 0) => "oben rechts", ( < 0, _) => "über euch",
@@ -187,21 +188,21 @@ public sealed partial class ManorGameRoot
         var m = new Vector2(BaseW * 0.27f, 250f);
         ManorUi.DrawGlow(c, m, 760f, 330f, new Color(0.01f, 0.015f, 0.05f, 0.92f));
         ManorUi.Text(c, m + new Vector2(0, 40f), "Die Spukvilla", 168, ManorUi.Gold, true, ManorUi.Title, outline: true);
-        ManorUi.Text(c, m + new Vector2(0, 108f), "Fünf Nächte, fünf freche Geister", 34, ManorUi.Cream, true, outline: true);
+        ManorUi.Text(c, m + new Vector2(0, 108f), KnownNights > 5 ? "Sechs Nächte, sechs freche Geister" : "Fünf Nächte, fünf freche Geister", 34, ManorUi.Cream, true, outline: true);
 
         int night = currentNightNumber;
-        string start = saveData.CaughtGhostCount == 0 ? "Los geht's" : saveData.CaughtGhostCount >= 5 ? "Noch einmal spuken" : $"Weiter mit Nacht {night}";
+        string start = saveData.CaughtGhostCount == 0 ? "Los geht's" : saveData.CaughtGhostCount >= sim.Layout.Nights.Length ? "Noch einmal spuken" : $"Weiter mit Nacht {night}";
         Continue(c, new Vector2(m.X, 500f), start);
         ManorUi.Rich(c, new Vector2(m.X, 572f), "[Esc] Menü und Nächte", 22, new Color(0.94f, 0.92f, 0.86f), centered: true);
 
         // Ghosts that were already caught float over the garden.
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < KnownNights; i++)
         {
             var nd = sim.Layout.Nights[i];
             if (art.Get("ghost_" + nd.GhostKey) is not { } tex) continue;
             if (!saveData.IsNightCompleted(nd.NightNumber)) continue;
             float h = 126f, w = h * tex.GetWidth() / tex.GetHeight();
-            var p = new Vector2(m.X + (i - 2) * 136f, 706f + (float)Math.Sin(uiTime * 1.7 + i) * 8f);
+            var p = new Vector2(m.X + (i - (KnownNights - 1) * 0.5f) * (KnownNights > 5 ? 124f : 136f), 706f + (float)Math.Sin(uiTime * 1.7 + i) * 8f);
             c.DrawTextureRect(tex, new Rect2(p.X - w * 0.5f, p.Y - h * 0.5f, w, h), false, new Color(1f, 1f, 1f, 0.9f));
         }
     }
@@ -374,7 +375,7 @@ public sealed partial class ManorGameRoot
             c.DrawCircle(p, 15.5f, col);
             ManorUi.Text(c, p + new Vector2(0, 8f), n, 22, new Color(0.10f, 0.07f, 0.05f), true);
         }
-        ManorUi.Rich(c, new Vector2(paper.GetCenter().X, paper.End.Y - 44f), "Den Geist zeigt der Plan nicht.   [Tab] schließen", 23, ManorUi.PaperInk, true, true);
+        ManorUi.Rich(c, new Vector2(paper.GetCenter().X, paper.End.Y - 44f), sim.ForGhost("Den Geist zeigt der Plan nicht.") + "   [Tab] schließen", 23, ManorUi.PaperInk, true, true);
     }
 
     private void DrawAlbum(CanvasItem c)
@@ -383,10 +384,12 @@ public sealed partial class ManorGameRoot
         var book = new Rect2(BaseW * 0.5f - 830f, 60f, 1660f, 950f);
         ManorUi.Paper(c, book);
         int caught = saveData.CaughtGhostCount;
-        ManorUi.Text(c, new Vector2(BaseW * 0.5f, book.Position.Y + 92f), caught >= 5 ? "Geister-Album: alle gefangen!" : "Geister-Album", 68, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
-        const float w = 296f, h = 520f, gap = 20f;
-        float x0 = BaseW * 0.5f - (5 * w + 4 * gap) * 0.5f;
-        for (int i = 0; i < 5; i++)
+        ManorUi.Text(c, new Vector2(BaseW * 0.5f, book.Position.Y + 92f), caught >= sim.Layout.Nights.Length ? "Geister-Album: alle gefangen!" : "Geister-Album", 68, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
+        int cards = KnownNights;
+        float w = cards > 5 ? 252f : 296f, gap = cards > 5 ? 15f : 20f;
+        const float h = 520f;
+        float x0 = BaseW * 0.5f - (cards * w + (cards - 1) * gap) * 0.5f;
+        for (int i = 0; i < cards; i++)
         {
             var nd = sim.Layout.Nights[i];
             bool got = saveData.IsNightCompleted(nd.NightNumber);
@@ -398,7 +401,7 @@ public sealed partial class ManorGameRoot
             if (got) ManorUi.DrawGlow(c, pic.GetCenter(), 122f, new Color(0.50f, 0.78f, 1f, 0.55f));
             if (art.Get("ghost_" + nd.GhostKey) is { } tex)
             {
-                float gh = 206f, gw = gh * tex.GetWidth() / tex.GetHeight();
+                float gh = Math.Min(206f, 206f * (w - 40f) / 206f * tex.GetHeight() / tex.GetWidth()), gw = gh * tex.GetWidth() / tex.GetHeight();
                 var g = pic.GetCenter() + new Vector2(0, got ? (float)Math.Sin(uiTime * 1.8 + i) * 6f : 0f);
                 c.DrawTextureRect(tex, new Rect2(g.X - gw * 0.5f, g.Y - gh * 0.5f, gw, gh), false, got ? Colors.White : new Color(0.16f, 0.15f, 0.17f));
             }
@@ -421,16 +424,17 @@ public sealed partial class ManorGameRoot
         Shade(c, 0.60f * pop);
         pop = 1f - (1f - pop) * (1f - pop);
         bool finale = currentNightNumber >= sim.Layout.Nights.Length;
+        bool surprise = currentNightNumber == 5 && !finale;
         var page = new Rect2(BaseW * 0.5f - 520f, BaseH * 0.5f - 290f + (1f - pop) * 500f, 1040f, 580f);
         ManorUi.Paper(c, page);
-        ManorUi.Text(c, new Vector2(BaseW * 0.5f, page.Position.Y + 96f), finale ? "Alle fünf Geister gefangen!" : "Gefangen!", 68, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
+        ManorUi.Text(c, new Vector2(BaseW * 0.5f, page.Position.Y + 96f), finale ? "Alle Geister gefangen!" : surprise ? "Fünf Geister gefangen!" : "Gefangen!", 68, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
         var pic = new Rect2(page.Position + new Vector2(60f, 140f), new Vector2(290f, 300f));
         c.DrawRect(pic.Grow(12f), new Color(0.99f, 0.97f, 0.91f), true);
         c.DrawRect(pic, new Color(0.17f, 0.22f, 0.36f), true);
         ManorUi.DrawGlow(c, pic.GetCenter(), 145f, new Color(0.50f, 0.78f, 1f, 0.6f));
         if (art.Get("ghost_" + sim.CurrentNight.GhostKey) is { } tex)
         {
-            float gh = 250f, gw = gh * tex.GetWidth() / tex.GetHeight();
+            float gh = Math.Min(250f, 270f * tex.GetHeight() / tex.GetWidth()), gw = gh * tex.GetWidth() / tex.GetHeight();
             c.DrawTextureRect(tex, new Rect2(pic.GetCenter().X - gw * 0.5f, pic.GetCenter().Y - gh * 0.5f + (float)Math.Sin(uiTime * 2.0) * 7f, gw, gh), false);
         }
         float x = page.Position.X + 402f, y = page.Position.Y + 188f;
@@ -440,7 +444,7 @@ public sealed partial class ManorGameRoot
         y += 18f;
         int sec = (int)Math.Round(sim.Time);
         ManorUi.Text(c, new Vector2(x, y), sec < 60 ? $"In {sec} Sekunden" : $"In {sec / 60}:{sec % 60:D2} Minuten", 24, new Color(0.50f, 0.36f, 0.16f)); y += 40f;
-        string tree = finale ? "Jetzt feiern alle zusammen unter dem Baum." : "Am Weihnachtsbaum leuchten zwei Lichter mehr.";
+        string tree = finale ? "Jetzt feiern alle zusammen unter dem Baum." : surprise ? "Aber horcht mal: Wer fegt denn da noch?" : "Am Weihnachtsbaum leuchten zwei Lichter mehr.";
         ManorUi.Text(c, new Vector2(x, y), tree, 24, new Color(0.16f, 0.42f, 0.24f));
         Continue(c, new Vector2(BaseW * 0.5f, page.End.Y - 66f), finale ? "Zum Fest" : $"Weiter zu Nacht {currentNightNumber + 1}");
     }
@@ -451,8 +455,8 @@ public sealed partial class ManorGameRoot
         var r = new Rect2(BaseW * 0.5f - 590f, BaseH * 0.5f - 210f, 1180f, 420f);
         ManorUi.Paper(c, r);
         ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 98f), "Fast geschafft!", 68, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
-        ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 172f), "Alle Flammen sind aus, der Geist kichert irgendwo.", 27, ManorUi.PaperInk, true);
-        ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 216f), "Tipp: Stell die Falle neben sein Versteck. Dann leuchte von der anderen Seite.", 24, ManorUi.PaperInk, true);
+        ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 172f), sim.ForGhost("Alle Flammen sind aus, der Geist kichert irgendwo."), 27, ManorUi.PaperInk, true);
+        ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 216f), sim.ForGhost("Tipp: Stell die Falle neben sein Versteck. Dann leuchte von der anderen Seite."), 24, ManorUi.PaperInk, true);
         Continue(c, new Vector2(BaseW * 0.5f, r.End.Y - 76f), "Noch einmal");
     }
 }

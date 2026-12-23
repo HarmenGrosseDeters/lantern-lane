@@ -224,7 +224,7 @@ public sealed partial class ManorRoomView : Control
     }
 
     private bool GhostShown() => sim.GhostPhase is VillaGhostPhase.Fleeing or VillaGhostPhase.Hunting or VillaGhostPhase.TrappedTugOfWar
-                                 || (sim.GhostRevealFlashTimer > 0 && sim.GhostPhase == VillaGhostPhase.Calm);
+                                 || (sim.GhostRevealFlashTimer > 0 && sim.GhostPhase == VillaGhostPhase.Calm && !sim.DollInLight);
 
     // -------------------------------------------------------------------------
     // Layer 1: painting, doors, props
@@ -282,6 +282,7 @@ public sealed partial class ManorRoomView : Control
         }
         DrawRewards(c);
         DrawHidingPlaces(c);
+        DrawDollOrBroom(c);
         DrawCritter(c, eyesOnly: false);
     }
 
@@ -561,7 +562,7 @@ public sealed partial class ManorRoomView : Control
     }
 
     private static readonly Vector2[] TreeLights =
-        [new(8.3f, 4.9f), new(7.9f, 4.2f), new(8.7f, 3.9f), new(7.7f, 3.3f), new(8.4f, 3.2f), new(9.0f, 2.9f), new(7.4f, 2.5f), new(8.1f, 2.3f), new(8.8f, 2.1f), new(9.3f, 2.2f)];
+        [new(8.3f, 4.9f), new(7.9f, 4.2f), new(8.7f, 3.9f), new(7.7f, 3.3f), new(8.4f, 3.2f), new(9.0f, 2.9f), new(7.4f, 2.5f), new(8.1f, 2.3f), new(8.8f, 2.1f), new(9.3f, 2.2f), new(7.7f, 1.8f), new(8.5f, 1.6f)];
     private static readonly Color[] BulbColors = [new(1f, 0.82f, 0.34f), new(1f, 0.40f, 0.30f), new(0.48f, 0.84f, 1f), new(0.56f, 0.96f, 0.56f), new(1f, 0.66f, 0.90f)];
 
     private int TreeLightCount => Math.Clamp(sim.CaughtGhostCount * 2, 0, TreeLights.Length);
@@ -575,7 +576,7 @@ public sealed partial class ManorRoomView : Control
             c.DrawCircle(p, 6.5f, new Color(0.08f, 0.07f, 0.06f));
             c.DrawCircle(p, 5f, on ? BulbColors[i % 5] : new Color(0.34f, 0.32f, 0.36f));
         }
-        if (sim.CaughtGhostCount >= 5) ManorUi.Star(c, P(8.3, 5.75), 21f, new Color(1f, 0.86f, 0.36f));
+        if (sim.CaughtGhostCount >= sim.Layout.Nights.Length) ManorUi.Star(c, P(8.3, 5.75), 21f, new Color(1f, 0.86f, 0.36f));
         if (sim.FreeRoam && art.Get("gift") is { } gift)
             foreach (var (x, h, tint) in new[] { (6.7, 66f, new Color(0.55f, 0.9f, 1f)), (9.6, 84f, Colors.White), (10.6, 58f, new Color(0.7f, 1f, 0.6f)) })
                 ManorUi.DrawStanding(c, gift, P(x, 0.35), h, 0.5f, false, tint);
@@ -715,7 +716,7 @@ public sealed partial class ManorRoomView : Control
         // Cold breath at furniture that the ghost has just touched.
         foreach (var s in sim.Spots)
         {
-            if (s.RoomId != roomId || s.TraceTimer <= 0.01) continue;
+            if (s.RoomId != roomId || s.TraceTimer <= 0.01 || (sim.DollInLight && s.Id == sim.CurrentSpotId)) continue;
             float a = (float)Math.Clamp(s.TraceTimer / 1.6, 0.0, 1.0);
             for (int k = 0; k < 7; k++)
             {
@@ -732,6 +733,7 @@ public sealed partial class ManorRoomView : Control
             DrawFireworks(c);
             if (!sim.BelfryGiftOpened) ManorUi.DrawGlow(c, P(sim.Layout.BelfryGiftX, 0.8), 130f, new Color(1f, 0.74f, 0.30f, 0.32f + 0.10f * (float)Math.Sin(t * 3.0)));
         }
+        DrawBroomSparks(c);
         DrawCritter(c, eyesOnly: true);
     }
 
@@ -987,6 +989,57 @@ public sealed partial class ManorRoomView : Control
         }
     }
 
+    private const float DollHeight = 196f;
+
+    /// <summary>In the light she is a doll that sits on the furniture; afterwards only her broom floats there and points the way.</summary>
+    private void DrawDollOrBroom(CanvasItem c)
+    {
+        if (!sim.GhostIsDoll) return;
+        if (sim.DollInLight && sim.GhostRoomId == roomId && art.Get("witch_doll") is { } doll)
+        {
+            var s = sim.Spots[sim.CurrentSpotId];
+            var p = P(s.PerchX, s.PerchY);
+            float w = DollHeight * doll.GetWidth() / doll.GetHeight();
+            ManorUi.DrawGlow(c, p + new Vector2(0, 4f), w * 0.52f, 15f, new Color(0, 0, 0, 0.55f));
+            c.DrawTextureRect(doll, new Rect2(p.X - w * 0.5f, p.Y - DollHeight * 0.93f, w, DollHeight), false);
+        }
+        if (BroomHere() is { } b) DrawBroom(c, b.At, b.Dir, Colors.White);
+    }
+
+    private void DrawBroom(CanvasItem c, Vector2 at, Vector2 dir, Color tint)
+    {
+        if (art.Get("witch_broom") is not { } broom) return;
+        const float len = 190f;
+        float h = len * broom.GetHeight() / broom.GetWidth();
+        c.DrawSetTransform(at, dir.Angle() + 0.05f * (float)Math.Sin(t * 2.3), new Vector2(1f, dir.X < 0 ? -1f : 1f));
+        c.DrawTextureRect(broom, new Rect2(-len * 0.5f, -h * 0.5f, len, h), false, tint with { A = tint.A * (float)Math.Clamp(sim.BroomAge * 4.0, 0, 1) });
+        c.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+
+    private (Vector2 At, Vector2 Dir)? BroomHere()
+    {
+        if (!sim.GhostIsDoll || sim.BroomSpotId < 0 || sim.Outcome != VillaRoundOutcome.InProgress) return null;
+        var s = sim.Spots[sim.BroomSpotId];
+        if (s.RoomId != roomId) return null;
+        var dir = new Vector2(sim.BroomDirX, -sim.BroomDirY);
+        return (P(s.PerchX, s.PerchY + 1.1) + dir * (10f * (float)Math.Sin(t * 3.1)) + new Vector2(0, 5f * (float)Math.Sin(t * 1.9)), dir);
+    }
+
+    /// <summary>Sparks run from the tip of the broomstick, so that it is found in a dark room, too.</summary>
+    private void DrawBroomSparks(CanvasItem c)
+    {
+        if (BroomHere() is not { } b) return;
+        float fade = (float)Math.Clamp(1.25 - sim.BroomAge / 40.0, 0.35, 1.0);
+        DrawBroom(c, b.At, b.Dir, new Color(1f, 0.90f, 1f, 0.50f)); // it shimmers in the dark
+        ManorUi.DrawGlow(c, b.At, 120f, new Color(0.62f, 0.36f, 0.92f, 0.34f * fade));
+        for (int i = 0; i < 12; i++)
+        {
+            float f = (float)((t * 0.55 + i / 12.0) % 1.0);
+            var q = b.At + b.Dir * (92f + 150f * f) + b.Dir.Orthogonal() * (14f * f * (float)Math.Sin(i * 2.4 + t * 2.0));
+            ManorUi.DrawGlow(c, q, 13f - 5f * f, (i % 3 == 0 ? new Color(1f, 0.86f, 0.48f) : new Color(0.84f, 0.56f, 1f)) with { A = 0.95f * fade * (float)Math.Sin(f * Math.PI) });
+        }
+    }
+
     /// <summary>A pale, small ghost leans out of the doorway while he looks who is there.</summary>
     private void DrawPeek(CanvasItem c)
     {
@@ -1026,11 +1079,11 @@ public sealed partial class ManorRoomView : Control
 
     private void DrawParty(CanvasItem c)
     {
-        string[] keys = ["dustwick", "clatterkin", "frostbell", "emberwisp", "hushmire"];
-        for (int i = 0; i < 5; i++)
+        string[] keys = ["dustwick", "clatterkin", "frostbell", "emberwisp", "hushmire", "witch"];
+        for (int i = 0; i < keys.Length; i++)
         {
             if (art.Get("ghost_" + keys[i]) is not { } tex) continue;
-            double ph = t * 0.55 + i * Math.PI * 2 / 5;
+            double ph = t * 0.55 + i * Math.PI * 2 / keys.Length;
             var p = P(13.6 + Math.Cos(ph) * 8.6, 5.4 + Math.Sin(ph) * 1.6 + Math.Sin(t * 3 + i) * 0.2);
             float s = 0.86f + 0.18f * (float)-Math.Sin(ph);
             float w = 150f * tex.GetWidth() / tex.GetHeight();
@@ -1267,7 +1320,7 @@ public sealed partial class ManorRoomView : Control
         string cue; Color col;
         if (!Here(sim.Player1)) return;
         if (!sim.GhostInBeam) (cue, col) = ("[Linksklick] halten und auf den Geist zielen", new Color(1f, 0.56f, 0.40f));
-        else if (sim.TugLungeState >= 1) (cue, col) = (sim.TugLungeDir > 0 ? "Er zieht nach rechts! Halte [A]" : "Er zieht nach links! Halte [D]", new Color(1f, 0.84f, 0.36f));
+        else if (sim.TugLungeState >= 1) (cue, col) = (sim.TugLungeDir > 0 ? sim.ForGhost("Er zieht nach rechts! Halte [A]") : sim.ForGhost("Er zieht nach links! Halte [D]"), new Color(1f, 0.84f, 0.36f));
         else (cue, col) = ("Festhalten!", new Color(0.70f, 0.94f, 0.66f));
         Bubble(c, m + new Vector2(0, -168f), cue, 26, col, null);
         if (sim.HoldsNeeded > 1)

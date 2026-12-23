@@ -320,37 +320,37 @@
     }
   ],
   "spots": [
-    { "id": 0,  "roomId": 0, "x": 9.8,  "y": 0.0, "w": 2.0, "h": 1.5, "shape": "trunk",     "nameDe": "Alte Truhe",       "traceDe": "Truhendeckel klappert", "neighbors": [1, 6, 14] },
-    { "id": 1,  "roomId": 0, "x": 18.4, "y": 0.0, "w": 1.8, "h": 2.4, "shape": "wardrobe",  "nameDe": "Treppennische",    "traceDe": "Laterne schwingt",      "neighbors": [0, 2, 18] },
-    { "id": 2,  "roomId": 0, "x": 24.2, "y": 0.0, "w": 1.4, "h": 2.8, "shape": "clock",     "nameDe": "Standuhr",         "traceDe": "Uhrzeiger zuckt",       "neighbors": [1, 3] },
+    { "id": 0,  "roomId": 0, "x": 9.8,  "y": 0.0, "w": 2.0, "h": 1.5, "shape": "trunk",     "perchX": 10.62, "perchY": 2.34, "nameDe": "Alte Truhe",       "traceDe": "Truhendeckel klappert", "neighbors": [1, 6, 14] },
+    { "id": 1,  "roomId": 0, "x": 18.4, "y": 0.0, "w": 1.8, "h": 2.4, "shape": "wardrobe",  "perchX": 19.32, "perchY": 1.15, "nameDe": "Treppennische",    "traceDe": "Laterne schwingt",      "neighbors": [0, 2, 18] },
+    { "id": 2,  "roomId": 0, "x": 24.2, "y": 0.0, "w": 1.4, "h": 2.8, "shape": "clock",     "perchX": 24.14, "perchY": 0.61, "nameDe": "Standuhr",         "traceDe": "Uhrzeiger zuckt",       "neighbors": [1, 3] },
 
-    { "id": 3,  "roomId": 1, "x": 9.4,  "y": 0.0, "w": 2.4, "h": 2.3, "shape": "stove",     "nameDe": "Kaminherd",        "traceDe": "Pfannen klimpern",      "neighbors": [2, 4, 20] },
-    { "id": 4,  "roomId": 1, "x": 14.9, "y": 0.0, "w": 2.0, "h": 2.4, "shape": "bookshelf", "nameDe": "Vorratsschrank",   "traceDe": "Gläser klirren",        "neighbors": [3, 5] },
-    { "id": 5,  "roomId": 1, "x": 22.0, "y": 0.0, "w": 2.6, "h": 1.4, "shape": "table",     "nameDe": "Küchentisch",      "traceDe": "Kerze flackert",        "neighbors": [4, 11] },
+    { "id": 3,  "roomId": 1, "x": 9.4,  "y": 0.0, "w": 2.4, "h": 2.3, "shape": "stove",     "perchX": 9.33, "perchY": 1.88, "nameDe": "Kaminherd",        "traceDe": "Pfannen klimpern",      "neighbors": [2, 4, 20] },
+    { "id": 4,  "roomId": 1, "x": 14.9, "y": 0.0, "w": 2.0, "h": 2.4, "shape": "bookshelf", "perchX": 15.02, "perchY": 2.43, "nameDe": "Vorratsschrank",   "traceDe": "Gläser klirren",        "neighbors": [3, 5] },
+    { "id": 5,  "roomId": 1, "x": 22.0, "y": 0.0, "w": 2.6, "h": 1.4, "shape": "table",     "perchX": 23.19, "perchY": 3.23, "nameDe": "Küchentisch",      "traceDe": "Kerze flackert",        "neighbors": [4, 11] },
 
-    { "id": 6,  "roomId": 2, "x": 9.8,  "y": 0.0, "w": 1.7, "h": 2.3, "shape": "painting",  "nameDe": "Samtvorhang",     "traceDe": "Der Vorhang bauscht sich",     "neighbors": [0, 7, 17] },
-    { "id": 7,  "roomId": 2, "x": 15.6, "y": 0.0, "w": 1.4, "h": 2.5, "shape": "mirror",    "nameDe": "Standspiegel",     "traceDe": "Spiegel beschlägt",     "neighbors": [6, 8] },
-    { "id": 8,  "roomId": 2, "x": 20.5, "y": 0.0, "w": 1.9, "h": 1.8, "shape": "armchair",  "nameDe": "Samtsessel",       "traceDe": "Der Sessel knarzt",          "neighbors": [7, 9] },
+    { "id": 6,  "roomId": 2, "x": 9.8,  "y": 0.0, "w": 1.7, "h": 2.3, "shape": "painting",  "perchX": 10.12, "perchY": 3.74, "nameDe": "Samtvorhang",     "traceDe": "Der Vorhang bauscht sich",     "neighbors": [0, 7, 17] },
+    { "id": 7,  "roomId": 2, "x": 15.6, "y": 0.0, "w": 1.4, "h": 2.5, "shape": "mirror",    "perchX": 17.15, "perchY": 2.75, "nameDe": "Standspiegel",     "traceDe": "Spiegel beschlägt",     "neighbors": [6, 8] },
+    { "id": 8,  "roomId": 2, "x": 20.5, "y": 0.0, "w": 1.9, "h": 1.8, "shape": "armchair",  "perchX": 20.45, "perchY": 2.79, "nameDe": "Samtsessel",       "traceDe": "Der Sessel knarzt",          "neighbors": [7, 9] },
 
-    { "id": 9,  "roomId": 3, "x": 8.4,  "y": 0.0, "w": 2.1, "h": 2.6, "shape": "bookshelf", "nameDe": "Bücherregal",      "traceDe": "Ein Buch fällt",        "neighbors": [8, 10] },
-    { "id": 10, "roomId": 3, "x": 16.2, "y": 0.0, "w": 2.0, "h": 1.6, "shape": "desk",      "nameDe": "Bücherstapel",         "traceDe": "Seiten blättern",       "neighbors": [9, 11, 16] },
-    { "id": 11, "roomId": 3, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.5, "shape": "wardrobe",  "nameDe": "Lesepult",         "traceDe": "Die Kerze flackert",     "neighbors": [5, 10, 23] },
+    { "id": 9,  "roomId": 3, "x": 8.4,  "y": 0.0, "w": 2.1, "h": 2.6, "shape": "bookshelf", "perchX": 10.73, "perchY": 1.41, "nameDe": "Bücherregal",      "traceDe": "Ein Buch fällt",        "neighbors": [8, 10] },
+    { "id": 10, "roomId": 3, "x": 16.2, "y": 0.0, "w": 2.0, "h": 1.6, "shape": "desk",      "perchX": 15.90, "perchY": 1.04, "nameDe": "Bücherstapel",         "traceDe": "Seiten blättern",       "neighbors": [9, 11, 16] },
+    { "id": 11, "roomId": 3, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.5, "shape": "wardrobe",  "perchX": 20.85, "perchY": 0.68, "nameDe": "Lesepult",         "traceDe": "Die Kerze flackert",     "neighbors": [5, 10, 23] },
 
-    { "id": 12, "roomId": 4, "x": 8.4,  "y": 0.0, "w": 2.0, "h": 1.8, "shape": "table",     "nameDe": "Efeugeländer",      "traceDe": "Blätter rascheln",      "neighbors": [13, 15] },
-    { "id": 13, "roomId": 4, "x": 15.2, "y": 0.0, "w": 2.2, "h": 2.0, "shape": "fern",      "nameDe": "Rankenbrücke",         "traceDe": "Ranken wackeln",        "neighbors": [12, 14] },
-    { "id": 14, "roomId": 4, "x": 22.7, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "bench",     "nameDe": "Riesenfarn",       "traceDe": "Der Farn raschelt",       "neighbors": [0, 13] },
+    { "id": 12, "roomId": 4, "x": 8.4,  "y": 0.0, "w": 2.0, "h": 1.8, "shape": "table",     "perchX": 10.21, "perchY": 2.34, "nameDe": "Efeugeländer",      "traceDe": "Blätter rascheln",      "neighbors": [13, 15] },
+    { "id": 13, "roomId": 4, "x": 15.2, "y": 0.0, "w": 2.2, "h": 2.0, "shape": "fern",      "perchX": 15.20, "perchY": 2.34, "nameDe": "Rankenbrücke",         "traceDe": "Ranken wackeln",        "neighbors": [12, 14] },
+    { "id": 14, "roomId": 4, "x": 22.7, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "bench",     "perchX": 22.71, "perchY": 0.39, "nameDe": "Riesenfarn",       "traceDe": "Der Farn raschelt",       "neighbors": [0, 13] },
 
-    { "id": 15, "roomId": 5, "x": 8.2,  "y": 0.0, "w": 2.6, "h": 2.4, "shape": "bed",       "nameDe": "Himmelbett",       "traceDe": "Bettvorhang weht",      "neighbors": [12, 16] },
-    { "id": 16, "roomId": 5, "x": 13.8, "y": 0.0, "w": 2.1, "h": 2.6, "shape": "wardrobe",  "nameDe": "Kleiderschrank",   "traceDe": "Schranktür knarrt",     "neighbors": [10, 15, 17] },
-    { "id": 17, "roomId": 5, "x": 21.2, "y": 0.0, "w": 1.8, "h": 2.0, "shape": "rocker",    "nameDe": "Schaukelstuhl",    "traceDe": "Stuhl schaukelt",       "neighbors": [6, 16, 21] },
+    { "id": 15, "roomId": 5, "x": 8.2,  "y": 0.0, "w": 2.6, "h": 2.4, "shape": "bed",       "perchX": 8.17, "perchY": 3.57, "nameDe": "Himmelbett",       "traceDe": "Bettvorhang weht",      "neighbors": [12, 16] },
+    { "id": 16, "roomId": 5, "x": 13.8, "y": 0.0, "w": 2.1, "h": 2.6, "shape": "wardrobe",  "perchX": 13.80, "perchY": 1.41, "nameDe": "Kleiderschrank",   "traceDe": "Schranktür knarrt",     "neighbors": [10, 15, 17] },
+    { "id": 17, "roomId": 5, "x": 21.2, "y": 0.0, "w": 1.8, "h": 2.0, "shape": "rocker",    "perchX": 21.15, "perchY": 2.50, "nameDe": "Schaukelstuhl",    "traceDe": "Stuhl schaukelt",       "neighbors": [6, 16, 21] },
 
-    { "id": 18, "roomId": 6, "x": 9.2,  "y": 0.0, "w": 2.4, "h": 2.6, "shape": "boiler",    "nameDe": "Heizkessel",       "traceDe": "Dampf zischt",          "neighbors": [1, 19] },
-    { "id": 19, "roomId": 6, "x": 15.6, "y": 0.0, "w": 2.2, "h": 1.6, "shape": "desk",      "nameDe": "Kettenbrücke",         "traceDe": "Ketten klirren",       "neighbors": [18, 20] },
-    { "id": 20, "roomId": 6, "x": 21.8, "y": 0.0, "w": 2.2, "h": 2.2, "shape": "barrels",   "nameDe": "Feuerofen",       "traceDe": "Ofentür klappert",          "neighbors": [3, 19] },
+    { "id": 18, "roomId": 6, "x": 9.2,  "y": 0.0, "w": 2.4, "h": 2.6, "shape": "boiler",    "perchX": 9.48, "perchY": 2.11, "nameDe": "Heizkessel",       "traceDe": "Dampf zischt",          "neighbors": [1, 19] },
+    { "id": 19, "roomId": 6, "x": 15.6, "y": 0.0, "w": 2.2, "h": 1.6, "shape": "desk",      "perchX": 15.60, "perchY": 1.70, "nameDe": "Kettenbrücke",         "traceDe": "Ketten klirren",       "neighbors": [18, 20] },
+    { "id": 20, "roomId": 6, "x": 21.8, "y": 0.0, "w": 2.2, "h": 2.2, "shape": "barrels",   "perchX": 21.80, "perchY": 2.11, "nameDe": "Feuerofen",       "traceDe": "Ofentür klappert",          "neighbors": [3, 19] },
 
-    { "id": 21, "roomId": 7, "x": 8.8,  "y": 0.0, "w": 1.8, "h": 2.6, "shape": "clock",     "nameDe": "Räderwerk",        "traceDe": "Zahnräder klicken",  "neighbors": [17, 22] },
-    { "id": 22, "roomId": 7, "x": 15.4, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "globe",     "nameDe": "Uhrenbalken",     "traceDe": "Der Balken knarrt",     "neighbors": [21, 23] },
-    { "id": 23, "roomId": 7, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.0, "shape": "trunk",     "nameDe": "Rundbogen",     "traceDe": "Staub rieselt herab",     "neighbors": [11, 22] }
+    { "id": 21, "roomId": 7, "x": 8.8,  "y": 0.0, "w": 1.8, "h": 2.6, "shape": "clock",     "perchX": 8.60, "perchY": 3.57, "nameDe": "Räderwerk",        "traceDe": "Zahnräder klicken",  "neighbors": [17, 22] },
+    { "id": 22, "roomId": 7, "x": 15.4, "y": 0.0, "w": 2.0, "h": 1.8, "shape": "globe",     "perchX": 13.49, "perchY": 1.09, "nameDe": "Uhrenbalken",     "traceDe": "Der Balken knarrt",     "neighbors": [21, 23] },
+    { "id": 23, "roomId": 7, "x": 21.4, "y": 0.0, "w": 2.0, "h": 2.0, "shape": "trunk",     "perchX": 21.80, "perchY": 0.42, "nameDe": "Rundbogen",     "traceDe": "Staub rieselt herab",     "neighbors": [11, 22] }
   ],
   "nights": [
     {
@@ -432,6 +432,23 @@
       "coldTrailSec": 7.0,
       "lampBlowoutBias": 0.45,
       "soundLoudnessMult": 0.72
+    },
+    {
+      "nightNumber": 6,
+      "holdsNeeded": 3,
+      "ghostKey": "witch",
+      "sitsLikeADoll": true,
+      "voicePitch": 1.0,
+      "ghostNameDe": "Besinchen",
+      "habitHintDe": "Im Licht sitzt sie still wie eine Puppe. Geht das Licht weg, ist sie weg. Achtet auf den Besen!",
+      "albumQuoteDe": "Tut so, als wäre sie nur eine Puppe. Ihr Besen hat sie jedes Mal verraten.",
+      "openRoomIds": [0, 1, 2, 3, 4, 5, 6, 7, 8],
+      "footprintFadeMult": 1.0,
+      "soundIntervalMult": 1.10,
+      "stayDurationMult": 1.0,
+      "coldTrailSec": 0.0,
+      "lampBlowoutBias": 0.30,
+      "soundLoudnessMult": 1.0
     }
   ]
 }

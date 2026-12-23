@@ -15,13 +15,13 @@ public sealed class ManorTests
     public ManorTests(ITestOutputHelper output) => this.output = output;
 
     [Fact]
-    public void Topology_All9Rooms_24SpotsWith2Or3SymmetricExits_All5NightsConnected_PartnerReachable()
+    public void Topology_All9Rooms_24SpotsWith2Or3SymmetricExits_AllNightsConnected_PartnerReachable()
     {
         var sim = new ManorSimulation(seed: 101, nightNumber: 5);
         Assert.Equal(9, sim.Rooms.Length);
         Assert.Equal(24, sim.Spots.Length);
         Assert.Equal(18, sim.Links.Length);
-        Assert.Equal(5, sim.Layout.Nights.Length);
+        Assert.Equal(6, sim.Layout.Nights.Length);
 
         foreach (var s in sim.Spots)
         {
@@ -30,8 +30,8 @@ public sealed class ManorTests
                 Assert.Contains(s.Id, sim.Spots[nb].Neighbors);
         }
 
-        // Verify for every night 1..5 that every open hunting room (0..7) has >= 2 ghost exits to other open rooms!
-        for (int night = 1; night <= 5; night++)
+        // Verify for every night that every open hunting room (0..7) has >= 2 ghost exits to other open rooms!
+        for (int night = 1; night <= 6; night++)
         {
             sim.Reset(100 + night, nightNumber: night);
             foreach (var r in sim.Rooms)
@@ -142,7 +142,7 @@ public sealed class ManorTests
         // 5. Collecting all 9 golden stars unlocks Funny Hat, and SaveData round-trips cleanly to disk!
         var save = new ManorSaveData();
         for (int r = 0; r < 9; r++) save.MarkStarCollected(r, 9);
-        for (int n = 1; n <= 5; n++) save.MarkNightCompleted(n, 5);
+        for (int n = 1; n <= 6; n++) save.MarkNightCompleted(n, 6);
         save.BelfryGiftOpened = true;
         save.MusicVolume = 0.65;
         string tmp = Path.Combine(Path.GetTempPath(), $"manor_save_test_{Guid.NewGuid():N}.json");
@@ -150,7 +150,7 @@ public sealed class ManorTests
         {
             save.SaveToFile(tmp);
             var loaded = ManorSaveData.LoadFromFile(tmp);
-            Assert.Equal(5, loaded.CaughtGhostCount);
+            Assert.Equal(6, loaded.CaughtGhostCount);
             Assert.True(loaded.FunnyHatUnlocked);
             Assert.True(loaded.BelfryGiftOpened);
             Assert.Equal(9, loaded.CollectedStarRooms.Length);
@@ -164,9 +164,9 @@ public sealed class ManorTests
     }
 
     [Fact]
-    public void All5Nights_EasyMode_200RoundsEach_DoNothingNeverWins_HintBotWinsAtLeast80Percent()
+    public void AllNights_EasyMode_200RoundsEach_DoNothingNeverWins_HintBotWinsAtLeast80Percent()
     {
-        for (int night = 1; night <= 5; night++)
+        for (int night = 1; night <= 6; night++)
         {
             // 1. Do-nothing bot: 200 rounds -> 0 wins
             int doNothingWins = 0;
@@ -282,7 +282,7 @@ public sealed class ManorTests
             "Art/rooms/bg_conservatory.jpg", "Art/rooms/bg_bedroom.jpg", "Art/rooms/bg_cellar.jpg", "Art/rooms/bg_clockloft.jpg", "Art/rooms/bg_belfry.jpg",
             "Art/sprites/hero_lighter_idle.png", "Art/sprites/hero_tinkerer_idle.png",
             "Art/sprites/ghost_dustwick.png", "Art/sprites/ghost_clatterkin.png", "Art/sprites/ghost_frostbell.png", "Art/sprites/ghost_emberwisp.png", "Art/sprites/ghost_hushmire.png",
-            "Art/props/trap_bellnet.png"
+            "Art/props/trap_bellnet.png", "Art/manor/ghost_witch.png", "Art/manor/witch_doll.png", "Art/manor/witch_broom.png"
         })
         {
             string p = Path.Combine(godotDir, rel);
@@ -291,7 +291,7 @@ public sealed class ManorTests
         output.WriteLine("Verified all 9 room backdrops, all 5 ghost sprites, custom icon, letters, 2P split-screen, determinism, and zero ghost leak.");
     }
 
-    private static VillaV2FrameInput P1(VillaV2PlayerInput p) => new(p, default);
+    internal static VillaV2FrameInput P1(VillaV2PlayerInput p) => new(p, default);
 
     [Fact]
     public void ClosedSideDoor_OpensWhenAChildKeepsWalkingAgainstIt()
@@ -316,7 +316,7 @@ public sealed class ManorTests
     [Fact]
     public void AfterTheLastNight_TheChildrenCanStillWalk_AndReachTheGift()
     {
-        var sim = new ManorSimulation(seed: 21, nightNumber: 5);
+        var sim = new ManorSimulation(seed: 21, nightNumber: 6);
         Assert.True(RunHintBotRound(sim, maxSeconds: 420));
         sim.BeginCelebration();
         Assert.True(sim.FreeRoam);
@@ -376,7 +376,7 @@ public sealed class ManorTests
     [Fact]
     public void LaterGhosts_WriggleFree_WithoutCostingAFlame_AndGiveTheTrapBack()
     {
-        Assert.Equal(new[] { 1, 1, 2, 2, 3 }, Enumerable.Range(1, 5).Select(n => new ManorSimulation(1, n).HoldsNeeded));
+        Assert.Equal(new[] { 1, 1, 2, 2, 3, 3 }, Enumerable.Range(1, 6).Select(n => new ManorSimulation(1, n).HoldsNeeded));
         var sim = new ManorSimulation(seed: 31, nightNumber: 5);
         int maxSeen = 0;
         int flames = sim.Flames;
@@ -535,6 +535,11 @@ public sealed class ManorTests
                     }
                 }
 
+                // The witch: whoever sees her sit there knows where she is.
+                if (view.GhostVisibleNow && sim.DollInLight && tick % 8 == 0)
+                    foreach (int id in openSpotIds)
+                        scores[id] *= spots[id].RoomId == view.VisibleGhostRoomId && Math.Abs(spots[id].PerchX - view.VisibleGhostX) < 0.5 ? 8.0 : 0.2;
+
                 if (view.ThermometerStep >= 0 && tick % 8 == 0)
                 {
                     var (p1gx, p1gy) = sim.ToGlobalPos(view.P1RoomId, view.P1X, 0.9);
@@ -657,7 +662,9 @@ public sealed class ManorTests
                     if (stateTimer > 16.0 || !view.TrappedSpotIds.Contains(trapSpot)) { state = 0; stateTimer = 0; p1 = default; }
                     else if (view.P1RoomId == tgt.RoomId && Math.Abs(view.P1X - approachX) <= 1.8)
                     {
-                        p1 = new VillaV2PlayerInput(AimX: tgt.X, AimY: 1.2, HasAim: true, BeamHeld: true);
+                        p1 = sim.GhostIsDoll
+                            ? new VillaV2PlayerInput(AimX: tgt.PerchX, AimY: tgt.PerchY + 1.0, HasAim: true, BeamHeld: true)
+                            : new VillaV2PlayerInput(AimX: tgt.X, AimY: 1.2, HasAim: true, BeamHeld: true);
                         if (stateTimer > 1.8) { scores[targetSpot] *= 0.25; frightCd = 1.5; state = 0; stateTimer = 0; }
                     }
                     else
@@ -752,9 +759,9 @@ public sealed class ManorTests
     public void WaitingAtOnePlace_IsMuchWorseThanSearching()
     {
         const int rounds = 40;
-        foreach (var (hide, trap) in new[] { (4, 5), (4, 3), (7, 6), (16, 15) }) // the best places a waiting child can choose
+        foreach (var (hide, trap) in new[] { (4, 5), (4, 3), (7, 6), (16, 15), (17, 16), (20, 19) }) // the best places a waiting child can choose
         {
-            int night = hide == 16 ? 2 : 1, won = 0;
+            int night = hide is 17 or 20 ? 6 : hide == 16 ? 2 : 1, won = 0;
             Parallel.For(0, rounds, i =>
             {
                 var sim = new ManorSimulation(seed: 500 + i, nightNumber: night);
@@ -767,7 +774,7 @@ public sealed class ManorTests
                 {
                     if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar) { Interlocked.Increment(ref won); break; }
                     if (sim.GhostPhase == VillaGhostPhase.Calm) b.HasTrap = true;
-                    sim.StepFixed(P1(new VillaV2PlayerInput(AimX: a.X, AimY: 1.2, HasAim: true, BeamHeld: true)), computeRenderVisibility: false);
+                    sim.StepFixed(P1(new VillaV2PlayerInput(AimX: night == 6 ? a.PerchX : a.X, AimY: night == 6 ? a.PerchY + 1.0 : 1.2, HasAim: true, BeamHeld: true)), computeRenderVisibility: false);
                 }
             });
             output.WriteLine($"waiting at {hide} with the trap at {trap}: {won}/{rounds}");
@@ -830,6 +837,25 @@ public sealed class ManorTests
             dir = Directory.GetParent(dir)?.FullName ?? dir;
         }
         return Directory.GetCurrentDirectory();
+    }
+
+    /// <summary>The computer partner used to stand in front of an open passage that leads down, until he was fetched after three seconds.</summary>
+    [Theory]
+    [InlineData(13, true)]
+    [InlineData(13, false)]
+    [InlineData(14, true)]
+    [InlineData(14, false)]
+    public void Partner_FollowsThroughAnOpenSecretPassage_AtOnce(int linkId, bool fromA)
+    {
+        var sim = new ManorSimulation(seed: 5, nightNumber: 5);
+        var link = sim.Links[linkId];
+        Assert.Equal("SecretPassage", link.Kind);
+        link.IsOpen = true;
+        int from = fromA ? link.RoomA : link.RoomB, to = link.OtherRoom(from);
+        sim.Player2.RoomId = from; sim.Player2.X = link.EndpointX(from) + 3.0;
+        sim.Player1.RoomId = to; sim.Player1.X = link.EndpointX(to);
+        for (int t = 0; t < 90 && sim.Player2.RoomId != to; t++) sim.StepFixed(default, computeRenderVisibility: false);
+        Assert.Equal(to, sim.Player2.RoomId);
     }
 
     [Fact]
