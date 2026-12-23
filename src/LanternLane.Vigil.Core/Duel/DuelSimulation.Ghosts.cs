@@ -11,6 +11,7 @@ public sealed partial class DuelSimulation
     public const double BetweenAttacks = 0.42;
 
     private bool lurkerCame;
+    private double sinceLessons;
     private double sinceAttack = 1;
 
     /// <summary>Only one ghost attacks at a time, and there is a breath between two attacks.</summary>
@@ -35,7 +36,8 @@ public sealed partial class DuelSimulation
         if (!lurkerCame)
         {
             var w = Ghosts[0];
-            if (Time > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive) Summon();
+            if (Lessons is { Over: false }) sinceLessons = Time;
+            else if (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive) Summon();
         }
         sinceAttack += Dt;
         foreach (var g in Ghosts)
@@ -200,7 +202,8 @@ public sealed partial class DuelSimulation
         {
             case GhostMood.Stunned:
                 g.Velocity *= 0.85;
-                if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); }
+                if (g.ThrownTo is { } round) Turn(g, round, 16);
+                if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); g.ThrownTo = null; }
                 return;
 
             case GhostMood.Windup:
@@ -226,7 +229,7 @@ public sealed partial class DuelSimulation
             case GhostMood.Attack:
                 g.Velocity *= 0.90;
                 TryHit(g);
-                if (g.Timer < g.Attack!.Active) return;
+                if (g.Mood != GhostMood.Attack || g.Timer < g.Attack!.Active) return;
                 EndAttack(g);
                 return;
 
@@ -235,7 +238,7 @@ public sealed partial class DuelSimulation
                 if (g.Timer < (g.Attack?.Recovery ?? 0.4)) return;
                 g.Mood = GhostMood.Hunt;
                 g.Attack = null;
-                g.Cooldown = 0.55 + 0.35 * Roll();
+                g.Cooldown = 0.55 + 0.35 * Roll() + (Lessons?.MoreRest ?? 0);
                 return;
         }
 
@@ -245,6 +248,14 @@ public sealed partial class DuelSimulation
             g.Velocity *= 0.9;
             Turn(g, Angle(to) + Guard(g), 2.6);
             if (dist < 2.1 && g.Cooldown <= 0 && MayAttack(g)) Begin(g, GhostAttack.Sweep, to);
+            return;
+        }
+
+        if (Lessons?.Current == Lesson.Salt)
+        {
+            // it lets itself be ringed this once
+            g.Velocity *= 0.8;
+            Turn(g, Angle(to), 1.2);
             return;
         }
 
@@ -322,6 +333,11 @@ public sealed partial class DuelSimulation
         Turn(g, Angle(to) + Guard(g), 2.3);
 
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 3.0) return;
+        if (Lessons is { Over: false } teacher)
+        {
+            if (teacher.Attack(dist) is { } wanted) Begin(g, wanted, to);
+            return;
+        }
         g.Expects = Memory.Expect;
         var attack = g.Expects switch
         {
@@ -427,6 +443,11 @@ public sealed partial class DuelSimulation
         return seen.Ok && seen.Polygon.VertexCount > 2 ? Clipper2Polygons.Intersection(whole, new[] { new GeneralPolygon2d(seen.Polygon) }).Polygons : whole;
     }
 
+    /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
+    public bool WouldTouch(DuelGhost g) => g.Attack != null && (g.Attack.Shape == AttackShape.Leap
+        ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
+        : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
+
     private static bool Covers(IReadOnlyList<GeneralPolygon2d> area, Vector2d at, double radius) =>
         area.Any(p => HitboxGeometry.CircleIntersectsPolygon(at, radius, p.Outer));
 
@@ -453,6 +474,14 @@ public sealed partial class DuelSimulation
             g.Velocity = (g.Position - Hunter).Normalized * 3.0;
             Enter(HunterState.Free);
             Safe = Math.Max(Safe, 0.15);
+            if (g.Kind == GhostKind.Warden)
+            {
+                // whoever is parried again and again stands firm: their amber eyes say so beforehand
+                bool braced = g.Expects == Habit.Parry;
+                EndAttack(g);
+                if (braced) Tell(DuelEventKind.Braced, g.Position);
+                else Open(g);
+            }
             return;
         }
         if (Safe > 0) return;

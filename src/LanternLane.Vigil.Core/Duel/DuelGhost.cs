@@ -71,6 +71,8 @@ public sealed class DuelGhost
     public double PinRest { get; set; }
     public SaltSeal? Seal { get; set; }
     public double Slow { get; set; }
+    /// <summary>A parry has thrown it round; it turns to this heading while it is stunned.</summary>
+    public double? ThrownTo { get; set; }
     public double Flash { get; set; }
 
     public Vector2d Knows { get; set; }
@@ -124,6 +126,18 @@ public sealed class DuelGhost
             if (!Armour.Contains(new Vector2d(Math.Cos(a), Math.Sin(a)) * (Radius * 0.92))) bare++;
         }
         return bare / 7.0;
+    }
+
+    /// <summary>
+    /// The directions, seen from above, in which its body lies open: from there a strike goes through. For the sign on the floor.
+    /// </summary>
+    public IEnumerable<double> OpenDirections(int steps = 48)
+    {
+        for (int i = 0; i < steps; i++)
+        {
+            double a = Math.PI * 2 * i / steps;
+            if (Bare(Position + new Vector2d(Math.Cos(a), Math.Sin(a)) * 2) >= 0.5) yield return a;
+        }
     }
 
     /// <summary>A plate all around, open at the back over 80 degrees.</summary>

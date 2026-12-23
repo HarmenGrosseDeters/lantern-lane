@@ -12,12 +12,15 @@ public static class DuelBots
 
     public sealed record Result(bool Won, bool Lost, double Time, double Hp, int Hits, int Attacks, DuelSimulation Sim);
 
+    /// <summary>The fight as somebody meets it who starts the game for the first time.</summary>
+    public static DuelSimulation FirstFight(uint seed) => new(null, seed, lessons: new DuelLessons());
+
     public static Result Play(Bot bot, uint seed, double limit = 120, Action<DuelSimulation, DuelInput>? watch = null, Func<uint, DuelSimulation>? fight = null)
     {
         var s = fight?.Invoke(seed) ?? new DuelSimulation(null, seed);
         var r = new Random((int)seed * 77 + 5);
         var m = new Dictionary<string, double>();
-        while (!s.Won && !s.Lost && s.Time < limit)
+        for (int steps = 0; !s.Won && !s.Lost && s.Time < limit && steps < 120 * limit; steps++)
         {
             var i = bot(s, r, m);
             s.Step(i);
@@ -186,5 +189,94 @@ public static class DuelBots
             if (home.Length < 4) go = home.Normalized;
         }
         return new(go, g.Position, SaltHeld: true);
+    }
+
+    /// <summary>
+    /// Somebody who has never played. It goes only by what the screen shows: the text of the lesson, the marked areas, the golden arc over
+    /// an open side, and where everybody stands. It uses a key only after the screen has named it for longer than it takes to read,
+    /// reacts after 0.25 s, misses its moment by up to 0.09 s, overlooks one blow in seven and draws its strokes crookedly. Without
+    /// lessons it knows walking and the left button.
+    /// </summary>
+    public static DuelInput Newcomer(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var lessons = s.Lessons;
+        var shown = lessons is { Over: false } ? lessons.Shown(s) : null;
+        m["steps"] = m.Get("steps") + 1;
+        if (m.Get("lesson", -1) != (int)(lessons?.Current ?? Lesson.None)) { m["lesson"] = (int)(lessons?.Current ?? Lesson.None); m["read"] = 0; }
+        if (shown != null)
+        {
+            m["read"] = m.Get("read") + 1;
+            if (m["read"] > 60 + 6 * m.Get("slow", m["slow"] = r.Next(0, 10))) m["knows" + (int)lessons!.Current] = 1;
+        }
+        bool Knows(Lesson l) => m.Get("knows" + (int)l) > 0;
+
+        if (lessons is { Waiting: true })
+        {
+            // everything stands still; after a while the asked key is found, now and then a wrong one first
+            m["wait"] = m.Get("wait") + 1;
+            bool found = m["wait"] > 50 && m["wait"] % 13 == 0, wrong = m["wait"] < 40 && m["wait"] % 17 == 0;
+            var away = (s.Hunter - s.Ghosts[0].Position).Normalized;
+            return new(found && r.NextDouble() < 0.7 ? Left(away) : Vector2d.Zero, s.Ghosts[0].Position, BladeHeld: wrong,
+                Parry: found && lessons.Current == Lesson.Parry, Dodge: found && lessons.Current == Lesson.Dodge);
+        }
+        m["wait"] = 0;
+
+        var g = Target(s);
+        if (g == null) return Idle(s, r, m);
+        var d = g.Position - s.Hunter;
+        double dist = d.Length;
+
+        foreach (var o in s.Ghosts)
+        {
+            if (!o.Alive || o.Mood != GhostMood.Windup || o.Timer < 0.25 || !(s.WouldTouch(o) || o.Kind == GhostKind.Lurker)) continue;
+            if (m.Get("blow" + o.Id) != s.Attacks + 1)
+            {
+                m["blow" + o.Id] = s.Attacks + 1;
+                m["miss"] = (r.NextDouble() - 0.5) * 0.18;
+                bool parry = Knows(Lesson.Parry), dodge = Knows(Lesson.Dodge);
+                // hooks and the blow down invite a step aside, the rest either answer
+                m["reply"] = r.NextDouble() < 1 / 7.0 || !parry && !dodge ? 0 : parry && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
+            }
+            double left = o.Attack!.Windup + (o.Kind == GhostKind.Lurker ? Math.Max(0, (o.Position - s.Hunter).Length - 0.9) / 12 : 0.02) - o.Timer;
+            int reply = (int)m["reply"];
+            if (reply == 0) break;
+            var line = (s.Hunter - o.Position).Normalized;
+            if (left > 0.10 + m["miss"]) return new(Vector2d.Zero, o.Position); // waits for the moment
+            return new(reply == 2 ? Left(line) : -1 * Left(line), o.Position, Parry: reply == 1, Dodge: reply > 1);
+        }
+
+        if (lessons?.Current == Lesson.Salt && Knows(Lesson.Salt) && g.Seal == null)
+        {
+            // round it, unevenly, and back to the mark at the beginning of the line
+            bool drawing = s.SaltLine.Count > 0 && s.SaltLine[^1].Age < 0.3;
+            double wide = 1.8 + 0.5 * Math.Sin(m["steps"] * 0.05);
+            if (!drawing && (dist > 2.6 || s.Salt < 14)) return new(dist > 2 ? d.Normalized : Vector2d.Zero, g.Position);
+            var go = (Left(d.Normalized) + d.Normalized * Math.Clamp((dist - wide) * 1.5, -1, 1)).Normalized;
+            if (s.SaltLine.Count > 24 && (s.SaltLine[0].At - s.Hunter).Length < 3) go = (s.SaltLine[0].At - s.Hunter).Normalized;
+            return new(go, g.Position, SaltHeld: true);
+        }
+
+        var near = dist > 1.35 ? d.Normalized : Vector2d.Zero;
+        if (!s.IsSolid(g)) return new((Left(d.Normalized) + d.Normalized * (dist > 3 ? 0.5 : -0.3)).Normalized, g.Position);
+        bool openHere = g.Bare(s.Hunter) >= 0.5;
+        bool cuts = Knows(Lesson.Cut);
+        bool drawingCut = m.Get("cut") > 0;
+        if (drawingCut)
+        {
+            m["cut"]--;
+            double u = 1 - m["cut"] / 20;
+            var a = new Vector2d(m["ax"], m["ay"]);
+            return new(near * 0.5, s.Hunter + d + a * (1 - 2 * u), BladeHeld: m["cut"] > 0);
+        }
+        if (cuts && !openHere && dist < 2.0 && !g.Busy && s.State == HunterState.Free)
+        {
+            m["cut"] = 21;
+            double tilt = Math.Atan2(d.y, d.x) + Math.PI / 2 + (r.NextDouble() - 0.5) * 1.6, half = 0.6 + 0.5 * r.NextDouble();
+            (m["ax"], m["ay"]) = (Math.Cos(tilt) * half, Math.Sin(tilt) * half);
+            return new(near, s.Hunter + d + new Vector2d(m["ax"], m["ay"]));
+        }
+        // whoever has learnt that plate throws a blow back waits for the arc to face them
+        bool strikes = dist < 2.0 && (openHere || !Knows(Lesson.Strike) || r.NextDouble() < 0.05);
+        return new(near, g.Position, BladeHeld: strikes && m["steps"] % 16 < 5);
     }
 }

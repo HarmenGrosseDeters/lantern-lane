@@ -14,14 +14,19 @@ Windows warnt vor einem unbekannten Programm?
 Tasten
   WASD oder Pfeile                    gehen
   Maus                                zielen, die Laterne zeigt dorthin
-  Linke Maustaste                     Hieb
-  Rechte Maustaste halten und ziehen  Schnitt durch Eisen und Stein, genau entlang der Linie
+  Linke Maustaste tippen              Hieb
+  Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
+  Rechte Maustaste (oder E)           parieren
   Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
-  E                                   parieren
   Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest
   Q halten                            Laterne schließen
-  Esc                                 Pause (darin: R neu beginnen, Entf beenden)
+  Esc                                 Pause (darin: alle Tasten, R neu beginnen, L Lektionen noch einmal, Entf beenden)
   F11                                 Vollbild
+
+Wie man den Küster verletzt
+  Beim ersten Kampf zeigt das Spiel alles der Reihe nach. Kurz gesagt:
+  Vorne hält seine Platte jeden Hieb auf. Wehre seinen Schlag mit der rechten Maustaste ab, wenn sich der Ring schließt.
+  Dann ist er kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
 
 Tipps
   Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.

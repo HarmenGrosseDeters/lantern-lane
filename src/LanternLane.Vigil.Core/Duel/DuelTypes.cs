@@ -5,7 +5,8 @@ namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
 /// One step of input. <see cref="Aim"/> is a point in the room, not a direction: holding <see cref="CutHeld"/> and moving it draws
-/// the stroke. Strike, Dodge and Parry are presses, the others are held.
+/// the stroke. Strike, Dodge and Parry are presses, the others are held. <see cref="BladeHeld"/> is one button for both blows: let go at
+/// once it strikes, kept down or drawn along it becomes the cut, and the stroke begins where the button went down.
 /// </summary>
 public readonly record struct DuelInput(
     Vector2d Move,
@@ -15,7 +16,8 @@ public readonly record struct DuelInput(
     bool Dodge = false,
     bool Parry = false,
     bool SaltHeld = false,
-    bool ShutterHeld = false);
+    bool ShutterHeld = false,
+    bool BladeHeld = false);
 
 public enum HunterState { Free, Dodge, Parry, Strike, DrawCut, Cut, Hurt, Down }
 
@@ -27,7 +29,15 @@ public enum DuelEventKind
     HunterHurt, HunterDown,
     SaltScattered, SealClosed, SealFizzled, SealBurnt,
     Swallowed, Freed, Pinned, Caught,
-    Windup, Crouch, GhostStrike, Leap, LearnedHabit, LurkerCame, GhostGone, Won, ShutterClosed, ShutterOpened
+    Windup, Crouch, GhostStrike, Leap, LearnedHabit, LurkerCame, GhostGone, Won, ShutterClosed, ShutterOpened,
+    /// <summary>A parry has turned the ghost round: its open side faces the hunter.</summary>
+    Opened,
+    /// <summary>It had expected the parry and stands firm.</summary>
+    Braced,
+    /// <summary>The blow landed on a hunter whose parry was already over.</summary>
+    ParriedTooEarly,
+    /// <summary>A lesson is over; the amount says which.</summary>
+    Learned
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);

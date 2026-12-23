@@ -34,7 +34,10 @@ public partial class DuelRoom3D : Node3D
     private bool paused, log;
 
     // presses wait here until the next step of the rules takes them
-    private bool strike, dodge, parry, cutPressed;
+    private bool blade, dodge, parry;
+    /// <summary>The lessons come until somebody has been through them once.</summary>
+    private const string LessonsDone = "user://duel_lessons_done";
+    private bool teach;
 
     private DuelBots.Bot? demo;
     private Random demoDice = new(1);
@@ -63,7 +66,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, _ => DuelBots.Adapting };
         }
         stone = Stage.Shade("stone");
         wall = Stage.Shade("stone");
@@ -83,11 +86,14 @@ public partial class DuelRoom3D : Node3D
         AddChild(sounds);
         var layer = new CanvasLayer();
         AddChild(layer);
-        layer.AddChild(hud = new DuelHud { Quiet = demo != null });
+        layer.AddChild(hud = new DuelHud { Quiet = demo != null && demo != DuelBots.Newcomer, OnScreen = (p, h) => cam.UnprojectPosition(MeshBin.ToGodot(p, h)) });
+        teach = LessonsAreDue() || demo == DuelBots.Newcomer;
         Begin();
         for (int i = 0; i < from; i++) { StepOnce(); StepOnce(); }
         if (shot != null) for (int i = 0; i < shotAt; i++) StepOnce();
     }
+
+    private bool LessonsAreDue() => demo == null && !global::Godot.FileAccess.FileExists(LessonsDone);
 
     private void Begin()
     {
@@ -95,7 +101,7 @@ public partial class DuelRoom3D : Node3D
         fight.Clear();
         lurker = null;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        sim = new DuelSimulation(null, seed);
+        sim = new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         if (show != null) DuelShow.Place(show, sim);
         demoDice = new Random((int)seed * 77 + 5);
         demoNotes = new();
@@ -105,7 +111,7 @@ public partial class DuelRoom3D : Node3D
         warden = Add(new Warden3D(stone, glow, sim.Ghosts[0]));
         effects = Add(new DuelEffects(stone));
         look = Middle();
-        strike = dodge = parry = cutPressed = false;
+        blade = dodge = parry = false;
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
     }
 
@@ -120,8 +126,8 @@ public partial class DuelRoom3D : Node3D
     {
         if (e is InputEventMouseButton { Pressed: true } mb && !paused)
         {
-            if (mb.ButtonIndex == MouseButton.Left) strike = true;
-            if (mb.ButtonIndex == MouseButton.Right) cutPressed = true;
+            if (mb.ButtonIndex == MouseButton.Left) blade = true;
+            if (mb.ButtonIndex == MouseButton.Right) parry = true;
         }
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         switch (k.PhysicalKeycode)
@@ -129,7 +135,8 @@ public partial class DuelRoom3D : Node3D
             case Key.Space when !paused: dodge = true; break;
             case Key.E when !paused: parry = true; break;
             case Key.Escape: paused = !paused; break;
-            case Key.R when paused || sim.Won || sim.Lost: paused = false; seed++; Begin(); break;
+            case Key.R when paused || sim.Won || sim.Lost: paused = false; seed++; teach = LessonsAreDue(); Begin(); break;
+            case Key.L when paused: paused = false; seed++; teach = true; Begin(); break;
             case Key.Delete when paused: GetTree().Quit(); break;
             case Key.F11:
                 DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
@@ -146,16 +153,9 @@ public partial class DuelRoom3D : Node3D
     {
         static double Down(Key a, Key b) => Input.IsPhysicalKeyPressed(a) || Input.IsPhysicalKeyPressed(b) ? 1 : 0;
         var move = new Vector2d(Down(Key.D, Key.Right) - Down(Key.A, Key.Left), Down(Key.W, Key.Up) - Down(Key.S, Key.Down));
-        var i = new DuelInput(move, Stage.MouseAt(cam, GetViewport().GetMousePosition()), strike, cutPressed || Input.IsMouseButtonPressed(MouseButton.Right), dodge, parry,
-            Input.IsPhysicalKeyPressed(Key.Shift), Input.IsPhysicalKeyPressed(Key.Q));
-        strike = dodge = parry = cutPressed = false;
-        if (move.Length > 0) hud.Used("move");
-        if (i.Strike) hud.Used("strike");
-        if (i.CutHeld) hud.Used("cut");
-        if (i.Dodge) hud.Used("dodge");
-        if (i.Parry) hud.Used("parry");
-        if (i.SaltHeld && move.Length > 0) hud.Used("salt");
-        if (i.ShutterHeld) hud.Used("shutter");
+        var i = new DuelInput(move, Stage.MouseAt(cam, GetViewport().GetMousePosition()), Dodge: dodge, Parry: parry,
+            SaltHeld: Input.IsPhysicalKeyPressed(Key.Shift), ShutterHeld: Input.IsPhysicalKeyPressed(Key.Q), BladeHeld: blade || Input.IsMouseButtonPressed(MouseButton.Left));
+        blade = dodge = parry = false;
         return i;
     }
 
@@ -170,6 +170,11 @@ public partial class DuelRoom3D : Node3D
             effects.Tell(sim, e, warden.Tip);
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
+            if (e.Kind == DuelEventKind.Learned && sim.Lessons!.Over && demo == null)
+            {
+                using var f = global::Godot.FileAccess.Open(LessonsDone, global::Godot.FileAccess.ModeFlags.Write);
+                f?.StoreString("1");
+            }
             double kick = e.Kind switch
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
@@ -186,7 +191,7 @@ public partial class DuelRoom3D : Node3D
         look += (Middle() - look) * (1 - Math.Exp(-3.0 * dt));
         lamp += ((sim.ShutterClosed || sim.Lost ? 0 : 1) - lamp) * (1 - Math.Exp(-16 * dt));
         // when something lands, the figures stand still for a moment
-        if (held) return;
+        if (held || sim.Lessons is { Waiting: true }) return;
         hunter.Act(sim);
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         var w = sim.Ghosts[0];

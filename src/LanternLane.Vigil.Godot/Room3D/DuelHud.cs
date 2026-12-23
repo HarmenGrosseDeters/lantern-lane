@@ -1,24 +1,31 @@
 using Godot;
+using g3;
 using LanternLane.Vigil.Core.Duel;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
-/// <summary>Two candles for life and salt, a line per ghost, keys until they have been used, and the end of the fight.</summary>
+/// <summary>Two candles for life and salt, a line per ghost, the lesson, a reason where a blow landed, and the end of the fight.</summary>
 public sealed partial class DuelHud : Control
 {
     public DuelSimulation Sim = null!;
     public bool Paused;
     public bool Quiet;
-    private readonly HashSet<string> used = new();
+    /// <summary>Where a place in the room appears on the screen, at a height in metres.</summary>
+    public Func<Vector2d, double, Vector2>? OnScreen;
+    private readonly List<(string Text, Vector2d At, double Age)> reasons = new();
+    private string praise = "";
+    private double praiseAge = 99, cardAge;
+    private string card = "";
     private string note = "";
     private double noteAge = 99, shownHp = 100, clock, time;
     private readonly Dictionary<string, double> said = new();
     private Font font = null!;
 
-    private static readonly (string Id, string Key, string What)[] Keys =
+    private static readonly (string Key, string What)[] Keys =
     {
-        ("move", "WASD", "gehen"), ("strike", "Linke Maustaste", "Hieb"), ("cut", "Rechte Maustaste halten und ziehen", "Schnitt durch Eisen und Stein"),
-        ("dodge", "Leertaste", "ausweichen"), ("parry", "E", "parieren"), ("salt", "Umschalt halten und laufen", "Salz streuen, Ring schließen"), ("shutter", "Q halten", "Laterne schließen")
+        ("WASD", "gehen"), ("Linke Maustaste", "Hieb, trifft nur, wo keine Platte ist"), ("Linke Maustaste halten und ziehen", "Schnitt durch Platte und Pfeiler"),
+        ("Rechte Maustaste (oder E)", "abwehren, öffnet ihn"), ("Leertaste und Richtung", "ausweichen"), ("Umschalt halten und laufen", "Salz streuen: ein geschlossener Ring hält ihn"),
+        ("Q halten", "Laterne schließen")
     };
 
     public override void _Ready()
@@ -27,10 +34,18 @@ public sealed partial class DuelHud : Control
         font = ThemeDB.FallbackFont;
     }
 
-    public void Used(string id) => used.Add(id);
-
     public void Tell(DuelEvent e)
     {
+        if (e.Kind == DuelEventKind.Learned && e.Amount > 0)
+        {
+            praise = Sim.Lessons!.Over ? "Das ist alles. Jetzt kämpft er ernst." : "Gut!";
+            praiseAge = 0;
+        }
+        if (DuelReasons.For(e, Sim) is { } why && !reasons.Any(o => o.Text == why && o.Age < 0.7))
+        {
+            reasons.RemoveAll(o => o.Text == why);
+            reasons.Add((why, e.At, 0));
+        }
         string? s = e.Kind switch
         {
             DuelEventKind.LearnedHabit => (Habit)(int)e.Amount switch
@@ -58,6 +73,8 @@ public sealed partial class DuelHud : Control
         noteAge = 99;
         shownHp = DuelSimulation.FullHp;
         said.Clear();
+        reasons.Clear();
+        praiseAge = 99;
     }
 
     /// <summary>Runs with the steps of the rules, so that a film shows the same as the game.</summary>
@@ -65,6 +82,9 @@ public sealed partial class DuelHud : Control
     {
         time += dt;
         noteAge += dt;
+        praiseAge += dt;
+        for (int i = 0; i < reasons.Count; i++) reasons[i] = reasons[i] with { Age = reasons[i].Age + dt };
+        reasons.RemoveAll(o => o.Age > 1.3);
         shownHp += (Sim.Hp - shownHp) * (1 - Math.Exp(-6 * dt));
     }
 
@@ -93,31 +113,23 @@ public sealed partial class DuelHud : Control
             y += 36;
         }
         if (noteAge < 2.4 && !Sim.Won && !Sim.Lost)
-            Text(note, new Vector2(size.X / 2, size.Y * 0.80f), 21, new Color(1f, 0.86f, 0.60f, (float)Math.Clamp((2.4 - noteAge) * 2, 0, 1)), true);
+            Text(note, new Vector2(size.X / 2, size.Y * 0.70f), 21, new Color(1f, 0.86f, 0.60f, (float)Math.Clamp((2.4 - noteAge) * 2, 0, 1)), true);
 
-        if (!Quiet && !Paused)
-        {
-            float ky = size.Y - 22;
-            foreach (var (id, key, what) in Keys.Reverse())
-                if (!used.Contains(id))
-                {
-                    float w = font.GetStringSize(key + "  " + what, HorizontalAlignment.Left, -1, 14).X;
-                    Text(key, new Vector2(size.X - 28 - w, ky), 14, new Color(1f, 0.80f, 0.48f), false);
-                    Text(what, new Vector2(size.X - 28 - w + font.GetStringSize(key + "  ", HorizontalAlignment.Left, -1, 14).X, ky), 14, new Color(0.86f, 0.87f, 0.93f), false);
-                    ky -= 21;
-                }
-        }
+        if (!Paused && !Sim.Won && !Sim.Lost && OnScreen != null)
+            foreach (var (text, at, age) in reasons)
+                Text(text, OnScreen(at, 2.3) - new Vector2(0, (float)age * 26), 20, new Color(1f, 0.93f, 0.78f, (float)Math.Clamp((1.3 - age) * 3, 0, 1)), true);
+        if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) DrawLesson(size);
         if (Paused)
         {
             DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.02f, 0.62f));
             Text("Pause", new Vector2(size.X / 2, 150), 34, pale, true);
             float ky = 210;
-            foreach (var (_, key, what) in Keys)
+            foreach (var (key, what) in Keys)
             {
                 Text(key + ":  " + what, new Vector2(size.X / 2, ky), 18, pale, true);
                 ky += 32;
             }
-            Text("Esc: weiter     R: neu beginnen     F11: Vollbild     Entf: Spiel beenden", new Vector2(size.X / 2, ky + 34), 16, new Color(1f, 0.80f, 0.48f), true);
+            Text("Esc: weiter     R: neu beginnen     L: Einführung     F11: Vollbild     Entf: Spiel beenden", new Vector2(size.X / 2, ky + 34), 16, new Color(1f, 0.80f, 0.48f), true);
         }
         else if (Sim.Won || Sim.Lost)
         {
@@ -125,6 +137,33 @@ public sealed partial class DuelHud : Control
             Text(Sim.Won ? "Im Chor ist es still" : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
             Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   R: noch einmal", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
+    }
+
+    /// <summary>One thing at a time: the key in a frame and what to do with it. While the fight waits, the frame beats.</summary>
+    private void DrawLesson(Vector2 size)
+    {
+        float y = size.Y * 0.83f;
+        if (praiseAge < 1.6) Text(praise, new Vector2(size.X / 2, y - 46), 22, new Color(1f, 0.82f, 0.42f, (float)Math.Clamp((1.6 - praiseAge) * 3, 0, 1)), true);
+        var shown = Sim.Lessons?.Shown(Sim);
+        if (shown == null)
+        {
+            string k = "Esc: Tasten und Pause";
+            Text(k, new Vector2(size.X - 28 - font.GetStringSize(k, HorizontalAlignment.Left, -1, 14).X, size.Y - 22), 14, new Color(0.86f, 0.87f, 0.93f, 0.7f), false);
+            return;
+        }
+        var (key, text) = shown.Value;
+        if (text != card) (card, cardAge) = (text, 0);
+        cardAge += GetProcessDeltaTime();
+        bool waits = Sim.Lessons!.Waiting;
+        int big = waits ? 30 : 22;
+        float beat = waits ? 0.5f + 0.5f * MathF.Sin((float)clock * 9) : 0, wKey = font.GetStringSize(key, HorizontalAlignment.Left, -1, big).X, wText = font.GetStringSize(text, HorizontalAlignment.Left, -1, big).X;
+        float x = size.X / 2 - (wKey + wText + 54) / 2;
+        var gold = new Color(1f, 0.80f, 0.42f);
+        DrawRect(new Rect2(x - 14, y - big - 12, wKey + wText + 82, big + 32), new Color(0.02f, 0.02f, 0.05f, 0.78f));
+        DrawRect(new Rect2(x, y - big - 4, wKey + 24, big + 16), new Color(gold.R, gold.G, gold.B, 0.12f + 0.45f * beat));
+        DrawRect(new Rect2(x, y - big - 4, wKey + 24, big + 16), gold, false, 2);
+        Text(key, new Vector2(x + 12, y), big, gold, false);
+        Text(text, new Vector2(x + wKey + 42, y), big, new Color(0.97f, 0.96f, 0.93f, (float)Math.Clamp(0.3 + cardAge * 4, 0, 1)), false);
     }
 
     private void Candle(Vector2 at, float length, float full, float late, Color wax, Color? flame)
