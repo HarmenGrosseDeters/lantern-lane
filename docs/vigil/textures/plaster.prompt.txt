@@ -1,0 +1,10 @@
+Style reference: ../concepts/gothic/03-entrance-hall.jpg
+Aspect ratio: 1:1 (native generator output: 1024 x 1024, saved unmodified as lossless PNG)
+Physical coverage: 2 x 2 m
+
+Prompt:
+Seamless tileable game texture, square, 2048 x 2048. A flat surface filling the whole image, seen exactly straight on, like a scan. No perspective, no objects, no border, no text.
+Crumbling grey-green lime plaster, stains, a little brick showing. The image covers 2 x 2 m in reality.
+Style: hand-painted dark Gothic fantasy, visible broad brush strokes, slightly faceted edges, worn and centuries old. Use the attached picture only for style and colour mood, not for its content or light.
+Evenly lit: no light direction, no cast shadows, no highlights, no glow, no fog. Only joints and cracks are darker. Medium brightness, muted colours.
+Detail spread evenly, no eye-catching single spot. The left edge continues into the right edge, and the top edge into the bottom edge.
