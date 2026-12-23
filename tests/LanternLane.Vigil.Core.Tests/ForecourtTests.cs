@@ -74,4 +74,18 @@ public class ForecourtTests
                 foreach (var (at, radius) in things) Assert.True(p.Distance(at) >= radius + Forecourt.BodyRadius - 0.05, $"{p} from ({x}, {y}) is in the thing at {at}");
             }
     }
+
+    [Fact]
+    public void ComingThroughADoorOneStandsInsideItAndIsNotAtOnceGoneAgain()
+    {
+        var (at, facing) = Forecourt.Entry("front");
+        Assert.Equal(at, Forecourt.Resolve(at));
+        Assert.Null(Forecourt.Door(at));
+        Assert.True(facing.x < 0);
+        // back the way one came is out again
+        WalkTowards(at, new Vector2d(20, Forecourt.FrontY), out var door);
+        Assert.Equal("front", door);
+        Assert.Equal(Forecourt.Arrival, Forecourt.Entry(null).At);
+        Assert.Equal(Forecourt.Arrival, Forecourt.Entry("nowhere").At);
+    }
 }
