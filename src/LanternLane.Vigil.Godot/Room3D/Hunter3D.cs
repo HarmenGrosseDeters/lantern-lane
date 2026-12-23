@@ -18,7 +18,6 @@ public sealed partial class Hunter3D : Node3D
     private Vector2d pos, vel, aim = new(1, 0);
     private double hemHeading, clock, shut;
     private readonly Vector2d[] hem = new Vector2d[6], hemPull = new Vector2d[6];
-    private Chain? scarf;
     private Vector2d swing, swingSpeed;
     private Vector3d held, heldSpeed;
     private readonly SkinnedFigure body = new();
@@ -66,21 +65,9 @@ public sealed partial class Hunter3D : Node3D
         Trail(dt);
     }
 
-    /// <summary>The end of the scarf and the lantern on its bow swing after the hunter.</summary>
+    /// <summary>The lantern on its bow swings after the hunter.</summary>
     private void Trail(double dt)
     {
-        var back = Body(0, -0.20, 1.19);
-        var ahead = (Body(0, 1, 1.0) - Body(0, 0, 1.0)).Normalized;
-        scarf ??= new Chain(back, 4, 0.085);
-        scarf.Step(dt, back, p =>
-        {
-            // behind the back, further the lower down where the coat stands out, and off the ground
-            double out_ = 0.01 + 0.25 * Math.Max(0, back.z - p.z), into = (p - back).Dot(ahead);
-            if (into > -out_) p -= ahead * (into + out_);
-            p.z = Math.Max(p.z, 0.25);
-            return p;
-        });
-
         var top = Lantern;
         var speed = dt > 0 && held != Vector3d.Zero ? (top - held) / dt : Vector3d.Zero;
         var push = (speed - heldSpeed).xy;

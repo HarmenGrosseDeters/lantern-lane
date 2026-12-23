@@ -26,7 +26,6 @@
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMotion.cs" Link="Figure\HunterMotion.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Gait.cs" Link="Figure\Gait.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Track.cs" Link="Figure\Track.cs" />
-    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Chain.cs" Link="Figure\Chain.cs" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

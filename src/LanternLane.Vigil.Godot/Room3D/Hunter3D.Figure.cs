@@ -55,7 +55,6 @@ public sealed partial class Hunter3D
         if (SkinnedFigure.Painting == null) Buttons();
         DrawLantern(top);
         Sabre(hand, motion.Blade, right);
-        ScarfEnd(right);
         bin.Commit(bodyMesh);
         fire.Commit(fireMesh);
     }
@@ -155,24 +154,6 @@ public sealed partial class Hunter3D
     }
 
     private Vector3d Hand => Rig.Hand;
-
-    /// <summary>The loose end of the scarf, down the back.</summary>
-    private void ScarfEnd(Vector3d right)
-    {
-        if (scarf == null) return;
-        var red = new Color(0.62f, 0.07f, 0.06f);
-        for (int i = 0; i + 1 < scarf.Count; i++)
-        {
-            double w = 0.050 - 0.006 * i, w1 = 0.050 - 0.006 * (i + 1);
-            Vector3d a = scarf[i] - right * w, b = scarf[i] + right * w, c = scarf[i + 1] + right * w1, d = scarf[i + 1] - right * w1;
-            var n = (b - a).Cross(d - a).Normalized;
-            foreach (double k in new[] { 1.0, -1.0 })
-            {
-                bin.Tri(a, b, c, n * k, Worn(red, 3, i));
-                bin.Tri(a, c, d, n * k, Worn(red, 3, i));
-            }
-        }
-    }
 
     /// <summary>A brass lantern with two shutters that swing shut in front of the flame.</summary>
     private void DrawLantern(Vector3d hand)
