@@ -32,7 +32,9 @@ public partial class DuelRoom3D : Node3D
     private Eye eye = Eye.Low;
 
     private Vector2d look, shake;
-    private bool close, self;
+    private bool close, self, villa, bare;
+    /// <summary>For a picture from another place: x, y, height of the camera and of what it looks at, then the lens.</summary>
+    private double[]? stand;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private int frame, steps, drawn;
     private uint seed = 1;
@@ -86,6 +88,9 @@ public partial class DuelRoom3D : Node3D
             if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
+            if (a == "--hall") villa = true;
+            if (a == "--bare") bare = true;
+            if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -186,7 +191,7 @@ public partial class DuelRoom3D : Node3D
         lurkers.Clear();
         leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        sim = room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
+        sim = room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(villa ? EntranceHall.Room() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         if (show != null) DuelShow.Place(show, sim);
         if (pupils) pupil = new DuelPupil(room, seed);
         demoDice = new Random((int)seed * 77 + 5);
@@ -194,8 +199,19 @@ public partial class DuelRoom3D : Node3D
         hud.Place = room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
+        if (villa)
+        {
+            slabs = Surfaces.Of("floor-slabs-plain", wet: 1, slabs: true);
+            wall = Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.52f, 0.52f, 0.58f));
+            cam.Environment = Gloom.Air();
+            halo.LightColor = cone.LightColor = Gloom.Amber;
+            halo.OmniAttenuation = 1.6f;
+            foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = false;
+        }
         marks = new BlowMarks(slabs, wall);
-        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
+        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
+        Surfaces.Everywhere("vault", villa ? 1f : 0f);
+        if (bare) Surfaces.Everywhere("painted", 0f);
         if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
@@ -215,7 +231,7 @@ public partial class DuelRoom3D : Node3D
         hud.Say(eye.Title);
         fight.Remove(place);
         place.QueueFree();
-        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
+        place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, villa));
         if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
     }
 
@@ -375,8 +391,8 @@ public partial class DuelRoom3D : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7);
-        halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
-        cone.LightEnergy = (float)(6 * lamp + 16 * glare);
+        halo.LightEnergy = (float)((!villa ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
+        cone.LightEnergy = (float)((villa && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
         ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
@@ -393,6 +409,16 @@ public partial class DuelRoom3D : Node3D
             cam.Position = MeshBin.ToGodot(at + (self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4)), self ? 1.6 : 1.75);
             cam.LookAt(MeshBin.ToGodot(at, self ? 0.82 : 1.0), Vector3.Up);
             cam.Fov = 48;
+        }
+        if (stand is { Length: 7 } st)
+        {
+            cam.Position = MeshBin.ToGodot(new Vector3d(st[0], st[1], st[2]));
+            cam.LookAt(MeshBin.ToGodot(new Vector3d(st[3], st[4], st[5])), Vector3.Up);
+            cam.Fov = (float)st[6];
+            hud.Visible = false;
+            place.Bare();
+            foreach (var (_, w) in wardens) w.Visible = false;
+            ghostLight.LightEnergy = 0;
         }
         place.Seen(cam.Position);
         place.Shafts(shot != null ? 1 : delta, cam.Position);

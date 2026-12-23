@@ -20,6 +20,9 @@ uniform sampler2D paint : source_color, repeat_enable, filter_linear_mipmap_anis
 // slope across and down, height
 uniform sampler2D relief : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 mean = vec3(0.2);
+uniform float gain = 1.0;
+// 1 under a vault: the light of the lantern and the fog stays low, high up everything sinks into the dark
+uniform float vault = 0.0;
 uniform vec2 metres = vec2(2.0);
 uniform float depth = 1.0;
 uniform float dull = 0.8;
@@ -106,8 +109,8 @@ void fragment() {
 	float height = rx.b * share.x + ry.b * share.y + rz.b * share.z;
 	// a second, larger look at the same picture hides that it repeats
 	vec2 far = (share.y > 0.5 ? uy : share.x > 0.5 ? ux : uz) * 0.271 + 0.37;
-	float patch = dot(texture(paint, far).rgb, vec3(0.333)) / dot(mean, vec3(0.333));
-	skin *= mix(1.0, patch, 0.55);
+	float patch = dot(textureLod(paint, far, 5.0).rgb, vec3(0.333)) / dot(mean, vec3(0.333));
+	skin *= gain * mix(1.0, patch, 0.55);
 	// 0.6 grey on the mesh leaves the picture as it is
 	ALBEDO = mix(ALBEDO, skin * ALBEDO / 0.325, painted);
 	vec3 slope = vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * share.x + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * share.y + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * share.z;
@@ -119,7 +122,8 @@ void fragment() {
 		pool = wet * smoothstep(0.93, 0.99, straight.y) * smoothstep(0.42, 0.62, 0.65 * noise(world * vec3(0.55, 0.0, 0.55)) + 0.35 * noise(world * vec3(2.1, 0.0, 2.1)) + 0.25 * (0.5 - height));
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(straight - slope * 2.0 * depth * painted * (1.0 - 0.92 * pool)), 0.0)).xyz);
-	ALBEDO *= 1.0 - 0.45 * damp - 0.15 * pool;
+	ALBEDO *= 1.0 - 0.22 * damp - 0.25 * pool;
+	ALBEDO *= mix(1.0, 0.34, vault * smoothstep(2.4, 6.5, world.y));
 #endif
 	if (rough > 0.0) {
 		const float e = 0.012;
