@@ -6,19 +6,18 @@ using LanternLane.Vigil.Core.Duel;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// The hall as a room one walks into: the quiet camera until the Küster wakes and again once he is gone, and the front door out.
+/// A room of the villa that one walks into: the quiet camera until its ghost wakes and again once it is gone, and the doors out.
 /// Nothing of this runs in a fight that is started from the menu.
 /// </summary>
 public partial class DuelRoom3D
 {
-    /// <summary>The door the hunter comes in by, set before the room is added to the tree. Null: the fight starts at once.</summary>
-    public string? ArriveBy { get; init; }
-    /// <summary>He is gone already.</summary>
-    public bool Beaten { get; init; }
+    /// <summary>The room, set before this is added to the tree. Null: whatever the menu or the start chose.</summary>
+    public WalkedRoom? Walked { get; init; }
     /// <summary>Raised once, with the door's name, when the hunter leaves by it.</summary>
     public event Action<string>? Through;
     public event Action? Won;
 
+    private WalkedRoom? walked;
     private QuietCamera? quiet;
     private bool woke, gone, walks;
     private double calm;
@@ -27,12 +26,13 @@ public partial class DuelRoom3D
 
     private DuelSimulation? Arrive()
     {
-        walks = ArriveBy != null;
-        if (ArriveBy == null) return null;
-        // beaten by him the hunter starts again in front of him, not at the door
-        bool again = woke && !Beaten;
-        var lessons = new DuelLessons(onlyTips: true);
-        return again ? EntranceHall.Fight(seed, lessons) : EntranceHall.Enter(ArriveBy, seed, Beaten, lessons);
+        walked = Walked ?? (villa ? new HallRoom() : null);
+        walks = walked?.Door != null;
+        if (walked == null) return null;
+        bool again = woke && !walked.Beaten;
+        var entered = walked.Enter(seed, again, walks ? new DuelLessons(onlyTips: true) : demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
+        woke = walks && entered.Ghosts.Any(g => g.Alive && !g.Asleep);
+        return entered;
     }
 
     internal DuelSimulation Rules => sim;
@@ -43,23 +43,28 @@ public partial class DuelRoom3D
     {
         calm = 0;
         hud.WalksOn = walks;
+        hud.Over = walks ? walked!.Won : null;
         if (!walks) { quiet = null; return; }
-        quiet = new QuietCamera(EntranceHall.Quiet(), eye) { On = Peace };
-        if (Beaten) place.Tear(before: true);
+        quiet = new QuietCamera(walked!.Quiet(), eye) { On = Peace };
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10);
         forward = quiet.On ? quiet.View.Heading : Vector2d.AxisY;
     }
 
-    private bool Peace => sim.Ghosts.All(g => !g.Alive || g.Asleep) && !sim.Lost;
+    private bool Peace => sim.Ghosts.All(g => !g.Alive || g.Asleep && (!woke || g.Mood == GhostMood.Flee)) && !sim.Lost;
+    private bool Hidden(DuelGhost g) => walks && walked!.Hides(sim, g);
 
     private void WalkStep(double dt)
     {
         if (!walks || quiet == null) return;
-        if (EntranceHall.Wake(sim)) { woke = true; hud.Say("Der Küster hebt den Kopf"); }
+        if (walked!.Wake(sim))
+        {
+            woke = true;
+            if (walked.Stirs is { } stirs) hud.Say(stirs);
+        }
         // the end of a fight is seen from where it was fought
         calm = Peace ? calm + dt : 0;
         quiet.On = Peace && (sim.Ghosts.Count == 0 || sim.Ghosts.Any(g => g.Asleep) || calm > 2.5);
-        if (gone || !Peace || EntranceHall.Through(sim.Hunter) is not { } door || Through == null) return;
+        if (gone || !Peace || walked.Through(sim) is not { } door || Through == null) return;
         gone = true;
         Through(door);
     }

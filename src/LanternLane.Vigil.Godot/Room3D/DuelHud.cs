@@ -17,6 +17,8 @@ public sealed partial class DuelHud : Control
     public bool Quiet;
     /// <summary>The hunter can go on walking after the fight: the words about its end are not in the way for long.</summary>
     public bool WalksOn;
+    /// <summary>For a room of the villa: what is said after the victory, or nothing.</summary>
+    public Func<DuelSimulation, (string Title, string Next)?>? Over;
     private double overAge;
     /// <summary>Where a place in the room appears on the screen, at a height in metres.</summary>
     public Func<Vector2d, double, Vector2>? OnScreen;
@@ -175,13 +177,15 @@ public sealed partial class DuelHud : Control
             string on = Sim.Strewing ? Profile.Keys.Fill("Salz läuft, {salt}: aus", DuelMenu.Name) : Sim.ClosedFor > 0.6 ? Profile.Keys.Fill("Laterne zu, {lantern}: auf", DuelMenu.Name) : "";
             if (on != "") Text(on, new Vector2(420, size.Y - 24), 21, new Color(0.85f, 0.92f, 1f, 0.88f + 0.12f * MathF.Sin((float)clock * 5)), false);
         }
-        if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) { DrawExample(); DrawLesson(size); }
+        // in the villa a lesson can go on after the ghost: a locked door
+        if (!Quiet && !Paused && (!Sim.Won || WalksOn && Sim.Lessons?.Shown(Sim) != null) && !Sim.Lost) { DrawExample(); DrawLesson(size); }
         if (Black > 0) DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.01f, (float)Math.Min(1, Black)));
-        if (!Paused && (Sim.Lost || Sim.Won && (Place == "" || isCrypt) && !(WalksOn && overAge > 5)))
+        var over = Over?.Invoke(Sim);
+        if (!Paused && (Sim.Lost || Sim.Won && (Place == "" || isCrypt) && !(WalksOn && (over == null || overAge > 5))))
         {
             DrawRect(new Rect2(0, size.Y * 0.36f, size.X, 128), new Color(0, 0, 0.02f, 0.66f));
-            Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : WalksOn ? Sim.Ghosts.Any(g => g.FleesTo != null) ? "Er ist nach oben geflohen" : "In der Halle ist es still" : "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
-            Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   {(Sim.Won && WalksOn ? "Die Haustür führt zurück in den Hof" : "R: noch einmal   Esc: Raum wählen")}", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
+            Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : over?.Title ?? "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
+            Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   {(Sim.Won ? over?.Next : null) ?? "R: noch einmal   Esc: Raum wählen"}", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
     }
 
