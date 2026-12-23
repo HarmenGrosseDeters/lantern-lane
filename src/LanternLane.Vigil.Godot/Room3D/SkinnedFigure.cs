@@ -1,0 +1,124 @@
+using Godot;
+using g3;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// A skeleton with the meshes it bends. Bones have no parents and rest at the origin, so a bone's pose is simply where it takes a point
+/// of the resting body. Points are given as (right, forward, up); Godot sees (right, up, -forward).
+/// </summary>
+public sealed partial class SkinnedFigure : Skeleton3D
+{
+    private static List<(ArrayMesh Mesh, Material Skin)>? shared;
+
+    /// <summary>The drawing of the hunter, if it is there.</summary>
+    public static (HunterPaint.View Front, HunterPaint.View Side, HunterPaint.View Back)? Painting =>
+        HunterPaint.Views(HunterBody.Parts.Max(p => p.Mesh.CachedBounds.Max.z));
+
+    public SkinnedFigure()
+    {
+        for (int i = 0; i < HunterBody.BoneCount; i++) AddBone($"bone{i}");
+        foreach (var (mesh, skin) in shared ??= HunterBody.Parts.Select(Mesh).ToList())
+            AddChild(new MeshInstance3D
+            {
+                Mesh = mesh,
+                MaterialOverride = skin,
+                Skeleton = new NodePath(".."),
+                CustomAabb = new Aabb(new Vector3(-100, -5, -100), new Vector3(200, 10, 200)),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+    }
+
+    /// <summary>
+    /// Put bone <paramref name="bone"/> from head to tail, after turning the resting body to <paramref name="heading"/> (game angle).
+    /// The bone turns the shortest way from there.
+    /// </summary>
+    public void Place(int bone, Vector3d head, Vector3d tail, double heading)
+    {
+        var (h0, t0) = HunterBody.Rest[bone];
+        var turned = new Basis(Vector3.Up, (float)(heading - Math.PI / 2));
+        var from = (turned * MeshBin.ToGodot(t0 - h0)).Normalized();
+        var to = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
+        var turn = new Basis(new Quaternion(from, to)) * turned;
+        SetBonePoseRotation(bone, turn.GetRotationQuaternion());
+        SetBonePosePosition(bone, MeshBin.ToGodot(head) - turn * MeshBin.ToGodot(h0));
+    }
+
+    private static (ArrayMesh, Material) Mesh(HunterBody.Part part)
+    {
+        var verts = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var colours = new List<Color>();
+        var rest = new List<float>();
+        var restNormal = new List<float>();
+        var bones = new List<int>();
+        var weights = new List<float>();
+        foreach (int t in part.Mesh.TriangleIndices())
+        {
+            var tri = part.Mesh.GetTriangle(t);
+            var n = part.Mesh.GetTriNormal(t);
+            // every facet its own shade, as on the sheet
+            double h = Math.Sin(t * 12.9898 + part.Mesh.TriangleCount * 78.233) * 43758.5453;
+            float k = (float)(1 + 0.10 * (2 * (h - Math.Floor(h)) - 1));
+            var c = new Color(part.Colour.r * k, part.Colour.g * k, part.Colour.b * k);
+            // Godot's front faces are clockwise
+            foreach (int v in new[] { tri.a, tri.c, tri.b })
+            {
+                var p = part.Mesh.GetVertex(v);
+                verts.Add(MeshBin.ToGodot(p));
+                normals.Add(MeshBin.ToGodot(n));
+                colours.Add(c);
+                rest.Add((float)p.x); rest.Add((float)p.y); rest.Add((float)p.z);
+                restNormal.Add((float)n.x); restNormal.Add((float)n.y); restNormal.Add((float)n.z);
+                for (int i = 0; i < Skinning.PerPoint; i++)
+                {
+                    bones.Add(part.Bone[v * Skinning.PerPoint + i]);
+                    weights.Add(part.Weight[v * Skinning.PerPoint + i]);
+                }
+            }
+        }
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)global::Godot.Mesh.ArrayType.Max);
+        arrays[(int)global::Godot.Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Normal] = normals.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Color] = colours.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Custom0] = rest.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Custom1] = restNormal.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Bones] = bones.ToArray();
+        arrays[(int)global::Godot.Mesh.ArrayType.Weights] = weights.ToArray();
+        var mesh = new ArrayMesh();
+        var format = (global::Godot.Mesh.ArrayFormat)(((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom0Shift)
+            | ((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom1Shift));
+        mesh.AddSurfaceFromArrays(global::Godot.Mesh.PrimitiveType.Triangles, arrays, flags: format);
+        return (mesh, Skin(part));
+    }
+
+    private static ShaderMaterial Skin(HunterBody.Part part)
+    {
+        var m = Stage.Shade("hunter");
+        // hair has no skin of its own, but the drawings paint it like the rest
+        if (part.Name != "scarf" && Painting is var (front, flank, back))
+        {
+            m.SetShaderParameter("drawn", true);
+            m.SetShaderParameter("front", front.Picture);
+            m.SetShaderParameter("front_scale", front.Scale);
+            m.SetShaderParameter("front_offset", front.Offset);
+            m.SetShaderParameter("flank", flank.Picture);
+            m.SetShaderParameter("flank_scale", flank.Scale);
+            m.SetShaderParameter("flank_offset", flank.Offset);
+            m.SetShaderParameter("back", back.Picture);
+            m.SetShaderParameter("back_scale", back.Scale);
+            m.SetShaderParameter("back_offset", back.Offset);
+        }
+        if (part.Picture == null) return m;
+        var t = Surfaces.Pictures(part.Picture);
+        bool face = part.Picture == "hunter-face";
+        m.SetShaderParameter(face ? "face" : "paint", t.Paint);
+        m.SetShaderParameter("relief", t.Relief);
+        m.SetShaderParameter("mean", t.Mean);
+        m.SetShaderParameter("metres", (float)Surfaces.Metres(part.Picture));
+        m.SetShaderParameter("tint", part.Tint);
+        m.SetShaderParameter("kind", face ? 2 : 1);
+        return m;
+    }
+}

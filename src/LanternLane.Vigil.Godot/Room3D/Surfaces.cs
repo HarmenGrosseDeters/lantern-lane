@@ -5,7 +5,8 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// <summary>
 /// The painted skins of the villa, one material for each name. Meshes need no texture coordinates: the picture is laid on from three
 /// sides by the place in the room. A picture res://Textures/NAME.png is used if it is there; until then one is made here, so a room looks
-/// the same whether the pictures have arrived or not, only plainer. Relief and roughness come from the brightness of the picture.
+/// the same whether the pictures have arrived or not, only plainer. The names with -plain are the skin of one stone or board without joints,
+/// for things built stone by stone; the others show whole masonry, for large faces that never break. Relief and roughness come from the brightness of the picture.
 /// The colours of the mesh tint it: 0.6 grey leaves it as it is.
 /// </summary>
 public static class Surfaces
@@ -17,9 +18,12 @@ public static class Surfaces
 
     private static readonly Dictionary<string, Skin> All = new()
     {
-        ["wall-stone"] = new(2, 2, 1.0f, 0.86f, 0, new(0.50f, 0.49f, 0.50f), (u, v) => { double c = Chips(u, v, 9), f = Cloud(u, v, 5); return (0.60 * c + 0.40 * Cloud(u, v, 24), 0.75 * f + 0.25 * c, null); }),
-        ["floor-slabs"] = new(2, 2, 0.7f, 0.70f, 0, new(0.46f, 0.46f, 0.48f), (u, v) => { double f = Cloud(u, v, 4), g = Cloud(u, v, 40); return (0.55 * Chips(u, v, 6) + 0.45 * g, 0.8 * f + 0.2 * g, null); }),
-        ["wood-dark"] = new(1, 1, 0.6f, 0.62f, 0, new(0.33f, 0.21f, 0.14f), (u, v) => { double g = Grain(u, v, 9); return (g, g, null); }),
+        ["wall-stone"] = new(3, 3, 0.5f, 0.86f, 0, new(0.500f, 0.484f, 0.505f), (u, v) => { double c = Chips(u, v, 9), f = Cloud(u, v, 5); return (0.60 * c + 0.40 * Cloud(u, v, 24), 0.75 * f + 0.25 * c, null); }),
+        ["wall-stone-plain"] = new(2, 2, 1.0f, 0.86f, 0, new(0.500f, 0.484f, 0.505f), (u, v) => { double c = Chips(u, v, 9), f = Cloud(u, v, 5); return (0.60 * c + 0.40 * Cloud(u, v, 24), 0.75 * f + 0.25 * c, null); }),
+        ["floor-slabs"] = new(2, 2, 0.7f, 0.70f, 0, new(0.44f, 0.475f, 0.48f), (u, v) => { double f = Cloud(u, v, 4), g = Cloud(u, v, 40); return (0.55 * Chips(u, v, 6) + 0.45 * g, 0.8 * f + 0.2 * g, null); }),
+        ["floor-slabs-plain"] = new(2, 2, 0.7f, 0.70f, 0, new(0.44f, 0.475f, 0.48f), (u, v) => { double f = Cloud(u, v, 4), g = Cloud(u, v, 40); return (0.55 * Chips(u, v, 6) + 0.45 * g, 0.8 * f + 0.2 * g, null); }),
+        ["wood-dark"] = new(1, 1, 0.6f, 0.62f, 0, new(0.33f, 0.265f, 0.205f), (u, v) => { double g = Grain(u, v, 9); return (g, g, null); }),
+        ["wood-dark-plain"] = new(1, 1, 0.6f, 0.62f, 0, new(0.33f, 0.265f, 0.205f), (u, v) => { double g = Grain(u, v, 9); return (g, g, null); }),
         ["cobbles"] = new(2, 2, 0.9f, 0.72f, 0, new(0.42f, 0.42f, 0.46f), (u, v) => (0.5 * Chips(u, v, 14) + 0.5 * Cloud(u, v, 30), Cloud(u, v, 6), null)),
         ["slate-roof"] = new(2, 2, 0.8f, 0.60f, 0, new(0.27f, 0.29f, 0.36f), (u, v) => { double s = Noise(u, v, 5, 60, 3); return (0.6 * s + 0.4 * Chips(u, v, 10), 0.5 * s + 0.5 * Cloud(u, v, 5), null); }),
         ["plaster"] = new(2, 2, 0.35f, 0.92f, 0, new(0.58f, 0.55f, 0.52f), (u, v) => { double f = Cloud(u, v, 4), crack = Math.Clamp(Math.Abs(Cloud(u, v, 7) - 0.5) * 22, 0, 1); return (0.7 * crack + 0.3 * Cloud(u, v, 30), 0.75 * f + 0.25 * crack, null); }),
@@ -27,8 +31,16 @@ public static class Surfaces
         ["brass"] = new(1, 1, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),
         ["parquet"] = new(1, 1, 0.4f, 0.48f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
         ["books"] = new(1, 0.3, 1.4f, 0.66f, 0, new(0.34f, 0.18f, 0.12f), Spines),
+        // what the hunter wears; these lie on by the body at rest, see SkinnedFigure
+        ["coat-leather"] = new(0.5, 0.5, 0.6f, 0.60f, 0, new(0.56f, 0.38f, 0.25f), (u, v) => { double c = Cloud(u, v, 6), crease = Math.Clamp(Math.Abs(Cloud(u, v, 9) - 0.5) * 14, 0, 1); return (0.6 * crease + 0.4 * Cloud(u, v, 40), 0.7 * c + 0.3 * crease, null); }),
+        ["hat-felt"] = new(0.3, 0.3, 0.3f, 0.90f, 0, new(0.44f, 0.31f, 0.22f), (u, v) => (Cloud(u, v, 40), 0.25 + 0.5 * Cloud(u, v, 5), null)),
+        ["scarf-wool"] = new(0.3, 0.3, 0.8f, 0.95f, 0, new(0.82f, 0.77f, 0.66f), (u, v) => { double r = 0.5 + 0.5 * Math.Sin((u * 22 + 0.3 * Noise(u, v, 8, 8, 61)) * 2 * Math.PI); return (r, 0.3 + 0.4 * r, null); }),
+        ["trousers-cloth"] = new(0.5, 0.5, 0.3f, 0.90f, 0, new(0.27f, 0.24f, 0.21f), (u, v) => (Cloud(u, v, 60), 0.3 + 0.4 * Cloud(u, v, 6), null)),
+        ["hunter-face"] = new(0.155, 0.155, 0.3f, 0.70f, 0, new(0.80f, 0.60f, 0.46f), Face),
         ["soil-moss"] = new(2, 2, 1.3f, 0.96f, 0, new(0.19f, 0.15f, 0.11f), (u, v) => { double m = Math.Clamp((Cloud(u, v, 5) - 0.46) * 5, 0, 1), g = Cloud(u, v, 44); return (0.5 * g + 0.5 * Chips(u, v, 18), g, Mix(new(0.19f, 0.15f, 0.11f), new(0.20f, 0.27f, 0.11f), m)); })
     };
+
+    public static double Metres(string name) => All[name].Wide;
 
     private static readonly Dictionary<string, (ImageTexture Paint, ImageTexture Relief, Vector3 Mean)> made = new();
 
@@ -52,6 +64,9 @@ public static class Surfaces
         m.SetShaderParameter("paint", t.Paint);
         m.SetShaderParameter("relief", t.Relief);
         m.SetShaderParameter("mean", t.Mean);
+        // however bright a picture was painted, on average it comes out as bright as its stand-in
+        double Bright(double r, double g, double b) => 0.21 * r + 0.72 * g + 0.07 * b;
+        m.SetShaderParameter("gain", (float)(Bright(Math.Pow(skin.Base.R, 2.2), Math.Pow(skin.Base.G, 2.2), Math.Pow(skin.Base.B, 2.2)) / Bright(t.Mean.X, t.Mean.Y, t.Mean.Z)));
         m.SetShaderParameter("metres", new Vector2((float)skin.Wide, (float)skin.High));
         m.SetShaderParameter("depth", skin.Depth);
         m.SetShaderParameter("dull", skin.Dull);
@@ -211,6 +226,20 @@ public static class Surfaces
         double bend = 0.10 * Noise(u, v, 3, 2, 31) + 0.03 * Noise(u, v, 6, 5, 32);
         double line = 0.5 + 0.5 * Math.Sin((u + bend) * rings * 2 * Math.PI);
         return 0.45 * line + 0.35 * Noise(u + bend, v, 90, 4, 33) + 0.20 * Noise(u, v, 160, 14, 34);
+    }
+
+    /// <summary>A stern face from the front, u to the right, v down: brows, eyes, the shadow of the nose, mouth, stubble.</summary>
+    private static (double, double, Color?) Face(double u, double v)
+    {
+        double x = Math.Abs(u - 0.5), tone = 0.45 + 0.10 * Cloud(u, v, 6);
+        double Oval(double cx, double cy, double rx, double ry) => Math.Pow((x - cx) / rx, 2) + Math.Pow((v - cy) / ry, 2);
+        if (Oval(0.155, 0.41, 0.028, 0.022) < 1) return (0.3, 0.5, new Color(0.10f, 0.07f, 0.06f));
+        if (Oval(0.155, 0.41, 0.072, 0.030) < 1) return (0.4, 0.5, new Color(0.74f, 0.66f, 0.60f));
+        if (Math.Abs(v - (0.35 - 0.12 * (x - 0.1))) < 0.022 && x > 0.05 && x < 0.27) return (0.8, 0.5, new Color(0.20f, 0.13f, 0.09f));
+        if (Math.Abs(v - 0.63) < 0.018 && x > 0.035 && x < 0.085) return (0.3, 0.5, new Color(0.50f, 0.32f, 0.26f));
+        if (Math.Abs(v - 0.755 - 0.1 * x) < 0.018 && x < 0.13) return (0.35, 0.5, new Color(0.46f, 0.25f, 0.21f));
+        if (v > 0.69 && Cloud(u, v, 60) > 0.40 - (v - 0.69)) return (0.5, tone, new Color(0.56f, 0.43f, 0.36f));
+        return (0.5, tone, null);
     }
 
     /// <summary>A row of old books; it repeats sideways only.</summary>
