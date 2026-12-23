@@ -168,7 +168,7 @@ public sealed partial class DuelEffects : Node3D
     {
         if (!s.Light.Open) return;
         foreach (var d in s.Light.Dark)
-            if (Triangulate(d) is { } m) Fill(shade, m, 0.092, new Color(0.004f, 0.006f, 0.030f, 0.50f));
+            if (Triangulate(d) is { } m) Fill(shade, m, 0.092, new Color(0.004f, 0.006f, 0.030f, StrongLight.Runs ? StrongLight.Dark : 0.50f));
         var w = s.Ghosts.FirstOrDefault(g => g.Kind == GhostKind.Warden && g.Alive);
         foreach (var b in s.Light.Borders)
         {
