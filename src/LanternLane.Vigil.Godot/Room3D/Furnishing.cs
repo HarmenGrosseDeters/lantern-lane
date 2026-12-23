@@ -33,28 +33,46 @@ public static class Furnishing
     /// </summary>
     public sealed class Batch
     {
-        private readonly Dictionary<(Material, bool), SurfaceTool> tools = new();
+        private readonly Dictionary<(Material, bool), (List<Vector3> Verts, List<Vector3> Normals, List<Color> Colours)> joined = new();
 
         /// <summary>Puts a piece down: <paramref name="at"/> in Godot space. A shadow only for large pieces at a wall.</summary>
         public void Add(string name, Transform3D at, bool castsShadow = false)
         {
+            // a squeezed piece turns its normals the other way than its points; SurfaceTool.AppendFrom would not
+            var turn = at.Basis.Inverse().Transposed();
             foreach (var (mesh, skin) in Parts(name))
             {
-                if (!tools.TryGetValue((skin, castsShadow), out var tool)) tools[(skin, castsShadow)] = tool = new SurfaceTool();
-                tool.AppendFrom(mesh, 0, at);
+                if (!joined.TryGetValue((skin, castsShadow), out var to)) joined[(skin, castsShadow)] = to = (new(), new(), new());
+                var arrays = mesh.SurfaceGetArrays(0);
+                foreach (var v in arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array()) to.Verts.Add(at * v);
+                foreach (var n in arrays[(int)Mesh.ArrayType.Normal].AsVector3Array()) to.Normals.Add((turn * n).Normalized());
+                to.Colours.AddRange(arrays[(int)Mesh.ArrayType.Color].AsColorArray());
             }
         }
 
-        public void Commit(Node3D parent)
+        /// <summary>Hands the joined meshes to <paramref name="parent"/> and says how many triangles they have.</summary>
+        public int Commit(Node3D parent)
         {
-            foreach (var ((skin, shadow), tool) in tools)
+            int triangles = 0;
+            foreach (var ((skin, shadow), (verts, normals, colours)) in joined)
+            {
+                var arrays = new global::Godot.Collections.Array();
+                arrays.Resize((int)Mesh.ArrayType.Max);
+                arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+                arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
+                arrays[(int)Mesh.ArrayType.Color] = colours.ToArray();
+                var mesh = new ArrayMesh();
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
                 parent.AddChild(new MeshInstance3D
                 {
-                    Mesh = tool.Commit(),
+                    Mesh = mesh,
                     MaterialOverride = skin,
                     CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
                 });
-            tools.Clear();
+                triangles += verts.Count / 3;
+            }
+            joined.Clear();
+            return triangles;
         }
     }
 

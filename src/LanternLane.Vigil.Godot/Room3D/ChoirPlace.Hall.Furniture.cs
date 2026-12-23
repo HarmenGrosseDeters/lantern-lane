@@ -26,11 +26,14 @@ public sealed partial class ChoirPlace
         Put("candelabrum", at + 0.35, back + 0.02, Landing + 1.90 * cabinet);
         // a watcher on the landing and one on the capital of the pier by the front door, looking into the hall
         Put("thinker", 1.2, 14.5, Landing, turn: -0.35);
-        Put("gargoyle", 0.36, 4.75, 2.62, turn: Math.PI / 2, size: 0.65, shadow: true);
+        Put("gargoyle", 0.36, 4.75, 2.94, turn: Math.PI / 2, size: 0.65, shadow: true);
         // the chandelier hangs dark above the second flight: amber belongs to the lantern
         const double lamp = 5.7, over = 13.7;
         Put("chandelier", 7.8, over, lamp);
-        Hunter3D.Ring(Of("iron"), new(7.8, over, lamp - 0.02), new(7.8, over, HallHigh), 0.018, 0.018, DarkIron, 6);
-        batch.Commit(this);
+        // the hall's own meshes are built by now, so the chain needs one of its own
+        var chain = new MeshBin();
+        Hunter3D.Ring(chain, new(7.8, over, lamp - 0.02), new(7.8, over, HallHigh), 0.018, 0.018, DarkIron, 6);
+        this.Put(chain, Surfaces.Of("iron"));
+        Triangles += batch.Commit(this);
     }
 }
