@@ -81,6 +81,7 @@ public partial class DuelRoom3D : Node3D
         }
         room = DuelRooms.All.Count;
         bool chosen = false;
+        Gloom.Without(OS.GetCmdlineUserArgs());
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--room=")) (room, chosen) = (Math.Clamp(int.Parse(a[7..]), 1, DuelRooms.All.Count + 1) - 1, true);
@@ -201,7 +202,7 @@ public partial class DuelRoom3D : Node3D
         DuelSounds.Echo(choir: sim.Door == null);
         marks = new BlowMarks(slabs, wall);
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
-        if (StrongLight.Runs) StrongLight.Bounce(place);
+        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         hunter.Visible = !hidden;
         foreach (var g in sim.Ghosts) Show(g);
@@ -222,7 +223,7 @@ public partial class DuelRoom3D : Node3D
         fight.Remove(place);
         place.QueueFree();
         place = Add(new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep));
-        if (StrongLight.Runs) StrongLight.Bounce(place);
+        if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
     }
 
     private void Show(DuelGhost g)
@@ -387,8 +388,10 @@ public partial class DuelRoom3D : Node3D
         if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
         ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
-            .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
+        var figures = sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
+            .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray();
+        wall.SetShaderParameter("figures", figures);
+        Surfaces.Everywhere("figures", figures);
         eye.Aim(cam, look + shake);
         if (close && (self || wardens.Count > 0))
         {
