@@ -367,7 +367,7 @@ public static partial class HouseBuilder
             if (b.Detail == null) Tiles(h, mesh, gables, eaves);
             else Shingles(h, mesh, gables, eaves, b.Detail);
             RidgeBeams(h, mesh, gables, eaves);
-            if (b.Chimney || b.Detail != null) Chimney(h, roof.Skeleton!, b.Slope, eaves);
+            if (b.Chimney || b.Detail != null) Chimney(h, roof.Skeleton!, b.Slope, eaves, sooty: b.Detail != null);
             if (b.Detail != null) RoofExtras(h, b, plan.Value.Outer, eaves, over, b.Detail);
             return;
         }
@@ -500,7 +500,7 @@ public static partial class HouseBuilder
         }
     }
 
-    private static void Chimney(BuiltBlock h, StraightSkeleton2dResult skel, double slope, double eaves)
+    private static void Chimney(BuiltBlock h, StraightSkeleton2dResult skel, double slope, double eaves, bool sooty)
     {
         // halfway along the longest ridge
         var best = skel.Arcs.Where(a => a.IsRidge)
@@ -509,8 +509,12 @@ public static partial class HouseBuilder
         StraightSkeleton2dNode p = skel.Nodes[best[0].StartNode], q = skel.Nodes[best[0].EndNode];
         var at = p.Position * 0.7 + q.Position * 0.3;
         double z = eaves + slope * p.Time;
-        Beam(h, At(at, z - 0.7), At(at, z + 0.75), 0.55, 0.55, HousePart.Stone);
+        Beam(h, At(at, z - 0.7), At(at, z + 0.4), 0.55, 0.55, HousePart.Stone);
+        int black = h.Facets.Count;
+        Beam(h, At(at, z + 0.4), At(at, z + 0.75), 0.55, 0.55, HousePart.Stone);
         Beam(h, At(at, z + 0.75), At(at, z + 0.92), 0.72, 0.72, HousePart.Stone);
+        // years of smoke have blackened the head of a lived-in chimney
+        for (int i = black; sooty && i < h.Facets.Count; i++) h.Facets[i] = h.Facets[i] with { Shade = h.Facets[i].Shade * 0.45f };
         h.Top = Math.Max(h.Top, z + 0.92);
         h.ChimneyTop = At(at, z + 0.95);
     }

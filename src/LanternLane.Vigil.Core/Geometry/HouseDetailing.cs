@@ -196,8 +196,18 @@ public static partial class HouseBuilder
                             Timber(u1 - 0.1, z0, mid, z1, 0.09, 0.035);
                         }
                         Patch(h, f, u0, u1, under, detail, random);
+                        if (random.NextDouble() < (detail.Trade == HouseTrade.Widow ? 0.9 : 0.5)) Broken(h, f, u0, u1, under, random);
                         blank.Add((f, u0, u1));
                     }
+                }
+
+                // damp creeping up from the stones, higher in some places than in others
+                for (double u = 0.02; u < len - 0.1;)
+                {
+                    double w = Math.Min(Between(0.25, 0.6) * coarse, len - 0.02 - u), high = BaseTop + Between(0.08, 0.34);
+                    if (!door || u + w < len / 2 - 0.7 || u > len / 2 + 0.7)
+                        Flat(h, f.P(u, BaseTop, 0.014), f.P(u + w, BaseTop, 0.014), f.P(u + w * 0.8, high, 0.014), f.P(u + w * 0.15, high - 0.06, 0.014), f.N, HousePart.Wall, 0.78f);
+                    u += w;
                 }
 
                 // corner stones, long and short in turn, where two walls really turn
@@ -229,11 +239,55 @@ public static partial class HouseBuilder
         double Between(double a, double c) => a + (c - a) * random.NextDouble();
         if (u1 - u0 < 0.75 || random.NextDouble() >= (detail.Trade == HouseTrade.Widow ? 0.85 : 0.6)) return;
         double pu = Between(u0 + 0.14, u1 - 0.55), pz = Between(BaseTop + 0.15, Math.Max(BaseTop + 0.16, top - 0.45));
-        if (random.Next(2) == 0) Slab(h, f, pu, pu + Between(0.25, 0.4), pz, pz + Between(0.2, 0.3), 0.008, HousePart.Wall, 0.86f, chamfer: 0.001);
+        if (random.Next(2) == 0) Slab(h, f, pu, pu + Between(0.25, 0.4), pz, pz + Between(0.2, 0.3), 0.022, HousePart.Wall, 0.86f, chamfer: 0.001);
         else
             for (int row = 0; row < 3; row++)
                 for (int n = 0; n < 2 + row % 2; n++)
                     Slab(h, f, pu + n * 0.13 - row % 2 * 0.05, pu + n * 0.13 + 0.115 - row % 2 * 0.05, pz + row * 0.075, pz + row * 0.075 + 0.06, 0.014, HousePart.Stone, (float)Between(0.8, 1.1), Brick, 0.006);
+    }
+
+    /// <summary>Dark runs of rain water below a sill.</summary>
+    private static void Streaks(BuiltBlock h, Face f, double u0, double u1, double top, Random random)
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            double u = u0 + (u1 - u0) * (k + random.NextDouble()) / 3, w = 0.03 + 0.05 * random.NextDouble();
+            // a gable stands out over the wall, so nothing high up may run down to head height
+            double low = Math.Max(top > HeadHeight + 0.1 ? HeadHeight + 0.02 : BaseTop + 0.1, top - 0.15 - 0.45 * random.NextDouble());
+            if (low < top - 0.05 && u - w > 0 && u + w < f.Length)
+                Add(h, f.P(u - w, top, 0.015), f.P(u + w, top, 0.015), f.P(u + (random.NextDouble() - 0.5) * w, low, 0.015), f.N, HousePart.Wall, 0.7f);
+        }
+    }
+
+    /// <summary>Where the plaster has broken away, the laths behind it show, and cracks run on from the hole.</summary>
+    private static void Broken(BuiltBlock h, Face f, double u0, double u1, double top, Random random)
+    {
+        double Between(double a, double c) => a + (c - a) * random.NextDouble();
+        if (u1 - u0 < 0.8 || top - BaseTop < 0.9) return;
+        double u = Between(u0 + 0.36, u1 - 0.36), z = Between(BaseTop + 0.4, top - 0.4), rx = Between(0.18, 0.28), rz = Between(0.16, 0.26);
+        var rim = Enumerable.Range(0, 9).Select(k =>
+        {
+            double a = k * 2 * Math.PI / 9, r = Between(0.7, 1.15);
+            return (U: u + Math.Cos(a) * rx * r, Z: z + Math.Sin(a) * rz * r);
+        }).ToArray();
+        for (int k = 0; k < rim.Length; k++)
+            Add(h, f.P(u, z, 0.017), f.P(rim[k].U, rim[k].Z, 0.017), f.P(rim[(k + 1) % 9].U, rim[(k + 1) % 9].Z, 0.017), f.N, HousePart.RoofDark, 0.6f);
+        for (double l = z - rz * 0.55; l < z + rz * 0.6; l += 0.085)
+        {
+            double half = rx * 0.75 * Math.Sqrt(Math.Max(0, 1 - (l - z) * (l - z) / (rz * rz)));
+            Flat(h, f.P(u - half, l, 0.022), f.P(u + half, l, 0.022), f.P(u + half, l + 0.035, 0.022), f.P(u - half, l + 0.035, 0.022), f.N, HousePart.Door, (float)Between(0.9, 1.3));
+        }
+        foreach (int k in new[] { random.Next(4), 4 + random.Next(5) })
+        {
+            var (cu, cz) = rim[k];
+            double du = (cu - u) / rx, dz = (cz - z) / rz;
+            for (int step = 0; step < 3; step++)
+            {
+                double nu = Math.Clamp(cu + du * 0.09 + Between(-0.07, 0.07), u0 + 0.05, u1 - 0.05), nz = Math.Clamp(cz + dz * 0.09 + Between(-0.07, 0.07), BaseTop, top);
+                Add(h, f.P(cu - 0.012, cz, 0.016), f.P(cu + 0.012, cz, 0.016), f.P(nu, nz, 0.016), f.N, HousePart.RoofDark, 0.8f);
+                (cu, cz) = (nu, nz);
+            }
+        }
     }
 
     private static void Window(BuiltBlock h, Face f, double mid, double z0, double w, double z1, Vector3f shutter, Vector3f frame, HouseDetail detail, Random random)
@@ -245,11 +299,12 @@ public static partial class HouseBuilder
         bool closed = random.NextDouble() < (detail.Trade == HouseTrade.Widow ? 0.4 : 0.08);
         // the pane lies deep between frame boards that stand well out
         var pane = lit ? HousePart.Glass : HousePart.RoofDark;
-        Flat(h, f.P(u0, z0, 0.012), f.P(u1, z0, 0.012), f.P(u1, z1, 0.012), f.P(u0, z1, 0.012), f.N, pane, lit ? (float)Between(0.85, 1.1) : 1, lit ? null : DarkPane);
+        Flat(h, f.P(u0, z0, 0.018), f.P(u1, z0, 0.018), f.P(u1, z1, 0.018), f.P(u0, z1, 0.018), f.N, pane, lit ? (float)Between(0.85, 1.1) : 1, lit ? null : DarkPane);
         Slab(h, f, u0 - 0.09, u0, z0, z1, 0.15, HousePart.Timber, 1.1f, frame);
         Slab(h, f, u1, u1 + 0.09, z0, z1, 0.15, HousePart.Timber, 1.1f, frame);
         Slab(h, f, u0 - 0.13, u1 + 0.13, z1, z1 + 0.11, 0.18, HousePart.Timber, 0.95f, frame);
         Slab(h, f, u0 - 0.14, u1 + 0.14, z0 - 0.09, z0, 0.21, HousePart.Stone, 1.3f);
+        Streaks(h, f, u0 - 0.1, u1 + 0.1, z0 - 0.09, random);
         // bars
         Bar(h, f.P(mid, z0, 0.05), f.P(mid, z1, 0.05), 0.035, HousePart.Timber, 1, frame);
         for (int k = 1; k < 3; k++) Bar(h, f.P(u0, z0 + (z1 - z0) * k / 3, 0.045), f.P(u1, z0 + (z1 - z0) * k / 3, 0.045), 0.03, HousePart.Timber, 1, frame);
@@ -265,13 +320,16 @@ public static partial class HouseBuilder
             var from = f.P(closed ? (side < 0 ? u0 : u1) : hinge, 0, closed ? 0.1 : 0.09);
             var along = f.U * (reach * Math.Cos(angle)) + f.N * Math.Sin(angle);
             var normal = f.N * Math.Cos(angle) - f.U * (reach * Math.Sin(angle));
+            // now and then a hinge has given way and the shutter hangs askew
+            double sag = !closed && random.NextDouble() < (detail.Trade == HouseTrade.Widow ? 0.6 : 0.2) ? Between(0.1, 0.24) : 0;
             for (int board = 0; board < 3; board++)
             {
                 Vector3d a = from + along * (width * board / 3 + 0.006), c = from + along * (width * (board + 1) / 3 - 0.006);
-                Flat(h, a + Up * z0, c + Up * z0, c + Up * z1, a + Up * z1, normal, HousePart.Door, (float)Between(0.85, 1.15), shutter);
+                Vector3d da = Up * -(sag * board / 3), dc = Up * -(sag * (board + 1) / 3);
+                Flat(h, a + da + Up * z0, c + dc + Up * z0, c + dc + Up * z1, a + da + Up * z1, normal, HousePart.Door, (float)Between(0.85, 1.15), shutter);
             }
             foreach (double z in new[] { z0 + 0.14, z1 - 0.14 })
-                Bar(h, from + normal * 0.015 + Up * z, from + along * width + normal * 0.015 + Up * z, 0.04, HousePart.Timber, 1, Iron);
+                Bar(h, from + normal * 0.015 + Up * z, from + along * width + normal * 0.015 + Up * (z - sag), 0.04, HousePart.Timber, 1, Iron);
         }
 
         if (!closed && random.NextDouble() < (detail.Trade is HouseTrade.Herbalist or HouseTrade.Baker ? 0.8 : 0.3))
@@ -310,6 +368,7 @@ public static partial class HouseBuilder
                 Bar(h, At_(a), At_(c), 0.15, HousePart.Stone, Grey());
             }
         Slab(h, f, mid - half - 0.22, mid + half + 0.22, z0 - 0.11, z0, 0.2, HousePart.Stone, 1.3f);
+        Streaks(h, f, mid - half - 0.18, mid + half + 0.18, z0 - 0.11, random);
         foreach (double du in new[] { -0.09, 0.09 }) Bar(h, f.P(mid + du, z0, 0.07), f.P(mid + du, z1 - 0.12, 0.07), 0.028, HousePart.Timber, 1, Iron);
         Bar(h, f.P(mid - half, spring - 0.12, 0.08), f.P(mid + half, spring - 0.12, 0.08), 0.028, HousePart.Timber, 1, Iron);
     }
@@ -533,7 +592,7 @@ public static partial class HouseBuilder
                         continue;
                     }
                     Vector3f? tint = roll > 1 - moss * (k < 3 ? 1 : 0.3) ? Moss : null;
-                    float shade = (float)(0.76 + 0.42 * tone);
+                    float shade = (float)(0.85 + 0.27 * tone);
                     double stand = lip * (0.7 + 0.6 * tone);
                     var proud = tile.Select(p => p + lift + n * (stand * Math.Clamp(((k + 1) * course - p.z) / course, 0, 1))).ToList();
                     for (int i = 1; i + 1 < proud.Count; i++) Add(h, proud[0], proud[i], proud[i + 1], n, HousePart.Roof, shade, tint);
