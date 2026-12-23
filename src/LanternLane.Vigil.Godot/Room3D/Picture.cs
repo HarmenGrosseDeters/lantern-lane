@@ -18,9 +18,9 @@ public static class Picture
     public static bool Fog => StrongLight.Runs && Gloom.Fog && Level > PictureLevel.Low;
     public static bool Bounce => StrongLight.Runs && Gloom.Bounce && Level > PictureLevel.Low;
 
-    /// <summary>--picture=low, medium or high wins over what is saved; without either the graphics card decides.</summary>
+    /// <summary>--picture=low, medium or high wins over what is saved; without either the graphics card decides, and the simple renderer starts low.</summary>
     public static PictureLevel Choose(PictureLevel? saved) =>
-        PictureLevels.Read(OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--picture="))?[10..]) ?? saved ?? PictureLevels.Suggest(Card, RenderingServer.GetVideoAdapterName());
+        PictureLevels.Read(OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--picture="))?[10..]) ?? saved ?? (StrongLight.Runs ? null : (PictureLevel?)PictureLevel.Low) ?? PictureLevels.Suggest(Card, RenderingServer.GetVideoAdapterName());
 
     public static CardKind Card => RenderingServer.GetVideoAdapterType() switch
     {

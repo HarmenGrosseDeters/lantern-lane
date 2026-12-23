@@ -46,7 +46,7 @@ public sealed partial class DuelSimulation
         if (!lurkerCame)
         {
             var w = Ghosts[0];
-            if (Lessons is { Over: false }) sinceLessons = Time;
+            if (Lessons is { Over: false } || w.Asleep) sinceLessons = Time;
             else if (w.Kind == GhostKind.BellRinger ? (w.Hp <= w.MaxHp * 0.6 || !w.Alive) : (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive)) Summon();
         }
         sinceAttack += Dt;

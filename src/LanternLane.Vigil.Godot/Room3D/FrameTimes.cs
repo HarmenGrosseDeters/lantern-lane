@@ -39,7 +39,7 @@ public sealed partial class FrameTimes : Label
         if (since < 1) return;
         var size = GetViewport().GetVisibleRect().Size * GetViewport().GetStretchTransform().Scale;
         string card = cards.Max() > 0 ? $"Grafikkarte {cards.Average():0.0} ms, längstes {cards.Max():0.0} ms" : "Grafikkarte nicht messbar";
-        Text = $"Grafik {Picture.Name(Picture.Level)}{(StrongLight.Runs ? "" : " (einfacher Zeichenweg)")}, {size.X:0} x {size.Y:0}: {card}; {pictures.Count / since:0} Bilder je Sekunde, längstes {pictures.Max():0.0} ms\n{RenderingServer.GetVideoAdapterName()}{(Picture.Card == CardKind.Integrated ? " (eingebaute Grafik)" : "")}";
+        Text = $"Grafik {Picture.Name(Picture.Level)}{(StrongLight.Runs ? "" : " (einfacher Zeichenweg)")}, {size.X:0} x {size.Y:0}: {card}; {pictures.Count / since:0} Bilder je Sekunde, längstes {pictures.Max():0.0} ms\n{RenderingServer.GetVideoAdapterName()}{(Picture.Card == CardKind.Integrated ? " (eingebaute Grafik)" : "")}, {RenderingServer.GetCurrentRenderingMethod()} über {RenderingServer.GetCurrentRenderingDriverName()}";
         if (OS.GetCmdlineUserArgs().Contains("--log")) GD.Print($"frames: {Text}");
         cards.Clear();
         pictures.Clear();

@@ -23,6 +23,10 @@ public partial class ForecourtRoom : Node3D
     /// <summary>The door to arrive by, read and cleared when the room starts; null: the archway.</summary>
     public static string? ArriveAt { get; set; }
 
+    internal Vector2d At => pos;
+    /// <summary>Forward for the keys.</summary>
+    internal Vector2d Ahead => quiet.Share > 0.5 ? quiet.View.Heading : Vector2d.AxisY;
+
     private bool gone;
     private string? at;
     private string? arrived;
@@ -838,7 +842,7 @@ public partial class ForecourtRoom : Node3D
                 Through(door);
             }
         }
-        says.Text = Forecourt.Door(pos) is { } d ? $"door: {d}" : "";
+        says.Text = Through == null && Forecourt.Door(pos) is { } d ? $"door: {d}" : "";
         Show(delta);
     }
 }

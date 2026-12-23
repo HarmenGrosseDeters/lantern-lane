@@ -1,6 +1,7 @@
 using Godot;
 using g3;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Godot.Villa;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -115,6 +116,20 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--demo="))
                 demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
+        if (ArriveBy != null)
+        {
+            // walked in: a choice in an earlier menu is over
+            villa = true;
+            elsewhere = null;
+        }
+        else if (demo == null && !chosen && !villa && elsewhere == null && shot == null && (OS.GetCmdlineUserArgs().Contains("--gate") || LoadProfile().StartsInVilla))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, VillaWalk.Scene);
+            return;
+        }
         // the hall is a place of its own: neither the saved room nor one from the menu belongs inside its walls
         if (elsewhere is { } other) (villa, inCrypt, room, chosen) = (false, other == DuelRooms.All.Count + 2, Math.Min(other, DuelRooms.All.Count), true);
         else if (villa) (room, chosen) = (DuelRooms.All.Count, true);
@@ -158,13 +173,14 @@ public partial class DuelRoom3D : Node3D
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
             Changed = () => { SaveProfile(); ShowPicture(); },
+            ToVilla = () => VillaWalk.Start(GetTree(), profile),
             Choose = k =>
             {
                 Pause(false);
                 if (villa) { Leave(k); return; }
                 if (k == DuelRooms.All.Count + 2) { inCrypt = true; seed++; Begin(); hud.Black = 1; return; }
                 inCrypt = false;
-                Go(Math.Min(k, DuelRooms.All.Count));
+                Go(Math.Min(k, DuelRooms.All.Count), chose: true);
                 if (k == DuelRooms.All.Count + 1) { teach = true; Begin(); }
             }
         });
@@ -183,7 +199,7 @@ public partial class DuelRoom3D : Node3D
         if (Picture.Bounce && place != null && !place.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(place);
     }
 
-    private static DuelProfile LoadProfile()
+    internal static DuelProfile LoadProfile()
     {
         using var f = global::Godot.FileAccess.Open(ProfileFile, global::Godot.FileAccess.ModeFlags.Read);
         return DuelProfile.FromJson(f?.GetAsText());
@@ -191,7 +207,11 @@ public partial class DuelRoom3D : Node3D
 
     private void SaveProfile()
     {
-        if (demo != null) return;
+        if (demo == null) Save(profile);
+    }
+
+    internal static void Save(DuelProfile profile)
+    {
         // written beside it first, so that a crash never leaves half a file
         using (var f = global::Godot.FileAccess.Open(ProfileFile + ".new", global::Godot.FileAccess.ModeFlags.Write))
         {
@@ -206,21 +226,26 @@ public partial class DuelRoom3D : Node3D
         if (on) menu.Open(); else menu.Visible = false;
     }
 
-    /// <summary>To another room, and remember it as the place to go on.</summary>
     /// <summary>Chosen in the hall's menu: that room is entered from then on, whatever the game was started with.</summary>
     private static int? elsewhere;
 
-    private void Leave(int to)
+    private void Leave(int to) => Enter(GetTree(), profile, to);
+
+    /// <summary>From the villa into a room outside it.</summary>
+    internal static void Enter(SceneTree tree, DuelProfile profile, int to)
     {
         elsewhere = to;
-        profile.Room = Math.Min(to, DuelRooms.All.Count);
-        SaveProfile();
-        GetTree().CallDeferred(SceneTree.MethodName.ReloadCurrentScene);
+        (profile.Room, profile.Villa) = (Math.Min(to, DuelRooms.All.Count), false);
+        Save(profile);
+        tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/DuelRoom3D.tscn");
     }
 
-    private void Go(int to)
+    /// <summary>To another room, and remember it as the place to go on.</summary>
+    private void Go(int to, bool chose = false)
     {
         room = profile.Room = to;
+        // only a choice counts: whoever finishes the small rooms finds the villa open the next time
+        if (chose) profile.Villa = false;
         SaveProfile();
         seed++;
         teach = demo == null && profile.Farthest < DuelRooms.All.Count;
@@ -237,9 +262,9 @@ public partial class DuelRoom3D : Node3D
         bellRingers.Clear();
         leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        sim = inCrypt
+        sim = Arrive() ?? (inCrypt
             ? DuelSimulation.LowCrypt(seed: seed, withLurker: !cryptSolo)
-            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(villa ? EntranceHall.Room() : loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
+            : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(villa ? EntranceHall.Room() : loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
         Stage.Loft = sim.Loft;
         if (show != null) DuelShow.Place(show, sim);
         if (poseMode != null) StageCryptPose(poseMode);
@@ -274,6 +299,7 @@ public partial class DuelRoom3D : Node3D
         thrown = Add(new ThrownStones(rock));
         look = Middle();
         rise = 0.8 * Stage.Ground(sim.Hunter);
+        Settle();
         grip = new DuelGrip();
         blade = dodge = parry = false;
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
@@ -350,11 +376,11 @@ public partial class DuelRoom3D : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
-        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { Look(eye == Eye.Low ? Eye.High : Eye.Low); return; }
+        if (quiet is not { Share: > 0 } && e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F2 }) { Look(eye == Eye.Low ? Eye.High : Eye.Low); return; }
         if (paused) { menu.Handle(e); return; }
         if (DuelMenu.Pressed(e) is not { } key) return;
         if (key == "Escape") { Pause(true); return; }
-        if (key == "R" && (sim.Won && sim.Door == null || sim.Lost)) { seed++; Begin(); return; }
+        if (key == "R" && (sim.Won && sim.Door == null && !walks || sim.Lost)) { seed++; Begin(); return; }
         switch (profile.Keys.For(key))
         {
             case DuelAction.Blade: blade = true; break;
@@ -373,7 +399,7 @@ public partial class DuelRoom3D : Node3D
         bool Down(DuelAction a) => profile.Keys.All(a).Any(DuelMenu.Held);
         double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
         grip.Step(Down(DuelAction.Salt), Down(DuelAction.Lantern), profile.Keys.Hold, sim);
-        var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Eye.Mouse(cam.ProjectRayOrigin(GetViewport().GetMousePosition()), cam.ProjectRayNormal(GetViewport().GetMousePosition()), sim),
+        var i = new DuelInput(Heading(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down))), Eye.Mouse(cam.ProjectRayOrigin(GetViewport().GetMousePosition()), Level(cam.ProjectRayNormal(GetViewport().GetMousePosition())), sim),
             Dodge: dodge, Glare: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
@@ -384,12 +410,14 @@ public partial class DuelRoom3D : Node3D
         const double dt = DuelSimulation.Dt;
         steps++;
         bool held = sim.Pause > 0;
+        WalkStep(dt);
         sim.Step(demo?.Invoke(sim, demoDice, demoNotes) ?? ReadPlayer());
         foreach (var e in sim.Events)
         {
             effects.Tell(sim, e, wardens.Count == 0 ? default : wardens.MinBy(w => (w.Ghost.Position - e.At).Length).Show.Tip);
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
+            if (e.Kind == DuelEventKind.Won) Won?.Invoke();
             if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
                 leaving = 1e-9;
@@ -507,7 +535,7 @@ public partial class DuelRoom3D : Node3D
             l.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
         thrown.Draw();
-        eye.Aim(cam, look + shake, rise);
+        if (quiet != null) quiet.Aim(cam, sim.Hunter, look + shake, paused ? 0 : delta); else eye.Aim(cam, look + shake, rise);
         if (close && (self || wardens.Count > 0))
         {
             // for pictures of the figure itself
