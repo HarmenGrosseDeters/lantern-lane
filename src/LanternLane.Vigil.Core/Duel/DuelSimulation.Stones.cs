@@ -72,7 +72,7 @@ public sealed partial class DuelSimulation
     {
         g.FarTime = dist > KeepsAway ? g.FarTime + Dt : 0;
         if (!g.Throws || Lessons is { Over: false } || Ghosts.Any(o => o != g && o.Busy)) { g.Fetches = null; return false; }
-        bool angry = Time >= g.NextThrow + (g.HasThrown ? AngryRest : 0) && g.Hp < g.MaxHp * ThrowsBelow && Ghosts.All(o => o == g || !o.Alive);
+        bool angry = Time >= g.NextThrow + (g.HasThrown ? AngryRest : 0) && g.Hp < g.MaxHp * ThrowsBelow && Ghosts.All(o => o == g || !o.Alive || o.Asleep);
         if (g.FetchUntil <= Time)
         {
             if (Time < g.NextThrow || !angry && g.FarTime < KeepsAwayFor) return false;

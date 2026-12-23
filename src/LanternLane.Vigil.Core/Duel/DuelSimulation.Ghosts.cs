@@ -27,10 +27,15 @@ public sealed partial class DuelSimulation
 
     private int lastAttacker;
 
-    private void Hear(Vector2d at, double range)
+    private void Hear(Vector2d at, double range, bool bellRingerOnly = false)
     {
         foreach (var g in Ghosts)
-            if (g.Alive && !g.Asleep && (g.Position - at).Length < range) { g.Knows = at; g.KnowsAge = 0; }
+            if (g.Alive && !g.Asleep && (!bellRingerOnly || g.Kind == GhostKind.BellRinger) && (g.Position - at).Length < range)
+            {
+                g.Knows = at;
+                g.KnowsAge = 0;
+                if (g.Kind == GhostKind.BellRinger) OnBellRingerHeard(g, at);
+            }
     }
 
     private void StepGhosts()
@@ -38,8 +43,8 @@ public sealed partial class DuelSimulation
         if (!lurkerCame)
         {
             var w = Ghosts[0];
-            if (Lessons is { Over: false }) sinceLessons = Time;
-            else if (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive) Summon();
+            if (Lessons is { Over: false } || w.Asleep) sinceLessons = Time;
+            else if (w.Kind == GhostKind.BellRinger ? (w.Hp <= w.MaxHp * 0.6 || !w.Alive) : (Time - sinceLessons > 9 || w.Hp < w.MaxHp * 0.8 || !w.Alive)) Summon();
         }
         sinceAttack += Dt;
         foreach (var g in Ghosts)
@@ -52,9 +57,10 @@ public sealed partial class DuelSimulation
             g.PinRest = Math.Max(0, g.PinRest - Dt);
             g.KnowsAge += Dt;
             g.GoalAge += Dt;
-            // whoever stands in the light sees who carries it
-            if (Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
+            // whoever stands in the light sees who carries it (except the blind bell-ringer)
+            if (g.Kind != GhostKind.BellRinger && Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
             if (g.Kind == GhostKind.Warden) StepWarden(g);
+            else if (g.Kind == GhostKind.BellRinger) StepBellRinger(g);
             else StepLurker(g);
             if (!g.Alive) continue;
 
@@ -62,7 +68,7 @@ public sealed partial class DuelSimulation
             g.Position = Level.ResolveCircleCollision(want, g.Radius * 0.85);
             if (g.Kind == GhostKind.Warden) KeepToItsSide(g);
             // a blink of the shutter does not give it back the dark
-            else if (Light.Open || ClosedFor >= HiddenTime) g.InDark = Light.IsDark(g.Position);
+            else if (g.Kind == GhostKind.Lurker && (Light.Open || ClosedFor >= HiddenTime)) g.InDark = Light.IsDark(g.Position);
             if (g.Seal != null) KeepInside(g, g.Seal.Ring);
         }
     }
@@ -497,9 +503,11 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
-    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && (g.Attack.Shape == AttackShape.Leap
-        ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
-        : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
+    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll
+        ? WouldRingTouch(g)
+        : g.Attack.Shape == AttackShape.Leap
+            ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
+            : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
 
     private static bool Covers(IReadOnlyList<GeneralPolygon2d> area, Vector2d at, double radius) =>
         area.Any(p => HitboxGeometry.CircleIntersectsPolygon(at, radius, p.Outer));

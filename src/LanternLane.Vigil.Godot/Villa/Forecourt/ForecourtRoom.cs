@@ -62,6 +62,9 @@ public partial class ForecourtRoom : Node3D
             if (a == "--check-views") checkViews = true;
             if (a == "--fight-camera") fightCamera = true;
             if (a == "--walk") walking = true;
+            // for pictures of one place: --arrive=front --at=15,7.1
+            if (a.StartsWith("--arrive=")) (arrived, (pos, aim)) = (a[9..], Forecourt.Entry(a[9..]));
+            if (a.StartsWith("--at=") && a[5..].Split(',') is [var x, var y]) pos = Forecourt.Resolve(new Vector2d(double.Parse(x, System.Globalization.CultureInfo.InvariantCulture), double.Parse(y, System.Globalization.CultureInfo.InvariantCulture)));
         }
         Ground();
         Walls();
@@ -81,11 +84,7 @@ public partial class ForecourtRoom : Node3D
         Light();
     }
 
-    private QuietView View()
-    {
-        var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
-        return new QuietView { Focus = p => Forecourt.Focus(p, arrived), Blocked = sight.Blocked };
-    }
+    private QuietView View() => new() { Focus = p => Forecourt.Focus(p, arrived), Blocked = Forecourt.Sight.Blocked };
 
     // ---- building blocks ----
 
@@ -625,10 +624,11 @@ public partial class ForecourtRoom : Node3D
         // the yard's own copy of the wall: darker towards the ground and in the corners
         walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
         walls.SetShaderParameter("grime", 0.4f);
+        walls.SetShaderParameter("calm", 0.75f);
         walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
         AddChild(stone.Node(walls, true));
         AddChild(loose.Node(walls));
-        AddChild(far.Node(Surfaces.Of("wall-stone")));
+        AddChild(far.Node(Surfaces.Of("wall-stone", cutaway: true)));
         AddChild(haze.Node(new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
@@ -642,12 +642,20 @@ public partial class ForecourtRoom : Node3D
         AddChild(brass.Node(Surfaces.Of("brass", cutaway: true)));
         // still water: dark, smooth, gives back the sky and the lamps
         AddChild(water.Node(new StandardMaterial3D { AlbedoColor = new Color(0.03f, 0.04f, 0.035f, 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.04f, MetallicSpecular = 1, Emission = new Color(0.10f, 0.13f, 0.085f), EmissionEnabled = true }));
-        AddChild(dark.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f }));
-        var glow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true };
+        // what has no painted skin fades before the lens by distance, or a window pane would hide the hunter from inside a house
+        AddChild(dark.Node(Fading(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f })));
+        var glow = Fading(new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true });
         AddChild(lit.Node(glow));
         AddChild(amber.Node(glow));
         int triangles = stone.TriangleCount + far.TriangleCount + roof.TriangleCount + wet.TriangleCount + metal.TriangleCount + dark.TriangleCount + lit.TriangleCount + amber.TriangleCount + wood.TriangleCount + brass.TriangleCount + loose.TriangleCount + rails.TriangleCount + haze.TriangleCount;
         GD.Print($"forecourt: {triangles} triangles");
+    }
+
+    private static StandardMaterial3D Fading(StandardMaterial3D m)
+    {
+        m.DistanceFadeMode = BaseMaterial3D.DistanceFadeModeEnum.PixelDither;
+        (m.DistanceFadeMinDistance, m.DistanceFadeMaxDistance) = (2.0f, 3.0f);
+        return m;
     }
 
     private void Light()
@@ -701,6 +709,8 @@ public partial class ForecourtRoom : Node3D
         ghostLight.Visible = false;
         foreach (var node in GetTree().GetNodesInGroup("moon")) ((Node3D)node).Visible = false;
         halo.OmniRange = 8;
+        // paler than in the fight rooms: the orange light turns the coat orange
+        halo.LightColor = new Color(1f, 0.78f, 0.56f);
         AddChild(rim = new OmniLight3D { LightColor = new Color(0.95f, 0.92f, 0.94f), LightEnergy = 1.1f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
 
         cam = concept ? new Camera3D { Fov = 50, Position = MeshBin.ToGodot(new Vector3d(6.6, -3.1, 2.75)), RotationDegrees = new Vector3(1.5f, -9, 0) } : Eye.Low.Camera();
@@ -728,7 +738,7 @@ public partial class ForecourtRoom : Node3D
         var lantern = new Vector2d(hunter.Lantern.x, hunter.Lantern.y);
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z);
         cone.LookAt(MeshBin.ToGodot(lantern + aim * 5, 0.55), Vector3.Up);
-        halo.LightEnergy = 1.5f;
+        halo.LightEnergy = 0.9f;
         cone.LightEnergy = 3.5f;
         rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         // what stands between the camera and the hunter becomes a fine grid one sees through

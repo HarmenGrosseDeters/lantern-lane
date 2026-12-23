@@ -4,9 +4,12 @@ Lantern Lane: Vigil, der Weg zum Küster
 Starten
   1. Den ganzen Ordner entpacken. Der Ordner "data_..." muss neben LanternLaneVigil.exe bleiben.
   2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
+     Bleibt das Bild schwarz oder geht das Fenster gleich wieder zu: "Einfache Grafik.bat" startet dasselbe Spiel
+     mit dem einfachen Zeichenweg.
   3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
      Sie haben eigene Tasten, H zeigt sie im Spiel.
   4. Die zusammenhängende 60x40-m-Villa (Graufassung + ausgearbeitete Bibliothek als Stilmuster) startet "Villa.bat".
+  5. Die niedrige Gruft mit der Glöcknerin (Graufassung) startet "Gruft.bat".
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
@@ -15,6 +18,10 @@ Windows warnt vor einem unbekannten Programm?
 Der Weg
   Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
   Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
+  Sind die acht Räume geschafft, beginnt das Spiel am Tor der Villa Venn: durch den Hof, hinten rechts durch die Haustür
+  in die Halle. Dort steht der Küster und merkt dich erst, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
+  W geht dorthin, wohin sie schaut. Ist er besiegt, bleibt die Halle still, und die Haustür führt zurück in den Hof.
+  "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 
 Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
@@ -60,7 +67,7 @@ Grafik
     mittel   dasselbe gröber und mit weniger Staub.
     niedrig  ohne Nebel und Spiegelungen, kleineres Bild, das vergrößert wird. Für eingebaute Grafik.
   Was im Kampf zählt, Schatten und Zeichen am Boden, ist in allen drei Stufen gleich.
-  F3 zeigt unten links, wie lange die Grafikkarte für ein Bild braucht, und darunter den Namen der Karte.
+  F3 zeigt unten links, wie lange die Grafikkarte für ein Bild braucht, und darunter den Namen der Karte und den Zeichenweg.
   Unter 16 ms läuft es mit 60 Bildern je Sekunde. Steht dort "eingebaute Grafik", obwohl der Rechner eine zweite
   Karte hat: Windows-Einstellungen, Bildschirm, Grafik, dort LanternLaneVigil.exe auf "Hohe Leistung" stellen.
 
@@ -73,7 +80,7 @@ Es startet nicht, oder das Bild bleibt schwarz?
   Darin im Ordner "Lantern Lane ... Vigil" unter "logs" die Datei godot.log.
   Fehlt die Datei, dann in diesem Ordner eine Eingabeaufforderung öffnen und starten mit:
     LanternLaneVigil.exe --verbose --log-file protokoll.txt
-  Bei Problemen mit der Grafik hilft vielleicht der einfache Zeichenweg:
+  Hilft auch "Einfache Grafik.bat" nicht, dann vielleicht dieser Weg:
     LanternLaneVigil.exe --rendering-driver opengl3_angle
 
 Geräusche

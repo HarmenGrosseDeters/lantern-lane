@@ -17,7 +17,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
     private readonly HashSet<Key> down = new();
     private int station, leg, number;
     private double time, woke, camera, settled;
-    private bool blow;
+    private bool blow, shown;
 
     public override void _Process(double delta)
     {
@@ -33,7 +33,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
     private void InYard(ForecourtRoom yard)
     {
         if (station == 0) { Tap(Key.Space); Picture("gate"); station = 1; return; }
-        if (station == 5) { Picture("back in the yard"); station = 6; leg = 0; }
+        if (station == 4) { Picture("back in the yard"); station = 5; leg = 0; }
         var way = station == 1 ? Yard : new Vector2d[] { new(11.5, 14.4), new(15.4, Forecourt.FrontY) };
         if (leg < way.Length - 1 && yard.At.Distance(way[leg]) < 0.4) leg++;
         Press(way[leg] - yard.At, yard.Ahead);
@@ -62,15 +62,17 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
                     GD.Print($"tour: camera at rest after {camera:0.00} s, first blow after {sim.Time - woke:0.00} s");
                     if (camera == 0) GD.PushError("tour: the first blow falls while the camera moves");
                 }
-                if (blow && camera > 0) { foreach (var g in sim.Ghosts) g.Mood = GhostMood.Gone; station = 4; }
+                if (!blow || camera == 0) break;
+                foreach (var g in sim.Ghosts) sim.ImpactGhost(g, 9999);
+                if (sim.Won) { station = 4; shown = false; }
                 break;
             case 4:
                 if (!sim.Won || hall.Quiet.Share < 1) break;
-                if (number < 6) Picture("he is gone");
+                if (!shown) Picture("he is gone");
+                shown = true;
                 Press(sim.Hunter.x > 3 ? new Vector2d(2, 3) - sim.Hunter : new Vector2d(-1, 3) - sim.Hunter, ahead);
-                if (hall.Leaving) station = 5;
                 break;
-            case 6:
+            case 5:
                 Picture("in again");
                 GD.Print($"tour: {(sim.Ghosts.Count == 0 ? "he stays gone" : "he is back")}, {number} pictures in {time:0} s");
                 if (sim.Ghosts.Count > 0) GD.PushError("tour: he is back");

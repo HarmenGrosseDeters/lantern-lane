@@ -23,18 +23,19 @@ public static class EntranceHall
     public const double WakesAt = 6.4;
 
     /// <summary>Where the hunter stands after coming through a door, and which way they look; null for a door nobody comes through yet.</summary>
-    public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door == "front" ? (new Vector2d(1.7, 3), Vector2d.AxisX) : null;
+    public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door == "front" ? (new Vector2d(2.0, 3), Vector2d.AxisX) : null;
 
     /// <summary>The name of the open door the hunter is going through, or null.</summary>
     public static string? Through(Vector2d hunter) =>
         hunter.x <= DuelSimulation.HunterRadius + 0.05 && Math.Abs(hunter.y - Doors[0].At.y) <= DoorWidth / 2 - 0.2 ? Doors[0].Name : null;
 
-    /// <summary>What the quiet camera turns towards: from the front door into the depth of the hall, further in the stair and the clock.</summary>
+    /// <summary>
+    /// What the quiet camera turns towards: north to the stair and the clock. Beside a wall it looks along it, or it would stand behind it.
+    /// </summary>
     public static Vector2d Focus(Vector2d hunter)
     {
-        double t = Math.Clamp((hunter.x - 2) / 6, 0, 1);
-        t = t * t * (3 - 2 * t);
-        return new Vector2d(20, 15) * (1 - t) + new Vector2d(9, 24) * t;
+        double free = Math.Clamp((Math.Min(hunter.x, 18 - hunter.x) - 0.5) / 2.5, 0, 1);
+        return new Vector2d(hunter.x + (9 - hunter.x) * free, 24);
     }
 
     /// <summary>The room for a hunter who walks in: he is there but sleeps, or, once he is beaten, nobody.</summary>
