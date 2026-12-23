@@ -1,0 +1,81 @@
+shader_type spatial;
+render_mode cull_back, diffuse_burley, specular_schlick_ggx;
+
+// The hunter's skin. Pictures lie on the body by the place it has at rest (CUSTOM0), so they move with it and do not swim.
+// kind: 0 the colour of the mesh, 1 a picture from three sides, 2 the face from the front.
+uniform int kind = 0;
+uniform sampler2D paint : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D face : source_color, filter_linear_mipmap_anisotropic;
+uniform sampler2D relief : filter_linear_mipmap_anisotropic;
+uniform vec3 mean;
+uniform float metres = 0.5;
+uniform float tint = 0.6;
+// how far the relief rises, in metres
+uniform float depth = 0.004;
+// drawings from the front and the back, see HunterPaint; scale and offset take (right, up) of the picture in metres to it
+uniform bool drawn = false;
+uniform sampler2D front : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D back : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec2 front_scale;
+uniform vec2 front_offset;
+uniform vec2 back_scale;
+uniform vec2 back_offset;
+// the drawings are painted darker than the night can show
+uniform vec3 lift = vec3(1.30, 1.18, 1.05);
+varying vec3 rest;
+varying vec3 side;
+
+void vertex() {
+	rest = CUSTOM0.xyz;
+	side = CUSTOM1.xyz;
+}
+
+vec2 face_uv() {
+	// seen from the front, so the picture's left is the hunter's right
+	// the picture reaches from the hair to under the chin
+	return vec2(0.5 - rest.x / metres, (1.468 - rest.z) / (0.87 * metres));
+}
+
+void fragment() {
+	vec3 colour = pow(COLOR.rgb, vec3(2.2));
+	float height = 0.5;
+	if (kind == 1) {
+		vec3 w = pow(abs(normalize(side)), vec3(6.0));
+		w /= w.x + w.y + w.z;
+		vec2 a = rest.yz / metres, b = rest.xz / metres, c = rest.xy / metres;
+		a.y = -a.y;
+		b.y = -b.y;
+		vec3 seen = texture(paint, a).rgb * w.x + texture(paint, b).rgb * w.y + texture(paint, c).rgb * w.z;
+		height = texture(relief, a).b * w.x + texture(relief, b).b * w.y + texture(relief, c).b * w.z;
+		colour *= seen * (pow(tint, 2.2) / pow(0.6, 4.4));
+	} else if (kind == 2) {
+		vec2 uv = face_uv();
+		float on = smoothstep(0.15, 0.55, side.y) * step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+		vec3 seen = mix(mean, texture(face, uv).rgb, on);
+		height = mix(0.5, texture(relief, uv).b, on);
+		colour *= seen / pow(0.6, 2.2);
+	}
+	if (drawn) {
+		vec3 way = normalize(side);
+		// the front drawing is seen from the front, so the hunter's right is on its left
+		vec3 ahead = texture(front, vec2(-rest.x, rest.z) * front_scale + front_offset).rgb;
+		vec3 behind = texture(back, rest.xz * back_scale + back_offset).rgb;
+		vec3 seen = way.y > 0.0 ? ahead : behind;
+		// what neither drawing sees, the flanks, takes the same height of the front drawing, going inwards as the flank goes back:
+		// laid straight through, the outline's colours would be drawn out into stripes
+		vec2 within = vec2(-sign(rest.x) * (0.05 + 0.6 * abs(rest.y)), rest.z);
+		vec3 both = texture(front, within * front_scale + front_offset).rgb;
+		colour = mix(both, seen, smoothstep(0.18, 0.50, abs(way.y))) * (COLOR.r / 0.6) * lift;
+		height = 0.5 + 0.35 * (dot(colour, vec3(0.3, 0.59, 0.11)) - 0.1);
+	}
+	// relief from the brightness of the picture, without tangents
+	vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX);
+	float hx = dFdx(height) * depth, hy = dFdy(height) * depth;
+	vec3 n = normalize(NORMAL);
+	vec3 r1 = cross(dy, n), r2 = cross(n, dx);
+	float area = dot(dx, r1);
+	NORMAL = normalize(abs(area) * n - sign(area) * (hx * r1 + hy * r2));
+	ALBEDO = colour;
+	ROUGHNESS = 0.68;
+	SPECULAR = 0.35;
+}

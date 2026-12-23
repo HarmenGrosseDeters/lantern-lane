@@ -6,7 +6,8 @@ using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// The hunter: hat, coat and shutter lantern after docs/vigil/concepts/moonlight/sheet-hunter-gear.jpg. A jointed figure of facets.
+/// The hunter: hat, coat and shutter lantern after docs/vigil/concepts/moonlight/sheet-hunter-gear.jpg. One skinned body on bones, with
+/// hard things as loose facets.
 /// Feet stay planted while walking. How it looks is in Hunter3D.Figure.cs, how it moves in Hunter3D.Moves.cs.
 /// </summary>
 public sealed partial class Hunter3D : Node3D
@@ -20,6 +21,7 @@ public sealed partial class Hunter3D : Node3D
     private readonly Vector2d[] foot = new Vector2d[2], from = new Vector2d[2], to = new Vector2d[2];
     private readonly double[] step = { 1, 1 };
     private Vector3d neck;
+    private readonly SkinnedFigure body = new();
 
     /// <summary>Where the light burns. The rules look from the same point.</summary>
     public const double LanternReach = 0.45, LanternHeight = 0.95;
@@ -30,6 +32,7 @@ public sealed partial class Hunter3D : Node3D
     {
         AddChild(new MeshInstance3D { Mesh = bodyMesh, MaterialOverride = stone, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = fireMesh, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(body);
         pos = at;
         foot[0] = foot[1] = at;
         Pose();
@@ -53,7 +56,7 @@ public sealed partial class Hunter3D : Node3D
         Vector2d f0 = new(Math.Cos(heading), Math.Sin(heading)), r0 = new(f0.y, -f0.x);
         var p = pos + f * forward + new Vector2d(f.y, -f.x) * right + f0 * ((lean + pose.LeanForward) * over) + r0 * (pose.LeanRight * over) + f0 * pose.Shift;
         double tip = 1 - 0.35 * (pose.LeanForward * pose.LeanForward + pose.LeanRight * pose.LeanRight);
-        return new Vector3d(p.x, p.y, up <= 0.45 ? up * (1 - pose.Crouch) : 0.45 * (1 - pose.Crouch) + (up - 0.45) * tip);
+        return new Vector3d(p.x, p.y, HunterBody.Height(up <= 0.45 ? up * (1 - pose.Crouch) : 0.45 * (1 - pose.Crouch) + (up - 0.45) * tip));
     }
 
     public void Step(double dt, Vector2d position, Vector2d velocity, Vector2d aimDir)
@@ -72,14 +75,14 @@ public sealed partial class Hunter3D : Node3D
         var side = new Vector2d(Math.Sin(heading), -Math.Cos(heading));
         for (int i = 0; i < 2; i++)
         {
-            var home = pos + side * (i == 0 ? -0.11 : 0.11) + vel * 0.13;
+            var home = pos + side * (i == 0 ? -0.13 : 0.13) + vel * 0.13;
             if (step[i] < 1)
             {
                 step[i] = Math.Min(1, step[i] + dt * 6.5);
                 to[i] = home;
                 foot[i] = from[i] + (to[i] - from[i]) * (step[i] * step[i] * (3 - 2 * step[i]));
             }
-            else if (step[1 - i] >= 1 && (foot[i] - home).Length > 0.24 && (foot[i] - home).Length >= (foot[1 - i] - (pos - side * (i == 0 ? -0.11 : 0.11) + vel * 0.13)).Length)
+            else if (step[1 - i] >= 1 && (foot[i] - home).Length > 0.24 && (foot[i] - home).Length >= (foot[1 - i] - (pos - side * (i == 0 ? -0.13 : 0.13) + vel * 0.13)).Length)
             {
                 from[i] = foot[i];
                 step[i] = 0;
