@@ -15,9 +15,9 @@ public enum GhostMood
     Exposed,
     /// <summary>Lost the hunter: goes to where it last saw or heard them.</summary>
     Search,
-    /// <summary>The fight is over for now: it runs to where <see cref="DuelGhost.FleesTo"/> leads and cannot be touched.</summary>
-    Flee,
-    Gone
+    Gone,
+    /// <summary>The fight is over for now: it runs to where <see cref="DuelGhost.FleesTo"/> leads and cannot be touched. New moods go to the end: stored fights know them by number.</summary>
+    Flee
 }
 
 public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing }
