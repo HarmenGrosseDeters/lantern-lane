@@ -111,6 +111,10 @@ public sealed class DuelGhost
     public bool RunsForGap { get; set; }
     public double GapTime { get; set; }
     public bool Smashing { get; set; }
+    /// <summary>Ghosts in other rooms of a larger level sleep until the hunter enters their room.</summary>
+    public bool Asleep { get; set; }
+    /// <summary>Optional room bounds that keep a searching ghost patrolling inside its own room.</summary>
+    public AxisAlignedBox2d? HomeBounds { get; set; }
 
     /// <summary>It throws the blocks of fallen pillars.</summary>
     public bool Throws { get; init; }

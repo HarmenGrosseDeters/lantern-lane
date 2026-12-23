@@ -53,7 +53,7 @@ public sealed partial class DuelSimulation
         // a loose ghost that walks over an open line scatters it and is slowed
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.Seal != null) continue;
+            if (!g.Alive || g.Asleep || g.Seal != null) continue;
             int gone = SaltLine.RemoveAll(s => s.Age > 0.15 && (s.At - g.Position).Length < g.Radius * 0.75);
             if (gone == 0) continue;
             g.Slow = 0.5;
@@ -117,7 +117,7 @@ public sealed partial class DuelSimulation
         {
             if (c.Area > LargestSeal || SaltShare(c.OuterPolygon) < 0.25) continue;
             if (Level.Obstacles.Any(o => o.Active && c.OuterPolygon.Contains(o.Center) && c.Area < o.Polygon.Area * 1.3)) continue;
-            int held = Ghosts.Count(g => g.Alive && c.OuterPolygon.Contains(g.Position));
+            int held = Ghosts.Count(g => g.Alive && !g.Asleep && c.OuterPolygon.Contains(g.Position));
             if (held > bestHeld || (held == bestHeld && c.Area > best!.Area)) { best = c; bestHeld = held; }
         }
         if (best == null || (bestHeld == 0 && !near)) return;
@@ -127,7 +127,7 @@ public sealed partial class DuelSimulation
         foreach (var g in Ghosts) g.Seal = null;
         Seal = new SaltSeal { Ring = best.OuterPolygon, Area = best.Area, Power = power, Life = life, FullLife = life, Holds = bestHeld };
         foreach (var g in Ghosts)
-            if (g.Alive && best.OuterPolygon.Contains(g.Position))
+            if (g.Alive && !g.Asleep && best.OuterPolygon.Contains(g.Position))
             {
                 g.Seal = Seal;
                 g.RunsForGap = false;

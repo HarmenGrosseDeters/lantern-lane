@@ -32,7 +32,7 @@ public sealed partial class DuelSimulation
             ShutterClosed = input.ShutterHeld;
             Tell(ShutterClosed ? DuelEventKind.ShutterClosed : DuelEventKind.ShutterOpened, Hunter);
         }
-        Light = LightField.Compute(Level, Eye, !ShutterClosed && !Sunk);
+        Light = ComputeLight(!ShutterClosed && !Sunk);
         if (Glaring) Glare();
         if (ShutterClosed) ClosedFor += Dt;
         if (!opened) return;
@@ -72,7 +72,7 @@ public sealed partial class DuelSimulation
         bool any = false;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue;
+            if (!g.Alive || g.Asleep || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue;
             if (!(g.Mood == GhostMood.Attack || g.Mood == GhostMood.Windup && g.Kind == GhostKind.Warden && (g.Carries || g.Timer >= g.Attack.Windup - GlareMoment))) continue;
             if (g.Faded || g.Attack.Shape == AttackShape.Throw && !g.Carries) continue; // too early, or the block is in the air already
             cone ??= GlareCone();
@@ -113,7 +113,7 @@ public sealed partial class DuelSimulation
     private void LetOut(double closed)
     {
         bool blink = closed <= BlinkTime;
-        var lit = Ghosts.Where(g => g.Alive && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
+        var lit = Ghosts.Where(g => g.Alive && !g.Asleep && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
         // only somebody hard to read can frighten it. Otherwise hiding would be a free opening for whoever always does the same
