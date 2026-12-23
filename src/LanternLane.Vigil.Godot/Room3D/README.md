@@ -39,7 +39,8 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
 | `DuelMenu` | the pause, rooms, keys, picture |
 | `DuelEffects` | shadow edges, stroke, swept areas, salt, seal |
-| `DuelSounds` | computed sounds; levels were checked, nobody has listened to them yet |
+| `DuelSounds` | recordings from `Sounds` ([sources](Sounds/SOUNDS.md), all CC0) with computed layers under them; loudness, pitch and delay of each layer stand in one table |
+| `DuelAmbience` | wind, an organ that darkens while a ghost is near, a heartbeat when the light is low |
 
 Ghosts and rooms still to be built: [`docs/vigil/design-sheets.md`](../../../docs/vigil/design-sheets.md).
 

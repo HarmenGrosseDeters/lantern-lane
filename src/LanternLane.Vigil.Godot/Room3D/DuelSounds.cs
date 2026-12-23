@@ -4,24 +4,62 @@ using LanternLane.Vigil.Core.Duel;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
-/// <summary>All sounds are computed once at the start. Each event gets its own voice, so sounds overlap.</summary>
+/// <summary>
+/// Recordings from the folder Sounds (sources: SOUNDS.md there) with computed layers under them. A sound has several takes, never the same
+/// twice in a row, each time a little higher or lower. All takes are equally loud, so the table in <see cref="Tell"/> alone decides what
+/// stands out. Everything runs through the echo of the room. Levels and spectra were measured; how it sounds only people can say.
+/// </summary>
 public sealed partial class DuelSounds : Node
 {
     private const int Rate = 32000;
-    private readonly Dictionary<string, AudioStreamWav> bank = new();
+    private readonly Dictionary<string, List<AudioStream>> bank = new();
+    private readonly Dictionary<string, int> last = new();
+    private readonly List<(double In, string Name, Vector2d At, Vector2d Ear, double Loud, double Pitch)> waiting = new();
     private readonly List<AudioStreamPlayer2D> voices = new();
     private readonly Random rng = new(1);
-    private int next;
+    private int next, salted;
+
+    /// <summary>The bus on which everything in the room sounds.</summary>
+    public const string Church = "Kirche";
+    private static AudioEffectReverb? echo;
+
+    /// <summary>The choir answers long, a small room shortly.</summary>
+    public static void Echo(bool choir)
+    {
+        if (echo == null) return;
+        echo.RoomSize = choir ? 0.86f : 0.58f;
+        echo.Damping = choir ? 0.45f : 0.62f;
+        echo.Wet = choir ? 0.24f : 0.17f;
+        echo.PredelayMsec = choir ? 45 : 18;
+    }
+
+    private static void BuildBuses()
+    {
+        if (AudioServer.GetBusIndex(Church) >= 0) return;
+        int bus = AudioServer.BusCount;
+        AudioServer.AddBus(bus);
+        AudioServer.SetBusName(bus, Church);
+        AudioServer.SetBusSend(bus, "Master");
+        AudioServer.AddBusEffect(bus, echo = new AudioEffectReverb { Dry = 1, Hipass = 0.12f, Spread = 0.9f, PredelayFeedback = 0.25f });
+        AudioServer.AddBusEffect(AudioServer.GetBusIndex("Master"), new AudioEffectHardLimiter { CeilingDb = -1 });
+    }
 
     public override void _Ready()
     {
-        for (int i = 0; i < 20; i++)
+        BuildBuses();
+        foreach (string file in ResourceLoader.ListDirectory("res://Room3D/Sounds"))
         {
-            var v = new AudioStreamPlayer2D { MaxDistance = 4000, Attenuation = 0.6f, PanningStrength = 1.2f };
+            // parry_3.wav is the third take of "parry"
+            int cut = file.LastIndexOf('_');
+            if (cut < 0 || !file.EndsWith(".wav", StringComparison.Ordinal) && !file.EndsWith(".ogg", StringComparison.Ordinal)) continue;
+            Takes(file[..cut]).Add(GD.Load<AudioStream>("res://Room3D/Sounds/" + file));
+        }
+        for (int i = 0; i < 32; i++)
+        {
+            var v = new AudioStreamPlayer2D { MaxDistance = 4000, Attenuation = 0.6f, PanningStrength = 1.2f, Bus = Church };
             voices.Add(v);
             AddChild(v);
         }
-        Make("step", 0.07, (t, n) => n * Fall(t, 60) * 0.25);
         Make("swing", 0.18, (t, n) => n * Bell(t, 0.07, 0.035) * 0.55, smooth: 0.25);
         Make("cut", 0.34, (t, n) => n * Bell(t, 0.17, 0.05) * 0.9 + Ring(t - 0.14, 2400, 14) * 0.12, smooth: 0.35);
         Make("clang", 0.5, (t, n) => Ring(t, 620, 9) * 0.5 + Ring(t, 1490, 12) * 0.35 + n * Fall(t, 90) * 0.4);
@@ -38,11 +76,9 @@ public sealed partial class DuelSounds : Node
         Make("strike", 0.3, (t, n) => n * Bell(t, 0.05, 0.045) * 0.7 + Sweep(t, 130, 60, 0.25) * Fall(t, 14) * 0.6, smooth: 0.5);
         Make("seal", 1.6, (t, n) => (Ring(t, 523, 2.6) + Ring(t - 0.07, 659, 2.6) + Ring(t - 0.14, 784, 2.6) + Ring(t - 0.21, 1047, 3)) * 0.22);
         Make("sealend", 0.7, (t, n) => (Ring(t, 784, 5) + Ring(t - 0.1, 523, 5)) * 0.2);
-        Make("salt", 0.12, (t, n) => n * Bell(t, 0.05, 0.03) * 0.18);
         Make("learned", 0.5, (t, n) => (Ring(t, 311, 6) + Ring(t - 0.12, 294, 6)) * 0.35);
         Make("pinned", 0.9, (t, n) => Sweep(t, 60, 38, 0.8) * Fall(t, 5) * 0.9 + Ring(t, 196, 5) * 0.3 + n * Fall(t, 20) * 0.4);
         Make("gone", 2.2, (t, n) => Sweep(t, 880, 220, 2.0) * Bell(t, 0.5, 0.5) * 0.25 + Ring(t, 1318, 2) * 0.12 + n * Bell(t, 0.5, 0.5) * 0.10);
-        Make("shutter", 0.10, (t, n) => Ring(t, 1700, 60) * 0.3 + n * Fall(t, 100) * 0.4);
         for (int i = 1; i <= DuelSimulation.FullCharge; i++)
         {
             double f = i switch { 1 => 587, 2 => 740, _ => 880 }, longer = i < DuelSimulation.FullCharge ? 6 : 2.5;
@@ -59,68 +95,135 @@ public sealed partial class DuelSounds : Node
     private static double Ring(double t, double f, double k) => t < 0 ? 0 : (Math.Sin(6.2832 * f * t) + 0.35 * Math.Sin(6.2832 * f * 2.756 * t) * Math.Exp(-k * t)) * Fall(t, k);
     private static double Sweep(double t, double a, double b, double over) => Math.Sin(6.2832 * (a * t + (b - a) * t * t / (2 * over)));
 
+    private List<AudioStream> Takes(string name) => bank.TryGetValue(name, out var l) ? l : bank[name] = new();
+
+    /// <summary>Three takes that differ in their noise, each brought to the same loudness as the recordings.</summary>
     private void Make(string name, double seconds, Func<double, double, double> f, double smooth = 0)
     {
         int n = (int)(seconds * Rate);
-        var data = new byte[n * 2];
-        double noise = 0;
-        for (int i = 0; i < n; i++)
+        var v = new double[n];
+        for (int take = 0; take < 3; take++)
         {
-            double t = (double)i / Rate;
-            noise = noise * smooth + (rng.NextDouble() * 2 - 1) * (1 - smooth);
-            double v = Math.Tanh(f(t, noise * (1 + smooth)) * 1.2) * Math.Min(1, (seconds - t) * 60);
-            short s = (short)(v * 30000);
+            double noise = 0;
+            for (int i = 0; i < n; i++)
+            {
+                double t = (double)i / Rate;
+                noise = noise * smooth + (rng.NextDouble() * 2 - 1) * (1 - smooth);
+                v[i] = f(t, noise * (1 + smooth)) * Math.Min(1, (seconds - t) * 60);
+            }
+            Takes(name).Add(Wave(v, Level(v)));
+        }
+    }
+
+    /// <summary>The factor that brings the loudest twentieth of a second to -14 dB, with peaks below -1 dB. The recordings are prepared the same way.</summary>
+    private static double Level(double[] v)
+    {
+        int window = Rate / 20;
+        double sum = 0, loudest = 1e-9, peak = v.Max(Math.Abs);
+        for (int i = 0; i < v.Length; i++)
+        {
+            sum += v[i] * v[i] - (i >= window ? v[i - window] * v[i - window] : 0);
+            loudest = Math.Max(loudest, sum / window);
+        }
+        return Math.Min(0.2 / Math.Sqrt(loudest), 0.89 / Math.Max(peak, 1e-9));
+    }
+
+    internal static AudioStreamWav Wave(double[] v, double factor, bool loop = false)
+    {
+        var data = new byte[v.Length * 2];
+        for (int i = 0; i < v.Length; i++)
+        {
+            short s = (short)Math.Clamp(v[i] * factor * 32767, -32767, 32767);
             data[i * 2] = (byte)s;
             data[i * 2 + 1] = (byte)(s >> 8);
         }
-        bank[name] = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = Rate, Data = data };
+        var w = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = Rate, Data = data };
+        if (loop) (w.LoopMode, w.LoopEnd) = (AudioStreamWav.LoopModeEnum.Forward, v.Length);
+        return w;
     }
 
-    public void Play(string name, Vector2d at, Vector2d ear, double volume = 0, double vary = 0.08)
+    public void Play(string name, Vector2d at, Vector2d ear, double loud = 0, double pitch = 1)
     {
+        if (!bank.TryGetValue(name, out var takes) || takes.Count == 0) return;
+        int k = rng.Next(takes.Count);
+        if (takes.Count > 1 && last.TryGetValue(name, out int was) && was == k) k = (k + 1) % takes.Count;
+        last[name] = k;
         // the voice sits on the screen where the event is, seen from the hunter
         var v = voices[next++ % voices.Count];
         var size = v.GetViewportRect().Size;
-        v.Stream = bank[name];
+        v.Stream = takes[k];
         v.Position = size / 2 + new Vector2((float)(at.x - ear.x), (float)(ear.y - at.y)) * 70;
-        v.VolumeDb = (float)(volume - 6);
-        v.PitchScale = (float)(1 + (rng.NextDouble() * 2 - 1) * vary);
+        v.VolumeDb = (float)(loud + 2 + (rng.NextDouble() - 0.5) * 2);
+        v.PitchScale = (float)(pitch * (1 + (rng.NextDouble() * 2 - 1) * 0.07));
         v.Play();
     }
 
+    /// <summary>Runs with the steps of the rules: layers that come a little later.</summary>
+    public void Step(double dt, DuelSimulation s)
+    {
+        // salt trickles while the line grows
+        if (s.SaltLine.Count > salted && s.SaltLine.Count % 3 == 0) Play("grains", s.Hunter, s.Hunter, -19, 1.2);
+        salted = s.SaltLine.Count;
+        for (int i = waiting.Count - 1; i >= 0; i--)
+        {
+            var w = waiting[i] = waiting[i] with { In = waiting[i].In - dt };
+            if (w.In > 0) continue;
+            waiting.RemoveAt(i);
+            Play(w.Name, w.At, w.Ear, w.Loud, w.Pitch);
+        }
+    }
+
+    /// <summary>Name, loudness in dB, pitch and delay of each layer. Blows that decide something are loud, steps and shutter quiet.</summary>
+    private static (string Name, double Loud, double Pitch, double After)[] Layers(DuelEvent e) => e.Kind switch
+    {
+        DuelEventKind.Step => One("step", -17),
+        DuelEventKind.Swing => new[] { ("swish", -9.0, 1.0, 0.0), ("swing", -13, 1, 0) },
+        DuelEventKind.CutSwing => new[] { ("swish", -5.0, 0.8, 0.10), ("cut", -9, 1, 0) },
+        DuelEventKind.Dodge => new[] { ("cloth", -5.0, 1.0, 0.0), ("dodge", -13, 1, 0) },
+        DuelEventKind.Parried => new[] { ("steel", 0.0, 1.0, 0.0), ("bell", -7, 1.5, 0), ("parried", -12, 1, 0) },
+        DuelEventKind.Learned => One("sealend", -10),
+        DuelEventKind.Wound => new[] { ("thump", -6.0, 1.3, 0.0), ("cloth", -4, 0.7, 0), ("wound", -13, 1, 0) },
+        DuelEventKind.Clang => new[] { ("clank", -5.0, 1.0, 0.0), ("clang", -17, 1, 0) },
+        DuelEventKind.ArmourCut => new[] { ("steel", -3.0, 0.8, 0.0), ("plate", -6, 1.1, 0.03), ("armour", -13, 1, 0) },
+        DuelEventKind.ArmourFell => One("plate", -5, 0.8, 0.45),
+        DuelEventKind.StoneCut => new[] { ("rock", -3.0, 1.1, 0.0), ("clank", -10, 1.2, 0), ("stone", -12, 1, 0) },
+        DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => new[] { ("rock", 0.0, 0.85, 0.0), ("stones", -5, 0.8, 0.07), ("rubble", -7, 0.9, 0.35), ("stone", -8, 1, 0) },
+        DuelEventKind.StoneFell => One("rubble", -7, 1, 0.45),
+        DuelEventKind.HunterHurt => new[] { ("thump", 0.0, 0.9, 0.0), ("cloth", -6, 0.8, 0), ("hurt", -7, 1, 0) },
+        DuelEventKind.HunterDown => One("lost", -5),
+        DuelEventKind.SealClosed => One("seal", -5),
+        DuelEventKind.SealBurnt or DuelEventKind.SealFizzled => One("sealend", -11),
+        DuelEventKind.SaltScattered => One("grains", -8, 0.8),
+        DuelEventKind.Pinned => new[] { ("pinned", -2.0, 1.0, 0.0), ("thump", -4, 0.7, 0) },
+        DuelEventKind.Windup => One(e.Amount == (int)AttackShape.LateSweep ? "late" : "windup", -7),
+        DuelEventKind.Crouch => One("crouch", -7),
+        DuelEventKind.GhostStrike => new[] { ("thump", -2.0, 0.8, 0.02), ("strike", -8, 1, 0) },
+        DuelEventKind.Leap => One("leap", -8),
+        DuelEventKind.LearnedHabit => One("learned", -7),
+        DuelEventKind.GhostGone => One("gone", -4),
+        DuelEventKind.LanternCharged => new[] { ("glass", -8.0, 0.8 + 0.15 * e.Amount, 0.05), ("charge" + (int)e.Amount, -10, 1, 0) },
+        DuelEventKind.LanternFlash => new[] { ("flash", -1.0, 1.0, 0.0), ("glass", -8, 0.6, 0) },
+        DuelEventKind.LanternEmpty => One("latch", -13, 1.2),
+        DuelEventKind.Startled => One("startled", -6),
+        DuelEventKind.ShutterClosed => One("latch", -11, 0.9),
+        DuelEventKind.ShutterOpened => One("latch", -11, 1.1),
+        DuelEventKind.DoorOpened => new[] { ("door", -3.0, 0.8, 0.1), ("latch", -7, 0.7, 0) },
+        DuelEventKind.Won => One("won", -6),
+        _ => Array.Empty<(string, double, double, double)>()
+    };
+
+    /// <summary>Names an event asks for that have no take, for the smoke run: a file that was not exported would otherwise just be silent.</summary>
+    public string Missing()
+    {
+        var names = Enum.GetValues<DuelEventKind>().SelectMany(k => new[] { 1, 2, DuelSimulation.FullCharge }.SelectMany(a => Layers(new DuelEvent(k, default, a)))).Select(l => l.Name).Append("grains");
+        return string.Join(",", names.Distinct().Where(n => !bank.ContainsKey(n)));
+    }
+
+    private static (string, double, double, double)[] One(string name, double loud, double pitch = 1, double after = 0) => new[] { (name, loud, pitch, after) };
+
     public void Tell(DuelEvent e, Vector2d ear)
     {
-        var (name, loud) = e.Kind switch
-        {
-            DuelEventKind.Step => ("step", -8.0),
-            DuelEventKind.Swing => ("swing", -2),
-            DuelEventKind.CutSwing => ("cut", 0),
-            DuelEventKind.Dodge => ("dodge", -2),
-            DuelEventKind.Parried => ("parried", 0),
-            DuelEventKind.Learned => ("sealend", -1),
-            DuelEventKind.Wound => ("wound", 0),
-            DuelEventKind.Clang => ("clang", -1),
-            DuelEventKind.ArmourCut => ("armour", 0),
-            DuelEventKind.StoneCut or DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => ("stone", 1),
-            DuelEventKind.HunterHurt => ("hurt", 2),
-            DuelEventKind.HunterDown => ("lost", 0),
-            DuelEventKind.SealClosed => ("seal", 0),
-            DuelEventKind.SealBurnt or DuelEventKind.SealFizzled => ("sealend", -3),
-            DuelEventKind.SaltScattered => ("salt", 2),
-            DuelEventKind.Pinned => ("pinned", 2),
-            DuelEventKind.Windup => (e.Amount == (int)AttackShape.LateSweep ? "late" : "windup", 0),
-            DuelEventKind.Crouch => ("crouch", 1),
-            DuelEventKind.GhostStrike => ("strike", 1),
-            DuelEventKind.Leap => ("leap", 0),
-            DuelEventKind.LearnedHabit => ("learned", 0),
-            DuelEventKind.GhostGone => ("gone", 1),
-            DuelEventKind.LanternCharged => ("charge" + (int)e.Amount, -3),
-            DuelEventKind.LanternFlash => ("flash", 2),
-            DuelEventKind.Startled => ("startled", 0),
-            DuelEventKind.ShutterClosed or DuelEventKind.ShutterOpened => ("shutter", -4),
-            DuelEventKind.Won => ("won", 0),
-            _ => ("", 0)
-        };
-        if (name != "") Play(name, e.At, ear, loud);
+        foreach (var (name, loud, pitch, after) in Layers(e))
+            if (after > 0) waiting.Add((after, name, e.At, ear, loud, pitch)); else Play(name, e.At, ear, loud, pitch);
     }
 }
