@@ -3,7 +3,7 @@ using g3;
 namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
-/// The lantern. Parries charge it. Closing it for a blink lets the charge out as a flash that dazzles everything it lights, and stone keeps
+/// The lantern. Parries charge it. Opening it with a charge lets a flash out that dazzles everything it lights, and stone keeps
 /// the flash off like any light. Kept closed it hides the hunter, who then walks slowly and unheard; opening it close to a ghost that is
 /// still searching startles it, and the flash is strongest then. Afterwards the lantern burns low, and the lurker makes use of that.
 /// </summary>
@@ -44,7 +44,8 @@ public sealed partial class DuelSimulation
         var lit = Ghosts.Where(g => g.Alive && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
-        if (Charge >= FullCharge && (blink || startled.Count > 0))
+        // whoever opens a charged lantern with nobody before it keeps the charge, unless it was meant as a flash
+        if (Charge >= FullCharge && (blink || lit.Count > 0))
         {
             Charge = 0;
             Low = LowTime;
@@ -52,7 +53,7 @@ public sealed partial class DuelSimulation
             foreach (var g in lit) Dazzle(g, startled.Contains(g));
             return;
         }
-        if (blink) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
+        if (blink && Charge < FullCharge) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
         foreach (var g in startled)
         {
             if (Time < g.StartledUntil) continue;
@@ -72,6 +73,8 @@ public sealed partial class DuelSimulation
         g.Expects = Habit.None;
         Tell(DuelEventKind.Dazzled, g.Position, time);
     }
+
+    internal void LoseCharge() => Charge = Math.Max(0, Charge - 1);
 
     private void ChargeLantern()
     {

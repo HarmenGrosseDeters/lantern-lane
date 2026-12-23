@@ -61,6 +61,7 @@ public sealed partial class DuelMenu : Control
                 break;
             default:
                 foreach (var (a, name, _) in DuelKeys.Defaults) rows.Add((name, Name(Profile.Keys[a]), () => { asks = a; wants = null; says = ""; }));
+                rows.Add(("Salz und Laterne", Profile.Keys.Hold ? "an, solange die Taste unten ist" : "einmal drücken: an, noch einmal: aus", () => { Profile.Keys.Hold = !Profile.Keys.Hold; Changed!(); Turn(Page.Keys, row); }));
                 rows.Add(("Alle auf Anfang setzen", "", () => { Profile.Keys.Reset(); Changed!(); Turn(Page.Keys, row); says = "Alle Tasten sind wie am Anfang."; }));
                 rows.Add(("Zurück", "", () => Turn(Page.Main, 3)));
                 break;

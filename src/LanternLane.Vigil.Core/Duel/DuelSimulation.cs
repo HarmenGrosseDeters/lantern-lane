@@ -15,12 +15,16 @@ public sealed partial class DuelSimulation
     /// <summary>The lantern is held this far in front of the hunter.</summary>
     public const double LanternReach = 0.45;
     public const double CutReach = 2.5, StrikeReach = 1.80, StrikeArc = 120;
-    public const double CutWindup = 0.14, CutActive = 0.07, CutRecovery = 0.42, LongestDraw = 1.1;
+    public const double CutWindup = 0.14, CutActive = 0.07, CutRecovery = 0.42, LongestDraw = 2.0;
+    /// <summary>A cut that takes plate off makes the ghost reel this long, time for three quick blows, but not again for a while.</summary>
+    public const double StaggerTime = 1.5, StaggerRest = 10;
     public const double StrikeWindup = 0.10, StrikeActive = 0.10, StrikeRecovery = 0.17;
     public const double DodgeTime = 0.24, DodgeSafe = 0.20, DodgeRest = 0.30;
     public const double ParryWindow = 0.18, ParryTotal = 0.62;
     /// <summary>A button that is still down this long after the press draws a stroke instead of striking.</summary>
     public const double HoldForCut = 0.18;
+    /// <summary>A mouse that has moved this far with the button down has drawn a stroke, however fast it was.</summary>
+    public const double Drawn = 0.30;
     /// <summary>So long a parried ghost stands with its open side to the hunter.</summary>
     public const double OpenTime = 1.15;
     public const double FullHp = 100;
@@ -61,7 +65,9 @@ public sealed partial class DuelSimulation
     private double stepLength;
     private bool cutWasHeld, cutWanted, bladeWasHeld, raised;
     private double bladeAge;
-    private Vector2d bladeFrom;
+    private Vector2d bladeFrom, bladeTo, bladeAim;
+    private double bladeMoved;
+    private bool shed;
     private double cutWantedAge;
     private int nextPiece = 1;
     private uint dice;
@@ -187,12 +193,19 @@ public sealed partial class DuelSimulation
         bladeAge += Dt;
         if (input.BladeHeld && !bladeWasHeld)
         {
-            bladeAge = 0;
-            bladeFrom = Reach(input.Aim - Hunter);
+            bladeAge = bladeMoved = 0;
+            bladeFrom = bladeTo = Reach(input.Aim - Hunter);
+            bladeAim = input.Aim;
             if (!input.Dodge && !input.Parry) (wish, wishAge) = (Wish.Strike, 0);
         }
         // whoever keeps it down while still busy wants the stroke as soon as they are free
         else if (input.BladeHeld && wish == Wish.Strike) wishAge = 0;
+        if (input.BladeHeld)
+        {
+            // walking moves the aim against the hunter, the camera moves it over the ground: only the mouse does both
+            bladeTo = Reach(input.Aim - Hunter);
+            bladeMoved = Math.Max(bladeMoved, Math.Min((input.Aim - bladeAim).Length, (bladeTo - bladeFrom).Length));
+        }
         bladeWasHeld = input.BladeHeld;
     }
 
@@ -238,7 +251,7 @@ public sealed partial class DuelSimulation
                 speed = 1.7;
                 CutTo = Reach(input.Aim - Hunter);
                 if (wish is Wish.Dodge or Wish.Parry) Begin(move, false, input.Aim);
-                else if (raised && !input.BladeHeld && StateTime < 0.16 && (CutTo - CutFrom).Length < 0.40)
+                else if (raised && !input.BladeHeld && StateTime < 0.16 && bladeMoved < Drawn)
                 {
                     // a slow click, not a stroke
                     raised = false;
@@ -246,7 +259,9 @@ public sealed partial class DuelSimulation
                     StateTime = StrikeWindup;
                     Tell(DuelEventKind.Swing, Hunter);
                 }
-                else if (raised ? !input.BladeHeld || StateTime > LongestDraw : released || !input.CutHeld || StateTime > LongestDraw) LooseCut();
+                else if (raised ? !input.BladeHeld : released || !input.CutHeld) LooseCut();
+                // the blade does not wait for ever, except for whoever is just learning it
+                else if (StateTime > LongestDraw && Lessons?.Current != Lesson.Cut) LooseCut(byItself: true);
                 break;
             case HunterState.Dodge:
                 HunterVelocity = dodgeDir * (9.6 * (1 - 0.35 * StateTime / DodgeTime));
@@ -263,11 +278,12 @@ public sealed partial class DuelSimulation
                     if (!input.BladeHeld)
                     {
                         raised = false;
+                        if (bladeMoved >= Drawn) { FlickCut(); break; }
                         StateTime = StrikeWindup;
                         Tell(DuelEventKind.Swing, Hunter);
                         Hear(Hunter, 7);
                     }
-                    else if (bladeAge >= HoldForCut || (Reach(input.Aim - Hunter) - bladeFrom).Length > 0.35)
+                    else if (bladeAge >= HoldForCut || bladeMoved >= Drawn)
                     {
                         CutFrom = bladeFrom;
                         CutTo = Reach(input.Aim - Hunter);
@@ -352,6 +368,7 @@ public sealed partial class DuelSimulation
         else if (w == Wish.Strike)
         {
             wish = Wish.None;
+            if (!bladeWasHeld && bladeMoved >= Drawn && bladeAge < 0.6) { FlickCut(); return; }
             SwingSide = -SwingSide;
             hitThisSwing.Clear();
             Enter(HunterState.Strike);
@@ -374,18 +391,52 @@ public sealed partial class DuelSimulation
 
     private bool chop;
 
-    private void LooseCut()
+    /// <summary>A stroke drawn so fast that the blade was not even raised yet.</summary>
+    private void FlickCut()
     {
-        chop = (CutTo - CutFrom).Length < 0.40;
+        (CutFrom, CutTo, bladeMoved) = (bladeFrom, bladeTo, 0);
+        LooseCut();
+    }
+
+    private void LooseCut(bool byItself = false)
+    {
+        chop = (CutTo - CutFrom).Length < Drawn;
         if (chop)
         {
             // no stroke drawn: a straight chop away from the hunter
             CutFrom = Aim * 0.35;
             CutTo = Aim * CutReach;
         }
+        else (CutFrom, CutTo) = Pulled(CutFrom, CutTo);
+        shed = false;
         Enter(HunterState.Cut);
-        Tell(DuelEventKind.CutSwing, Hunter);
+        Tell(DuelEventKind.CutSwing, Hunter, byItself ? 1 : 0);
         Hear(Hunter, 8);
+    }
+
+    /// <summary>A stroke that ends or passes this close to the middle of a ghost is meant for it.</summary>
+    public const double MeantFor = 1.35;
+
+    /// <summary>
+    /// Where the blade will really go for a stroke drawn from and to these points, seen from the hunter. A stroke that takes a good piece
+    /// of plate or stone off stays as it was drawn. One that passes close to a ghost keeps its direction and is drawn across it from edge to edge,
+    /// on the hunter's side of the middle, so that the hole faces them.
+    /// </summary>
+    public (Vector2d From, Vector2d To) Pulled(Vector2d from, Vector2d to)
+    {
+        Vector2d a = Hunter + from, b = Hunter + to;
+        var way = b - a;
+        if (way.Length < Drawn) return (from, to);
+        var line = new Segment2d(a, b);
+        const int n = 24;
+        if (Level.Obstacles.Any(o => o.Active && Enumerable.Range(0, n).Count(i => o.Polygon.Contains(a + way * ((i + 0.5) / n))) * way.Length / n > 0.4)) return (from, to);
+        var g = Ghosts.Where(o => o.Alive && (o.Position - Hunter).Length < CutReach + 0.4 && line.DistanceSquared(o.Position) < MeantFor * MeantFor).MinBy(o => line.DistanceSquared(o.Position));
+        if (g == null || g.Armour != null && Blade.Cut(g.Armour, g.ToLocal(a), g.ToLocal(b), 0.16).Falls.Sum(f => f.Area) > 0.25) return (from, to);
+        Vector2d d = way.Normalized, side = d.Perp, toHunter = (Hunter - g.Position).Normalized;
+        if (side.Dot(toHunter) < 0) side = -side;
+        double off = Math.Clamp((a - g.Position).Dot(side), side.Dot(toHunter) > 0.5 ? 0.05 : -0.30, 0.34);
+        var middle = g.Position + side * off - Hunter;
+        return (middle - d * 1.05, middle + d * 1.05);
     }
 
     /// <summary>What the blade has swept so far in this strike, or null outside the active time.</summary>
@@ -461,6 +512,7 @@ public sealed partial class DuelSimulation
                     g.ArmourVersion++;
                     Pause = 0.07;
                     Tell(DuelEventKind.ArmourCut, g.Position);
+                    shed |= cut.Falls.Sum(f => f.Area) > 0.15;
                     foreach (var f in cut.Falls)
                     {
                         var ring = new Polygon2d(f.Outer.Vertices.Select(g.ToWorld));
@@ -469,6 +521,11 @@ public sealed partial class DuelSimulation
                         Tell(DuelEventKind.ArmourFell, c, f.Area);
                     }
                 }
+            }
+            if (g.Kind == GhostKind.Warden && shed && g.Seal == null && g.Mood != GhostMood.Attack && Time >= g.SteadyUntil)
+            {
+                g.SteadyUntil = Time + StaggerTime + (Lessons?.Current == Lesson.Cut ? 0 : StaggerRest);
+                Open(g, StaggerTime, DuelEventKind.Staggered);
             }
             if (length > 0.12)
             {
@@ -553,12 +610,12 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>
-    /// A parry beats the pole aside and throws the ghost round, so that its most open side faces the hunter for a moment. Blows do not
+    /// A parry beats the pole aside, or a cut takes plate off, and throws the ghost round, so that its most open side faces the hunter for a moment. Blows do not
     /// count double then: it staggers, but nothing holds it.
     /// </summary>
-    private void Open(DuelGhost g)
+    private void Open(DuelGhost g, double time = OpenTime, DuelEventKind how = DuelEventKind.Opened)
     {
-        Stun(g, OpenTime * (Lessons?.Patience ?? 1));
+        Stun(g, time * (Lessons?.Patience ?? 1));
         double toHunter = Angle(Hunter - g.Position), best = -1;
         for (int i = 0; i < 24; i++)
         {
@@ -568,11 +625,20 @@ public sealed partial class DuelSimulation
             best = bare;
             g.ThrownTo = heading;
         }
-        Tell(DuelEventKind.Opened, g.Position);
+        Tell(how, g.Position);
     }
 
-    /// <summary>Called when the lessons are over: the hunter starts the real fight unhurt.</summary>
-    internal void Refresh() => Hp = FullHp;
+    /// <summary>Called when the lessons are over: the real fight starts with both unhurt and the plate whole.</summary>
+    internal void Refresh()
+    {
+        Hp = FullHp;
+        foreach (var g in Ghosts.Where(g => g.Alive && g.Kind == GhostKind.Warden))
+        {
+            g.Hp = g.MaxHp;
+            g.Armour = DuelGhost.WardenPlate();
+            g.ArmourVersion++;
+        }
+    }
 
     internal void Learnt(Lesson lesson) => Tell(DuelEventKind.Learned, Hunter, (int)lesson);
 

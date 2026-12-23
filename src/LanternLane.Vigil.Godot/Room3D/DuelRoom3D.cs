@@ -20,6 +20,7 @@ public partial class DuelRoom3D : Node3D
     private DuelAmbience ambience = null!;
     private DuelHud hud = null!;
     private DuelMenu menu = null!;
+    private DuelGrip grip = new();
     private Camera3D cam = null!;
     private OmniLight3D halo = null!, ghostLight = null!, rim = null!;
     private SpotLight3D cone = null!;
@@ -173,6 +174,7 @@ public partial class DuelRoom3D : Node3D
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
         look = Middle();
+        grip = new DuelGrip();
         blade = dodge = parry = false;
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
     }
@@ -214,8 +216,9 @@ public partial class DuelRoom3D : Node3D
     {
         bool Down(DuelAction a) => profile.Keys.All(a).Any(DuelMenu.Held);
         double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
+        grip.Step(Down(DuelAction.Salt), Down(DuelAction.Lantern), profile.Keys.Hold, sim);
         var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Stage.MouseAt(cam, GetViewport().GetMousePosition()),
-            Dodge: dodge, Parry: parry, SaltHeld: Down(DuelAction.Salt), ShutterHeld: Down(DuelAction.Lantern), BladeHeld: blade || Down(DuelAction.Blade));
+            Dodge: dodge, Parry: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
     }

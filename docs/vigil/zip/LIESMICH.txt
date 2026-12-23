@@ -21,18 +21,24 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
   Maus                                zielen, die Laterne zeigt dorthin
   Linke Maustaste tippen              Hieb
   Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
-  Rechte Maustaste (oder E)           parieren
+  Rechte Maustaste                    parieren
   Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
-  Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest,
+  E (oder Umschalt)                   einmal drücken: im Laufen Salz streuen, noch einmal: aufhören;
+                                      ein geschlossener Ring hält den Geist fest,
                                       eine unterbrochene Linie lässt sich an ihrem Ende fortsetzen
-  Q antippen                          Blitz, wenn die Laterne geladen ist: er blendet alle, die im Licht stehen
-  Q halten                            Laterne schließen: leise schleichen, dicht bei ihm öffnen erschreckt ihn
+  Q                                   Laterne schließen, noch einmal: öffnen. Geschlossen schleichst du leise,
+                                      dicht bei ihm öffnen erschreckt ihn
+  Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger drücken: schließen)
+  Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
   Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Bild, Vollbild, beenden
   F11                                 Vollbild
 
 Wie man den Küster verletzt
   Vorne hält seine Platte jeden Hieb auf. Wehre seinen Schlag mit der rechten Maustaste ab, wenn sich der Ring schließt.
   Dann ist er kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
+
+  Oder schneide die Platte auf: Linke Maustaste neben ihm drücken, Maus quer über ihn ziehen, loslassen. Wo die Linie
+  golden ist, nimmt sie Eisen weg. Fällt ein Stück, taumelt er kurz: dann zwei, drei schnelle Hiebe in das Loch.
 
 Tipps
   Jede Abwehr lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.

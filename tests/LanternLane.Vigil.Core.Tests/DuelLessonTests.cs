@@ -22,7 +22,7 @@ public class DuelLessonTests
     {
         var (s, _) = Fight(new(9, 2), new(9, 11));
         var at = new Vector2d(8.5, 3.5);
-        for (int i = 0; i < 90; i++)
+        for (int i = 0; i < 200; i++)
         {
             s.Step(new DuelInput(Vector2d.Zero, at + way * Math.Clamp(i / Math.Max(1.0, held - 1), 0, 1), BladeHeld: i < held));
             var e = s.Events.FirstOrDefault(e => e.Kind is DuelEventKind.Swing or DuelEventKind.CutSwing);
@@ -41,7 +41,8 @@ public class DuelLessonTests
             // the blade falls as soon as the button is up, and never before the wind-up is over
             Assert.InRange(tap.Time, 0.08, Math.Max(DuelSimulation.StrikeWindup, held * DuelSimulation.Dt) + 0.05);
         }
-        foreach (int held in new[] { 9, 15, 25, 45 })
+        // also when it is so fast that the blade was not raised yet
+        foreach (int held in new[] { 3, 5, 9, 15, 25, 45 })
         {
             var drag = Press(held, new(1.2, 0));
             Assert.Equal(DuelEventKind.CutSwing, drag.Kind);
@@ -248,5 +249,25 @@ public class DuelLessonTests
         int wins = with.Count(r => r.Won);
         Assert.InRange(wins, n / 3, n * 9 / 10);
         Assert.Equal(0, Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(DuelBots.Newcomer, (uint)i, 240).Won));
+    }
+
+    /// <summary>What was cut and struck while learning does not count: the real fight begins with whole iron.</summary>
+    [Fact]
+    public void AfterTheLessons_TheRealFightStartsWithBothUnhurt()
+    {
+        var s = DuelBots.FirstFight(3);
+        var r = new Random(3);
+        var memory = new Dictionary<string, double>();
+        double before = 0;
+        for (int i = 0; i < 60 * 240 && !s.Lessons!.Over; i++)
+        {
+            before = s.Ghosts[0].Hp;
+            s.Step(DuelBots.Newcomer(s, r, memory));
+        }
+        Assert.True(s.Lessons!.Over);
+        Assert.True(before < s.Ghosts[0].MaxHp);
+        Assert.Equal(s.Ghosts[0].MaxHp, s.Ghosts[0].Hp);
+        Assert.Equal(DuelGhost.WardenPlate().Area, s.Ghosts[0].Armour!.Area, 9);
+        Assert.Equal(DuelSimulation.FullHp, s.Hp);
     }
 }

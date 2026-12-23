@@ -20,6 +20,16 @@ public abstract class DuelTeacher
 
     /// <summary>What the screen shows now: the key and what to do with it, or null.</summary>
     public abstract (string Key, string Text)? Shown(DuelSimulation s);
+    /// <summary>A stroke drawn as an example, over and over, until the hunter has done it: from here to there.</summary>
+    public virtual (Vector2d From, Vector2d To)? Example(DuelSimulation s) => null;
+    /// <summary>Across a ghost, as the hunter sees it.</summary>
+    protected static (Vector2d, Vector2d)? Across(DuelSimulation s, DuelGhost g)
+    {
+        var d = g.Position - s.Hunter;
+        if (!g.Alive || g.Armour == null || g.ThrownTo != null || d.Length > 4) return null;
+        var side = new Vector2d(-d.y, d.x).Normalized * 1.15;
+        return (g.Position + side - d.Normalized * 0.2, g.Position - side - d.Normalized * 0.2);
+    }
     /// <summary>How often it has been done and how often it has to be, or null.</summary>
     public virtual (int Done, int Of)? Progress => null;
 
@@ -86,15 +96,17 @@ public sealed class DuelLessons : DuelTeacher
             case Lesson.Parry or Lesson.Strike:
                 return ("{parry}", Waiting ? "Jetzt!" : Current == Lesson.Parry ? "Wehre seinen Schlag ab, wenn der Ring sich schließt" : "Wehre ihn noch einmal ab, dann schlag zu");
             case Lesson.Cut:
-                return ("{blade} halten und ziehen", almostCut ? "Fast: zieh ganz durch, von Rand zu Rand" : "Zieh quer durch seine Platte und lass los");
+                return ("{blade} halten, Maus ziehen", almostCut ? "Fast: zieh ganz hinüber, von Rand zu Rand" : "Drück neben ihm, zieh quer über ihn, lass los");
             case Lesson.Dodge:
                 return ("{dodge} und Richtung", Waiting ? "Jetzt zur Seite!" : "Diesem Schlag weichst du aus: heraus aus der Fläche");
             case Lesson.Salt:
-                return ("{salt} halten und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
+                return ("{salt}{hold} und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
         }
         if (!flashLearnt && s.Charge >= DuelSimulation.FullCharge) return ("{lantern} antippen", "Die Laterne ist geladen: ihr Blitz blendet alle, die im Licht stehen");
         return tipAge < 5 ? ("Tipp", "Schneide den Pfeiler neben ihm: das Stück trifft ihn, trotz Platte") : null;
     }
+
+    public override (Vector2d From, Vector2d To)? Example(DuelSimulation s) => Current == Lesson.Cut ? Across(s, s.Ghosts[0]) : null;
 
     /// <summary>How much longer a parry opens him while that is being learnt.</summary>
     internal override double Patience => Current is Lesson.Parry or Lesson.Strike ? 2.6 : 1;
@@ -166,9 +178,11 @@ public static class DuelReasons
     public static string? For(DuelEvent e, DuelSimulation s) => e.Kind switch
     {
         DuelEventKind.Clang => "Die Platte hält",
-        DuelEventKind.Nothing => s.ShutterClosed ? "Ohne Licht triffst du nichts" : "Im Schatten triffst du ihn nicht",
+        DuelEventKind.Nothing => s.ShutterClosed ? "Ohne Licht triffst du nichts" : "Er steht im Dunkeln: erst muss dein Licht auf ihn fallen",
         DuelEventKind.ParriedTooEarly => "Zu früh abgewehrt",
         DuelEventKind.Opened => "Offen!",
+        DuelEventKind.Staggered => "Offen! Schlag zu!",
+        DuelEventKind.CutSwing when e.Amount > 0 => "Zu lange gewartet: der Schnitt ging von selbst los",
         DuelEventKind.Braced => "Damit hat er gerechnet",
         DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Abwehren",
         DuelEventKind.Dazzled => "Geblendet!",

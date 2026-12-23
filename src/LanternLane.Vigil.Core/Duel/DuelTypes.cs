@@ -32,6 +32,8 @@ public enum DuelEventKind
     Windup, Crouch, GhostStrike, Leap, LearnedHabit, LurkerCame, GhostGone, Won, ShutterClosed, ShutterOpened,
     /// <summary>A parry has turned the ghost round: its open side faces the hunter.</summary>
     Opened,
+    /// <summary>A piece of its plate has come off: it reels, with the hole towards the hunter.</summary>
+    Staggered,
     /// <summary>It had expected the parry and stands firm.</summary>
     Braced,
     /// <summary>The blow landed on a hunter whose parry was already over.</summary>

@@ -64,8 +64,10 @@ public sealed class RoomTeacher : DuelTeacher
     private readonly int of;
     private int done;
     private double held;
-    private bool through, parted;
-    private int opened;
+    private bool through, missed, wasOpen;
+    private int opened, blows, taps;
+    private string mistake = "";
+    private double mistakeAge = 99;
 
     public RoomTeacher(Lesson lesson)
     {
@@ -89,30 +91,41 @@ public sealed class RoomTeacher : DuelTeacher
                 return ("{dodge} und Richtung", Waiting ? "Jetzt zur Seite!" : "Weich aus, wenn der Ring sich schließt");
             case Lesson.Parry when g.ThrownTo != null: return ("{blade}", "Er ist offen: schlag in den goldenen Bogen");
             case Lesson.Parry: return ("{parry}", Waiting ? "Jetzt!" : "Wehre seinen Schlag ab, wenn der Ring sich schließt");
+            case Lesson.Cut when g.ThrownTo != null: return ("{blade}", blows == 0 ? "Schnell: zwei Hiebe in das Loch!" : "Noch einer!");
             case Lesson.Cut:
-                return ("{blade} halten und ziehen", !through ? "Der Weg ist zu: zieh eine Linie durch einen Pfeiler und lass los"
-                    : parted ? "Seine Rüstung hat ein Loch: schlag hinein oder schneide weiter" : "Er ist ganz aus Eisen: zieh quer durch seine Platte");
+                return ("{blade} halten, Maus ziehen", mistakeAge < 4 ? mistake
+                    : !through ? "Drück neben dem Pfeiler, zieh die Maus quer hinüber, lass los"
+                    : missed ? "Zu langsam, er hat sich geschlossen: erst schneiden, dann gleich zwei Hiebe" : "Drück neben ihm, zieh quer über ihn, lass los");
             case Lesson.Shadow:
                 return ("{move}", g.InDark ? "Er kommt nicht heraus: bleib so stehen" : "Lauf so, dass ein Pfeiler zwischen euch steht: Schatten hält ihn fest");
             case Lesson.Salt:
-                return ("{salt} halten und laufen", done == 0 ? "Lauf eng um ihn herum, zurück zum Anfang der Linie" : "Noch einmal, jetzt wehrt er sich");
+                return ("{salt}{hold} und laufen", done == 0 ? "Lauf eng um ihn herum, zurück zum Anfang der Linie" : "Noch einmal, jetzt wehrt er sich");
             case Lesson.Sneak:
-                return !s.ShutterClosed ? ("{lantern} halten", "Im Dunkeln sieht und hört er dich nicht: schleich dich an")
+                return !s.ShutterClosed ? ("{lantern}{hold}", "Schließ die Laterne: im Dunkeln sieht und hört er dich nicht")
                     : (g.Position - s.Hunter).Length < DuelSimulation.StartleReach - 0.4 && g.Mood == GhostMood.Search &&
-                      s.ClosedFor >= DuelSimulation.HiddenTime && s.Time >= g.StartledUntil ? ("{lantern} loslassen", "Jetzt! Das Licht erschreckt ihn")
-                    : ("{lantern} halten", "Geh dicht an ihn heran");
+                      s.ClosedFor >= DuelSimulation.HiddenTime && s.Time >= g.StartledUntil ? ("{lantern}{release}", "Jetzt öffnen! Das Licht erschreckt ihn")
+                    : ("{move}", "Schleich dich dicht an ihn heran");
             default:
                 return s.Charge >= DuelSimulation.FullCharge ? ("{lantern} antippen", "Lass den Blitz heraus, wenn beide im Licht stehen")
                     : ("{parry}", "Jede Abwehr lädt deine Laterne: drei Flammen sind voll");
         }
     }
 
-    internal override double Patience => lesson == Lesson.Parry ? 2.0 : 1;
+    public override (Vector2d From, Vector2d To)? Example(DuelSimulation s)
+    {
+        if (lesson != Lesson.Cut || Over) return null;
+        if (through) return Across(s, s.Ghosts[0]);
+        // down through the nearest pillar, a little beside its middle
+        var o = s.Level.Obstacles.Where(o => o.Active).MinBy(o => (o.Center - s.Hunter).Length);
+        return o == null ? null : (new(o.Center.x - 0.2, o.Polygon.Outer.Bounds.Min.y - 0.35), new(o.Center.x - 0.2, o.Polygon.Outer.Bounds.Max.y + 0.35));
+    }
+
+    internal override double Patience => lesson is Lesson.Parry or Lesson.Cut ? 2.0 : 1;
     internal override double MoreRest => 0.7;
     internal override bool SparesStone => true;
     internal override bool HoldsStill => lesson == Lesson.Salt && done == 0;
-    // what the door counts is not health; only iron has to be fought through
-    internal override double LeastHp(DuelGhost g) => lesson is Lesson.Light or Lesson.Cut ? double.MinValue : g.MaxHp * 0.3;
+    // what the door counts is not health
+    internal override double LeastHp(DuelGhost g) => lesson is Lesson.Light ? double.MinValue : g.MaxHp * 0.3;
 
     internal override (GhostAttack? Attack, bool Decided) Choose(DuelGhost g, double distance) => lesson switch
     {
@@ -132,16 +145,19 @@ public sealed class RoomTeacher : DuelTeacher
         foreach (var e in s.Events.ToList())
             switch (e.Kind)
             {
-                case DuelEventKind.GhostGone when lesson is Lesson.Light or Lesson.Cut: done++; break;
+                case DuelEventKind.GhostGone when lesson == Lesson.Light: done++; break;
                 case DuelEventKind.Evaded when lesson == Lesson.Dodge: done++; break;
                 case DuelEventKind.Opened when lesson == Lesson.Parry: opened++; break;
                 case DuelEventKind.Wound when lesson == Lesson.Parry && s.Ghosts[0].ThrownTo != null && opened > done: opened = ++done; break;
-                case DuelEventKind.StoneCut: through = true; break;
-                case DuelEventKind.ArmourFell: parted = true; break;
+                // whoever is hit has not got the hang of it yet: luck alone opens no door
+                case DuelEventKind.HunterHurt when lesson == Lesson.Flash: s.LoseCharge(); break;
+                case DuelEventKind.HunterHurt when done > 0 && lesson != Lesson.Salt: before = --done; opened = Math.Min(opened, done); break;
+                case DuelEventKind.StoneFell: through = true; mistakeAge = 99; break;
                 case DuelEventKind.SealClosed when lesson == Lesson.Salt && s.Ghosts[0].Seal != null: done++; break;
                 case DuelEventKind.Startled when lesson == Lesson.Sneak: done++; break;
                 case DuelEventKind.LanternFlash when lesson == Lesson.Flash: done += s.Ghosts.Count(g => g.Dazzled) / 2; break;
             }
+        if (lesson == Lesson.Cut) StepCut(s);
         if (lesson == Lesson.Shadow)
         {
             held = s.Ghosts[0].InDark && s.Light.Open ? held + DuelSimulation.Dt : 0;
@@ -152,5 +168,41 @@ public sealed class RoomTeacher : DuelTeacher
         if (done < of) return;
         s.OpenDoor();
         Current = Lesson.None;
+    }
+
+    /// <summary>
+    /// The rhythm of the fight against iron: one cut, then quick blows into the hole before it closes. Only both in this order count. For
+    /// whoever is too slow the plate closes again, so that every try is the same.
+    /// </summary>
+    private void StepCut(DuelSimulation s)
+    {
+        var g = s.Ghosts[0];
+        bool open = g.ThrownTo != null, cut = s.Events.Any(e => e.Kind == DuelEventKind.ArmourCut);
+        if (s.Events.Any(e => e.Kind == DuelEventKind.Staggered)) (blows, mistakeAge) = (0, 99);
+        else if (open && !cut && s.Events.Any(e => e.Kind == DuelEventKind.Wound) && ++blows == 2) done++;
+        if (wasOpen && !open && blows < 2 && through)
+        {
+            missed = true;
+            g.Armour = DuelGhost.ClosedPlate();
+            g.ArmourVersion++;
+        }
+        wasOpen = open;
+
+        // what went wrong, in the order of what is seen most often
+        mistakeAge += DuelSimulation.Dt;
+        void Say(string what) => (mistake, mistakeAge) = (what, 0);
+        if (s.Events.Any(e => e.Kind == DuelEventKind.Swing) && !open && ++taps % 2 == 0) Say("Nicht tippen: halt die Taste fest, während du die Maus ziehst");
+        if (s.State != HunterState.Cut || Math.Abs(s.StateTime - DuelSimulation.CutWindup) > DuelSimulation.Dt * 0.6) return;
+        Vector2d a = s.Hunter + s.CutFrom, b = s.Hunter + s.CutTo;
+        taps = 0;
+        if (cut || s.Events.Any(e => e.Kind == DuelEventKind.StoneFell)) return;
+        // the slit is no stone any more, so look beside it
+        var beside = (b - a).Normalized.Perp * 0.06;
+        bool InStone(Vector2d p) => s.Level.Obstacles.Any(o => o.Active && o.Polygon.Contains(p + beside));
+        double far = through ? (g.Position - s.Hunter).Length - 0.8 : s.Level.Obstacles.Where(o => o.Active).Min(o => Math.Sqrt(o.Polygon.Outer.DistanceSquared(s.Hunter)));
+        if (far > DuelSimulation.CutReach - (through ? 0.4 : 1.3)) Say("Zu weit weg: geh näher heran");
+        else if (through ? (a - g.Position).Length < 0.8 : InStone(a)) Say("Zu spät gedrückt: fang neben ihm an, nicht auf ihm");
+        else if (through ? (b - g.Position).Length < 0.8 : InStone(b)) Say("Zu früh losgelassen: zieh bis auf die andere Seite");
+        else Say("Daneben: der Strich muss ganz hinüber, von einer Seite zur anderen");
     }
 }
