@@ -35,12 +35,17 @@ public static class Surfaces
     /// <summary>False when a stand-in is shown.</summary>
     public static bool Painted(string name) => ResourceLoader.Exists($"res://Textures/{name}.png");
 
+    private static readonly Dictionary<(string, float, bool, bool, Color), ShaderMaterial> materials = new();
+
     /// <summary>
-    /// A new material with this skin. <paramref name="wet"/> from 0 to 1: puddles and shine on whatever looks up. With
+    /// The material with this skin, one for each set of arguments however often it is asked for. <paramref name="wet"/> from 0 to 1: puddles and shine on whatever looks up. With
     /// <paramref name="cutaway"/> it opens in front of the figures like every wall. Floors whose slabs sink under a blow say <paramref name="slabs"/>.
+    /// <paramref name="tone"/> darkens stone whose own colours were chosen for another room.
     /// </summary>
-    public static ShaderMaterial Of(string name, float wet = 0, bool cutaway = false, bool slabs = false)
+    public static ShaderMaterial Of(string name, float wet = 0, bool cutaway = false, bool slabs = false, Color? tone = null)
     {
+        var k = tone ?? Colors.White;
+        if (materials.TryGetValue((name, wet, cutaway, slabs, k), out var there)) return there;
         var skin = All[name];
         var t = Pictures(name);
         var m = Stage.Shade(slabs ? "painted_slabs" : "painted");
@@ -53,7 +58,14 @@ public static class Surfaces
         m.SetShaderParameter("metal", skin.Metal);
         m.SetShaderParameter("wet", wet);
         m.SetShaderParameter("cutaway", cutaway);
-        return m;
+        m.SetShaderParameter("tone", new Vector3(k.R, k.G, k.B));
+        return materials[(name, wet, cutaway, slabs, k)] = m;
+    }
+
+    /// <summary>Sets a parameter on every material handed out, eg "figures" (whom cutaway walls let through) or "painted" (with or without pictures).</summary>
+    public static void Everywhere(string parameter, Variant value)
+    {
+        foreach (var m in materials.Values) m.SetShaderParameter(parameter, value);
     }
 
     /// <summary>

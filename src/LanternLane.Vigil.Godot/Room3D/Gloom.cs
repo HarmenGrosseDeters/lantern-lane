@@ -13,11 +13,23 @@ public static class Gloom
     public static readonly Color FogMid = new("a3b17e"), FogBright = new("c6d092"), Violet = new("211a25"), Lilac = new(0.47f, 0.42f, 0.55f), Amber = new(1f, 0.77f, 0.47f),
         Stone = new(0.52f, 0.49f, 0.52f), Carved = new(0.58f, 0.55f, 0.57f), Slab = new(0.58f, 0.58f, 0.58f);
 
-    /// <summary>What costs something on a graphics card. Each can be switched off for a weaker one (--without=mirror,corners,beams,bounce).</summary>
+    /// <summary>What costs something on a graphics card. Each can be switched off for a weaker one (--without=fog,mirror,corners,beams,bounce).
+    /// Without fog there are the thin sheets of the plain look instead; it is the most expensive of them.</summary>
+    public static bool Fog { get; set; } = true;
     public static bool Mirror { get; set; } = true;
     public static bool Corners { get; set; } = true;
     public static bool Beams { get; set; } = true;
     public static bool Bounce { get; set; } = true;
+
+    /// <summary>Reads the switches from the command line. Rooms ask for it before they build anything.</summary>
+    public static void Without(IEnumerable<string> arguments)
+    {
+        var off = arguments.Where(a => a.StartsWith("--without=")).SelectMany(a => a[10..].Split(',')).ToHashSet();
+        foreach (var name in off.Except(new[] { "fog", "mirror", "corners", "beams", "bounce" })) GD.PushWarning($"--without: there is no '{name}'");
+        (Fog, Mirror, Corners, Beams, Bounce) = (!off.Contains("fog"), !off.Contains("mirror"), !off.Contains("corners"), !off.Contains("beams"), !off.Contains("bounce"));
+    }
+
+    private static bool Foggy => StrongLight.Runs && Fog;
 
     /// <summary>The environment for the camera of such a room.</summary>
     public static global::Godot.Environment Air()
@@ -36,7 +48,7 @@ public static class Gloom
         e.TonemapExposure = 1.35f;
         e.TonemapWhite = 6;
         e.GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Additive;
-        e.VolumetricFogEnabled = true;
+        e.VolumetricFogEnabled = Fog;
         e.VolumetricFogDensity = 0;
         e.VolumetricFogLength = 60;
         e.VolumetricFogDetailSpread = 1;
@@ -74,9 +86,10 @@ public static class Gloom
     /// </summary>
     public static Node3D Shafts(double plane, IReadOnlyList<Lancet> windows, Vector3d way, double reach, float strength = 1)
     {
+        if (!Beams) return new Node3D();
         way = way.Normalized;
         double south = windows.Min(w => w.Middle) - 2, north = windows.Max(w => w.Middle) + 2;
-        if (StrongLight.Runs)
+        if (Foggy)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Room3D/shafts.gdshader") };
             m.SetShaderParameter("windows", Enumerable.Range(0, 4).Select(i => i < windows.Count ? new Vector4((float)-windows[i].Middle, (float)windows[i].Half, (float)windows[i].Foot, (float)windows[i].Spring) : new Vector4(0, 0, 0, 0)).ToArray());
@@ -87,7 +100,7 @@ public static class Gloom
             m.SetShaderParameter("strength", 1.5f * strength);
             return new FogVolume
             {
-                Shape = RenderingServer.FogVolumeShape.Box, Material = m, Visible = Beams, Size = new Vector3((float)reach, 6, (float)(north - south)),
+                Shape = RenderingServer.FogVolumeShape.Box, Material = m, Size = new Vector3((float)reach, 6, (float)(north - south)),
                 Position = MeshBin.ToGodot(new Vector3d(plane + reach / 2, (north + south) / 2, 3))
             };
         }
@@ -107,7 +120,7 @@ public static class Gloom
     /// <summary>Fog that rolls in low from <paramref name="source"/> and thins out over <paramref name="reach"/> metres.</summary>
     public static Node3D Roll(Vector3d source, double reach, double high, float strength = 1)
     {
-        if (StrongLight.Runs)
+        if (Foggy)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Room3D/roll.gdshader") };
             m.SetShaderParameter("source", MeshBin.ToGodot(source));
