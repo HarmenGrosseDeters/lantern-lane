@@ -33,7 +33,7 @@ public partial class DuelRoom3D
         bool again = arrived && !Beaten;
         arrived = true;
         var lessons = new DuelLessons(onlyTips: true);
-        return again ? new DuelSimulation(EntranceHall.Room(), seed, lessons: lessons) : EntranceHall.Enter(ArriveBy, seed, Beaten, lessons);
+        return again ? EntranceHall.Fight(seed, lessons) : EntranceHall.Enter(ArriveBy, seed, Beaten, lessons);
     }
 
     internal DuelSimulation Rules => sim;
@@ -46,6 +46,7 @@ public partial class DuelRoom3D
         hud.WalksOn = walks;
         if (!walks) { quiet = null; return; }
         quiet = new QuietCamera(EntranceHall.Quiet(), eye) { On = Peace };
+        if (Beaten) place.Tear(before: true);
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10);
         forward = quiet.On ? quiet.View.Heading : Vector2d.AxisY;
     }

@@ -189,6 +189,7 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
+        PickUp();
         StepStones();
         StepSoundRings();
         if (Door is { } door)
@@ -550,6 +551,7 @@ public sealed partial class DuelSimulation
                         var ring = new Polygon2d(f.Outer.Vertices.Select(g.ToWorld));
                         var c = VigilLevelGeometry.ComputeCentroid(ring);
                         Drop(ring, true, (c - g.Position).Normalized * 3.2, 0.5);
+                        if (g.BestPiece == null || Math.Abs(ring.SignedArea) > Math.Abs(g.BestPiece.Ring.SignedArea)) g.BestPiece = Pieces[^1];
                         Tell(DuelEventKind.ArmourFell, c, f.Area);
                     }
                 }
@@ -635,6 +637,7 @@ public sealed partial class DuelSimulation
         Tell(DuelEventKind.Wound, g.Position, damage);
         if (g.Hp > 0) return;
         Pause = 0.12;
+        if (g.FleesTo != null) { Flee(g); return; }
         Leave(g);
     }
 
@@ -684,6 +687,7 @@ public sealed partial class DuelSimulation
     private void Hurt(DuelGhost by, double damage)
     {
         HitsTaken++;
+        damage *= 1 - ArmourShare;
         Hp = Lessons is { Over: false } ? Math.Max(Hp - damage * DuelTeacher.Gentle, 25) : Hp - damage;
         Safe = 0.75;
         Pause = 0.10;

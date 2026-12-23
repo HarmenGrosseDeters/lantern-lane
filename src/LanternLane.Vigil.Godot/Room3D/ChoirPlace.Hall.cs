@@ -441,7 +441,7 @@ public sealed partial class ChoirPlace
         Newel(new(to + 0.1, FlightFace), Gallery - 0.3, 1.45);
         // the grille at the foot of the stair
         var grille = On(new(0, s0 + 0.12), new(e0, s0 + 0.12), south);
-        Bars(Poly(new(0.10, 0.06), new(e0 - 0.32, 0.06), new(e0 - 0.32, 1.25), new((e0 - 0.2) / 2, 1.62), new(0.10, 1.25)), grille, 0, 0.19, 0.015);
+        BuildGrille(() => Bars(Poly(new(0.10, 0.06), new(e0 - 0.32, 0.06), new(e0 - 0.32, 1.25), new((e0 - 0.2) / 2, 1.62), new(0.10, 1.25)), grille, 0, 0.19, 0.015));
 
         // the back wall with portraits and a red door on the gallery
         Vector2d a2 = new(0, BackWall), b2 = new(east, BackWall);

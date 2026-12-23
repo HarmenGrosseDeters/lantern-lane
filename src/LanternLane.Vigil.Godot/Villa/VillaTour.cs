@@ -15,7 +15,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
 {
     private static readonly Vector2d[] Yard = { new(6.5, 5.2), new(10.8, 6.0), new(11.4, 10.0), new(8.0, 11.6), new(4.5, 12.6), new(7.0, 14.3), new(11.5, 14.4), new(15.4, Forecourt.FrontY) };
     private readonly HashSet<Key> down = new();
-    private int station, leg, number;
+    private int station, leg, number, floor;
     private double time, woke, camera, settled;
     private bool blow, shown;
 
@@ -64,11 +64,19 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
                 }
                 if (!blow || camera == 0) break;
                 foreach (var g in sim.Ghosts) sim.ImpactGhost(g, 9999);
-                if (sim.Won) { station = 4; shown = false; }
+                station = 4;
+                Picture("he flees");
                 break;
             case 4:
+                if (sim.Ghosts[0].FleesPast != floor) { floor = sim.Ghosts[0].FleesPast; if (floor is 1 or 4) Picture($"on the stair {floor}"); }
                 if (!sim.Won || hall.Quiet.Share < 1) break;
-                if (!shown) Picture("he is gone");
+                if (sim.Loot is not { Taken: true } loot)
+                {
+                    Press(sim.Loot!.At - sim.Hunter, ahead);
+                    if (time > 300) GD.PushError($"tour: cannot reach the plate at {sim.Loot.At}");
+                    break;
+                }
+                if (!shown) { Picture("he is gone"); GD.Print($"tour: armour takes {loot.Guards:0.00} of a blow"); }
                 shown = true;
                 Press(sim.Hunter.x > 3 ? new Vector2d(2, 3) - sim.Hunter : new Vector2d(-1, 3) - sim.Hunter, ahead);
                 break;
