@@ -130,7 +130,7 @@ public sealed partial class VillaRoom3D : Node3D
 
         sounds = new DuelSounds();
         AddChild(sounds);
-        Stage.Quality(GetViewport(), fine: profile.Fine && benchFile == null && recordDir == null);
+        Picture.Apply(this, benchFile != null || recordDir != null ? PictureLevel.Low : Picture.Choose(profile.Picture));
 
         var layer = new CanvasLayer();
         AddChild(layer);
@@ -146,7 +146,7 @@ public sealed partial class VillaRoom3D : Node3D
             Profile = profile,
             Resume = () => Pause(false),
             Restart = () => { Pause(false); GetTree().ReloadCurrentScene(); },
-            Changed = () => { SaveProfile(); Stage.Quality(GetViewport(), profile.Fine); },
+            Changed = () => { SaveProfile(); Picture.Apply(this, Picture.Choose(profile.Picture)); },
             Choose = _ => { Pause(false); GetTree().ReloadCurrentScene(); }
         });
 

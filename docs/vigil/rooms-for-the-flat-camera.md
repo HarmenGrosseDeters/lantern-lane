@@ -84,3 +84,11 @@ A lurker is outside the picture 8 to 25 % of the time in both views; its attack 
 The choir costs 150 000 triangles and 71 draw calls. Stay under 200 000 and 100 until a real graphics card has been measured.
 
 Not known yet: how it feels to a person over a longer time.
+
+## The three graphics settings
+
+`Room3D/Picture.cs` is the one place for them. A room calls `Picture.Apply(this, Picture.Choose(saved))` once it stands, and again when the
+player chooses another one. `Gloom.Air()`, `Gloom.Shafts()` and `Gloom.Roll()` follow by themselves. Wrap particles for the mood in
+`Picture.Dust(...)`, and what stands in for fog in `Picture.InsteadOfFog(...)`. Never take away shadows of the lantern or markings on the floor.
+Look at a new room in all three: `--picture=low`, `medium`, `high`. The shadow's edge is measured with
+`res://Room3D/Courtyard3D.tscn -- --shadowcheck --picture=low`.

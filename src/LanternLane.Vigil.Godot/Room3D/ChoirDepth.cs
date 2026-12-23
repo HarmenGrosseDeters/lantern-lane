@@ -436,13 +436,13 @@ public sealed partial class ChoirPlace
         Sheet(new(9, 14.2, 1.4), 15, 2.6f, false, new Color(0.60f, 0.52f, 0.46f, 0.13f));
         Sheet(new(9, 6.5, 0.16), 17, 12.4f, true, new Color(0.42f, 0.50f, 0.66f, 0.13f));
         // dust in the light
-        AddChild(new CpuParticles3D
+        AddChild(Picture.Dust(new CpuParticles3D
         {
             Amount = 150, Lifetime = 9, Preprocess = 9, Position = MeshBin.ToGodot(new Vector3d(9, 7.5, 1.9)), EmissionShape = CpuParticles3D.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(8.5f, 1.7f, 6),
             Gravity = new Vector3(0.012f, -0.008f, 0), InitialVelocityMin = 0.02f, InitialVelocityMax = 0.10f, Direction = new Vector3(1, 0.3f, 0.2f), Spread = 90,
             Mesh = new QuadMesh { Size = new Vector2(0.018f, 0.018f) },
             MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, BillboardMode = BaseMaterial3D.BillboardModeEnum.Particles, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, AlbedoColor = new Color(1f, 0.84f, 0.62f, 0.42f) },
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        });
+        }));
     }
 }

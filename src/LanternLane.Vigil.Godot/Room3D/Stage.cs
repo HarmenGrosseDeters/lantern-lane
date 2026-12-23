@@ -59,15 +59,6 @@ public static class Stage
         return (halo, cone, ghostLight);
     }
 
-    /// <summary>Fine draws more points than the screen has and sharper shadows; plain is for a weak graphics card.</summary>
-    public static void Quality(Viewport view, bool fine)
-    {
-        view.PositionalShadowAtlasSize = fine ? 8192 : 2048;
-        view.Msaa3D = fine ? Viewport.Msaa.Msaa4X : Viewport.Msaa.Msaa2X;
-        view.Scaling3DMode = Viewport.Scaling3DModeEnum.Bilinear;
-        view.Scaling3DScale = fine ? 1.5f : 0.85f;
-    }
-
     public static void Look(Camera3D cam, Vector2d target, double far, double tilt = 50, double rise = 0)
     {
         tilt *= Math.PI / 180;

@@ -29,8 +29,6 @@ public static class Gloom
         (Fog, Mirror, Corners, Beams, Bounce) = (!off.Contains("fog"), !off.Contains("mirror"), !off.Contains("corners"), !off.Contains("beams"), !off.Contains("bounce"));
     }
 
-    private static bool Foggy => StrongLight.Runs && Fog;
-
     /// <summary>The environment for the camera of such a room.</summary>
     public static global::Godot.Environment Air()
     {
@@ -53,18 +51,14 @@ public static class Gloom
         e.TonemapExposure = 1.35f;
         e.TonemapWhite = 6;
         e.GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Additive;
-        e.VolumetricFogEnabled = Fog;
         e.VolumetricFogDensity = 0;
         e.VolumetricFogLength = 60;
         e.VolumetricFogDetailSpread = 1;
         e.VolumetricFogAnisotropy = 0.2f;
-        // stone in corners and under ledges darkens; small enough not to be taken for a shadow that counts
-        e.SsaoEnabled = Corners;
         (e.SsaoRadius, e.SsaoIntensity, e.SsaoPower) = (0.7f, 2.2f, 1.4f);
         // the wet floor
-        e.SsrEnabled = Mirror;
-        (e.SsrMaxSteps, e.SsrFadeIn, e.SsrFadeOut, e.SsrDepthTolerance) = (56, 0.05f, 1.6f, 0.35f);
-        return e;
+        (e.SsrFadeIn, e.SsrFadeOut, e.SsrDepthTolerance) = (0.05f, 1.6f, 0.35f);
+        return Picture.Wish(e, fog: true, mirror: true, corners: true);
     }
 
     /// <summary>A weak violet light from the side opposite the windows, so that every facet of the walls has its own shade.</summary>
@@ -86,15 +80,16 @@ public static class Gloom
     public readonly record struct Lancet(double Middle, double Half, double Foot, double Spring);
 
     /// <summary>
-    /// Beams that stand under the windows of a wall that faces east. <paramref name="way"/> is the direction of the light. As fog in the strong
-    /// look, as thin sheets in the plain one.
+    /// Beams that stand under the windows of a wall that faces east. <paramref name="way"/> is the direction of the light. As fog where the
+    /// setting allows it (<see cref="Picture"/>), otherwise as thin sheets.
     /// </summary>
     public static Node3D Shafts(double plane, IReadOnlyList<Lancet> windows, Vector3d way, double reach, float strength = 1)
     {
         if (!Beams) return new Node3D();
         way = way.Normalized;
         double south = windows.Min(w => w.Middle) - 2, north = windows.Max(w => w.Middle) + 2;
-        if (Foggy)
+        var both = new Node3D();
+        if (StrongLight.Runs)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Room3D/shafts.gdshader") };
             m.SetShaderParameter("windows", Enumerable.Range(0, 4).Select(i => i < windows.Count ? new Vector4((float)-windows[i].Middle, (float)windows[i].Half, (float)windows[i].Foot, (float)windows[i].Spring) : new Vector4(0, 0, 0, 0)).ToArray());
@@ -103,11 +98,11 @@ public static class Gloom
             m.SetShaderParameter("reach", (float)reach);
             m.SetShaderParameter("tint", FogMid);
             m.SetShaderParameter("strength", 1.5f * strength);
-            return new FogVolume
+            both.AddChild(new FogVolume
             {
                 Shape = RenderingServer.FogVolumeShape.Box, Material = m, Size = new Vector3((float)reach, 6, (float)(north - south)),
                 Position = MeshBin.ToGodot(new Vector3d(plane + reach / 2, (north + south) / 2, 3))
-            };
+            });
         }
         var bin = new MeshBin();
         foreach (var w in windows)
@@ -119,13 +114,15 @@ public static class Gloom
                 bin.Tri(a, b, c, new(0, -1, 0), near, near, gone);
                 bin.Tri(a, c, d, new(0, -1, 0), near, gone, gone);
             }
-        return bin.Node(Stage.Shade("shine"));
+        both.AddChild(Picture.InsteadOfFog(bin.Node(Stage.Shade("shine"))));
+        return both;
     }
 
     /// <summary>Fog that rolls in low from <paramref name="source"/> and thins out over <paramref name="reach"/> metres.</summary>
     public static Node3D Roll(Vector3d source, double reach, double high, float strength = 1)
     {
-        if (Foggy)
+        var both = new Node3D();
+        if (StrongLight.Runs)
         {
             var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Room3D/roll.gdshader") };
             m.SetShaderParameter("source", MeshBin.ToGodot(source));
@@ -133,16 +130,17 @@ public static class Gloom
             m.SetShaderParameter("high", (float)high);
             m.SetShaderParameter("tint", FogBright);
             m.SetShaderParameter("strength", strength);
-            return new FogVolume { Shape = RenderingServer.FogVolumeShape.Box, Material = m, Size = new Vector3((float)reach * 2, (float)high * 2, (float)reach * 2), Position = MeshBin.ToGodot(source) };
+            both.AddChild(new FogVolume { Shape = RenderingServer.FogVolumeShape.Box, Material = m, Size = new Vector3((float)reach * 2, (float)high * 2, (float)reach * 2), Position = MeshBin.ToGodot(source) });
         }
-        var node = new Node3D();
+        var node = Picture.InsteadOfFog(new Node3D());
+        both.AddChild(node);
         for (int i = 0; i < 4; i++)
         {
             var m = Stage.Shade("mist");
             m.SetShaderParameter("tint", new Color(FogMid, 0.34f * strength));
             node.AddChild(new MeshInstance3D { Mesh = new QuadMesh { Size = new Vector2((float)reach * 1.7f, (float)reach * 1.5f) }, Position = MeshBin.ToGodot(source + new Vector3d(0, 0, 0.12 + i * high / 5)), RotationDegrees = new Vector3(-90, 0, 0), MaterialOverride = m, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         }
-        return node;
+        return both;
     }
 
     /// <summary>What shows through an opening: bright fog with the outlines of the town in it. Shapes are given in the plane of the opening.</summary>
