@@ -52,6 +52,11 @@ Tipps
 Es ruckelt?
   Esc, dann "Bild" von "fein" auf "einfach" stellen.
 
+Zwei Arten Licht
+  Esc, dann "Licht": "stark" zeigt Lichtstrahlen im Dunst, farbiges Licht unter den Fenstern und weichere Schatten.
+  Es braucht eine bessere Grafikkarte, "einfach" läuft auch auf schwachen Rechnern. Die Regeln sind gleich.
+  F3 zeigt, wie lange die Grafikkarte für ein Bild braucht. Unter 16 ms läuft es mit 60 Bildern je Sekunde.
+
 Es startet nicht, oder das Bild bleibt schwarz?
   Das Protokoll liegt hier (in die Adresszeile des Explorers kopieren):
     %APPDATA%\Godot\app_userdata

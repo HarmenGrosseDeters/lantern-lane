@@ -94,7 +94,7 @@ public partial class DuelRoom3D : Node3D
         (halo, cone, ghostLight) = Stage.Lights(this);
         halo.OmniRange = 14;
         // the lantern hangs in front of the hunter; this keeps their back readable
-        AddChild(rim = new OmniLight3D { LightColor = new Color(0.80f, 0.86f, 1f), LightEnergy = 0.9f, OmniRange = 1.9f, OmniAttenuation = 0.7f });
+        AddChild(rim = new OmniLight3D { LightColor = new Color(0.80f, 0.86f, 1f), LightEnergy = 0.9f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
         cam = new Camera3D { Fov = 19, Near = 4, Far = 80 };
         AddChild(cam);
         cam.MakeCurrent();
@@ -106,6 +106,7 @@ public partial class DuelRoom3D : Node3D
         if (demo == null) profile = LoadProfile();
         if (demo == null && !chosen) room = profile.Room;
         layer.AddChild(hud = new DuelHud { Quiet = demo != null && demo != DuelBots.Newcomer && !pupils, Profile = profile, OnScreen = (p, h) => cam.UnprojectPosition(MeshBin.ToGodot(p, h)) });
+        layer.AddChild(new FrameTimes());
         layer.AddChild(menu = new DuelMenu
         {
             Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
@@ -170,6 +171,7 @@ public partial class DuelRoom3D : Node3D
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
         place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
+        if (StrongLight.Runs) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
