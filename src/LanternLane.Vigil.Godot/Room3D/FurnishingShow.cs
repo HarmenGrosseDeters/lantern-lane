@@ -30,7 +30,6 @@ public partial class FurnishingShow : Node3D
         Put("encyclopedia", 2.75, 2.15, 0.78);
         Put("globe", 3.75, 2.25);
         Put("armchair", 5.0, 1.8, 0, -25);
-        Put("suitcase", -3.6, 0.6, 0, 20);
         Put("bust", -0.35, 0.7, 0.9);
         Put("candelabrum", 1.0, 0.6, 0.9);
         Plinth(-2.45, 2.4, 0.9);

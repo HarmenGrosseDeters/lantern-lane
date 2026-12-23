@@ -39,6 +39,7 @@ public sealed partial class ChoirPlace
             });
         HallForeground();
         HallAir();
+        HallFurniture();
     }
 
     // ---------------------------------------------------------------- floor
@@ -455,7 +456,6 @@ public sealed partial class ChoirPlace
         foreach (double z in new[] { 0.45, 1.35 })
             foreach (var l in Clip(leaf, new[] { Rect(7, z, 9, z + 0.09) })) StoneMason.Block(Of("iron"), l, -0.24, -0.18, DarkIron, Carved(0.3, 0.012, 0, place), mark++);
 
-        Clock(place, 11.3);
         Lift();
         WallPier(new(12.75, FlightFace), south, 0, Gallery - 0.48, 0.24);
         WallPier(new(east - 0.25, FlightFace), south, 0, Gallery - 0.48, 0.24);
@@ -524,38 +524,6 @@ public sealed partial class ChoirPlace
         Fill(Disc(head + new Vector2d(0, u * 0.022), u * (who == 3 ? 0.135 : 0.115), 9), 0.040, hair);
         Fill(Poly(Enumerable.Range(0, 9).Select(i => head + new Vector2d(Math.Cos(i * Math.PI * 2 / 9 + 0.4) * u * 0.080, Math.Sin(i * Math.PI * 2 / 9 + 0.4) * u * 0.105)).ToArray()), 0.044, skin);
         if (who is 2 or 4) Fill(Poly(head + new Vector2d(-u * 0.06, -u * 0.045), head + new Vector2d(0, -u * 0.15), head + new Vector2d(u * 0.06, -u * 0.045)), 0.048, hair);
-    }
-
-    private void Clock(Func<Vector3d, Vector3d> place, double x)
-    {
-        var wood = Of("wood-dark-plain");
-        var brass = Of("brass");
-        StoneMason.Cut Fine(double bevel = 0.015) => Carved(0.1, bevel, 0.002, place);
-        void Box(double w, double z0, double z1, double deep, Color c, double bevel = 0.015) => StoneMason.Block(wood, Rect(x - w, z0, x + w, z1), 0, deep, Vary(c, 0.05), Fine(bevel), mark++);
-        Color oak = new(0.60f, 0.54f, 0.52f);
-        Box(0.33, 0.05, 0.50, 0.29, oak, 0.03);
-        Box(0.24, 0.50, 1.50, 0.24, oak);
-        Box(0.31, 1.50, 1.60, 0.29, oak, 0.03);
-        Box(0.28, 1.60, 2.16, 0.27, oak);
-        // a pointed gable with three knobs
-        StoneMason.Block(wood, Poly(new(x - 0.34, 2.16), new(x + 0.34, 2.16), new(x + 0.30, 2.24), new(x, 2.48), new(x - 0.30, 2.24)), 0, 0.29, oak, Fine(0.03), mark++);
-        foreach (double s in new[] { -0.30, 0.0, 0.30 }) Hunter3D.Ring(brass, place(new(x + s, s == 0 ? 2.46 : 2.24, 0.15)), place(new(x + s, s == 0 ? 2.60 : 2.40, 0.15)), 0.035, 0.008, Clean, 6);
-        // the case is hollow where the pendulum hangs
-        StoneMason.Block(Of("plain"), Rect(x - 0.15, 0.62, x + 0.15, 1.38), 0.24, 0.245, new Color(0.10f, 0.08f, 0.08f), Carved(1, 0.001, 0, place), mark++);
-        foreach (var f in Minus(new[] { Rect(x - 0.18, 0.58, x + 0.18, 1.42) }, new[] { Rect(x - 0.14, 0.62, x + 0.14, 1.38) })) StoneMason.Block(brass, f, 0.24, 0.265, Clean, Carved(1, 0.006, 0, place), mark++);
-        Hunter3D.Ring(brass, place(new(x, 1.36, 0.262)), place(new(x + 0.03, 0.84, 0.262)), 0.008, 0.008, Clean, 5);
-        Hunter3D.Ring(brass, place(new(x + 0.032, 0.80, 0.250)), place(new(x + 0.032, 0.80, 0.275)), 0.075, 0.070, new Color(0.8f, 0.8f, 0.75f), 12);
-        // the dial, stopped at five to twelve
-        Hunter3D.Ring(brass, place(new(x, 1.88, 0.26)), place(new(x, 1.88, 0.295)), 0.225, 0.215, Clean, 20);
-        Hunter3D.Ring(Of("plain"), place(new(x, 1.88, 0.29)), place(new(x, 1.88, 0.300)), 0.190, 0.188, new Color(0.80f, 0.76f, 0.64f), 20);
-        var ink = new Color(0.08f, 0.07f, 0.07f);
-        for (int i = 0; i < 12; i++)
-        {
-            double t = i * Math.PI / 6;
-            Bar(Of("plain"), place(new(x + Math.Sin(t) * 0.140, 1.88 + Math.Cos(t) * 0.140, 0.302)), place(new(x + Math.Sin(t) * 0.172, 1.88 + Math.Cos(t) * 0.172, 0.302)), i % 3 == 0 ? 0.010 : 0.006, ink);
-        }
-        Bar(Of("plain"), place(new(x, 1.88, 0.306)), place(new(x - 0.075, 1.88 + 0.13, 0.306)), 0.006, ink);
-        Bar(Of("plain"), place(new(x, 1.88, 0.306)), place(new(x - 0.012, 1.88 + 0.09, 0.306)), 0.009, ink);
     }
 
     /// <summary>The lift: a cage of brass with a domed top in a dark shaft, a wheel on its gate, a steam pipe from above.</summary>

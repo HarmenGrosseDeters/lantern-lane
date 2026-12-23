@@ -78,6 +78,8 @@ foreach (var model in models)
                 var colour = part.Colour(sourceTree, 0.75 * at + 0.25 * middle);
                 if (model.Tint != null) for (int c = 0; c < 3; c++) colour[c] = (byte)Math.Clamp(colour[c] * model.Tint[c], 0, 255);
                 var p = (at - origin) * scale;
+                // nothing brighter than this in the source: a white dial would glow in the dark room
+                if (model.Cap > 0) for (int c = 0; c < 3; c++) colour[c] = (byte)Math.Min(colour[c], model.Cap);
                 file.Write((float)p.x); file.Write((float)p.y); file.Write((float)p.z);
                 file.Write((float)normal.x); file.Write((float)normal.y); file.Write((float)normal.z);
                 file.Write(colour[0]); file.Write(colour[1]); file.Write(colour[2]);
@@ -168,7 +170,7 @@ static Dictionary<string, Part> ReadGltf(string folder, Model model)
     return parts;
 }
 
-sealed record Model(string Name, string Source, double Height, int Triangles, Dictionary<string, string> Skins, string? Only = null, bool Hang = false, double[]? Tint = null, int WaxAbove = 0);
+sealed record Model(string Name, string Source, double Height, int Triangles, Dictionary<string, string> Skins, string? Only = null, bool Hang = false, double[]? Tint = null, int WaxAbove = 0, int Cap = 0);
 
 sealed record Material([property: System.Text.Json.Serialization.JsonPropertyName("material")] string Name, double[] Factor, string? Picture);
 

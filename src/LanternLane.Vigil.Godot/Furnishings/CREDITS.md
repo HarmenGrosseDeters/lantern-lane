@@ -6,7 +6,6 @@ The Poly Haven models are CC0 and need no credit; they are listed with thanks. T
 | File | Title | Maker | Source | Licence | Changes |
 | --- | --- | --- | --- | --- | --- |
 | `clock.furn` | Vintage Grandfather Clock 01 | Yann Kervran, James Ray Cock | [link](https://polyhaven.com/a/vintage_grandfather_clock_01) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | glass pane removed, welded, fewer triangles, re-coloured with the game's painted skins, resized |
-| `suitcase.furn` | Vintage Suitcase | Maximilian Schuster | [link](https://polyhaven.com/a/vintage_suitcase) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | only the plain suitcase of the pair, welded, fewer triangles, re-coloured with the game's painted skins, resized |
 | `candelabrum.furn` | Brass Candleholders | Tina | [link](https://polyhaven.com/a/brass_candleholders) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | only the five-armed candelabrum of the set, flames removed, welded, fewer triangles, re-coloured with the game's painted skins, resized |
 | `bust.furn` | Marble Bust 01 | Rico Cilliers | [link](https://polyhaven.com/a/marble_bust_01) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | welded, fewer triangles, re-coloured with the game's painted skins, resized |
 | `chandelier.furn` | Chandelier 03 | Kirill Sannikov | [link](https://polyhaven.com/a/Chandelier_03) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | glass removed, welded, fewer triangles, re-coloured with the game's painted skins, resized |

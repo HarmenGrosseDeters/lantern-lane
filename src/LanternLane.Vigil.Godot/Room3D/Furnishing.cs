@@ -16,7 +16,7 @@ public static class Furnishing
 
     public static Node3D Make(string name, bool castsShadow = false)
     {
-        if (!made.TryGetValue(name, out var parts)) made[name] = parts = Load($"res://Furnishings/{name}.furn");
+        var parts = Parts(name);
         var root = new Node3D { Name = name };
         foreach (var (mesh, skin) in parts)
             root.AddChild(new MeshInstance3D
@@ -27,6 +27,38 @@ public static class Furnishing
             });
         return root;
     }
+
+    /// <summary>
+    /// Many pieces as one mesh for each skin, so that a room pays one draw call for a material however many pieces wear it.
+    /// </summary>
+    public sealed class Batch
+    {
+        private readonly Dictionary<(Material, bool), SurfaceTool> tools = new();
+
+        /// <summary>Puts a piece down: <paramref name="at"/> in Godot space. A shadow only for large pieces at a wall.</summary>
+        public void Add(string name, Transform3D at, bool castsShadow = false)
+        {
+            foreach (var (mesh, skin) in Parts(name))
+            {
+                if (!tools.TryGetValue((skin, castsShadow), out var tool)) tools[(skin, castsShadow)] = tool = new SurfaceTool();
+                tool.AppendFrom(mesh, 0, at);
+            }
+        }
+
+        public void Commit(Node3D parent)
+        {
+            foreach (var ((skin, shadow), tool) in tools)
+                parent.AddChild(new MeshInstance3D
+                {
+                    Mesh = tool.Commit(),
+                    MaterialOverride = skin,
+                    CastShadow = shadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off
+                });
+            tools.Clear();
+        }
+    }
+
+    private static (ArrayMesh Mesh, Material Skin)[] Parts(string name) => made.TryGetValue(name, out var parts) ? parts : made[name] = Load($"res://Furnishings/{name}.furn");
 
     private static (ArrayMesh, Material)[] Load(string path)
     {
