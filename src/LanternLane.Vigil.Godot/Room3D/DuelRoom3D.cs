@@ -6,38 +6,45 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// One playable fight. <see cref="DuelSimulation"/> decides everything in flat space, 60 steps a second; this shows it. Start:
-/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|parry] [--show=cut|shadow|salt] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
+/// godot res://Room3D/DuelRoom3D.tscn -- [--demo=adapting|salter|parry|newcomer|lantern|sneak|pupil] [--room=1..9] [--show=cut|shadow|salt] [--seed=N] [--from=N] [--shot=file.png --at=N] [--smoke=file.txt] [--log]
 /// </summary>
 public partial class DuelRoom3D : Node3D
 {
     private DuelSimulation sim = null!;
     private ChoirPlace place = null!;
     private Hunter3D hunter = null!;
-    private Warden3D warden = null!;
-    private Lurker3D? lurker;
+    private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
+    private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private DuelEffects effects = null!;
     private DuelSounds sounds = null!;
     private DuelHud hud = null!;
+    private DuelMenu menu = null!;
     private Camera3D cam = null!;
     private OmniLight3D halo = null!, ghostLight = null!, rim = null!;
     private SpotLight3D cone = null!;
-    private ShaderMaterial stone = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
+    private ShaderMaterial stone = null!, rock = null!, wall = null!, shine = null!, glow = null!, brightGlow = null!;
     private readonly List<Node> fight = new();
 
     /// <summary>How far the camera stands off. The telephoto view keeps upright things upright.</summary>
     private const double Distance = 22;
 
     private Vector2d look, shake;
-    private double shaking, accumulator, lamp = 1, spent, stepping;
+    private double shaking, accumulator, lamp = 1, flash, spent, stepping;
     private int frame, steps, drawn;
     private uint seed = 1;
     private bool paused, log;
 
     // presses wait here until the next step of the rules takes them
     private bool blade, dodge, parry;
-    /// <summary>The lessons come until somebody has been through them once.</summary>
-    private const string LessonsDone = "user://duel_lessons_done";
+    private const string ProfileFile = "user://duel_profile.json";
+    private DuelProfile profile = new();
+    /// <summary>Where we are: a number in <see cref="DuelRooms.All"/>, or its length for the choir.</summary>
+    private int room;
+    private double leaving;
+    /// <summary>Whether the verger explains the fight: for whoever has not been through the small rooms.</summary>
     private bool teach;
+    private DuelPupil? pupil;
+    private bool pupils;
 
     private DuelBots.Bot? demo;
     private Random demoDice = new(1);
@@ -56,8 +63,12 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/Main.tscn");
             return;
         }
+        room = DuelRooms.All.Count;
+        bool chosen = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
+            if (a.StartsWith("--room=")) (room, chosen) = (Math.Clamp(int.Parse(a[7..]), 1, DuelRooms.All.Count + 1) - 1, true);
+            if (a == "--demo=pupil") { pupils = true; demo = (s, _, _) => pupil!.Next(s); continue; }
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
@@ -66,10 +77,13 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "parry" => DuelBots.Always(Habit.Parry), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Parrying), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), _ => DuelBots.Adapting };
         }
         stone = Stage.Shade("stone");
+        rock = Stage.Shade("stone");
+        rock.SetShaderParameter("rough", 1f);
         wall = Stage.Shade("stone");
+        wall.SetShaderParameter("rough", 1f);
         wall.SetShaderParameter("cutaway", true);
         shine = Stage.Shade("shine");
         glow = Stage.Shade("glow");
@@ -86,33 +100,84 @@ public partial class DuelRoom3D : Node3D
         AddChild(sounds);
         var layer = new CanvasLayer();
         AddChild(layer);
-        layer.AddChild(hud = new DuelHud { Quiet = demo != null && demo != DuelBots.Newcomer, OnScreen = (p, h) => cam.UnprojectPosition(MeshBin.ToGodot(p, h)) });
-        teach = LessonsAreDue() || demo == DuelBots.Newcomer;
+        if (demo == null) profile = LoadProfile();
+        if (demo == null && !chosen) room = profile.Room;
+        layer.AddChild(hud = new DuelHud { Quiet = demo != null && demo != DuelBots.Newcomer && !pupils, Profile = profile, OnScreen = (p, h) => cam.UnprojectPosition(MeshBin.ToGodot(p, h)) });
+        layer.AddChild(menu = new DuelMenu
+        {
+            Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); seed++; Begin(); },
+            Changed = () => { SaveProfile(); Stage.Quality(GetViewport(), profile.Fine); },
+            Choose = k => { Pause(false); Go(Math.Min(k, DuelRooms.All.Count)); if (k > DuelRooms.All.Count) { teach = true; Begin(); } }
+        });
+        Stage.Quality(GetViewport(), profile.Fine);
+        teach = demo == null ? profile.Farthest < DuelRooms.All.Count : demo == DuelBots.Newcomer;
         Begin();
         for (int i = 0; i < from; i++) { StepOnce(); StepOnce(); }
         if (shot != null) for (int i = 0; i < shotAt; i++) StepOnce();
     }
 
-    private bool LessonsAreDue() => demo == null && !global::Godot.FileAccess.FileExists(LessonsDone);
+    private static DuelProfile LoadProfile()
+    {
+        using var f = global::Godot.FileAccess.Open(ProfileFile, global::Godot.FileAccess.ModeFlags.Read);
+        return DuelProfile.FromJson(f?.GetAsText());
+    }
+
+    private void SaveProfile()
+    {
+        if (demo != null) return;
+        // written beside it first, so that a crash never leaves half a file
+        using (var f = global::Godot.FileAccess.Open(ProfileFile + ".new", global::Godot.FileAccess.ModeFlags.Write))
+        {
+            if (f == null || !f.StoreString(profile.ToJson())) return;
+        }
+        DirAccess.RenameAbsolute(ProjectSettings.GlobalizePath(ProfileFile + ".new"), ProjectSettings.GlobalizePath(ProfileFile));
+    }
+
+    private void Pause(bool on)
+    {
+        paused = on;
+        if (on) menu.Open(); else menu.Visible = false;
+    }
+
+    /// <summary>To another room, and remember it as the place to go on.</summary>
+    private void Go(int to)
+    {
+        room = profile.Room = to;
+        SaveProfile();
+        seed++;
+        teach = demo == null && profile.Farthest < DuelRooms.All.Count;
+        Begin();
+        hud.Black = 1;
+    }
 
     private void Begin()
     {
         foreach (var n in fight) n.QueueFree();
         fight.Clear();
-        lurker = null;
+        wardens.Clear();
+        lurkers.Clear();
+        leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        sim = new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
+        sim = room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         if (show != null) DuelShow.Place(show, sim);
+        if (pupils) pupil = new DuelPupil(room, seed);
         demoDice = new Random((int)seed * 77 + 5);
         demoNotes = new();
+        hud.Place = room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
-        place = Add(new ChoirPlace(sim, stone, wall, shine, glow));
+        place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
-        warden = Add(new Warden3D(stone, glow, sim.Ghosts[0]));
+        foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
         look = Middle();
         blade = dodge = parry = false;
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place.Triangles} triangles");
+    }
+
+    private void Show(DuelGhost g)
+    {
+        if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
+        else lurkers.Add((g, Add(new Lurker3D(glow, g))));
     }
 
     private T Add<T>(T node) where T : Node
@@ -124,37 +189,30 @@ public partial class DuelRoom3D : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is InputEventMouseButton { Pressed: true } mb && !paused)
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
+        if (paused) { menu.Handle(e); return; }
+        if (DuelMenu.Pressed(e) is not { } key) return;
+        if (key == "Escape") { Pause(true); return; }
+        if (key == "R" && (sim.Won && sim.Door == null || sim.Lost)) { seed++; Begin(); return; }
+        switch (profile.Keys.For(key))
         {
-            if (mb.ButtonIndex == MouseButton.Left) blade = true;
-            if (mb.ButtonIndex == MouseButton.Right) parry = true;
-        }
-        if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
-        switch (k.PhysicalKeycode)
-        {
-            case Key.Space when !paused: dodge = true; break;
-            case Key.E when !paused: parry = true; break;
-            case Key.Escape: paused = !paused; break;
-            case Key.R when paused || sim.Won || sim.Lost: paused = false; seed++; teach = LessonsAreDue(); Begin(); break;
-            case Key.L when paused: paused = false; seed++; teach = true; Begin(); break;
-            case Key.Delete when paused: GetTree().Quit(); break;
-            case Key.F11:
-                DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
-                break;
+            case DuelAction.Blade: blade = true; break;
+            case DuelAction.Parry: parry = true; break;
+            case DuelAction.Dodge: dodge = true; break;
         }
     }
 
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && demo == null) paused = true;
+        if (what == NotificationApplicationFocusOut && demo == null && menu != null && !paused) Pause(true);
     }
 
     private DuelInput ReadPlayer()
     {
-        static double Down(Key a, Key b) => Input.IsPhysicalKeyPressed(a) || Input.IsPhysicalKeyPressed(b) ? 1 : 0;
-        var move = new Vector2d(Down(Key.D, Key.Right) - Down(Key.A, Key.Left), Down(Key.W, Key.Up) - Down(Key.S, Key.Down));
-        var i = new DuelInput(move, Stage.MouseAt(cam, GetViewport().GetMousePosition()), Dodge: dodge, Parry: parry,
-            SaltHeld: Input.IsPhysicalKeyPressed(Key.Shift), ShutterHeld: Input.IsPhysicalKeyPressed(Key.Q), BladeHeld: blade || Input.IsMouseButtonPressed(MouseButton.Left));
+        bool Down(DuelAction a) => profile.Keys.All(a).Any(DuelMenu.Held);
+        double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
+        var i = new DuelInput(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down)), Stage.MouseAt(cam, GetViewport().GetMousePosition()),
+            Dodge: dodge, Parry: parry, SaltHeld: Down(DuelAction.Salt), ShutterHeld: Down(DuelAction.Lantern), BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
     }
@@ -167,13 +225,13 @@ public partial class DuelRoom3D : Node3D
         sim.Step(demo?.Invoke(sim, demoDice, demoNotes) ?? ReadPlayer());
         foreach (var e in sim.Events)
         {
-            effects.Tell(sim, e, warden.Tip);
+            effects.Tell(sim, e, wardens.Count == 0 ? default : wardens.MinBy(w => (w.Ghost.Position - e.At).Length).Show.Tip);
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
-            if (e.Kind == DuelEventKind.Learned && sim.Lessons!.Over && demo == null)
+            if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
-                using var f = global::Godot.FileAccess.Open(LessonsDone, global::Godot.FileAccess.ModeFlags.Write);
-                f?.StoreString("1");
+                leaving = 1e-9;
+                profile.Farthest = Math.Max(profile.Farthest, room + 1);
             }
             double kick = e.Kind switch
             {
@@ -181,7 +239,8 @@ public partial class DuelRoom3D : Node3D
                 DuelEventKind.Parried => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, _ => 0
             };
             shaking = Math.Max(shaking, kick);
-            if (e.Kind == DuelEventKind.LurkerCame) lurker = Add(new Lurker3D(glow, sim.Ghosts[^1]));
+            if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
+            if (e.Kind == DuelEventKind.LurkerCame) Show(sim.Ghosts[^1]);
             if (log && e.Kind != DuelEventKind.Step) GD.Print($"event {sim.Time:0.00} {e.Kind} {e.Amount:0.0} at {e.At.x:0.0} {e.At.y:0.0}, hunter {sim.Hunter.x:0.0} {sim.Hunter.y:0.0}, stroke {sim.CutFrom} {sim.CutTo}");
         }
         hud.Step(dt);
@@ -189,14 +248,18 @@ public partial class DuelRoom3D : Node3D
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
         look += (Middle() - look) * (1 - Math.Exp(-3.0 * dt));
-        lamp += ((sim.ShutterClosed || sim.Lost ? 0 : 1) - lamp) * (1 - Math.Exp(-16 * dt));
+        // each charge makes the lantern brighter; after the flash it burns low and recovers in the last second
+        double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
+        lamp += (burns - lamp) * (1 - Math.Exp(-16 * dt));
+        flash *= Math.Exp(-6 * dt);
         // when something lands, the figures stand still for a moment
         if (held || sim.Lessons is { Waiting: true }) return;
         hunter.Act(sim);
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
-        var w = sim.Ghosts[0];
-        if (w.Alive) warden.Step(dt, w, sim.Hunter);
-        if (lurker != null && sim.Ghosts[1].Alive) lurker.Step(dt, sim.Ghosts[1], sim.Light.IsLit(sim.Ghosts[1].Position));
+        foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
+        foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position));
+        hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
+        if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
     }
 
     /// <summary>The camera looks between the hunter and the nearest ghost, and stays with the room.</summary>
@@ -204,7 +267,11 @@ public partial class DuelRoom3D : Node3D
     {
         var g = sim.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault();
         var m = g == null ? sim.Hunter : sim.Hunter * 0.62 + g.Position * 0.38;
-        return new Vector2d(Math.Clamp(m.x, 4.8, 13.2), Math.Clamp(m.y, 3.6, 9.2));
+        var b = sim.Level.OuterBoundary.Bounds;
+        if (sim.DoorOpen) m = sim.Hunter * 0.6 + sim.Door!.Value * 0.4;
+        return new Vector2d(Keep(m.x, 4.8, b.Max.x - 4.8), Keep(m.y, 3.6, b.Max.y - 3.0));
+        // a small room simply stays in the middle
+        static double Keep(double v, double low, double high) => low < high ? Math.Clamp(v, low, high) : (low + high) / 2;
     }
 
     public override void _Process(double delta)
@@ -212,7 +279,7 @@ public partial class DuelRoom3D : Node3D
         frame++;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         hud.Paused = paused;
-        if (paused) return;
+        if (paused && drawn > 0) return;
         if (shot == null)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
@@ -226,32 +293,32 @@ public partial class DuelRoom3D : Node3D
         place.Refresh();
         place.Animate();
         hunter.Draw();
-        var w = sim.Ghosts[0];
-        warden.Visible = w.Alive;
-        if (w.Alive) warden.Draw(w);
-        if (lurker != null)
+        foreach (var (g, w) in wardens)
         {
-            lurker.Visible = sim.Ghosts[1].Alive;
-            if (lurker.Visible) lurker.Draw(sim.Ghosts[1]);
+            w.Visible = g.Alive;
+            if (g.Alive) w.Draw(g);
+            w.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
         }
-        warden.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
-        if (lurker != null) lurker.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
+        foreach (var (g, l) in lurkers)
+        {
+            l.Visible = g.Alive;
+            if (g.Alive) l.Draw(g);
+            l.SeenThrough = MeshBin.ToGodot(sim.Hunter, 0.7);
+        }
         effects.Draw(sim);
 
         var eye = sim.Eye;
         halo.Position = cone.Position = MeshBin.ToGodot(eye, Hunter3D.LanternHeight);
         cone.LookAt(MeshBin.ToGodot(eye + sim.Aim * 5, 0.55), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7);
-        halo.LightEnergy = (float)(1.9 * lamp);
+        halo.LightEnergy = (float)(1.9 * lamp + 9 * flash);
         cone.LightEnergy = (float)(6 * lamp);
-        ghostLight.Position = MeshBin.ToGodot(w.Position, 0.9);
-        ghostLight.LightEnergy = w.Alive ? w.InDark ? 0.6f : 1.4f : 0;
+        var lit = wardens.Select(w => w.Ghost).Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
+        if (lit != null) ghostLight.Position = MeshBin.ToGodot(lit.Position, 0.9);
+        ghostLight.LightEnergy = lit == null ? 0 : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        wall.SetShaderParameter("figures", new[]
-        {
-            MeshBin.ToGodot(sim.Hunter, 0.8), w.Alive ? MeshBin.ToGodot(w.Position, 1.1) : none,
-            sim.Ghosts.Count > 1 && sim.Ghosts[1].Alive ? MeshBin.ToGodot(sim.Ghosts[1].Position, 0.6) : none, none
-        });
+        wall.SetShaderParameter("figures", sim.Ghosts.Where(g => g.Alive).Select(g => MeshBin.ToGodot(g.Position, g.Kind == GhostKind.Warden ? 1.1 : 0.6))
+            .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
         Stage.Look(cam, look + shake, Distance);
 
         spent += clock.Elapsed.TotalMilliseconds;
@@ -261,7 +328,17 @@ public partial class DuelRoom3D : Node3D
         {
             // one whole fight without a person, to see that an exported program works: rules, meshes, sounds and text
             while (!sim.Won && !sim.Lost && sim.Time < 120) StepOnce();
-            System.IO.File.WriteAllText(smoke, $"SMOKE_OK duel won={sim.Won} lost={sim.Lost} time={sim.Time:0} attacks={sim.Attacks} triangles={place.Triangles} pieces={sim.Pieces.Count}\n");
+            var (f, triangles) = (sim, place.Triangles);
+            // and the small rooms, with the practice player who knows only what the rooms before have taught
+            (pupils, demo) = (true, (s, _, _) => pupil!.Next(s));
+            int passed = 0;
+            for (room = 0; room < DuelRooms.All.Count; room++)
+            {
+                Begin();
+                while (!sim.Won && sim.Time < 120) StepOnce();
+                if (sim.Won) passed++; else GD.PushError($"room {room + 1} was not passed");
+            }
+            System.IO.File.WriteAllText(smoke, $"SMOKE_OK duel won={f.Won} lost={f.Lost} time={f.Time:0} attacks={f.Attacks} triangles={triangles} pieces={f.Pieces.Count} rooms={passed}/{DuelRooms.All.Count}\n");
             GetTree().Quit();
         }
         if (shot != null && drawn == 6)

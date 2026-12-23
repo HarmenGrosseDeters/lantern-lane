@@ -52,6 +52,14 @@ public sealed class LightField
 
     public bool IsLit(Vector2d p) => Open && !IsDark(p);
 
+    /// <summary>The lit ground within this distance.</summary>
+    public IReadOnlyList<GeneralPolygon2d> LitWithin(Vector2d at, double reach)
+    {
+        if (Seen == null) return Array.Empty<GeneralPolygon2d>();
+        var circle = new Polygon2d(Enumerable.Range(0, 48).Select(i => at + new Vector2d(Math.Cos(i * Math.PI / 24), Math.Sin(i * Math.PI / 24)) * reach));
+        return Clipper2Polygons.Intersection(new[] { new GeneralPolygon2d(Seen) }, new[] { new GeneralPolygon2d(circle) }).Polygons;
+    }
+
     /// <summary>The closest point on a border between light and dark, or null if there is none.</summary>
     public (Vector2d Point, double Distance)? NearestBorder(Vector2d p)
     {

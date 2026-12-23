@@ -36,6 +36,17 @@ public enum DuelEventKind
     Braced,
     /// <summary>The blow landed on a hunter whose parry was already over.</summary>
     ParriedTooEarly,
+    /// <summary>A parry has charged the lantern; the amount is the charge.</summary>
+    LanternCharged,
+    LanternFlash,
+    /// <summary>The shutter was blinked, but there was not enough charge.</summary>
+    LanternEmpty,
+    Dazzled,
+    /// <summary>The lantern was opened close to a ghost that was still searching.</summary>
+    Startled,
+    /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
+    Evaded,
+    DoorOpened,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned
 }
@@ -75,7 +86,7 @@ public sealed class SaltSeal
     public int Holds { get; set; }
 }
 
-public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden)
+public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
 {
     /// <summary>
     /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".

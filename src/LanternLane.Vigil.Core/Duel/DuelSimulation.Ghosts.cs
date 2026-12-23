@@ -59,7 +59,8 @@ public sealed partial class DuelSimulation
             var want = g.Position + g.Velocity * Dt;
             g.Position = Level.ResolveCircleCollision(want, g.Radius * 0.85);
             if (g.Kind == GhostKind.Warden) KeepToItsSide(g);
-            else g.InDark = Light.IsDark(g.Position);
+            // a blink of the shutter does not give it back the dark
+            else if (Light.Open || ClosedFor >= HiddenTime) g.InDark = Light.IsDark(g.Position);
             if (g.Seal != null) KeepInside(g, g.Seal.Ring);
         }
     }
@@ -163,6 +164,8 @@ public sealed partial class DuelSimulation
 
     private void Walk(DuelGhost g, Vector2d goal, double speed)
     {
+        if (g.Still) { g.Velocity *= 0.8; return; }
+        speed *= g.Pace;
         if (g.Slow > 0) speed *= 0.45;
         if (g.Seal != null) speed *= 0.5;
         var to = goal - g.Position;
@@ -251,7 +254,7 @@ public sealed partial class DuelSimulation
             return;
         }
 
-        if (Lessons?.Current == Lesson.Salt)
+        if (Lessons?.HoldsStill == true)
         {
             // it lets itself be ringed this once
             g.Velocity *= 0.8;
@@ -291,7 +294,7 @@ public sealed partial class DuelSimulation
             var pillar = Shading(g.Position);
             if (pillar == null) { g.Velocity *= 0.8; Turn(g, Angle(to), 3); return; }
             var tp = pillar.Center - g.Position;
-            if (g.DarkTime < 1.6)
+            if (g.DarkTime < 1.6 || Lessons?.SparesStone == true)
             {
                 Walk(g, g.Position + (Light.NearestBorder(g.Position)?.Point - g.Position ?? Vector2d.Zero), 1.4);
                 Turn(g, Angle(to), 3);
@@ -317,7 +320,7 @@ public sealed partial class DuelSimulation
             {
                 g.Velocity *= 0.85;
                 g.Heading += Math.Sin(Time * 1.8) * 1.6 * Dt;
-                if (g.KnowsAge > 4.5) { g.Knows = Level.ResolveCircleCollision(new Vector2d(2 + 14 * Roll(), 2 + 9 * Roll()), 0.6); g.KnowsAge = 0.5; }
+                if (g.KnowsAge > 4.5) { g.Knows = Level.ResolveCircleCollision(new Vector2d(2 + (Level.OuterBoundary.Bounds.Width - 4) * Roll(), 2 + (Level.OuterBoundary.Bounds.Height - 4) * Roll()), 0.6); g.KnowsAge = 0.5; }
             }
             if (dist < 1.3 && g.Cooldown <= 0 && MayAttack(g) && HunterVelocity.Length > 1) Begin(g, GhostAttack.Sweep, g.Knows - g.Position);
             return;
@@ -330,12 +333,12 @@ public sealed partial class DuelSimulation
         if (dist > keep) Walk(g, Hunter, dist > 5 ? 3.3 : 2.7);
         else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
         else g.Velocity *= 0.85;
-        Turn(g, Angle(to) + Guard(g), 2.3);
+        Turn(g, Angle(to) + Guard(g), g.TurnRate);
 
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 3.0) return;
-        if (Lessons is { Over: false } teacher)
+        if (Lessons?.Choose(g, dist) is (var wanted, true))
         {
-            if (teacher.Attack(dist) is { } wanted) Begin(g, wanted, to);
+            if (wanted != null) Begin(g, wanted, to);
             return;
         }
         g.Expects = Memory.Expect;
@@ -389,7 +392,7 @@ public sealed partial class DuelSimulation
         g.AttackDir = dir.Length > 1e-6 ? dir.Normalized : g.Facing;
         g.Mood = GhostMood.Windup;
         g.Timer = 0;
-        g.HasHit = false;
+        g.HasHit = g.Escaped = false;
         answer = Habit.None;
         hunterStood = Hunter;
         Tell(g.Kind == GhostKind.Lurker ? DuelEventKind.Crouch : DuelEventKind.Windup, g.Position, (int)attack.Shape);
@@ -406,6 +409,8 @@ public sealed partial class DuelSimulation
         var walked = Hunter - hunterStood;
         if (answer == Habit.None && !g.HasHit && !g.Smashing && walked.Length > 0.8) answer = Side(hunterStood - g.Position, walked.Normalized);
         g.Smashing = false;
+        if (g.Escaped && !g.HasHit) Tell(DuelEventKind.Evaded, Hunter);
+        g.Escaped = false;
         Memory.Note(answer);
     }
 
@@ -471,13 +476,14 @@ public sealed partial class DuelSimulation
             g.HasHit = true;
             Pause = 0.09;
             Tell(DuelEventKind.Parried, Hunter);
+            ChargeLantern();
             g.Velocity = (g.Position - Hunter).Normalized * 3.0;
             Enter(HunterState.Free);
             Safe = Math.Max(Safe, 0.15);
             if (g.Kind == GhostKind.Warden)
             {
                 // whoever is parried again and again stands firm: their amber eyes say so beforehand
-                bool braced = g.Expects == Habit.Parry;
+                bool braced = g.Firm || g.Expects == Habit.Parry;
                 EndAttack(g);
                 if (braced) Tell(DuelEventKind.Braced, g.Position);
                 else Open(g);
@@ -533,7 +539,8 @@ public sealed partial class DuelSimulation
     {
         var to = Hunter - g.Position;
         double dist = to.Length;
-        bool lit = Light.IsLit(g.Position);
+        // a lantern that burns low does not frighten it: it comes out of the shadow and leaps from anywhere
+        bool lit = Light.IsLit(g.Position) && Low <= 0;
         switch (g.Mood)
         {
             case GhostMood.Stunned:
@@ -577,7 +584,7 @@ public sealed partial class DuelSimulation
                 return;
         }
 
-        if (g.Seal != null) { g.Velocity *= 0.9; Turn(g, Angle(to), 5); return; }
+        if (g.Seal != null || g.Still) { g.Velocity *= 0.9; Turn(g, Angle(to), 5); return; }
 
         if (lit && g.InDark)
         {
@@ -600,7 +607,7 @@ public sealed partial class DuelSimulation
         bool noShade = Light.Open && Light.Dark.Count == 0;
         if (g.Cooldown > 0 || !MayAttack(g) || dist > 5.0 || dist < 0.8) return;
         var start = g.Position;
-        if (Light.Open && !noShade)
+        if (Light.Open && !noShade && Low <= 0)
         {
             if (lit) return;
             var edge = Light.NearestBorder(g.Position);

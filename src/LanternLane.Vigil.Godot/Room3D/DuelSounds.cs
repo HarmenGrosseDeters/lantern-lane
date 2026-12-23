@@ -43,6 +43,13 @@ public sealed partial class DuelSounds : Node
         Make("pinned", 0.9, (t, n) => Sweep(t, 60, 38, 0.8) * Fall(t, 5) * 0.9 + Ring(t, 196, 5) * 0.3 + n * Fall(t, 20) * 0.4);
         Make("gone", 2.2, (t, n) => Sweep(t, 880, 220, 2.0) * Bell(t, 0.5, 0.5) * 0.25 + Ring(t, 1318, 2) * 0.12 + n * Bell(t, 0.5, 0.5) * 0.10);
         Make("shutter", 0.10, (t, n) => Ring(t, 1700, 60) * 0.3 + n * Fall(t, 100) * 0.4);
+        for (int i = 1; i <= DuelSimulation.FullCharge; i++)
+        {
+            double f = i switch { 1 => 587, 2 => 740, _ => 880 }, longer = i < DuelSimulation.FullCharge ? 6 : 2.5;
+            Make("charge" + i, 0.9, (t, n) => (Ring(t - 0.06, f, longer) + (longer < 6 ? Ring(t - 0.16, f * 1.5, longer) : 0)) * 0.25);
+        }
+        Make("flash", 1.1, (t, n) => Sweep(t, 1400, 180, 0.5) * Fall(t, 7) * 0.4 + n * Fall(t, 9) * 0.7 + Ring(t, 1760, 3.5) * 0.15, smooth: 0.2);
+        Make("startled", 0.5, (t, n) => Sweep(t, 300, 900, 0.25) * Bell(t, 0.12, 0.07) * 0.5);
         Make("won", 2.6, (t, n) => (Ring(t, 392, 1.6) + Ring(t - 0.25, 494, 1.6) + Ring(t - 0.5, 587, 1.6) + Ring(t - 0.75, 784, 1.5)) * 0.22);
         Make("lost", 2.0, (t, n) => (Ring(t, 196, 2) + Ring(t - 0.35, 185, 1.8) + Ring(t - 0.7, 147, 1.6)) * 0.35);
     }
@@ -107,6 +114,9 @@ public sealed partial class DuelSounds : Node
             DuelEventKind.Leap => ("leap", 0),
             DuelEventKind.LearnedHabit => ("learned", 0),
             DuelEventKind.GhostGone => ("gone", 1),
+            DuelEventKind.LanternCharged => ("charge" + (int)e.Amount, -3),
+            DuelEventKind.LanternFlash => ("flash", 2),
+            DuelEventKind.Startled => ("startled", 0),
             DuelEventKind.ShutterClosed or DuelEventKind.ShutterOpened => ("shutter", -4),
             DuelEventKind.Won => ("won", 0),
             _ => ("", 0)

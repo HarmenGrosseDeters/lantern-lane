@@ -12,8 +12,8 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public sealed partial class DuelEffects : Node3D
 {
-    private readonly MeshBin light = new(), shade = new(), grains = new();
-    private readonly ArrayMesh lightMesh = new(), shadeMesh = new(), grainMesh = new(), sealMesh = new();
+    private readonly MeshBin light = new(), flames = new(), shade = new(), grains = new();
+    private readonly ArrayMesh lightMesh = new(), flameMesh = new(), shadeMesh = new(), grainMesh = new(), sealMesh = new();
     private readonly MeshInstance3D sealNode;
     private readonly List<(PolygonMesh2d Area, double Age, double Life, Color Colour, double Height)> trails = new();
     private readonly List<(Vector2d A, Vector2d B, double Age)> strokes = new();
@@ -21,16 +21,22 @@ public sealed partial class DuelEffects : Node3D
     private readonly List<(Vector2d At, double Age, double Reach, Color Colour)> rings = new();
     private readonly Random rng = new(3);
     private SaltSeal? drawnSeal;
-    private double clock;
+    private double clock, flashAge = 9;
+    private List<PolygonMesh2d> flashed = new();
 
     public DuelEffects(Material stone)
     {
         AddChild(new MeshInstance3D { Mesh = shadeMesh, MaterialOverride = Stage.Shade("veil"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(sealNode = new MeshInstance3D { Mesh = sealMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = lightMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        // the flames of the lantern lie over the veil of a ghost behind them
+        var above = Stage.Shade("shine");
+        above.RenderPriority = 10;
+        AddChild(new MeshInstance3D { Mesh = flameMesh, MaterialOverride = above, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = grainMesh, MaterialOverride = stone, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
     }
 
+    private static readonly Color Glow = new(1f, 0.86f, 0.52f);
     private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
 
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
@@ -47,6 +53,14 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
             case DuelEventKind.Parried: Burst(e.At + s.Aim * 0.5, 1.0, 40, Steel, 6, 0.35); rings.Add((e.At + s.Aim * 0.4, 0, 1.6, Steel)); break;
             case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
+            case DuelEventKind.LanternCharged: rings.Add((e.At, 0, 0.9, Glow)); break;
+            case DuelEventKind.LanternFlash:
+                // the floor shows exactly what the flash has reached
+                flashed = s.Light.LitWithin(e.At, e.Amount).Select(p => Triangulate(p)).OfType<PolygonMesh2d>().ToList();
+                flashAge = 0;
+                Burst(s.Eye, Hunter3D.LanternHeight, 60, Glow, 8, 0.4);
+                break;
+            case DuelEventKind.Dazzled: Burst(e.At, 1.5, 24, Glow, 3, 0.6); break;
             case DuelEventKind.Opened: rings.Add((e.At, 0, 1.9, new Color(1f, 0.74f, 0.22f))); break;
             case DuelEventKind.Pinned: rings.Add((e.At, 0, 1.8, Cold)); Burst(e.At, 0.6, 26, Cold, 4, 0.5); break;
             case DuelEventKind.Swallowed: rings.Add((e.At, 0, 1.3, new Color(0.25f, 0.25f, 0.9f))); break;
@@ -73,6 +87,7 @@ public sealed partial class DuelEffects : Node3D
     public void Step(double dt, DuelSimulation s)
     {
         clock += dt;
+        flashAge += dt;
         if (s.Pause <= 0)
         {
             // each step adds what the blade has swept so far; together they fade like one stroke
@@ -102,6 +117,7 @@ public sealed partial class DuelEffects : Node3D
     public void Draw(DuelSimulation s)
     {
         light.Clear();
+        flames.Clear();
         shade.Clear();
         grains.Clear();
         DrawDark(s);
@@ -110,6 +126,7 @@ public sealed partial class DuelEffects : Node3D
         DrawStroke(s);
         DrawSalt(s);
         DrawSeal(s);
+        DrawLantern(s);
         foreach (var t in trails) Fill(light, t.Area, t.Height, Fade(t.Colour, 0.10 * (1 - t.Age / t.Life)));
         foreach (var r in rings)
         {
@@ -125,6 +142,7 @@ public sealed partial class DuelEffects : Node3D
             light.Tri(p.At - side, p.At + side, p.At + (p.At - tail).Normalized * p.Size * 2, new(0, 0, 1), Fade(p.Colour, 0.9 * (1 - p.Age / p.Life)));
         }
         light.Commit(lightMesh);
+        flames.Commit(flameMesh);
         shade.Commit(shadeMesh);
         grains.Commit(grainMesh);
     }
@@ -238,6 +256,38 @@ public sealed partial class DuelEffects : Node3D
             Wall(a, a + (b - a) * u, 0.12, 1.25, Fade(Steel, 0.55 * fade * fade));
             Quad(light, a, a + (b - a) * u, (b - a).Normalized.Perp * (Blade.Kerf * 0.5 + 0.03 * fade), 0.12, Fade(Ember, fade));
         }
+    }
+
+    /// <summary>A small flame circles the lantern for each charge; a dazzled ghost sees stars.</summary>
+    private void DrawLantern(DuelSimulation s)
+    {
+        void Mote(Vector3d at, double size, Color c)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                double a = k * Math.PI / 2 + clock * 2;
+                Vector3d p = new(Math.Cos(a) * size, Math.Sin(a) * size, 0), q = new(-Math.Sin(a) * size, Math.Cos(a) * size, 0);
+                flames.Tri(at + p, at + q, at + new Vector3d(0, 0, size * 2.4), new(0, 0, 1), c);
+                flames.Tri(at + q, at + p, at - new Vector3d(0, 0, size * 1.2), new(0, 0, 1), c);
+            }
+        }
+        if (flashAge < 0.6)
+            foreach (var m in flashed) Fill(light, m, 0.09, Fade(Glow, 0.55 * Math.Pow(1 - flashAge / 0.6, 2)));
+        bool full = s.Charge >= DuelSimulation.FullCharge;
+        if (!s.ShutterClosed && !s.Lost)
+            for (int i = 0; i < s.Charge; i++)
+            {
+                double a = clock * (full ? 5 : 2.4) + i * Math.PI * 2 / DuelSimulation.FullCharge;
+                var at = s.Eye + new Vector2d(Math.Cos(a), Math.Sin(a)) * 0.34;
+                Mote(new(at.x, at.y, Hunter3D.LanternHeight + 0.06 + 0.06 * Math.Sin(a * 2)), full ? 0.085 : 0.065, Fade(Glow, 0.9));
+            }
+        foreach (var g in s.Ghosts)
+            if (g.Alive && g.Dazzled && g.Mood == GhostMood.Stunned)
+                for (int i = 0; i < 5; i++)
+                {
+                    double a = clock * 4 + i * Math.PI * 2 / 5;
+                    Mote(new(g.Position.x + 0.42 * Math.Cos(a), g.Position.y + 0.42 * Math.Sin(a), g.Kind == GhostKind.Warden ? 2.15 : 1.15), 0.05, Fade(Glow, 0.9 * Math.Min(1, -g.Timer * 3)));
+                }
     }
 
     private void DrawSalt(DuelSimulation s)

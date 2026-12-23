@@ -2,76 +2,42 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum Lesson { Come, Parry, Strike, Cut, Dodge, Salt, None }
+/// <summary>The first six are taught in this order inside the first fight; the small rooms teach all but <see cref="Come"/>.</summary>
+public enum Lesson { Come, Parry, Strike, Cut, Dodge, Salt, None, Light, Shadow, Sneak, Flash }
 
-/// <summary>
-/// Teaches the fight inside the fight, one thing at a time. While it lasts the verger attacks slowly and only with the blow the lesson
-/// needs, nothing kills, and the first blow to parry and the first to dodge stand still at the right moment until the answer comes.
-/// Afterwards it only gives a tip now and then.
-/// </summary>
-public sealed class DuelLessons
+/// <summary>Somebody who watches the fight, shows what to do and holds the ghosts back meanwhile.</summary>
+public abstract class DuelTeacher
 {
-    /// <summary>Share of the damage the hunter takes during the lessons.</summary>
+    /// <summary>Share of the damage the hunter takes while learning.</summary>
     public const double Gentle = 0.4;
-    /// <summary>The ring of salt is not needed to win: whoever does not manage it gets on without.</summary>
-    public const double SaltTime = 45;
-    private const double HoldParry = 0.10, HoldDodge = 0.14;
 
-    public Lesson Current { get; private set; } = Lesson.Come;
+    public Lesson Current { get; protected set; } = Lesson.None;
     public bool Over => Current == Lesson.None;
     /// <summary>Seconds since this lesson began.</summary>
-    public double Age { get; private set; }
+    public double Age { get; protected set; }
     /// <summary>The fight stands still and waits for the key that is shown.</summary>
-    public bool Waiting { get; private set; }
-
-    private readonly HashSet<Lesson> waited = new();
-    private bool almostCut, emptyRing, dodged, hurt;
-    private double tipAge = 99, tipRest = 6;
-    private bool tipLearnt;
-
-    /// <param name="onlyTips">For whoever has been through the lessons already.</param>
-    public DuelLessons(bool onlyTips = false)
-    {
-        if (onlyTips) Current = Lesson.None;
-    }
+    public bool Waiting { get; protected set; }
 
     /// <summary>What the screen shows now: the key and what to do with it, or null.</summary>
-    public (string Key, string Text)? Shown(DuelSimulation s)
-    {
-        var g = s.Ghosts[0];
-        bool open = g.ThrownTo != null;
-        switch (Current)
-        {
-            case Lesson.Come: return ("W A S D", "Geh zu ihm");
-            case Lesson.Strike when open: return ("Linke Maustaste", "Er ist offen: schlag in den goldenen Bogen");
-            case Lesson.Parry or Lesson.Strike:
-                return ("Rechte Maustaste", Waiting ? "Jetzt!" : Current == Lesson.Parry ? "Wehre seinen Schlag ab, wenn der Ring sich schließt" : "Wehre ihn noch einmal ab, dann schlag zu");
-            case Lesson.Cut:
-                return ("Linke Maustaste halten und ziehen", almostCut ? "Fast: zieh ganz durch, von Rand zu Rand" : "Zieh quer durch seine Platte und lass los");
-            case Lesson.Dodge:
-                return ("Leertaste und Richtung", Waiting ? "Jetzt zur Seite!" : "Diesem Schlag weichst du aus: heraus aus der Fläche");
-            case Lesson.Salt:
-                return ("Umschalt halten und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
-        }
-        return tipAge < 5 ? ("Tipp", "Schneide den Pfeiler neben ihm: das Stück trifft ihn, trotz Platte") : null;
-    }
+    public abstract (string Key, string Text)? Shown(DuelSimulation s);
+    /// <summary>How often it has been done and how often it has to be, or null.</summary>
+    public virtual (int Done, int Of)? Progress => null;
 
-    /// <summary>How much longer a parry opens him while that is being learnt.</summary>
-    internal double Patience => Current is Lesson.Parry or Lesson.Strike ? 2.6 : 1;
+    internal virtual double Patience => 1;
+    internal virtual double MoreRest => 0;
+    /// <summary>The ghost lets itself be ringed.</summary>
+    internal virtual bool HoldsStill => false;
+    /// <summary>The ghost breaks no pillars: in the small rooms they are what is being learnt.</summary>
+    internal virtual bool SparesStone => false;
+    internal virtual double LeastHp(DuelGhost g) => double.MinValue;
+    /// <summary>Null leaves the choice to the ghost; otherwise the blow it may strike now, which may be none.</summary>
+    internal virtual (GhostAttack? Attack, bool Decided) Choose(DuelGhost g, double distance) => (null, false);
+    internal abstract void Step(DuelSimulation s);
 
-    /// <summary>The fight itself begins after the lessons.</summary>
-    internal double LeastHp(DuelGhost g) => Over ? double.MinValue : g.MaxHp * 0.82;
+    private const double HoldParry = 0.10, HoldDodge = 0.14;
+    private readonly HashSet<Lesson> waited = new();
 
-    internal double MoreRest => Over ? 0 : 1.2;
-
-    /// <summary>The blow that this lesson needs, or null for none.</summary>
-    internal GhostAttack? Attack(double distance) => Current switch
-    {
-        Lesson.Come or Lesson.Salt => null,
-        Lesson.Dodge => distance < 2.8 ? GhostAttack.Slam : null,
-        _ => distance < 2.2 ? GhostAttack.Sweep : null
-    };
-
+    /// <summary>The first blow to parry and the first to dodge stand still at the right moment until the answer comes.</summary>
     internal bool Waits(DuelSimulation s, in DuelInput input)
     {
         Waiting = false;
@@ -86,10 +52,74 @@ public sealed class DuelLessons
         }
         return Waiting = true;
     }
+}
 
-    internal void Step(DuelSimulation s)
+/// <summary>
+/// Teaches the fight inside the fight, one thing at a time. While it lasts the verger attacks slowly and only with the blow the lesson
+/// needs, nothing kills, and the first blow to parry and the first to dodge stand still at the right moment until the answer comes.
+/// Afterwards it only gives a tip now and then.
+/// </summary>
+public sealed class DuelLessons : DuelTeacher
+{
+    /// <summary>The ring of salt is not needed to win: whoever does not manage it gets on without.</summary>
+    public const double SaltTime = 45;
+
+    private bool almostCut, emptyRing, dodged, hurt;
+    private double tipAge = 99, tipRest = 6;
+    private bool tipLearnt, flashLearnt;
+
+    /// <param name="onlyTips">For whoever has been through the lessons already.</param>
+    public DuelLessons(bool onlyTips = false)
+    {
+        Current = onlyTips ? Lesson.None : Lesson.Come;
+    }
+
+    /// <summary>What the screen shows now: the key and what to do with it, or null.</summary>
+    public override (string Key, string Text)? Shown(DuelSimulation s)
+    {
+        var g = s.Ghosts[0];
+        bool open = g.ThrownTo != null;
+        switch (Current)
+        {
+            case Lesson.Come: return ("{move}", "Geh zu ihm");
+            case Lesson.Strike when open: return ("{blade}", "Er ist offen: schlag in den goldenen Bogen");
+            case Lesson.Parry or Lesson.Strike:
+                return ("{parry}", Waiting ? "Jetzt!" : Current == Lesson.Parry ? "Wehre seinen Schlag ab, wenn der Ring sich schließt" : "Wehre ihn noch einmal ab, dann schlag zu");
+            case Lesson.Cut:
+                return ("{blade} halten und ziehen", almostCut ? "Fast: zieh ganz durch, von Rand zu Rand" : "Zieh quer durch seine Platte und lass los");
+            case Lesson.Dodge:
+                return ("{dodge} und Richtung", Waiting ? "Jetzt zur Seite!" : "Diesem Schlag weichst du aus: heraus aus der Fläche");
+            case Lesson.Salt:
+                return ("{salt} halten und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
+        }
+        if (!flashLearnt && s.Charge >= DuelSimulation.FullCharge) return ("{lantern} antippen", "Die Laterne ist geladen: ihr Blitz blendet alle, die im Licht stehen");
+        return tipAge < 5 ? ("Tipp", "Schneide den Pfeiler neben ihm: das Stück trifft ihn, trotz Platte") : null;
+    }
+
+    /// <summary>How much longer a parry opens him while that is being learnt.</summary>
+    internal override double Patience => Current is Lesson.Parry or Lesson.Strike ? 2.6 : 1;
+
+    /// <summary>The fight itself begins after the lessons.</summary>
+    internal override double LeastHp(DuelGhost g) => Over ? double.MinValue : g.MaxHp * 0.82;
+
+    internal override double MoreRest => Over ? 0 : 1.2;
+
+    internal override bool HoldsStill => Current == Lesson.Salt;
+
+    internal override (GhostAttack? Attack, bool Decided) Choose(DuelGhost g, double distance) => (Over ? null : Attack(distance), !Over);
+
+    /// <summary>The blow that this lesson needs, or null for none.</summary>
+    private GhostAttack? Attack(double distance) => Current switch
+    {
+        Lesson.Come or Lesson.Salt => null,
+        Lesson.Dodge => distance < 2.8 ? GhostAttack.Slam : null,
+        _ => distance < 2.2 ? GhostAttack.Sweep : null
+    };
+
+    internal override void Step(DuelSimulation s)
     {
         Age += DuelSimulation.Dt;
+        flashLearnt |= s.Events.Any(e => e.Kind == DuelEventKind.LanternFlash);
         var g = s.Ghosts[0];
         if (Over) { StepTip(s, g); return; }
         bool done = false;
@@ -140,6 +170,9 @@ public static class DuelReasons
         DuelEventKind.ParriedTooEarly => "Zu früh abgewehrt",
         DuelEventKind.Opened => "Offen!",
         DuelEventKind.Braced => "Damit hat er gerechnet",
+        DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Abwehren",
+        DuelEventKind.Dazzled => "Geblendet!",
+        DuelEventKind.Startled => "Erschrocken!",
         DuelEventKind.SealFizzled => "Der Ring war leer",
         DuelEventKind.SaltScattered => "Er hat die Linie zertreten",
         DuelEventKind.ChunkHit => "Der Stein trifft durch die Platte",
