@@ -5,26 +5,32 @@ using LanternLane.Vigil.Core.Geometry;
 using LanternLane.Vigil.Core.Village;
 using LanternLane.Vigil.Godot.Room3D;
 using LanternLane.Vigil.Godot.Villa;
+using LanternLane.Vigil.Godot.Village.Props;
 using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 
 namespace LanternLane.Vigil.Godot.Village;
 
 /// <summary>
-/// The village lane in grey: cobbled floor, houses from <see cref="HouseBuilder"/>, a kerb of 0.45 m to the south, high walls where no
-/// house stands, props on the floor. Lit windows and lamps glow (unshaded); no light of theirs falls on the floor, the lantern alone
-/// decides what is dark. Every rule obstacle also casts the shadow of the rules (shadow-only casters), the show pieces cast none.
+/// The village lane in grey: a cobbled floor from the kit in <see cref="Paving"/>, low houses from <see cref="HouseBuilder"/>, a kerb
+/// of 0.45 m to the south, low walls with iron railings above the slope where no house stands, props on the floor, and below it all
+/// the village on its terraces (<see cref="VillageSlope"/>). Lit windows and lamps glow (unshaded); their light falls only on the
+/// surroundings (visual layer 2), never on the floor, so the lantern alone decides what is dark there. Every rule obstacle also casts
+/// the shadow of the rules (shadow-only casters), the show pieces cast none on the floor.
 /// </summary>
 public sealed partial class VillageWorld : Node3D
 {
-    private const double WallH = 6.6;
+    /// <summary>The low wall above the slope, and the iron railing on it.</summary>
+    public const double WallH = 0.95, RailH = 1.8;
 
     private readonly VillageLayout lane;
     private readonly ShaderMaterial stone, houseMat, glowMat;
-    private readonly MeshBin floorBin = new(), houseBin = new(), glassBin = new(), glowBin = new(), propBin = new(), wallBin = new(), castBin = new(), groundBin = new();
+    private readonly MeshBin houseBin = new(), glassBin = new(), glowBin = new(), propBin = new(), wallBin = new(), castBin = new(), ironBin = new();
     private MeshInstance3D? distance;
 
     public int Triangles { get; private set; }
     public IReadOnlyList<Vector2d> Lamps { get; private set; } = Array.Empty<Vector2d>();
+    public Paving.Laid Floor { get; private set; } = null!;
+    public VillageSlope Slope { get; private set; } = null!;
 
     public VillageWorld(VillageLayout lane, ShaderMaterial stone, ShaderMaterial houseMat, ShaderMaterial glowMat)
     {
@@ -37,31 +43,34 @@ public sealed partial class VillageWorld : Node3D
 
     public override void _Ready()
     {
-        BuildGround();
         BuildFloor();
         BuildKerbsAndWalls();
         BuildHouses();
         BuildProps();
         BuildCasters();
-        Put(groundBin, stone);
-        Put(floorBin, stone);
-        Put(wallBin, stone);
-        Put(houseBin, houseMat);
-        Put(propBin, stone);
-        Put(glassBin, new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true });
-        Put(glowBin, glowMat);
+        foreach (var strip in Floor.Strips) Put(strip, stone, 1u);
+        Put(wallBin, stone, VillageSlope.Surroundings);
+        Put(houseBin, houseMat, VillageSlope.Surroundings);
+        Put(propBin, stone, VillageSlope.Surroundings);
+        Put(ironBin, houseMat, VillageSlope.Surroundings);
+        Put(glassBin, new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true }, VillageSlope.Surroundings);
+        Put(glowBin, glowMat, VillageSlope.Surroundings);
         var caster = castBin.Node(stone, true);
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         AddChild(caster);
-        Triangles = groundBin.TriangleCount + floorBin.TriangleCount + wallBin.TriangleCount + houseBin.TriangleCount + propBin.TriangleCount + glassBin.TriangleCount + glowBin.TriangleCount;
+        Slope = new VillageSlope(lane, stone, houseMat, glowMat);
+        AddChild(Slope);
+        Triangles = Floor.Triangles + wallBin.TriangleCount + houseBin.TriangleCount + propBin.TriangleCount + ironBin.TriangleCount + glassBin.TriangleCount + glowBin.TriangleCount + Slope.Triangles;
         AddDistance();
     }
 
-    private void Put(MeshBin bin, Material mat)
+    private void Put(MeshBin bin, Material mat, uint layers)
     {
         if (bin.TriangleCount == 0) return;
         var n = bin.Node(mat);
+        // nothing up here casts a shadow of its own: on the floor only the casters of the rules may, so its darkness stays exact
         n.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
+        n.Layers = layers;
         AddChild(n);
     }
 
@@ -93,38 +102,17 @@ public sealed partial class VillageWorld : Node3D
         if (distance != null) distance.Position = MeshBin.ToGodot(at, 0);
     }
 
-    // ---------------------------------------------------------------- ground and floor
-
-    private void BuildGround()
-    {
-        // the meadow around the lane, a little below the floor, and never above a kerb
-        AddQuad(groundBin, -40, -40, 110, 70, -0.06, new Color(0.17f, 0.18f, 0.20f));
-    }
-
-    private static void AddQuad(MeshBin bin, double x0, double y0, double x1, double y1, double z, Color col)
-        => VillaGreyWorld.AddQuad(bin, x0, y0, x1, y1, z, col);
+    // ---------------------------------------------------------------- floor
 
     private void BuildFloor()
     {
         var outer = new GeneralPolygon2d(lane.Outer);
         var holes = lane.Level.Obstacles.Select(o => o.Polygon).ToList();
         var free = Clipper2Polygons.Difference(new[] { outer }, holes);
-        var up = new Vector3d(0, 0, 1);
-        foreach (var gp in free.Polygons)
-        {
-            var m = Triangulate(gp, 20, 1.1);
-            if (m == null) continue;
-            foreach (var t in m.Triangles)
-            {
-                Vector2d a = m.Positions[t.a], b = m.Positions[t.b], c = m.Positions[t.c];
-                var mid = (a + b + c) / 3;
-                // flagstones: the colour changes from triangle to triangle, a little along the lane, so that the floor reads as laid stone
-                float k = 0.86f + 0.26f * (float)(0.5 + 0.5 * StoneMason.Noise(mid.x * 1.9, mid.y * 1.9, 0.3));
-                float worn = 0.94f + 0.08f * (float)StoneMason.Noise(mid.x * 0.22, mid.y * 0.22, 4.1);
-                var col = new Color(0.43f * k * worn, 0.43f * k * worn, 0.46f * k * worn);
-                floorBin.Tri(new(a.x, a.y, 0), new(b.x, b.y, 0), new(c.x, c.y, 0), up, col);
-            }
-        }
+        var well = lane.Level.Obstacles.First(o => o.Name == "Well");
+        double r = well.Polygon.Outer.Vertices.Max(v => (v - well.Center).Length);
+        Floor = Paving.Lay(free.Polygons, new[] { new Paving.Ring(well.Center, r + 0.02, r + 1.35) });
+        GD.Print($"village floor: {Floor.Cobbles} cobbles, {Floor.Slabs} slabs, {Floor.Triangles} triangles in {Floor.Strips.Count} strips, longest edge {Floor.LongestEdge:0.000} m, highest {Floor.HighestPoint:0.000} m");
     }
 
     // ---------------------------------------------------------------- kerb and walls
@@ -166,13 +154,14 @@ public sealed partial class VillageWorld : Node3D
             VillaGreyWorld.AddExtrudedPoly(wallBin, new GeneralPolygon2d(poly), -0.1, VillageLayout.KerbHeight, kerbCol);
         }
 
-        // the wall wherever the outer boundary is not a kerb and no house hides it
+        // a low wall with a railing wherever the outer boundary is not a kerb, no house hides it and no alley leaves the lane
         var kerbSet = lane.Kerbs.ToList();
         var ring = lane.Outer;
         for (int i = 0; i < ring.VertexCount; i++)
         {
             Vector2d a = ring[i], b = ring[(i + 1) % ring.VertexCount];
             if (kerbSet.Any(k => (k.A - a).LengthSquared < 1e-9 && (k.B - b).LengthSquared < 1e-9)) continue;
+            if (lane.Alleys.Any(m => ((m.A - a).LengthSquared < 1e-9 && (m.B - b).LengthSquared < 1e-9) || ((m.A - b).LengthSquared < 1e-9 && (m.B - a).LengthSquared < 1e-9))) continue;
             var d = b - a;
             double len = d.Length;
             int steps = Math.Max(1, (int)Math.Ceiling(len / 0.5));
@@ -192,24 +181,40 @@ public sealed partial class VillageWorld : Node3D
         }
     }
 
+    /// <summary>
+    /// A low wall just outside the floor, 0.5 m thick, with a capstone, piers about every 2.6 m and an iron railing between them: the
+    /// slope and the village below show over it, and no straight stretch of it stays empty for more than 3 m.
+    /// </summary>
     private void Wall(Vector2d p0, Vector2d p1, Vector2d outward, Color col)
     {
         var t = (p1 - p0).Normalized;
-        var poly = new Polygon2d(new[] { p0, p1, p1 + outward * 0.7, p0 + outward * 0.7 });
-        if (poly.SignedArea < 0) poly.Reverse();
-        var gp = new GeneralPolygon2d(poly);
-        VillaGreyWorld.AddExtrudedPoly(wallBin, gp, -0.1, WallH, col);
-        // a capstone and a base course, and a buttress every four metres: the wall reads as cut stone and not as a slab
-        var cap = new Polygon2d(new[] { p0 - t * 0.1 - outward * 0.1, p1 + t * 0.1 - outward * 0.1, p1 + t * 0.1 + outward * 0.8, p0 - t * 0.1 + outward * 0.8 });
-        if (cap.SignedArea < 0) cap.Reverse();
-        VillaGreyWorld.AddExtrudedPoly(wallBin, new GeneralPolygon2d(cap), WallH, WallH + 0.28, new Color(col.R * 0.86f, col.G * 0.86f, col.B * 0.88f));
         double len = (p1 - p0).Length;
-        for (double s = 2.0; s < len - 0.8; s += 4.0)
+        if (len < 0.05) return;
+        GeneralPolygon2d Strip(double s0, double s1, double o0, double o1)
         {
-            var c = p0 + t * s;
-            var b = new Polygon2d(new[] { c - t * 0.35 - outward * 0.2, c + t * 0.35 - outward * 0.2, c + t * 0.35 + outward * 0.7, c - t * 0.35 + outward * 0.7 });
-            if (b.SignedArea < 0) b.Reverse();
-            VillaGreyWorld.AddExtrudedPoly(wallBin, new GeneralPolygon2d(b), -0.1, WallH - 1.0, new Color(col.R * 0.92f, col.G * 0.92f, col.B * 0.94f));
+            var poly = new Polygon2d(new[] { p0 + t * s0 + outward * o0, p0 + t * s1 + outward * o0, p0 + t * s1 + outward * o1, p0 + t * s0 + outward * o1 });
+            if (poly.SignedArea < 0) poly.Reverse();
+            return new GeneralPolygon2d(poly);
+        }
+        VillaGreyWorld.AddExtrudedPoly(wallBin, Strip(0, len, 0.02, 0.52), -0.1, WallH, col);
+        VillaGreyWorld.AddExtrudedPoly(wallBin, Strip(-0.04, len + 0.04, 0.0, 0.58), WallH, WallH + 0.1, new Color(col.R * 0.86f, col.G * 0.86f, col.B * 0.88f));
+        int bays = Math.Max(1, (int)Math.Round(len / 2.6));
+        var iron = new Color(0.12f, 0.12f, 0.14f);
+        for (int k = 0; k <= bays; k++)
+        {
+            double s = len * k / bays;
+            VillaGreyWorld.AddExtrudedPoly(wallBin, Strip(s - 0.2, s + 0.2, 0.0, 0.56), WallH + 0.1, WallH + 0.55, new Color(col.R * 0.95f, col.G * 0.95f, col.B * 0.97f));
+            VillaGreyWorld.AddExtrudedPoly(wallBin, Strip(s - 0.25, s + 0.25, -0.03, 0.59), WallH + 0.55, WallH + 0.65, new Color(col.R * 0.84f, col.G * 0.84f, col.B * 0.86f));
+        }
+        Vector3d R(double s, double z) { var q = p0 + t * s + outward * 0.28; return new Vector3d(q.x, q.y, z); }
+        VillaGreyWorld.AddBeam(ironBin, R(0, RailH - 0.06), R(len, RailH - 0.06), 0.022, iron);
+        VillaGreyWorld.AddBeam(ironBin, R(0, WallH + 0.26), R(len, WallH + 0.26), 0.016, iron);
+        for (double s = 0.14; s < len - 0.1; s += 0.14)
+        {
+            if (Enumerable.Range(0, bays + 1).Any(k => Math.Abs(s - len * k / bays) < 0.26)) continue;
+            VillaGreyWorld.AddBeam(ironBin, R(s, WallH + 0.1), R(s, RailH + 0.1), 0.009, iron);
+            // spear tips
+            VillaGreyWorld.AddBeam(ironBin, R(s, RailH + 0.1), R(s, RailH + 0.17), 0.018, iron);
         }
     }
 
@@ -267,12 +272,49 @@ public sealed partial class VillageWorld : Node3D
                     houseBin.Tri(A, B, C, o, new Color(c.R * k, c.G * k, c.B * k));
                 }
             }
-            foreach (var d in h.Doors) lamps.Add(d);
+            foreach (var d in h.Doors)
+            {
+                // the lamp hangs on the wall beside the door, 0.22 m out from it: within reach of the house, never over open floor
+                var (p, along, outward) = NearestWall(h, d);
+                lamps.Add(p + along * 0.75 + outward * 0.22);
+            }
         }
         Lamps = lamps;
-        // a lamp at every door, hung on the wall: an unshaded glow only
-        foreach (var d in lamps) Lantern(glowBin, new Vector3d(d.x, d.y + 0.0, 2.35), 0.16);
+        foreach (var d in lamps)
+        {
+            Lantern(glowBin, new Vector3d(d.x, d.y, 2.15), 0.13);
+            AddChild(new OmniLight3D
+            {
+                Position = MeshBin.ToGodot(d, 2.2),
+                LightColor = new Color(1f, 0.68f, 0.36f),
+                LightEnergy = 0.9f,
+                OmniRange = 3.6f,
+                OmniAttenuation = 1.5f,
+                ShadowEnabled = false,
+                LightCullMask = VillageSlope.Surroundings
+            });
+        }
     }
+
+    private static (Vector2d At, Vector2d Along, Vector2d Outward) NearestWall(VillageHouse h, Vector2d p)
+    {
+        var best = (At: p, Along: new Vector2d(1, 0), Outward: new Vector2d(0, -1));
+        double near = double.MaxValue;
+        foreach (var f in h.Footprints)
+            for (int i = 0; i < f.Length; i++)
+            {
+                Vector2d a = f[i], b = f[(i + 1) % f.Length], d = b - a;
+                double t = Math.Clamp((p - a).Dot(d) / d.LengthSquared, 0, 1);
+                var q = a + d * t;
+                if ((q - p).Length >= near) continue;
+                near = (q - p).Length;
+                var along = d.Normalized;
+                // footprints are counter-clockwise, so outwards is to the right
+                best = (q, along, new Vector2d(along.y, -along.x));
+            }
+        return best;
+    }
+
 
     private static void Lantern(MeshBin bin, Vector3d c, double r)
     {
@@ -308,17 +350,7 @@ public sealed partial class VillageWorld : Node3D
             var c = o.Center;
             if (o.Name == "Well")
             {
-                // posts, a beam and a small roof over the well, all inside the ring
-                var post = new Color(0.30f, 0.28f, 0.27f);
-                foreach (var s in new[] { -1.0, 1.0 })
-                    VillaGreyWorld.AddBeam(propBin, new Vector3d(c.x + s * 0.95, c.y, top), new Vector3d(c.x + s * 0.95, c.y, 2.8), 0.09, post);
-                VillaGreyWorld.AddBeam(propBin, new Vector3d(c.x - 1.05, c.y, 2.8), new Vector3d(c.x + 1.05, c.y, 2.8), 0.08, post);
-                var roof = new Color(0.30f, 0.30f, 0.35f);
-                var ridge0 = new Vector3d(c.x - 1.35, c.y, 3.35); var ridge1 = new Vector3d(c.x + 1.35, c.y, 3.35);
-                propBin.Tri(new(c.x - 1.35, c.y - 1.15, 2.7), new(c.x + 1.35, c.y - 1.15, 2.7), ridge1, new(0, -1, 0.7), roof);
-                propBin.Tri(new(c.x - 1.35, c.y - 1.15, 2.7), ridge1, ridge0, new(0, -1, 0.7), roof);
-                propBin.Tri(new(c.x - 1.35, c.y + 1.15, 2.7), ridge0, ridge1, new(0, 1, 0.7), roof);
-                propBin.Tri(new(c.x - 1.35, c.y + 1.15, 2.7), ridge1, new(c.x + 1.35, c.y + 1.15, 2.7), new(0, 1, 0.7), roof);
+                // the roof, winch, rope and bucket come with the well's props (Village/Props)
                 // water: a dark glimmer in the ring
                 VillaGreyWorld.AddQuad(propBin, c.x - 0.7, c.y - 0.7, c.x + 0.7, c.y + 0.7, top - 0.12, new Color(0.10f, 0.13f, 0.20f));
             }

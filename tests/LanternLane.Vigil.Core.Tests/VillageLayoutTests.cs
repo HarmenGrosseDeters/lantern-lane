@@ -182,4 +182,74 @@ public class VillageLayoutTests
         }
         Assert.Equal(Lane.Outer.Vertices.ToArray(), other.Outer.Vertices.ToArray());
     }
+
+    [Fact]
+    public void TheHousesAreLowSoWholeRoofsAreInThePicture()
+    {
+        // the flat camera sees nothing above about 5.2 m: near the floor eaves are 2.2 to 2.6 m and ridges at most 4.8 m.
+        // Only the chapel tower (walls above 6 m in the library plan) may run out of the picture.
+        int towers = 0;
+        foreach (var h in Lane.Houses)
+            for (int i = 0; i < h.Blocks.Length; i++)
+            {
+                var b = h.Blocks[i];
+                double ridge = VillageLayout.Ridge(h.Built[i]);
+                say.WriteLine($"{h.Name}.{i}: eaves {b.WallHeight:0.00} m, ridge {ridge:0.00} m, slope {b.Slope:0.00}, roof {h.Built[i].Roof}");
+                if (b.WallHeight > 6) { towers++; Assert.Equal("chapel", h.Name); continue; }
+                Assert.InRange(b.WallHeight, 2.2, 2.6);
+                Assert.True(ridge <= 4.8 + 1e-9, $"{h.Name}.{i}: ridge {ridge:0.00} m");
+                Assert.True(ridge > b.WallHeight + 0.5, $"{h.Name}.{i}: the roof is flat ({ridge:0.00} m)");
+            }
+        Assert.True(towers <= 1);
+    }
+
+    [Fact]
+    public void LowHousesKeepTheFootprintsAndShadowsOfTheRules()
+    {
+        // lowering eaves and ridges must not change the rules: every obstacle is the library outline turned and moved, and stays 6.4 m high
+        foreach (var h in Lane.Houses)
+        {
+            var plan = VillageLayout.Plans.First(p => p.Name == h.Plan).Blocks;
+            Assert.Equal(plan.Length, h.Blocks.Length);
+            for (int i = 0; i < plan.Length; i++)
+            {
+                Assert.Equal(plan[i].Outline, h.Blocks[i].Outline);
+                double a = h.Turn * Math.PI / 180, c = Math.Cos(a), s = Math.Sin(a);
+                var o = Lane.Level.Obstacles.Single(q => q.Name == $"House {h.Name}.{i}");
+                Assert.Equal(VillageLayout.RuleHeight, o.ExtrudeHeight);
+                Assert.Equal(6.4, o.ExtrudeHeight);
+                foreach (var p in plan[i].Outline)
+                {
+                    var w = new Vector2d(p.x * c - p.y * s + h.At.x, p.x * s + p.y * c + h.At.y);
+                    Assert.Contains(o.Polygon.Outer.Vertices, v => (v - w).Length < 1e-6);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void AnAlleyLeavesTheWellBetweenTwoHousesAndGoesDownTheSlope()
+    {
+        Assert.Single(Lane.Alleys);
+        var (a, b) = Lane.Alleys[0];
+        double width = (a - b).Length;
+        say.WriteLine($"alley mouth {b} .. {a}: {width:0.00} m");
+        Assert.InRange(width, 1.6, 4.0);
+        // both ends are corners of houses and the mouth is part of the outer boundary of the floor
+        Assert.Contains(Lane.Houses.Single(h => h.Name == "lowcot").Footprints[0], v => (v - a).Length < 1e-9);
+        Assert.Contains(Lane.Houses.Single(h => h.Name == "farm").Footprints[0], v => (v - b).Length < 1e-9);
+        var verts = Lane.Outer.Vertices.ToList();
+        int ia = verts.FindIndex(v => (v - a).Length < 1e-9), ib = verts.FindIndex(v => (v - b).Length < 1e-9);
+        Assert.True(ia >= 0 && ib >= 0 && Math.Abs(ia - ib) == 1);
+        // the alley behind the mouth is not floor, and the place in front of it is
+        var mid = (a + b) / 2;
+        var dir = (a - b).Normalized;
+        var north = new Vector2d(-dir.y, dir.x);
+        if (north.y < 0) north = -north;
+        Assert.False(Lane.Outer.Contains(mid + north * 0.8));
+        Assert.True(Lane.Outer.Contains(mid - north * 0.8));
+        // the alley mouth lies at the well, north of the place
+        Assert.InRange(mid.x, 9, 19);
+        Assert.True(mid.y > 12);
+    }
 }

@@ -56,6 +56,25 @@ public sealed partial class VillageRoom3D : Node3D
         rim = new OmniLight3D { LightColor = new Color(0.95f, 0.86f, 0.72f), LightEnergy = 1.0f, OmniRange = 2.6f, OmniAttenuation = 1.3f, ShadowEnabled = false };
         AddChild(rim);
         ghostLight.Visible = false;
+        // the moon of the surroundings: cool, from the south west, with shadows, on visual layer 2 only. It shows the edges of roofs,
+        // walls and terraces; the fighting floor (layer 1) never sees it, so the lantern alone decides what is dark there
+        var moon = new DirectionalLight3D
+        {
+            Name = "MoonOfTheSurroundings",
+            LightColor = new Color(0.55f, 0.68f, 1f),
+            LightEnergy = 0.95f,
+            LightCullMask = VillageSlope.Surroundings,
+            ShadowCasterMask = VillageSlope.Surroundings,
+            ShadowEnabled = true,
+            ShadowBias = 0.06f,
+            DirectionalShadowMaxDistance = 90,
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits
+        };
+        AddChild(moon);
+        moon.LookAtFromPosition(Vector3.Zero, MeshBin.ToGodot(new Vector3d(0.72, 0.42, -0.55)), Vector3.Up);
+        // the lantern's shadows come from the casters of the rules alone
+        halo.ShadowCasterMask = 1;
+        cone.ShadowCasterMask = 1;
 
         cam = eye.Camera();
         AddChild(cam);

@@ -47,6 +47,8 @@ public sealed class VillageLayout
     public IReadOnlyList<(Vector2d SouthA, Vector2d SouthB, Vector2d NorthA, Vector2d NorthB)> Narrows { get; private set; } = Array.Empty<(Vector2d, Vector2d, Vector2d, Vector2d)>();
     /// <summary>Stretches of the outer boundary that are a kerb (at most 0.5 m high), the rest of it is wall.</summary>
     public IReadOnlyList<(Vector2d A, Vector2d B)> Kerbs { get; private set; } = Array.Empty<(Vector2d, Vector2d)>();
+    /// <summary>The mouths of the alleys that leave the floor between two houses and go down the slope, each from the corner of the east house to the corner of the west house.</summary>
+    public IReadOnlyList<(Vector2d A, Vector2d B)> Alleys { get; private set; } = Array.Empty<(Vector2d, Vector2d)>();
     public Vector2d Start { get; private set; }
     public Vector2d ChapelDoor { get; private set; }
     public VigilLevelGeometry Level { get; private set; } = null!;
@@ -55,7 +57,12 @@ public sealed class VillageLayout
 
     private static Vector2d[] Box(double w, double d) => Ring(-w / 2, -d / 2, w / 2, -d / 2, w / 2, d / 2, -w / 2, d / 2);
 
-    /// <summary>The plans of the village: the first six of the library, two of its own, and the manor made wider.</summary>
+    /// <summary>Eaves of the houses near the fighting floor, and the highest ridge: the flat camera sees nothing above about 5.2 m.</summary>
+    public const double Eaves = 2.5, MaxRidge = 4.75;
+    /// <summary>The height of a house in the rules. The view builds houses lower, but the rules keep this, so their shadows stay the same.</summary>
+    public const double RuleHeight = 6.4;
+
+    /// <summary>The plans of the village: the first six of the library, one of its own, and the manor made wider, all as the library has them.</summary>
     public static IReadOnlyList<(string Name, HouseBlock[] Blocks)> Plans { get; } = MakePlans();
 
     private static IReadOnlyList<(string, HouseBlock[])> MakePlans()
@@ -74,15 +81,42 @@ public sealed class VillageLayout
         };
     }
 
+    /// <summary>The highest point of the roof faces of a block (a chimney may stand above it).</summary>
+    public static double Ridge(BuiltBlock b)
+    {
+        double top = 0;
+        foreach (var f in b.Facets)
+            if (f.Part is HousePart.Roof or HousePart.RoofDark) top = Math.Max(top, Math.Max(f.A.z, Math.Max(f.B.z, f.C.z)));
+        return top;
+    }
+
+    /// <summary>
+    /// The same plan built low for the flat camera: eaves at <see cref="Eaves"/> and the slope eased until the ridge is no higher than
+    /// <see cref="MaxRidge"/>. The outline is not touched, so the footprint and the obstacle of the rules stay as they are. A chapel tower
+    /// (a block with walls above 6 m) keeps its height: it is the one thing that may run out of the picture.
+    /// </summary>
+    public static (HouseBlock Block, BuiltBlock Built) Low(HouseBlock b, double eaves = Eaves, double ridge = MaxRidge)
+    {
+        if (b.WallHeight > 6) return (b, HouseBuilder.Build(b));
+        var low = b with { WallHeight = eaves };
+        var built = HouseBuilder.Build(low);
+        for (int i = 0; i < 12 && Ridge(built) > ridge; i++)
+        {
+            double rise = Ridge(built) - eaves;
+            low = low with { Slope = low.Slope * (ridge - eaves) / rise * 0.98 };
+            built = HouseBuilder.Build(low);
+        }
+        return (low, built);
+    }
+
     /// <summary>A house of the village: the plan, the middle of it in the lane, and the turn in degrees.</summary>
     private sealed record Spec(string Name, string Plan, double X, double Y, double Turn);
 
     private static readonly Spec[] Specs =
     {
-        // the well: houses to the north and to the west
+        // the well: houses to the north, an alley between them that goes down the slope, and to the west only a low wall above the slope
         new("farm", "farmhouse", 8.0, 18.6, 2),
-        new("lowcot", "cottage", 16.9, 17.0, -6),
-        new("westcot", "cottage", 2.2, 14.4, 90),
+        new("lowcot", "cottage", 19.7, 17.0, -6),
         // the first narrow place: a tall house to the north of the lane
         new("tall1", "rowhouse", 24.6, 17.8, -3),
         // the yard of the manor
@@ -111,9 +145,11 @@ public sealed class VillageLayout
         var refusals = new List<VillageRefusal>();
         foreach (var s in Specs)
         {
-            var blocks = Plans.First(p => p.Name == s.Plan).Blocks;
+            var plan = Plans.First(p => p.Name == s.Plan).Blocks;
             var at = new Vector2d(s.X, s.Y);
-            var built = blocks.Select(b => HouseBuilder.Build(b)).ToArray();
+            var low = plan.Select(b => Low(b)).ToArray();
+            var blocks = low.Select(l => l.Block).ToArray();
+            var built = low.Select(l => l.Built).ToArray();
             for (int i = 0; i < blocks.Length; i++)
                 if (built[i].Roof != HouseRoof.Full || built[i].Refusal != "")
                     refusals.Add(new VillageRefusal(s.Name + "/" + s.Plan, i, built[i].Roof, built[i].Refusal, blocks[i].Outline, blocks[i].WallHeight, blocks[i].Slope, blocks[i].Gables));
@@ -183,6 +219,12 @@ public sealed class VillageLayout
 
         // counter-clockwise from the south west. The north and east edges run inside houses where a house stands (a test checks it),
         // everywhere else they are a high wall. Only the south has notches: the kerb at the two narrow stretches.
+        // the alley between the farm and the cottage east of it: the boundary closes its mouth from corner to corner (a gate), and runs
+        // into the two houses beside it, so the alley itself lies outside the floor and can go down the slope
+        var farm = House("farm").Footprints[0];
+        var cot = House("lowcot").Footprints[0];
+        Vector2d farmCorner = farm.OrderBy(q => q.y - q.x).First(), cotCorner = cot.OrderBy(q => q.y + q.x).First();
+        Alleys = new[] { (cotCorner, farmCorner) };
         var p = new List<Vector2d>
         {
             new(0, 0),
@@ -190,6 +232,7 @@ public sealed class VillageLayout
             new(x2a, 0), s2a, s2b, new(x2b, 0),
             new(69.6, 0),
             new(69.6, 18.4),
+            new(cotCorner.x + 0.9, 18.4), cotCorner, farmCorner, new(farmCorner.x - 0.4, 18.4),
             new(0, 18.4)
         };
         var clean = new List<Vector2d>();
@@ -220,7 +263,7 @@ public sealed class VillageLayout
         int id = 1;
         foreach (var h in Houses)
             for (int i = 0; i < h.Footprints.Length; i++)
-                obs.Add(VigilLevelGeometry.CreateObstacle(id++, $"House {h.Name}.{i}", ObstacleKind.SolidWall, h.Footprints[i], 6.4, 99));
+                obs.Add(VigilLevelGeometry.CreateObstacle(id++, $"House {h.Name}.{i}", ObstacleKind.SolidWall, h.Footprints[i], RuleHeight, 99));
         var props = new List<(string, Vector2d, double)>();
         void Prop(string name, Vector2d[] ring, double height)
         {
