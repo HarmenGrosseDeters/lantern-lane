@@ -40,20 +40,14 @@ public sealed class QuietView
 
     /// <summary>
     /// Where the camera wants to be for a hunter there who is seen along <paramref name="heading"/>: the furthest place that sees all of
-    /// the figure but perhaps one point, else the one that hides least of it. What is still in the way the room has to fade.
+    /// the figure but perhaps one point, else the closest one. Close up, whatever is still in the way is near enough for the room to fade
+    /// it; far back behind a wall it would not be.
     /// </summary>
     public (double Back, double Height) Choose(Vector2d hunter, Vector2d heading)
     {
-        var best = Places[^1];
-        int least = int.MaxValue;
         foreach (var place in Places)
-        {
-            int hidden = Hidden(hunter, heading, At(hunter, heading, place.Back, place.Height));
-            if (hidden >= least) continue;
-            (best, least) = (place, hidden);
-            if (hidden <= 1) break;
-        }
-        return best;
+            if (Hidden(hunter, heading, At(hunter, heading, place.Back, place.Height)) <= 1) return place;
+        return Places[^1];
     }
 
     /// <summary>
