@@ -46,6 +46,7 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 | `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
 | `Warden3D`, `Lurker3D` | the two ghosts; each point of the plate lies straight above its point in the rules |
+| `WardenPlate`, `iron.gdshader` | the bell of the verger: panels, bands, rivets, hem and dents over the polygon of the rules, rebuilt aside after each cut. Its marks go by the place on the piece, so no texture and no unwrapping is needed and a cut does not shift them |
 | `DuelMenu` | the pause, rooms, keys, picture |
 | `DuelEffects` | shadow edges, stroke, swept areas, salt, seal |
 | `DuelSounds` | recordings from `Sounds` ([sources](Sounds/SOUNDS.md), all CC0) with computed layers under them; loudness, pitch and delay of each layer stand in one table |
