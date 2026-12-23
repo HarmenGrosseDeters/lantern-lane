@@ -235,7 +235,8 @@ public partial class DuelRoom3D : Node3D
     internal static void Enter(SceneTree tree, DuelProfile profile, int to)
     {
         elsewhere = to;
-        (profile.Room, profile.Villa) = (Math.Min(to, DuelRooms.All.Count), false);
+        profile.Room = Math.Min(to, DuelRooms.All.Count);
+        profile.LeaveVilla();
         Save(profile);
         tree.CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/DuelRoom3D.tscn");
     }
@@ -245,7 +246,7 @@ public partial class DuelRoom3D : Node3D
     {
         room = profile.Room = to;
         // only a choice counts: whoever finishes the small rooms finds the villa open the next time
-        if (chose) profile.Villa = false;
+        if (chose) profile.LeaveVilla();
         SaveProfile();
         seed++;
         teach = demo == null && profile.Farthest < DuelRooms.All.Count;
