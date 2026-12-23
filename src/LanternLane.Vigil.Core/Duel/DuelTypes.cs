@@ -62,10 +62,33 @@ public enum DuelEventKind
     /// <summary>It has come down, on the floor, on a pillar or on himself.</summary>
     StoneLanded,
     /// <summary>A lesson is over; the amount says which.</summary>
-    Learned
+    Learned,
+    /// <summary>The bell-ringer lets out a ring of sound that stops at pillars.</summary>
+    SoundToll,
+    /// <summary>A salt ring around the hunter stopped a sound ring and broke.</summary>
+    SoundBlocked,
+    /// <summary>The blind bell-ringer was cut from behind while lured or open and is stunned.</summary>
+    BackstabStun
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);
+
+/// <summary>An expanding ring of sound cast by the bell-ringer; clipped by Visibility2d so pillars throw sound shadows.</summary>
+public sealed class SoundRing
+{
+    public required Vector2d Origin { get; init; }
+    public required Polygon2d? SoundField { get; init; }
+    public required int AttackerId { get; init; }
+    public double MinRadius { get; init; } = 0.6;
+    public double MaxRadius { get; init; } = 5.5;
+    public double Width { get; init; } = 0.35;
+    public double Duration { get; init; } = 0.80;
+    public double Damage { get; init; } = 18;
+    public double Push { get; init; } = 1.5;
+    public double Age { get; set; }
+    public double Radius { get; set; } = 0.6;
+    public bool HasHitHunter { get; set; }
+}
 
 /// <summary>A piece the blade has cut off. It slides off, hits what is in its way once, and stays as rubble.</summary>
 public sealed class CutPiece
@@ -100,6 +123,8 @@ public sealed class SaltSeal
     public double Life { get; set; }
     public double FullLife { get; init; }
     public int Holds { get; set; }
+    /// <summary>A ring closed around the hunter stops one sound ring and then breaks.</summary>
+    public bool HunterShield { get; init; }
 }
 
 /// <summary>Optional general hooks for larger multi-room levels, multiple light sources, pack lurkers, and external geometry sync.</summary>

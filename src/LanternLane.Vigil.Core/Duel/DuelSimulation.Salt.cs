@@ -123,9 +123,12 @@ public sealed partial class DuelSimulation
         if (best == null || (bestHeld == 0 && !near)) return;
 
         double power = Math.Clamp(3.5 / best.Area, 0.12, 1);
-        double life = bestHeld > 0 ? 2.6 + 4.0 * power : 0.9;
+        bool hasBellRinger = Ghosts.Any(g => g.Alive && g.Kind == GhostKind.BellRinger);
+        bool hunterShield = bestHeld == 0 && hasBellRinger
+            && (best.OuterPolygon.Contains(Hunter) || Math.Sqrt(best.OuterPolygon.DistanceSquared(Hunter)) < 0.75);
+        double life = bestHeld > 0 ? 2.6 + 4.0 * power : hunterShield ? 10.0 : 0.9;
         foreach (var g in Ghosts) g.Seal = null;
-        Seal = new SaltSeal { Ring = best.OuterPolygon, Area = best.Area, Power = power, Life = life, FullLife = life, Holds = bestHeld };
+        Seal = new SaltSeal { Ring = best.OuterPolygon, Area = best.Area, Power = power, Life = life, FullLife = life, Holds = bestHeld, HunterShield = hunterShield };
         foreach (var g in Ghosts)
             if (g.Alive && !g.Asleep && best.OuterPolygon.Contains(g.Position))
             {
