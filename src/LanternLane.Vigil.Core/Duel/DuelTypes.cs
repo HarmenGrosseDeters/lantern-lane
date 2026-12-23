@@ -62,10 +62,33 @@ public enum DuelEventKind
     /// <summary>It has come down, on the floor, on a pillar or on himself.</summary>
     StoneLanded,
     /// <summary>A lesson is over; the amount says which.</summary>
-    Learned
+    Learned,
+    /// <summary>The bell-ringer lets out a ring of sound that stops at pillars.</summary>
+    SoundToll,
+    /// <summary>A salt ring around the hunter stopped a sound ring and broke.</summary>
+    SoundBlocked,
+    /// <summary>The blind bell-ringer was cut from behind while lured or open and is stunned.</summary>
+    BackstabStun
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);
+
+/// <summary>An expanding ring of sound cast by the bell-ringer; clipped by Visibility2d so pillars throw sound shadows.</summary>
+public sealed class SoundRing
+{
+    public required Vector2d Origin { get; init; }
+    public required Polygon2d? SoundField { get; init; }
+    public required int AttackerId { get; init; }
+    public double MinRadius { get; init; } = 0.6;
+    public double MaxRadius { get; init; } = 5.5;
+    public double Width { get; init; } = 0.35;
+    public double Duration { get; init; } = 0.80;
+    public double Damage { get; init; } = 18;
+    public double Push { get; init; } = 1.5;
+    public double Age { get; set; }
+    public double Radius { get; set; } = 0.6;
+    public bool HasHitHunter { get; set; }
+}
 
 /// <summary>A piece the blade has cut off. It slides off, hits what is in its way once, and stays as rubble.</summary>
 public sealed class CutPiece
@@ -100,6 +123,8 @@ public sealed class SaltSeal
     public double Life { get; set; }
     public double FullLife { get; init; }
     public int Holds { get; set; }
+    /// <summary>A ring closed around the hunter stops one sound ring and then breaks.</summary>
+    public bool HunterShield { get; init; }
 }
 
 /// <summary>Optional general hooks for larger multi-room levels, multiple light sources, and external geometry sync.</summary>
@@ -109,7 +134,7 @@ public sealed record DuelHooks(
     Action? OnGeometryChanged = null,
     bool LargeLevel = false);
 
-public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
+public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null, Loft? Loft = null)
 {
     /// <summary>
     /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".
@@ -125,6 +150,18 @@ public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pill
         stones.AddRange(Stones("walls", "Mauer", ObstacleKind.SolidWall, 1 + stones.Count).ToList());
         return new DuelRoom(new Polygon2d(room.GetProperty("outer").EnumerateArray().Select(Point)), stones, Point(room.GetProperty("start")),
             Point(room.GetProperty("ghosts")[0].GetProperty("at")));
+    }
+
+    /// <summary>The choir with a side chapel in the east: stairs lead up from its foot to a loft that looks down into the choir.</summary>
+    public static DuelRoom ChoirWithLoft()
+    {
+        var choir = Choir();
+        var outer = new Polygon2d(new[]
+        {
+            new Vector2d(2.4, 0), new(15.6, 0), new(18, 2.4), new(21.6, 2.4), new(21.6, 11.0), new(18.6, 11.0), new(18.6, 4.9), new(18, 4.9),
+            new(18, 10.6), new(15.6, 13), new(2.4, 13), new(0, 10.6), new(0, 2.4)
+        });
+        return choir with { Outer = outer, Loft = new Loft(new(21.6, 4.9), new(0, 1), 3.0, 2.8, 3.3, 1.5) };
     }
 
     /// <summary>A chapel choir: 18 by 13 with cut corners and four pillars.</summary>

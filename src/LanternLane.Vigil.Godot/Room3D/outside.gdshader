@@ -24,8 +24,10 @@ void fragment() {
 		float wide = k == 0 ? 1.9 : 1.1, cell = floor(along / wide + float(k) * 0.5), x = fract(along / wide + float(k) * 0.5) - 0.5;
 		float tall = (k == 0 ? 2.6 : 1.4) + 2.4 * hash(cell + 7.0 * float(k)), spire = tall + 1.6 - 9.0 * abs(x);
 		float roof = max(min(tall, spire + 1.2), abs(x) < 0.30 ? spire : 0.0);
-		town = max(town, (1.0 - smoothstep(-0.05, 0.05, far.y - roof)) * (k == 0 ? 0.22 : 0.34));
+		town = max(town, (1.0 - smoothstep(-0.05, 0.05, far.y - roof)) * (k == 0 ? 0.40 : 0.58));
 	}
+	// near the ground the fog swallows everything
+	town *= smoothstep(0.6, 3.2, world.y);
 	vec3 fog = mix(low.rgb, high.rgb, smoothstep(0.0, 6.0, world.y));
 	ALBEDO = fog * (1.0 - town) * strength * COLOR.r;
 }

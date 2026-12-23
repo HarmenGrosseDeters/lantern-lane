@@ -25,6 +25,7 @@ public sealed partial class ChoirPlace : Node3D
     private sealed record Rubble(CutPiece Piece, List<(Node3D Node, double Bottom, double Lies, Vector3 Axis, float Tip, double Delay, double Far)> Parts);
 
     private readonly double north, east;
+    private readonly bool crypt;
     private readonly (double, double)[] windows = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
     private readonly (double, double)? door;
     /// <summary>With an apse, an aisle and the night around the fighting floor, see BuildDepth.</summary>
@@ -35,21 +36,35 @@ public sealed partial class ChoirPlace : Node3D
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false)
     {
-        (this.deep, tall) = (deep && sim.Door == null, deep);
+        crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
+        (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
         (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow) = (sim, stone, slabs, wall, shine, glow);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;
-        if (sim.Door is { } at)
+        if (crypt)
+        {
+            windows = Array.Empty<(double, double)>();
+        }
+        else if (sim.Door is { } at)
         {
             door = (at.x - 0.85, at.x + 0.85);
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
-        BuildFloor();
-        if (this.deep) BuildDepth(); else BuildWalls();
-        BuildWindow();
+        if (villa)
+        {
+            BuildHallFloor();
+            BuildHall();
+        }
+        else
+        {
+            BuildFloor();
+            if (this.deep) BuildDepth(); else if (crypt && tall) BuildCryptDepth(); else BuildWalls();
+            if (sim.Loft is { } loft) BuildLoft(loft);
+            if (!crypt) BuildWindow();
+        }
         if (door != null) BuildDoor();
         BuildGround();
         if (tall) BuildShafts();
@@ -77,7 +92,15 @@ public sealed partial class ChoirPlace : Node3D
         _ => new Color(0.93f, 0.72f, 0.22f)
     };
 
-    private GeneralPolygon2d Room => new(new Polygon2d(sim.Level.OuterBoundary));
+    /// <summary>The level ground of the room, without stairs and loft.</summary>
+    private GeneralPolygon2d Room
+    {
+        get
+        {
+            var all = new GeneralPolygon2d(new Polygon2d(sim.Level.OuterBoundary));
+            return sim.Loft is not { } loft ? all : Minus(new[] { all }, new[] { new GeneralPolygon2d(new Polygon2d(loft.Stairs)), new GeneralPolygon2d(new Polygon2d(loft.Floor)) }).MaxBy(p => p.Area)!;
+        }
+    }
 
     // ---------------------------------------------------------------- floor
 
@@ -93,7 +116,7 @@ public sealed partial class ChoirPlace : Node3D
             bin.Tri(new(a.x, a.y, -0.02), new(b.x, b.y, -0.02), new(c.x, c.y, -0.02), new(0, 0, 1), new Color(0.34f, 0.32f, 0.31f));
         }
 
-        bool rosette = door == null;
+        bool rosette = door == null && !crypt;
         var middle = new Vector2d(9, 6.5);
         var sites = new List<Vector2d>();
         for (double y = 0.5; y < north + 0.5; y += 1.06)
@@ -114,7 +137,7 @@ public sealed partial class ChoirPlace : Node3D
                 {
                     bin.Middle = Centre(s);
                     if (s.Area > 0.02)
-                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(new Color(0.60f, 0.60f, 0.64f), 0.15),
+                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.50f, 0.50f, 0.52f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
                             new StoneMason.Cut { Bevel = 0.032, Relief = 0.013, Grain = 0.42, MaxArea = 0.034, Tilt = 0.03, Wear = 0.010, AllSides = true }, n);
                 }
             }
@@ -160,7 +183,7 @@ public sealed partial class ChoirPlace : Node3D
             double len = (b - a).Length;
             var outside = new Vector2d(d.y, -d.x);
             bool front = outside.y < -0.1; // between the camera and the room: only a low kerb
-            double height = front ? 0.36 : tall ? Tall : outside.y > 0.1 ? 3.7 : 3.1;
+            double height = front ? 0.36 : tall ? Tall : crypt ? (outside.y > 0.1 ? 2.55 : 2.15) : outside.y > 0.1 ? 3.7 : 3.1;
             int layers = Math.Max(1, (int)Math.Round(height / 0.62));
             for (int layer = 0; layer < layers; layer++)
             {
@@ -522,6 +545,19 @@ public sealed partial class ChoirPlace : Node3D
         AddChild(node);
         var bin = new MeshBin();
         var at = VigilLevelGeometry.ComputeCentroid(whole[id].Outer);
+        if (crypt && sim.Level.Obstacles.FirstOrDefault(o => o.Id == id)?.Kind == ObstacleKind.SolidWall)
+        {
+            var tombDark = new Color(0.42f, 0.42f, 0.45f);
+            var lidGrey = new Color(0.68f, 0.67f, 0.65f);
+            foreach (var s in Offset(shape, 0.012))
+            {
+                StoneMason.Block(bin, s, 0.0, 0.92, tombDark, new StoneMason.Cut { Bevel = 0.05, Relief = 0.014, Grain = 0.28, MaxArea = 0.03, Tilt = 0 }, 3500 + id);
+                StoneMason.Block(bin, s, 0.92, 1.22, lidGrey, new StoneMason.Cut { Bevel = 0.06, Relief = 0.008, Grain = 0.20, MaxArea = 0.03, Tilt = 0 }, 3600 + id);
+            }
+            Put(bin, wall, node);
+            Collide(node, shape);
+            return new Pillar { Shape = shape, Node = node, At = at, Name = "", Caster = Cast(node, shape), Drums = null };
+        }
         var (own, first) = (StoneBreak.Shift(shape, -at), StoneBreak.Shift(whole[id], -at));
         var drums = StoneSolid.Whole(own);
         string name = StoneStock.Name(own);
@@ -582,7 +618,8 @@ public sealed partial class ChoirPlace : Node3D
     {
         var ground = new StaticBody3D { PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.9f, Bounce = 0.12f } };
         ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, 0) } });
-        var outer = sim.Level.OuterBoundary;
+        // walls for falling stone: beside the choir only the choir's own, since these planes have no end
+        var outer = sim.Loft == null ? sim.Level.OuterBoundary : DuelRoom.Choir().Outer;
         var middle = outer.Bounds.Center;
         for (int i = 0; i < outer.VertexCount; i++)
         {

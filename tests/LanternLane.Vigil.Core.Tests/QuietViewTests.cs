@@ -99,4 +99,15 @@ public class QuietViewTests
         view.Follow(Vector2d.Zero, 0);
         Assert.True(view.Back < QuietView.Places[0].Back);
     }
+
+    [Fact]
+    public void WhenNothingIsFreeItStandsCloseThoughFartherAwayLessIsHidden()
+    {
+        var far = QuietView.Places[0];
+        // from the furthest place two points are hidden, from every nearer one all of them
+        int asked = 0;
+        var view = East((from, to) => to.Distance(new Vector3d(-far.Back, 0, far.Height)) < 1e-9 ? from.z < 1.05 : Math.Abs(to.x) > 0.7 && ++asked > 0);
+        view.Follow(Vector2d.Zero, 0);
+        Assert.Equal(QuietView.Places[^1].Back, view.Back);
+    }
 }

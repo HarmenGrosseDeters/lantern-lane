@@ -96,10 +96,22 @@ public sealed partial class DuelSimulation
         }
         else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
         Door = r.Door;
+        Loft = r.Loft;
         Light = ComputeLight(true);
     }
 
-    private LightField ComputeLight(bool open) => hooks?.ComputeLight?.Invoke(Eye, open) ?? LightField.Compute(Level, Eye, open);
+    /// <summary>The raised floor of this room, if it has one.</summary>
+    public Loft? Loft { get; }
+
+    /// <summary>The wall between the choir and the loft stands between them: no blow goes through it.</summary>
+    private bool Apart(Vector2d a, Vector2d b)
+    {
+        if (Loft == null) return false;
+        var way = new Segment2d(a, b);
+        return Level.OuterBoundary.SegmentItr().Any(e => way.Intersects(e));
+    }
+
+    private LightField ComputeLight(bool open) => hooks?.ComputeLight?.Invoke(Eye, open) ?? LightField.Compute(Level, Eye, open, Loft?.Dark(Hunter, Eye));
 
     public const double DoorReach = 1.0;
     /// <summary>In a room with a door the way on is through it, not the end of the fight.</summary>
@@ -178,6 +190,7 @@ public sealed partial class DuelSimulation
         StepPieces();
         StepGhosts();
         StepStones();
+        StepSoundRings();
         if (Door is { } door)
         {
             if (DoorOpen && !Won && (Hunter - door).Length < DoorReach) { Won = true; Tell(DuelEventKind.Won, Hunter); }
@@ -476,7 +489,7 @@ public sealed partial class DuelSimulation
         if (swept != null)
             foreach (var g in Ghosts)
             {
-                if (!g.Alive || g.Asleep || hitThisSwing.Contains(g.Id) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
+                if (!g.Alive || g.Asleep || hitThisSwing.Contains(g.Id) || Apart(Hunter, g.Position) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
                 hitThisSwing.Add(g.Id);
                 if (!IsSolid(g)) Tell(DuelEventKind.Nothing, g.Position);
                 else if (g.Bare(Hunter) >= 0.5)
@@ -497,15 +510,15 @@ public sealed partial class DuelSimulation
         else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Glare) Begin(move, false, aim);
     }
 
-    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded.</summary>
-    public bool IsSolid(DuelGhost g) => g.Seal != null || !g.Faded && Light.IsLit(g.Position);
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded. The blind bell-ringer ignores light and shadow.</summary>
+    public bool IsSolid(DuelGhost g) => g.Kind == GhostKind.BellRinger || g.Seal != null || !g.Faded && Light.IsLit(g.Position);
 
     private void LandCut()
     {
         Vector2d a = Hunter + CutFrom, b = Hunter + CutTo;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.Asleep) continue;
+            if (!g.Alive || g.Asleep || Apart(Hunter, g.Position)) continue;
             if (!IsSolid(g))
             {
                 if (new Segment2d(a, b).DistanceSquared(g.Position) < g.Radius * g.Radius) Tell(DuelEventKind.Nothing, g.Position);
@@ -548,8 +561,9 @@ public sealed partial class DuelSimulation
             }
             if (length > 0.12)
             {
-                Hew(g, (chop ? 17 * ChopFactor : 17) * Math.Min(1, length / (1.6 * g.Radius)));
-                Pause = 0.09;
+                double baseDmg = (chop ? 17 * ChopFactor : 17) * Math.Min(1, length / (1.6 * g.Radius));
+                if (g.Kind == GhostKind.BellRinger) OnBellRingerCut(g, baseDmg, chop);
+                else { Hew(g, baseDmg); Pause = 0.09; }
             }
         }
         bool geoChanged = false;
@@ -575,6 +589,7 @@ public sealed partial class DuelSimulation
                 var off = (c - middle).Normalized;
                 Drop(f.Outer, false, off * (3.0 + 3.4 / (0.6 + f.Area)), 0);
                 Tell(DuelEventKind.StoneFell, c, f.Area);
+                Hear(c, 9, bellRingerOnly: true);
             }
         }
         if (geoChanged) hooks?.OnGeometryChanged?.Invoke();
@@ -610,7 +625,7 @@ public sealed partial class DuelSimulation
     /// <summary>A ghost that is held or stunned cannot give way to the blade.</summary>
     public const double HeldFactor = 2.0;
 
-    private void Hew(DuelGhost g, double damage) => Wound(g, g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null && !g.Dazzled ? damage * HeldFactor : damage);
+    private void Hew(DuelGhost g, double damage) => Wound(g, (g.Seal != null || g.Mood == GhostMood.Stunned && g.ThrownTo == null && !g.Dazzled ? damage * HeldFactor : damage) * BellRingerHitFactor(g));
 
     private void Wound(DuelGhost g, double damage)
     {
