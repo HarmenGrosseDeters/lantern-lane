@@ -141,6 +141,42 @@ public class GothicTests
     }
 
     [Fact]
+    public void CoursesStandOutALittleAndLeaveTheOpeningsFree()
+    {
+        var facets = new List<HouseFacet>();
+        var openings = new[] { (1.0, 0.6, 2.0, 1.9) };
+        Gothic.Ashlar(facets, Front, 4, 3, openings, new Random(3));
+        Assert.True(facets.Count > 200);
+        foreach (var f in facets)
+            foreach (var p in new[] { f.A, f.B, f.C })
+            {
+                // the frame faces south: depth is -y
+                Assert.InRange(-p.y, -1e-12, 0.03 + 1e-12);
+                Assert.InRange(p.x, -1e-9, 4 + 1e-9);
+                Assert.InRange(p.z, -1e-9, 3 + 1e-9);
+            }
+        foreach (var (x, z) in new[] { (1.5, 1.2), (1.02, 0.63), (1.98, 1.87) })
+        {
+            var ray = new Ray3d(new Vector3d(x, -5, z), Vector3d.AxisY);
+            Assert.DoesNotContain(facets, f => new IntrRay3Triangle3(ray, new Triangle3d(f.A, f.B, f.C)).Find());
+        }
+        var again = new List<HouseFacet>();
+        Gothic.Ashlar(again, Front, 4, 3, openings, new Random(3));
+        Assert.Equal(facets, again);
+    }
+
+    [Fact]
+    public void AVariedHouseClosesSomeWindowsAndNeverALitOne()
+    {
+        var block = new HouseBlock(new Vector2d[] { new(0, 0), new(9, 0), new(9, 9), new(0, 9) }) { WallHeight = 9, Seed = 2 };
+        var plain = Gothic.StoneHouse(block, new StoneHouseStyle { LitWindows = 0 });
+        var varied = Gothic.StoneHouse(block, new StoneHouseStyle { LitWindows = 0, Varied = true });
+        Assert.Contains(varied.Facets, f => f.Part == HousePart.Door);
+        Assert.DoesNotContain(plain.Facets, f => f.Part == HousePart.Door);
+        Assert.DoesNotContain(Gothic.StoneHouse(block, new StoneHouseStyle { LitWindows = 1, Varied = true }).Facets, f => f.Part == HousePart.Door);
+    }
+
+    [Fact]
     public void ATowerIsAsHighAsAsked()
     {
         var facets = new List<HouseFacet>();
