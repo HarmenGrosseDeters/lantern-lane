@@ -14,13 +14,14 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// </summary>
 public partial class ForecourtRoom : Node3D
 {
-    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new();
+    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new();
     private readonly Random random = new(11);
     private string? shot;
     private bool concept, lookUp, checkViews;
     private int frame;
     private Hunter3D hunter = null!;
-    private OmniLight3D lamp = null!;
+    private OmniLight3D halo = null!, rim = null!;
+    private SpotLight3D cone = null!;
     private Camera3D cam = null!;
     private Label says = null!;
     private Vector2d pos = Forecourt.Arrival, vel, aim = new(1, 0.15);
@@ -30,6 +31,7 @@ public partial class ForecourtRoom : Node3D
 
     public override void _Ready()
     {
+        Gloom.Without(OS.GetCmdlineUserArgs());
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shot=")) shot = a[7..];
@@ -50,8 +52,8 @@ public partial class ForecourtRoom : Node3D
             return;
         }
         Commit();
-        Light();
         Figures();
+        Light();
     }
 
     // ---- building blocks ----
@@ -192,10 +194,10 @@ public partial class ForecourtRoom : Node3D
         Railing(new Vector2d(-0.45, Forecourt.ArchY - 1.1), new Vector2d(-0.45, Forecourt.ArchY + 1.1), 0, 2.7);
         // the front door: a deep pointed frame, dark wood, green light in the gap, two flat steps
         var door = new Vector2d(east - 0.02, Forecourt.FrontY);
-        Add(Doorway(door, new Vector2d(0, 1), new Vector2d(-1, 0), Forecourt.DoorWidth, 3.0), 1.45f);
-        Solid(stone, ForecourtLook.Wood, f => Box(f, east - 0.05, east, door.y - 1.0, door.y + 1.0, 0.02, 2.2));
+        Add(Doorway(door, new Vector2d(0, 1), new Vector2d(-1, 0), Forecourt.DoorWidth, 3.0), 1.15f);
+        Solid(wood, ForecourtLook.Wood, f => Box(f, east - 0.05, east, door.y - 1.0, door.y + 1.0, 0.02, 2.2));
         Solid(lit, ForecourtLook.LitPane, f => Box(f, east - 0.07, east - 0.05, door.y - 0.03, door.y + 0.03, 0.05, 2.15));
-        Solid(stone, ForecourtLook.Stone * 1.35f, f =>
+        Solid(stone, ForecourtLook.Stone * 1.25f, f =>
         {
             Box(f, east - 1.5, east, door.y - 1.4, door.y + 1.1, 0, 0.02);
             Box(f, east - 0.9, east, door.y - 1.25, door.y + 1.1, 0.02, 0.035);
@@ -218,7 +220,7 @@ public partial class ForecourtRoom : Node3D
         });
         // the bell
         var bell = new Vector2d(13.6, 19.35);
-        Solid(metal, ForecourtLook.Brass, f =>
+        Solid(brass, ForecourtLook.Brass, f =>
         {
             (double z, double r)[] profile = { (14.4, 0.95), (14.65, 0.72), (15.3, 0.55), (15.95, 0.46), (16.25, 0.2), (17.0, 0.08) };
             for (int k = 0; k + 1 < profile.Length; k++)
@@ -283,7 +285,7 @@ public partial class ForecourtRoom : Node3D
 
         // the covered well: courses of stones, boards on top, a winch with rope and a bucket
         var mid = Forecourt.Well;
-        Solid(stone, ForecourtLook.Stone * 1.15f, f =>
+        Solid(stone, ForecourtLook.Stone * 1.1f, f =>
         {
             for (int c = 0; c < 3; c++)
                 for (int i = 0; i < 14; i++)
@@ -294,7 +296,7 @@ public partial class ForecourtRoom : Node3D
                     Slab(f, new[] { P(a0, r0), P(a0, r1), P(a1, r1), P(a1, r0) }, c * 0.24, c * 0.24 + 0.22, (float)Between(0.9, 1.15));
                 }
         });
-        Solid(stone, ForecourtLook.Wood, f =>
+        Solid(wood, ForecourtLook.Wood, f =>
         {
             for (int i = -3; i <= 3; i++)
             {
@@ -306,7 +308,7 @@ public partial class ForecourtRoom : Node3D
             // the bucket stands on the boards
             Gothic.Cone(f, mid + new Vector2d(0.45, -0.2), 0.77, 0.2, 0.05, 8, HousePart.Stone);
         });
-        Solid(stone, ForecourtLook.Wood * 1.2f, f =>
+        Solid(wood, ForecourtLook.Wood * 1.2f, f =>
         {
             for (int i = 0; i < 10; i++)
             {
@@ -315,7 +317,7 @@ public partial class ForecourtRoom : Node3D
                 Slab(f, new[] { at, at + new Vector2d(Math.Cos(a0), Math.Sin(a0)) * 0.19, at + new Vector2d(Math.Cos(a1), Math.Sin(a1)) * 0.19 }, 0.78, 1.08, i % 2 == 0 ? 1.1f : 0.85f);
             }
         });
-        Solid(metal, ForecourtLook.Iron * 1.6f, f => Pipe(f, new(mid.x + 0.45, mid.y - 0.2, 1.08), new(mid.x, mid.y, 2.3), 0.015));
+        Solid(metal, ForecourtLook.Iron, f => Pipe(f, new(mid.x + 0.45, mid.y - 0.2, 1.08), new(mid.x, mid.y, 2.3), 0.015));
 
         // the night light: the only amber besides the hunter's lantern
         var night = Forecourt.NightLight;
@@ -327,7 +329,7 @@ public partial class ForecourtRoom : Node3D
                 foreach (double dy in new[] { -0.15, 0.15 }) Box(f, night.x + dx - 0.02, night.x + dx + 0.02, night.y + dy - 0.02, night.y + dy + 0.02, 1.25, 1.66);
             Gothic.Cone(f, night, 1.66, 0.3, 0.3, 4, HousePart.Stone);
         });
-        Solid(amber, ForecourtLook.Lantern, f => Box(f, night.x - 0.11, night.x + 0.11, night.y - 0.11, night.y + 0.11, 1.3, 1.58));
+        Solid(amber, Gloom.Amber, f => Box(f, night.x - 0.11, night.x + 0.11, night.y - 0.11, night.y + 0.11, 1.3, 1.58));
     }
 
     /// <summary>A flying arch from a pier at (x0, y) up to a wall at x1: a curved band in the upright plane.</summary>
@@ -389,7 +391,7 @@ public partial class ForecourtRoom : Node3D
                     Slab(f, new[] { at - d, at + new Vector2d(d.y, -d.x) * 0.6, at + d, at - new Vector2d(d.y, -d.x) * 0.6 }, 0, h, (float)Between(0.8, 1.2));
                 }
         });
-        Solid(stone, ForecourtLook.Wood, f =>
+        Solid(wood, ForecourtLook.Wood, f =>
         {
             foreach (var (x, y, turn) in new[] { (0.7, 9.6, 1.4), (0.8, 10.0, 1.8), (14.7, 7.4, 0.3), (14.6, 7.8, -0.4) })
                 Gothic.Block(f, Frame(x, y, turn), -0.55, 0.55, 0.012, 0.02, -0.07, 0.07);
@@ -411,7 +413,7 @@ public partial class ForecourtRoom : Node3D
                 if (i % 2 == 0) Gothic.Extrude(f, cart, new[] { R(a0 - 0.12, 0.02), R(a0, 0.4), R(a0 + 0.08, 0.4) }, 0.33, 0.36, HousePart.Stone);
             }
         });
-        Solid(metal, ForecourtLook.Iron * 1.3f, f =>
+        Solid(metal, ForecourtLook.Iron, f =>
         {
             foreach (var (x, y) in new[] { (3.4, 9.4), (10.6, 4.6) })
             {
@@ -421,7 +423,7 @@ public partial class ForecourtRoom : Node3D
             }
         });
         // brass pipes down the east wing
-        Solid(metal, ForecourtLook.Brass, f =>
+        Solid(brass, ForecourtLook.Brass, f =>
         {
             Pipe(f, new(15.38, 5.6, 9), new(15.38, 5.6, 2.46));
             Pipe(f, new(15.38, 5.6, 2.46), new(15.38, 6.7, 2.46));
@@ -451,26 +453,18 @@ public partial class ForecourtRoom : Node3D
 
     private void Commit()
     {
-        ShaderMaterial Blocks(float w, float h, float rough, float mortar)
-        {
-            var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/block.gdshader") };
-            m.SetShaderParameter("cell", new Vector2(w, h));
-            m.SetShaderParameter("roughness", rough);
-            m.SetShaderParameter("mortar", mortar);
-            return m;
-        }
-        var water = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/wet.gdshader") };
-        water.SetShaderParameter("sky", ForecourtLook.Sheen);
-        AddChild(stone.Node(Blocks(0.74f, 0.36f, 0.7f, 0.5f), true));
-        AddChild(far.Node(Blocks(1.6f, 0.8f, 0.9f, 0.8f)));
-        AddChild(roof.Node(Blocks(0.34f, 0.24f, 0.42f, 0.4f), true));
-        AddChild(wet.Node(water));
-        AddChild(metal.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.35f, Metallic = 0.3f }, true));
+        AddChild(stone.Node(Surfaces.Of("wall-stone"), true));
+        AddChild(far.Node(Surfaces.Of("wall-stone")));
+        AddChild(roof.Node(Surfaces.Of("slate-roof"), true));
+        AddChild(wet.Node(Surfaces.Of("cobbles", wet: 1)));
+        AddChild(metal.Node(Surfaces.Of("iron"), true));
+        AddChild(wood.Node(Surfaces.Of("wood-dark"), true));
+        AddChild(brass.Node(Surfaces.Of("brass")));
         AddChild(dark.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f }));
         var glow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true };
         AddChild(lit.Node(glow));
         AddChild(amber.Node(glow));
-        int triangles = stone.TriangleCount + far.TriangleCount + roof.TriangleCount + wet.TriangleCount + metal.TriangleCount + dark.TriangleCount + lit.TriangleCount + amber.TriangleCount;
+        int triangles = stone.TriangleCount + far.TriangleCount + roof.TriangleCount + wet.TriangleCount + metal.TriangleCount + dark.TriangleCount + lit.TriangleCount + amber.TriangleCount + wood.TriangleCount + brass.TriangleCount;
         GD.Print($"forecourt: {triangles} triangles");
     }
 
@@ -479,49 +473,50 @@ public partial class ForecourtRoom : Node3D
         var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/gloom.gdshader") };
         sky.SetShaderParameter("low", ForecourtLook.SkyLow);
         sky.SetShaderParameter("high", ForecourtLook.SkyHigh);
-        var env = new global::Godot.Environment
+        var env = Gloom.Air();
+        // a yard lies open: the shared air, with the fog's sky over it and the far town fading into it
+        env.BackgroundMode = global::Godot.Environment.BGMode.Sky;
+        env.AmbientLightEnergy = ForecourtLook.AmbientEnergy;
+        env.Sky = new Sky { SkyMaterial = sky };
+        env.ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled;
+        env.FogEnabled = true;
+        env.FogMode = global::Godot.Environment.FogModeEnum.Depth;
+        env.FogLightColor = ForecourtLook.Fog;
+        env.FogDensity = 1;
+        env.FogDepthBegin = ForecourtLook.FogBegin;
+        env.FogDepthEnd = ForecourtLook.FogEnd;
+        env.FogDepthCurve = ForecourtLook.FogCurve;
+        env.FogSkyAffect = 0;
+        cam.Environment = env;
+        // the glow of the sky stands behind the house: it edges roofs and ledges
+        AddChild(new DirectionalLight3D
         {
-            BackgroundMode = global::Godot.Environment.BGMode.Sky,
-            Sky = new Sky { SkyMaterial = sky },
-            AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
-            AmbientLightColor = ForecourtLook.Ambient,
-            AmbientLightEnergy = ForecourtLook.AmbientEnergy,
-            ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled,
-            TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
-            GlowEnabled = true,
-            GlowIntensity = 0.7f,
-            GlowBloom = 0.03f,
-            FogEnabled = true,
-            FogMode = global::Godot.Environment.FogModeEnum.Depth,
-            FogLightColor = ForecourtLook.Fog,
-            FogDensity = 1,
-            FogDepthBegin = ForecourtLook.FogBegin,
-            FogDepthEnd = ForecourtLook.FogEnd,
-            FogDepthCurve = ForecourtLook.FogCurve,
-            FogSkyAffect = 0
-        };
-        AddChild(new WorldEnvironment { Environment = env });
-        // the glow of the sky stands behind the houses: it edges roofs and ledges and shines on the wet ground
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-28, 162, 0), LightColor = ForecourtLook.Backlight, LightEnergy = ForecourtLook.BacklightEnergy, ShadowEnabled = true, DirectionalShadowMaxDistance = 90, LightSpecular = 0.15f, ShadowOpacity = 0.55f, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal });
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-24, -38, 0), LightColor = ForecourtLook.Fill, LightEnergy = ForecourtLook.FillEnergy });
-        // and straight down: the ground is what lies open to it
-        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-82, 0, 0), LightColor = ForecourtLook.Sheen.Lightened(0.35f), LightEnergy = ForecourtLook.TopEnergy, LightSpecular = 0.1f });
+            RotationDegrees = new Vector3(-28, 162, 0), LightColor = ForecourtLook.Fog, LightEnergy = ForecourtLook.SkylightEnergy, LightSpecular = 0.15f,
+            ShadowEnabled = true, ShadowOpacity = 0.55f, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 90
+        });
+        AddChild(Gloom.Dusk(new Vector3d(-8, -10, 12)));
+        // the front door and the arch: green light and fog that rolls in low
+        var front = new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 1.4);
+        AddChild(Gloom.Seep(front, 1.2f, 3.5f));
+        AddChild(Gloom.Roll(new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 0.2), 2.6, 0.7, 0.8f));
+        AddChild(Gloom.Roll(new Vector3d(0.2, Forecourt.ArchY, 0.2), 2.6, 0.7, 0.8f));
     }
 
     private void Figures()
     {
         // the night light burns and glows on the ground around it
         var night = Forecourt.NightLight;
-        AddChild(new OmniLight3D { Position = MeshBin.ToGodot(night, 1.45), LightColor = ForecourtLook.Lantern, LightEnergy = 3.0f, OmniRange = 5, OmniAttenuation = 1.2f });
-        // a pale light under the front door
-        AddChild(new OmniLight3D { Position = MeshBin.ToGodot(new Vector2d(Forecourt.Width - 0.6, Forecourt.FrontY), 1.2), LightColor = ForecourtLook.LitPane, LightEnergy = 2.4f, OmniRange = 4f });
-
+        AddChild(new OmniLight3D { Position = MeshBin.ToGodot(night, 1.45), LightColor = Gloom.Amber, LightEnergy = 1.6f, OmniRange = 4.5f, OmniAttenuation = 1.2f });
         if (concept) pos = new Vector2d(6.4, 3.2);
         if (concept) aim = new Vector2d(0.95, 0.5).Normalized;
         hunter = new Hunter3D(Stage.Shade("stone"), new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true }, pos);
         AddChild(hunter);
-        lamp = new OmniLight3D { LightColor = ForecourtLook.Lantern, LightEnergy = 4.2f, OmniRange = 7, OmniAttenuation = 1.1f, ShadowEnabled = true };
-        AddChild(lamp);
+        // the hunter's lantern, as in the fight rooms
+        (halo, cone, var ghostLight) = Stage.Lights(this);
+        ghostLight.Visible = false;
+        foreach (var node in GetTree().GetNodesInGroup("moon")) ((Node3D)node).Visible = false;
+        halo.OmniRange = 8;
+        AddChild(rim = new OmniLight3D { LightColor = new Color(0.95f, 0.92f, 0.94f), LightEnergy = 1.1f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
 
         cam = concept ? new Camera3D { Fov = 50, Position = MeshBin.ToGodot(new Vector3d(6.6, -3.1, 2.75)), RotationDegrees = new Vector3(1.5f, -9, 0) } : Eye.Low.Camera();
         AddChild(cam);
@@ -539,7 +534,12 @@ public partial class ForecourtRoom : Node3D
     {
         hunter.Step(delta > 0 ? delta : 1.0 / 60, pos, vel, aim);
         hunter.Draw();
-        lamp.Position = MeshBin.ToGodot(pos + aim * Hunter3D.LanternReach, Hunter3D.LanternHeight);
+        var lantern = new Vector2d(hunter.Lantern.x, hunter.Lantern.y);
+        halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z);
+        cone.LookAt(MeshBin.ToGodot(lantern + aim * 5, 0.55), Vector3.Up);
+        halo.LightEnergy = 1.5f;
+        cone.LightEnergy = 3.5f;
+        rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         if (concept) return;
         Eye.Low.Aim(cam, Middle(pos));
         if (intro <= 0) return;
@@ -565,7 +565,7 @@ public partial class ForecourtRoom : Node3D
     /// </summary>
     private void CheckViews()
     {
-        var solids = new[] { stone, roof, metal, dark };
+        var solids = new[] { stone, roof, metal, dark, wood, brass };
         var cells = new Dictionary<(int, int), List<(Vector3 A, Vector3 B, Vector3 C)>>();
         foreach (var bin in solids)
             foreach (var (a, b, c) in bin.Triangles())
