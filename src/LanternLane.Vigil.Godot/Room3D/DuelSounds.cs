@@ -200,6 +200,7 @@ public sealed partial class DuelSounds : Node
         DuelEventKind.Crouch => One("crouch", -7),
         DuelEventKind.StoneLifted => new[] { ("stones", -8.0, 1.2, 0.0), ("late", -9, 0.8, 0) },
         DuelEventKind.StoneLanded => new[] { ("rock", -1.0, 0.75, 0.0), ("thump", -3, 0.7, 0), ("stones", -7, 0.9, 0.06) },
+        DuelEventKind.Landed => new[] { ("thump", -7.0, 0.95, 0.0), ("stones", -18, 0.8, 0.04) },
         DuelEventKind.FloorStruck => new[] { ("rock", -7.0, 0.7, 0.01), ("stones", -12, 0.75, 0.08) },
         DuelEventKind.GhostStrike => new[] { ("thump", -2.0, 0.8, 0.02), ("strike", -8, 1, 0) },
         DuelEventKind.Leap => One("leap", -8),
