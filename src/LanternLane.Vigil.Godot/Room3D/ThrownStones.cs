@@ -35,6 +35,12 @@ public sealed partial class ThrownStones : Node3D
     private readonly List<Chip> chips = new();
     private readonly Random dice = new(41);
 
+    /// <summary>All forms are cut while the room is built: cutting nine chips at the moment a block breaks took longer than a picture.</summary>
+    private readonly Node3D[] blockForms, chipForms;
+    private const double ChipSize = 0.115;
+    /// <summary>Of the chips on the floor the oldest make way.</summary>
+    private const int MostChips = 108;
+
     /// <summary>His cold light round the block he holds: stone in front of a stone pillar cannot be seen otherwise.</summary>
     private readonly StandardMaterial3D cold = new()
     {
@@ -44,10 +50,20 @@ public sealed partial class ThrownStones : Node3D
     public ThrownStones(Material stone)
     {
         this.stone = stone;
-        // drawn once below the floor, so that the first lift does not wait for its shader
-        var first = Make(0.1, 0);
-        first.Position = new Vector3(10, -2, 7);
-        Rim(first).Visible = true;
+        blockForms = Enumerable.Range(0, 6).Select(i => Make(DuelSimulation.BlockRadius * 0.95, i)).ToArray();
+        chipForms = Enumerable.Range(0, 9).Select(i => Make(ChipSize, 100 + i)).ToArray();
+        // they lie below the floor and are drawn there, so that the first lift does not wait for its shader
+        foreach (var form in blockForms.Concat(chipForms)) form.Position = new Vector3(10, -2, 7);
+        Rim(Another(blockForms[0], new Vector3(10, -2, 7))).Visible = true;
+    }
+
+    /// <summary>A copy that shares the mesh of the form.</summary>
+    private Node3D Another(Node3D form, Vector3 at = default)
+    {
+        var node = (Node3D)form.Duplicate();
+        node.Position = at;
+        AddChild(node);
+        return node;
     }
 
     private MeshInstance3D Rim(Node3D block)
@@ -82,10 +98,17 @@ public sealed partial class ThrownStones : Node3D
         foreach (var l in s.Stones.Concat(s.Flying.Select(f => f.Stone)))
         {
             if (blocks.ContainsKey(l.Id)) continue;
-            var node = Make(DuelSimulation.BlockRadius * 0.95, l.Id);
+            var node = Another(blockForms[l.Id % blockForms.Length]);
             blocks[l.Id] = new Block { Stone = l, Node = node, Rim = Rim(node) };
         }
-        foreach (var (id, b) in blocks)
+        // a block that is gone breaks where it was last seen, so this comes before the others move
+        foreach (var id in blocks.Keys.Where(k => s.Stones.All(l => l.Id != k) && s.Flying.All(f => f.Stone.Id != k)).ToList())
+        {
+            Shatter(blocks[id].At);
+            blocks[id].Node.QueueFree();
+            blocks.Remove(id);
+        }
+        foreach (var b in blocks.Values)
         {
             b.Seen += dt;
             if (s.Flying.FirstOrDefault(f => f.Stone == b.Stone) is { } fly)
@@ -112,12 +135,6 @@ public sealed partial class ThrownStones : Node3D
                 b.At += (up - b.At) * u;
             }
         }
-        foreach (var id in blocks.Keys.Where(k => s.Stones.All(l => l.Id != k) && s.Flying.All(f => f.Stone.Id != k)).ToList())
-        {
-            Shatter(blocks[id].At);
-            blocks[id].Node.QueueFree();
-            blocks.Remove(id);
-        }
         foreach (var c in chips)
         {
             if (c.At.z <= c.Lies && c.Speed.z <= 0) continue;
@@ -136,9 +153,16 @@ public sealed partial class ThrownStones : Node3D
         for (int i = 0; i < 9; i++)
         {
             double size = 0.07 + 0.09 * dice.NextDouble(), a = i * 0.7 + dice.NextDouble(), v = 1.2 + 2.6 * dice.NextDouble();
+            if (chips.Count == MostChips)
+            {
+                chips[0].Node.QueueFree();
+                chips.RemoveAt(0);
+            }
+            var node = Another(chipForms[i]);
+            node.Scale = Vector3.One * (float)(size / ChipSize);
             chips.Add(new Chip
             {
-                Node = Make(size, 100 + chips.Count), At = at + new Vector3d(Math.Cos(a), Math.Sin(a), 0.5) * 0.12, Speed = new Vector3d(Math.Cos(a) * v, Math.Sin(a) * v, 1 + 2 * dice.NextDouble()),
+                Node = node, At = at + new Vector3d(Math.Cos(a), Math.Sin(a), 0.5) * 0.12, Speed = new Vector3d(Math.Cos(a) * v, Math.Sin(a) * v, 1 + 2 * dice.NextDouble()),
                 Axis = new Vector3((float)dice.NextDouble() - 0.5f, 0.2f, (float)dice.NextDouble() - 0.5f).Normalized(), Lies = 0.06 + size * 0.45
             });
         }
