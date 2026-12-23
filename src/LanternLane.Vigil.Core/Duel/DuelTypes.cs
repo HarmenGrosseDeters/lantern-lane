@@ -55,6 +55,8 @@ public enum DuelEventKind
     /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
     Evaded,
     DoorOpened,
+    /// <summary>The head of a pole hit the floor in a heavy blow; the amount is how hard.</summary>
+    FloorStruck,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned
 }
@@ -100,7 +102,8 @@ public sealed class SaltSeal
 public sealed record DuelHooks(
     VigilLevelGeometry? Level = null,
     Func<Vector2d, bool, LightField>? ComputeLight = null,
-    Action? OnGeometryChanged = null);
+    Action? OnGeometryChanged = null,
+    bool LargeLevel = false);
 
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
 {

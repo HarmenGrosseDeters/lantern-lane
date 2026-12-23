@@ -494,9 +494,8 @@ public sealed class VillaLayout
             new(5, VillaRoomId.Library, "guard", new Vector2d(9.8, 30.5), new Vector2d(9.8, 25.0)),
             new(6, VillaRoomId.Library, "lurker", new Vector2d(5.6, 26.0), new Vector2d(9.8, 28.0)),
 
-            // Kitchen (Route B)
-            new(7, VillaRoomId.Kitchen, "guard", new Vector2d(50.5, 10.0), new Vector2d(46.0, 12.0)),
-            new(8, VillaRoomId.Kitchen, "shade", new Vector2d(53.0, 7.2), new Vector2d(50.0, 10.0)),
+            // Kitchen (Route B): bright two-light hearth duel against the Guard (a Shade here fled to far corners with 0 attacks/fight)
+            new(7, VillaRoomId.Kitchen, "guard", new Vector2d(49.0, 10.8), new Vector2d(46.0, 12.0)),
 
             // Gallery (Route B)
             new(9, VillaRoomId.Gallery, "guard", new Vector2d(50.0, 31.2), new Vector2d(50.0, 26.0)),

@@ -76,7 +76,10 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          Get-Content 'docs\vigil\zip\Alte Raeume.bat' | Set-Content "$folder\Alte Raeume.bat" -Encoding ascii
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat') {
+            $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
+            [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
+          }
           Compress-Archive -Path $folder -DestinationPath "build\$name.zip"
 
       - name: Unpack and play one whole fight without a window
@@ -114,6 +117,29 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The picture is empty' }
           if (Select-String -Path "$place\window.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
+      - name: Start Villa (Villa.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Villa.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Villa.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --villa') { throw 'Villa.bat does not pass --villa' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\villa.log", '--', '--villa', '--room=Library', "--shot=$place\villa.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\villa.log"; throw 'Villa did not end within three minutes' }
+          Get-Content "$place\villa.log"
+          if ($p.ExitCode -ne 0) { throw "Villa ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\villa.png")) { throw 'No Villa picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\villa.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Villa $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Villa picture is empty' }
+          if (Select-String -Path "$place\villa.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Villa log' }
 
       - name: Play both rooms of the first version
         shell: pwsh

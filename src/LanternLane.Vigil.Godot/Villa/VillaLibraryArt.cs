@@ -23,6 +23,7 @@ public sealed partial class VillaLibraryArt : Node3D
     private readonly StandardMaterial3D shadowOnlyMat;
     private readonly StandardMaterial3D windowGlassMat;
     private readonly Dictionary<int, Node3D> dynamicPillars = new();
+    private readonly Dictionary<int, GeneralPolygon2d> dynamicPillarPolys = new();
     private readonly Dictionary<int, List<Node3D>> switchableLights = new();
     private readonly List<(int Id, OmniLight3D Light)> roomScopedLights = new();
 
@@ -113,8 +114,13 @@ public sealed partial class VillaLibraryArt : Node3D
     {
         foreach (var obs in sim.Geometry.Obstacles)
         {
-            if (dynamicPillars.TryGetValue(obs.Def.Id, out var node))
-                node.Visible = obs.Active;
+            if (!dynamicPillars.TryGetValue(obs.Def.Id, out var node)) continue;
+            node.Visible = obs.Active;
+            if (obs.Active && (!dynamicPillarPolys.TryGetValue(obs.Def.Id, out var prev) || !ReferenceEquals(prev, obs.Geometry.Polygon)))
+            {
+                foreach (var child in node.GetChildren()) child.QueueFree();
+                BuildLibraryPillarVisual(node, obs);
+            }
         }
 
         foreach (var (id, nodes) in switchableLights)
@@ -146,9 +152,11 @@ public sealed partial class VillaLibraryArt : Node3D
                 float n = 0.90f + 0.18f * (float)(0.5 + 0.5 * StoneMason.Noise(ix * 2.1, iy * 2.1, 1.4));
                 var c = SlateFloor.Lerp(SlateHighlight, (float)(moonPull * 0.55));
                 c = new Color(c.R * n, c.G * n, c.B * n);
+                floorBin.Middle = new Vector2d(cx, cy);
                 VillaGreyWorld.AddQuad(floorBin, x0 + 0.02, y0 + 0.02, x0 + dx - 0.02, y0 + dy - 0.02, 0.008, c);
             }
         }
+        floorBin.Middle = new Vector2d(0, -100);
         VillaGreyWorld.AddQuad(floorBin, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 0.0, new Color(0.14f, 0.14f, 0.20f));
         Put(floorBin, floorMat);
 
@@ -430,26 +438,32 @@ public sealed partial class VillaLibraryArt : Node3D
         {
             var node = new Node3D { Name = obs.Def.Name + "_Art" };
             AddChild(node);
-            var bin = new MeshBin();
-            double[] drums = { 0.0, 0.35, 1.05, 1.80, 2.55, 3.10 };
-            for (int i = 0; i < drums.Length - 1; i++)
-            {
-                StoneMason.Block(bin, obs.Geometry.Polygon, drums[i], drums[i + 1] - 0.015, VaultStone, new StoneMason.Cut
-                {
-                    Bevel = 0.05,
-                    Relief = 0.012,
-                    Grain = 0.32,
-                    MaxArea = 0.04,
-                    Tilt = 0
-                }, 4200 + obs.Def.Id * 13 + i);
-            }
-            Put(bin, wallMat, node);
-            var cast = new MeshBin();
-            StoneMason.ShadowCaster(cast, obs.Geometry.Polygon, 3.8);
-            var caster = cast.Node(shadowOnlyMat);
-            caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
-            node.AddChild(caster);
+            BuildLibraryPillarVisual(node, obs);
             dynamicPillars[obs.Def.Id] = node;
         }
+    }
+
+    private void BuildLibraryPillarVisual(Node3D node, VillaObstacleState obs)
+    {
+        dynamicPillarPolys[obs.Def.Id] = obs.Geometry.Polygon;
+        var bin = new MeshBin();
+        double[] drums = { 0.0, 0.35, 1.05, 1.80, 2.55, 3.10 };
+        for (int i = 0; i < drums.Length - 1; i++)
+        {
+            StoneMason.Block(bin, obs.Geometry.Polygon, drums[i], drums[i + 1] - 0.015, VaultStone, new StoneMason.Cut
+            {
+                Bevel = 0.05,
+                Relief = 0.012,
+                Grain = 0.32,
+                MaxArea = 0.04,
+                Tilt = 0
+            }, 4200 + obs.Def.Id * 13 + i);
+        }
+        Put(bin, wallMat, node);
+        var cast = new MeshBin();
+        StoneMason.ShadowCaster(cast, obs.Geometry.Polygon, 3.8);
+        var caster = cast.Node(shadowOnlyMat);
+        caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
+        node.AddChild(caster);
     }
 }

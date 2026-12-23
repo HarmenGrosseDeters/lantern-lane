@@ -48,6 +48,7 @@ Tipps
   Pfeiler halten auch das Blendlicht auf, und eine geschlossene Laterne blendet niemanden.
   Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
   Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
+  Der erste schwere Schlag des Küsters beißt ein Stück aus einem Pfeiler, der zweite bringt ihn zu Fall.
   Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
 
 Es ruckelt?

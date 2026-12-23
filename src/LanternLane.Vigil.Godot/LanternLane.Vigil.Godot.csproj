@@ -8,7 +8,15 @@
     <AssemblyName>LanternLane.Vigil.Godot</AssemblyName>
     <PublishReadyToRun>true</PublishReadyToRun>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Godot exports with the configuration ExportRelease. .NET optimises only "Release", so the rules and geometry3Sharp would run
+         unoptimised in the finished game, three times as slow. -->
+    <LibraryConfiguration Condition="'$(Configuration)' == 'ExportRelease'">Configuration=Release</LibraryConfiguration>
+  </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" />
+    <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <!-- named here as well, because what comes in through another project keeps the configuration of the game -->
+    <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" SetConfiguration="$(LibraryConfiguration)" />
   </ItemGroup>
 </Project>
