@@ -15,7 +15,9 @@ public sealed partial class ChoirPlace : Node3D
     private readonly DuelSimulation sim;
     private readonly ShaderMaterial stone, wall, shine, glow;
     private readonly Random rng = new(12);
-    private readonly Dictionary<int, (GeneralPolygon2d Shape, Node3D Node)> pillars = new();
+    private readonly Dictionary<int, Pillar> pillars = new();
+    private readonly Dictionary<int, (StoneBreak Break, Task<StoneSolid.Broken> Work)> jobs = new();
+    private readonly HashSet<StoneBreak> solid = new();
     private readonly Dictionary<int, GeneralPolygon2d> whole = new();
     private readonly Dictionary<int, Rubble> rubble = new();
     private sealed record Rubble(CutPiece Piece, List<(Node3D Node, double Bottom, double Lies, Vector3 Axis, float Tip, double Delay, double Far)> Parts);
@@ -41,6 +43,7 @@ public sealed partial class ChoirPlace : Node3D
         BuildWalls();
         BuildWindow();
         if (door != null) BuildDoor();
+        BuildGround();
         Refresh();
     }
 
@@ -335,46 +338,163 @@ public sealed partial class ChoirPlace : Node3D
     // ---------------------------------------------------------------- pillars and what falls off them
 
     /// <summary>Brings pillars and shadow casters in line with the rules. Cheap when nothing has changed.</summary>
+    /// <summary>Starts on the solid pieces while the ghost still raises the pole, so that they are ready when the blow lands.</summary>
+    public void Expect()
+    {
+        foreach (var g in sim.Ghosts)
+            foreach (var b in sim.Coming(g)) Start(b);
+    }
+
+    private Task<StoneSolid.Broken>? Start(StoneBreak b)
+    {
+        if (jobs.TryGetValue(b.ObstacleId, out var had) && had.Break.Same(b)) return had.Work;
+        if (!pillars.TryGetValue(b.ObstacleId, out var p) || p.Drums is not { } drums) return null;
+        int id = b.ObstacleId;
+        var first = new Polygon2d(whole[id].Outer);
+        var work = Task.Run(() => StoneSolid.Break(b, drums, first, i => Tone(id * 10 + i, Stone)));
+        jobs[id] = (b, work);
+        return work;
+    }
+
     public void Refresh()
     {
         foreach (var o in sim.Level.Obstacles)
         {
             bool have = pillars.TryGetValue(o.Id, out var old);
-            if (have && o.Active && ReferenceEquals(old.Shape, o.Polygon)) continue;
-            if (have) { old.Node.QueueFree(); pillars.Remove(o.Id); }
-            if (!o.Active) continue;
-            var node = new Node3D();
-            AddChild(node);
-            BuildPillar(node, o.Polygon, o.Id);
-            pillars[o.Id] = (o.Polygon, node);
+            if (have && o.Active && ReferenceEquals(old!.Shape, o.Polygon) || !have && !o.Active) continue;
+            if (!have) { pillars[o.Id] = BuildPillar(o.Polygon, o.Id); continue; }
+
+            // the shadow changes with the rules at once; the stone follows as soon as its pieces are ready, as a rule in the same picture
+            var blow = sim.Pieces.LastOrDefault(p => p.Break?.ObstacleId == o.Id)?.Break;
+            bool broken = blow != null && ReferenceEquals(blow.Before, old!.Shape);
+            var work = broken ? Start(blow!) : null;
+            if (work is { IsFaulted: true }) GD.PushError($"pillar {o.Id}: {work.Exception!.InnerException!.Message}");
+            if (work is { IsCompleted: false })
+            {
+                if (old!.Caster == null) continue;
+                old.Caster.QueueFree();
+                Cast(old.Node, o.Active ? o.Polygon : null);
+                old.Caster = null;
+                continue;
+            }
+            old!.Node.QueueFree();
+            pillars.Remove(o.Id);
+            if (work is { IsCompletedSuccessfully: true })
+            {
+                var r = work.Result;
+                if (o.Active) pillars[o.Id] = StandBroken(o.Polygon, r);
+                Fall(blow!, r);
+                jobs.Remove(o.Id);
+            }
+            else if (o.Active) pillars[o.Id] = BuildPillar(o.Polygon, o.Id);
         }
         foreach (var p in sim.Pieces)
-            if (!rubble.ContainsKey(p.Id)) rubble[p.Id] = BuildRubble(p);
+            if (!rubble.ContainsKey(p.Id) && !(p.Break != null && (solid.Contains(p.Break) || jobs.TryGetValue(p.Break.ObstacleId, out var j) && j.Break.Same(p.Break) && !j.Work.IsFaulted))) rubble[p.Id] = BuildRubble(p);
     }
 
-    private static readonly double[] Drums = { 0, 0.34, 0.86, 1.40, 1.94, 2.24 };
+    private static readonly Color Stone = new(0.76f, 0.70f, 0.66f);
 
-    private void BuildPillar(Node3D node, GeneralPolygon2d shape, int id)
+    private sealed class Pillar
     {
+        public required GeneralPolygon2d Shape;
+        public required Node3D Node;
+        public MeshInstance3D? Caster;
+        /// <summary>Closed solids, or null when the blade has left a shape that only the flat builder can show.</summary>
+        public DMesh3[]? Drums;
+    }
+
+    private Pillar BuildPillar(GeneralPolygon2d shape, int id)
+    {
+        var node = new Node3D();
+        AddChild(node);
         var bin = new MeshBin();
-        var col = new Color(0.76f, 0.70f, 0.66f);
-        var first = whole[id].Outer;
-        var pale = new Color(1.10f, 0.96f, 0.80f);
-        for (int i = 0; i < Drums.Length - 1; i++)
+        var drums = StoneSolid.Whole(shape);
+        for (int i = 0; i < StoneSolid.Drums.Length - 1; i++)
         {
+            if (drums != null) { StoneSolid.Paint(bin, drums[i], Vector3d.Zero, i, whole[id].Outer, Tone(id * 10 + i, Stone)); continue; }
+            var first = whole[id].Outer;
+            var pale = new Color(1.10f, 0.96f, 0.80f);
             // every drum has the footprint of the rules: one set back would stand in the shadow of its own caster, so they stand out by a centimetre
-            foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, Drums[i], Drums[i + 1] - 0.01, Tone(id * 10 + i, col), new StoneMason.Cut
+            foreach (var s in Offset(shape, 0.012)) StoneMason.Block(bin, s, StoneSolid.Drums[i], StoneSolid.Drums[i + 1] - 0.01, Tone(id * 10 + i, Stone), new StoneMason.Cut
             {
                 Bevel = 0.05, Relief = 0.012, Grain = 0.30, MaxArea = 0.020, Tilt = 0,
                 Side = (a, b) => Math.Sqrt(first.DistanceSquared((a + b) / 2)) > 0.05 ? pale : null
             }, 3000 + id * 10 + i);
         }
         Put(bin, wall, node);
+        Collide(node, shape);
+        return new Pillar { Shape = shape, Node = node, Caster = Cast(node, shape), Drums = drums };
+    }
+
+    private Pillar StandBroken(GeneralPolygon2d shape, StoneSolid.Broken r)
+    {
+        var node = new Node3D();
+        AddChild(node);
+        Put(r.RestMesh, wall, node);
+        Collide(node, shape);
+        return new Pillar { Shape = shape, Node = node, Caster = Cast(node, shape), Drums = r.Rest };
+    }
+
+    private static MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
+    {
+        if (shape == null) return null;
         var cast = new MeshBin();
         StoneMason.ShadowCaster(cast, shape, 4);
         var caster = cast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         node.AddChild(caster);
+        return caster;
+    }
+
+    // ---------------------------------------------------------------- falling stone
+
+    /// <summary>Pieces bounce off the outline of the rules, split into convex prisms.</summary>
+    private static void Collide(Node3D node, GeneralPolygon2d shape)
+    {
+        var body = new StaticBody3D();
+        var parts = ConvexPartition2d.HertelMehlhorn(shape);
+        foreach (var ring in parts.Ok ? parts.Pieces : new[] { shape.Outer })
+            body.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = ring.Vertices.SelectMany(v => new[] { MeshBin.ToGodot(v, -0.2), MeshBin.ToGodot(v, 2.2) }).ToArray() } });
+        node.AddChild(body);
+    }
+
+    private void BuildGround()
+    {
+        var ground = new StaticBody3D { PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.9f, Bounce = 0.12f } };
+        ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, 0) } });
+        var outer = sim.Level.OuterBoundary;
+        var middle = outer.Bounds.Center;
+        for (int i = 0; i < outer.VertexCount; i++)
+        {
+            Vector2d a = outer[i], n = (outer[(i + 1) % outer.VertexCount] - a).Normalized.Perp;
+            if ((middle - a).Dot(n) < 0) n = -n;
+            ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(MeshBin.ToGodot(n), MeshBin.ToGodot(n).Dot(MeshBin.ToGodot(a))) } });
+        }
+        AddChild(ground);
+    }
+
+    private void Fall(StoneBreak b, StoneSolid.Broken r)
+    {
+        solid.Add(b);
+        var led = sim.Pieces.Where(p => p.Break == b).Select(p => (At: VigilLevelGeometry.ComputeCentroid(p.Ring), p.Velocity)).ToList();
+        var dice = new Random(b.Seed);
+        double Roll() => dice.NextDouble() * 2 - 1;
+        foreach (var p in r.Pieces)
+        {
+            // it flies with the piece of the rules it belongs to, the upper ones further
+            var at = new Vector2d(p.Centre.x, p.Centre.y);
+            var v = led.Count == 0 ? b.Direction : led.MinBy(l => (l.At - at).LengthSquared).Velocity;
+            v *= 0.45 + 0.30 * p.Centre.z / 2.2;
+            var body = new RigidBody3D
+            {
+                Mass = (float)Math.Max(1, p.Volume * 2200), Position = MeshBin.ToGodot(p.Centre), LinearVelocity = MeshBin.ToGodot(v, 0.6 + 0.8 * dice.NextDouble()),
+                AngularVelocity = new Vector3((float)Roll(), (float)Roll(), (float)Roll()) * 3.5f, AngularDamp = 0.6f,
+                PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.85f, Bounce = 0.10f }
+            };
+            body.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = p.Hull } });
+            Put(p.Mesh, stone, body);
+            AddChild(body);
+        }
     }
 
     private static Color Tone(int seed, Color c)
