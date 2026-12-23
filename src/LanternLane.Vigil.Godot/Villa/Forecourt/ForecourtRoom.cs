@@ -17,6 +17,15 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// </summary>
 public partial class ForecourtRoom : Node3D
 {
+    /// <summary>Raised once, with the door's name, when the hunter walks into an open door; from then on they take no more input.</summary>
+    public event Action<string>? Through;
+
+    /// <summary>The door to arrive by, read and cleared when the room starts; null: the archway.</summary>
+    public static string? ArriveAt { get; set; }
+
+    private bool gone;
+    private string? at;
+    private string? arrived;
     private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
     private readonly Random random = new(11);
     private string? shot;
@@ -31,13 +40,15 @@ public partial class ForecourtRoom : Node3D
     private SpotLight3D cone = null!;
     private Camera3D cam = null!;
     private Label says = null!;
-    private Vector2d pos = Forecourt.Arrival, vel, aim = new(1, 0.15);
+    private Vector2d pos, vel, aim;
     /// <summary>Seconds of the look up to the belfry still to come.</summary>
     private double intro;
     private const double Intro = 5;
 
     public override void _Ready()
     {
+        (arrived, ArriveAt) = (ArriveAt, null);
+        (pos, aim) = Forecourt.Entry(arrived);
         Gloom.Without(OS.GetCmdlineUserArgs());
         foreach (var a in OS.GetCmdlineUserArgs())
         {
@@ -66,20 +77,10 @@ public partial class ForecourtRoom : Node3D
         Light();
     }
 
-    /// <summary>West of the well the camera looks past it into the yard, further east at the front door.</summary>
     private QuietView View()
     {
         var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
-        return new QuietView
-        {
-            Focus = p =>
-            {
-                double t = Math.Clamp((p.x - 5) / 5, 0, 1);
-                t = t * t * (3 - 2 * t);
-                return new Vector2d(14, 11) * (1 - t) + new Vector2d(21, Forecourt.FrontY) * t;
-            },
-            Blocked = sight.Blocked
-        };
+        return new QuietView { Focus = p => Forecourt.Focus(p, arrived), Blocked = sight.Blocked };
     }
 
     // ---- building blocks ----
@@ -711,7 +712,7 @@ public partial class ForecourtRoom : Node3D
         var layer = new CanvasLayer();
         AddChild(layer);
         layer.AddChild(says = new Label { Position = new Vector2(24, 20) });
-        intro = lookUp || shot == null && !concept && !walking ? Intro : 0;
+        intro = lookUp || shot == null && !concept && !walking && arrived == null ? Intro : 0;
         if (lookUp) intro = Intro / 2;
         Show(0);
     }
@@ -795,7 +796,7 @@ public partial class ForecourtRoom : Node3D
         }
         var wish = Vector2d.Zero;
         if (intro > 0) intro -= delta;
-        else
+        else if (!gone)
         {
             if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) wish.x -= 1;
             if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) wish.x += 1;
@@ -815,7 +816,18 @@ public partial class ForecourtRoom : Node3D
         vel = delta > 0 ? (next - pos) / delta : Vector2d.Zero;
         if (wish.Length > 0) aim = wish.Normalized;
         pos = next;
-        if (Forecourt.Door(pos) is { } door && says.Text == "") GD.Print($"door: {door}");
+        var here = Forecourt.Door(pos);
+        bool entered = here != at;
+        at = here;
+        if (here is { } door && entered && !gone)
+        {
+            GD.Print($"door: {door}");
+            if (Through != null)
+            {
+                gone = true;
+                Through(door);
+            }
+        }
         says.Text = Forecourt.Door(pos) is { } d ? $"door: {d}" : "";
         Show(delta);
     }

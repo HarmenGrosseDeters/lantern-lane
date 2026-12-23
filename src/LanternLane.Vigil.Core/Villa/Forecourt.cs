@@ -47,6 +47,25 @@ public static class Forecourt
     public static Vector2d Walk(Vector2d from, Vector2d wish, double seconds) =>
         wish.Length < 1e-6 ? from : Resolve(from + wish.Normalized * (WalkSpeed * seconds));
 
+    /// <summary>
+    /// Where the hunter stands after coming through a door, and which way they face: two steps inside the front door, looking away from
+    /// it; under the archway's side of the yard for no name or an unknown one.
+    /// </summary>
+    public static (Vector2d At, Vector2d Facing) Entry(string? door) =>
+        door == "front" ? (new Vector2d(Width - 2.6, FrontY), new Vector2d(-1, 0)) : (Arrival, Vector2d.AxisX);
+
+    /// <summary>
+    /// What the quiet camera turns towards. From the archway: west of the well past it into the yard, further east the front door. For one
+    /// who came out of the front door it looks into the yard, so that forward leads away from the door and not straight back through it.
+    /// </summary>
+    public static Vector2d Focus(Vector2d p, string? cameBy)
+    {
+        if (cameBy == "front") return new Vector2d(-6, 8);
+        double t = Math.Clamp((p.x - 5) / 5, 0, 1);
+        t = t * t * (3 - 2 * t);
+        return new Vector2d(14, 11) * (1 - t) + new Vector2d(21, FrontY) * t;
+    }
+
     /// <summary>The name of the door the hunter is going through, or null. A door only gives its name; where it leads is not the room's business.</summary>
     public static string? Door(Vector2d p) =>
         p.x >= Width - BodyRadius - 0.05 && Math.Abs(p.y - FrontY) <= DoorWidth / 2 - 0.2 ? "front" : null;

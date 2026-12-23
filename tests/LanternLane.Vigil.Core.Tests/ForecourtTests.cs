@@ -1,4 +1,5 @@
 using g3;
+using LanternLane.Vigil.Core;
 using LanternLane.Vigil.Core.Villa;
 using Xunit;
 
@@ -73,5 +74,34 @@ public class ForecourtTests
                 // two round places that touch can leave a hair of overlap after two passes
                 foreach (var (at, radius) in things) Assert.True(p.Distance(at) >= radius + Forecourt.BodyRadius - 0.05, $"{p} from ({x}, {y}) is in the thing at {at}");
             }
+    }
+
+    [Fact]
+    public void ComingThroughADoorOneStandsInsideItAndIsNotAtOnceGoneAgain()
+    {
+        var (at, facing) = Forecourt.Entry("front");
+        Assert.Equal(at, Forecourt.Resolve(at));
+        Assert.Null(Forecourt.Door(at));
+        Assert.True(facing.x < 0);
+        // back the way one came is out again
+        WalkTowards(at, new Vector2d(20, Forecourt.FrontY), out var door);
+        Assert.Equal("front", door);
+        Assert.Equal(Forecourt.Arrival, Forecourt.Entry(null).At);
+        Assert.Equal(Forecourt.Arrival, Forecourt.Entry("nowhere").At);
+    }
+
+    [Fact]
+    public void HoldingForwardAfterComingOutOfTheFrontDoorLeadsAwayFromIt()
+    {
+        var view = new QuietView { Focus = p => Forecourt.Focus(p, "front") };
+        var p = Forecourt.Entry("front").At;
+        double start = p.x;
+        for (int i = 0; i < 180; i++)
+        {
+            view.Follow(p, 1.0 / 60);
+            p = Forecourt.Walk(p, view.Wish(new Vector2d(0, 1)), 1.0 / 60);
+            Assert.Null(Forecourt.Door(p));
+        }
+        Assert.True(p.x < start - 5, $"only got to {p}");
     }
 }
