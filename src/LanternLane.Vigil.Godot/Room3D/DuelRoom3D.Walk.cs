@@ -45,9 +45,7 @@ public partial class DuelRoom3D
         calm = 0;
         hud.WalksOn = walks;
         if (!walks) { quiet = null; return; }
-        var b = sim.Level.OuterBoundary.Bounds;
-        // the walls of the hall are straight; to the south it is open, but too far out one would see behind their ends
-        quiet = new QuietCamera(new QuietView { Focus = EntranceHall.Focus, Allowed = p => p.x > b.Min.x + 0.35 && p.x < b.Max.x - 0.35 && p.y > -1.2 && p.y < b.Max.y - 0.35 }, eye) { On = Peace };
+        quiet = new QuietCamera(EntranceHall.Quiet(), eye) { On = Peace };
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10);
         forward = quiet.On ? quiet.View.Heading : Vector2d.AxisY;
     }

@@ -38,6 +38,9 @@ public static class EntranceHall
         return new Vector2d(hunter.x + (9 - hunter.x) * free, 24);
     }
 
+    /// <summary>The walls are straight. To the south the hall is open for the camera, but too far out it would see the walls' ends.</summary>
+    public static QuietView Quiet() => new() { Focus = Focus, Allowed = p => p.x is > 0.35 and < 18 - 0.35 && p.y is > -1.2 and < 13 - 0.35 };
+
     /// <summary>The room for a hunter who walks in: he is there but sleeps, or, once he is beaten, nobody.</summary>
     public static DuelSimulation Enter(string door, uint seed, bool beaten, DuelTeacher? lessons = null)
     {

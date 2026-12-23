@@ -7,7 +7,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// Measures how well a fight can be followed from each <see cref="Eye"/>: whole fights of the practice players, without drawing them.
-/// Start: godot --headless res://Room3D/DuelRoom3D.tscn -- --check-views=20
+/// Start: godot --headless res://Room3D/DuelRoom3D.tscn -- --check-views=20, with --loft only the fights on the stairs to the organ loft.
 /// </summary>
 public static class EyeCheck
 {
@@ -23,7 +23,7 @@ public static class EyeCheck
                 ("crypt lure", (seed, watch) => DuelBots.Play(BellRingerBots.LureAndMix, seed, 120, (s, _) => watch(s), fight: s => DuelSimulation.LowCrypt(seed: s, withLurker: true))),
                 ("hall", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s), k => new DuelSimulation(EntranceHall.Room(), k))),
                 ("hall, back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s), k => new DuelSimulation(EntranceHall.Room(), k)))
-            }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))))
+            }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))).Where(_ => Stage.Loft == null).Concat(Stage.Loft == null ? [] : OnTheStairs()))
             {
                 (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
                 double time = 0, hunterOut = 0, wardenOut = 0, lurkerOut = 0, hunterHid = 0, closed = 0, wardenHid = 0, opened = 0, strikeOut = 0, longest = 0;
@@ -31,14 +31,16 @@ public static class EyeCheck
                 for (uint seed = 1; seed <= fights; seed++)
                 {
                     Vector2d look = default;
-                    double run = 0;
+                    double run = 0, rise = 0;
                     bool started = false;
                     int count = 0;
                     play(seed, s =>
                     {
                         look = started ? look + (middle(s) - look) * (1 - Math.Exp(-3.0 * DuelSimulation.Dt)) : middle(s);
+                        double ground = 0.8 * Stage.Ground(s.Hunter);
+                        rise = started ? rise + (ground - rise) * (1 - Math.Exp(-3.0 * DuelSimulation.Dt)) : ground;
                         started = true;
-                        eye.Aim(cam, look);
+                        eye.Aim(cam, look, rise);
                         var view = (cam.GlobalPosition, cam.GlobalBasis.Inverse(), eye.Lens);
                         // every fourth step is enough
                         if (count++ % 4 != 0) return;
@@ -61,9 +63,9 @@ public static class EyeCheck
                             if (far is < 0.8 or > 3.5) continue;
                             foreach (double h in new[] { 0.3, 1.5 })
                             {
-                                var ray = (MeshBin.ToGodot(g.Position, h) - cam.GlobalPosition).Normalized();
+                                var ray = (Stage.At(g.Position, h) - cam.GlobalPosition).Normalized();
                                 var aim = Eye.Mouse(cam.GlobalPosition, ray, s) - s.Hunter;
-                                plain.Add(Math.Abs(Turn(Stage.MouseAt(cam.GlobalPosition, ray) - s.Hunter, g.Position - s.Hunter)));
+                                plain.Add(Math.Abs(Turn(Stage.MouseAt(cam.GlobalPosition, ray, 0.9 + Stage.Ground(s.Hunter)) - s.Hunter, g.Position - s.Hunter)));
                                 error.Add(Math.Abs(Turn(aim, g.Position - s.Hunter)));
                             }
                         }
@@ -75,6 +77,12 @@ public static class EyeCheck
             }
     }
 
+    /// <summary>The same players at the foot of the stairs, half way up and at the top.</summary>
+    private static IEnumerable<(string, Action<uint, Action<DuelSimulation>>)> OnTheStairs() =>
+        from place in new[] { ("foot", -1.1), ("half way", -0.4), ("top", 0.5) }
+        select ($"loft {place.Item1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) =>
+            DuelBots.Play(DuelBots.UpThere(DuelBots.Adapting, place.Item2), seed, 120, (s, _) => watch(s), n => new DuelSimulation(DuelRoom.ChoirWithLoft(), n))));
+
     private static double Turn(Vector2d a, Vector2d b) => Math.Atan2(a.x * b.y - a.y * b.x, a.Dot(b)) * 180 / Math.PI;
 
     /// <summary>Feet and head are in the picture, for a screen of 16 by 9.</summary>
@@ -82,7 +90,7 @@ public static class EyeCheck
     {
         foreach (double h in new[] { 0.1, 1.5 })
         {
-            var v = view.Turn * (MeshBin.ToGodot(p, h) - view.At);
+            var v = view.Turn * (Stage.At(p, h) - view.At);
             double t = Math.Tan(view.Lens * Math.PI / 360), y = v.Y / -v.Z / t, x = v.X / -v.Z / t * 9 / 16;
             if (v.Z > 0 || Math.Abs(x) > 0.98 || Math.Abs(y) > 0.98) return false;
         }

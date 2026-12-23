@@ -1,0 +1,141 @@
+using g3;
+using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Godot.Room3D;
+using Xunit;
+
+namespace LanternLane.Vigil.Core.Tests;
+
+/// <summary>The picture of the moving hunter beside the rules: the blade is where the blow lands, the feet do not slide.</summary>
+public class HunterMotionTests
+{
+    private sealed class Play
+    {
+        public readonly DuelSimulation Sim = new(null, 1);
+        public readonly HunterMotion Body;
+        private DuelInput last;
+
+        public Play() => Body = new HunterMotion(Sim.Hunter);
+
+        public void Step(Vector2d move, Vector2d aim, bool strike = false, bool dodge = false, bool cut = false, Action? check = null)
+        {
+            // the aim is a point on the ground
+            last = new DuelInput { Move = move, Aim = Sim.Hunter + aim * 3, Strike = strike, Dodge = dodge, CutHeld = cut };
+            Sim.Step(last);
+            Body.Act(Sim);
+            Body.Step(DuelSimulation.Dt, Sim.Hunter, Sim.HunterVelocity, Sim.Aim);
+            check?.Invoke();
+        }
+    }
+
+    private static double Angle(Vector2d v) => Math.Atan2(v.y, v.x);
+    private static double Between(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, Math.PI * 2)) * 180 / Math.PI;
+    private static Vector2d Point(double degrees) => new(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(-135)]
+    public void In_a_strike_the_visible_blade_is_where_the_rules_have_it(double aimed)
+    {
+        var p = new Play();
+        var sides = new HashSet<int>();
+        int seen = 0;
+        for (int blow = 0; blow < 2; blow++)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                // the aim comes from elsewhere just before the blow
+                p.Step(Vector2d.Zero, Point(i < 39 ? aimed + 90 : aimed));
+            }
+            for (int i = 0; i < 30; i++)
+                p.Step(Vector2d.Zero, Point(aimed), strike: i == 0, check: () =>
+                {
+                    var s = p.Sim;
+                    if (s.Swept == null) return;
+                    double u = Math.Clamp((s.StateTime - DuelSimulation.StrikeWindup) / DuelSimulation.StrikeActive, 0.15, 1);
+                    double edge = Angle(s.Aim) - (60 - 120 * u) * s.SwingSide * Math.PI / 180;
+                    var tip = p.Body.Rig.Hand + p.Body.Blade * HunterMoves.BladeLong;
+                    var out_ = tip.xy - s.Hunter;
+                    Assert.True(Between(Angle(out_), edge) < 4, $"at {s.StateTime:F3} s the point is {Between(Angle(out_), edge):F1} degrees off");
+                    Assert.InRange(out_.Length, 1.0, DuelSimulation.StrikeReach);
+                    sides.Add(s.SwingSide);
+                    seen++;
+                });
+        }
+        Assert.Equal(2, sides.Count);
+        Assert.True(seen >= 10, $"only {seen} pictures of a blow");
+    }
+
+    [Fact]
+    public void In_a_cut_the_visible_blade_runs_along_the_drawn_stroke()
+    {
+        var p = new Play();
+        for (int i = 0; i < 20; i++) p.Step(Vector2d.Zero, Point(0));
+        for (int i = 0; i < 20; i++) p.Step(Vector2d.Zero, Point(-40 + 4 * i), cut: true);
+        int seen = 0;
+        for (int i = 0; i < 40; i++)
+            p.Step(Vector2d.Zero, Point(36), check: () =>
+            {
+                var s = p.Sim;
+                double u = (s.StateTime - DuelSimulation.CutWindup) / DuelSimulation.CutActive;
+                if (s.State != HunterState.Cut || u < 0 || u > 1) return;
+                var want = s.CutFrom + (s.CutTo - s.CutFrom) * u;
+                var tip = p.Body.Rig.Hand + p.Body.Blade * HunterMoves.BladeLong;
+                Assert.True(Between(Angle(tip.xy - s.Hunter), Angle(want)) < 4, $"at {s.StateTime:F3} s the point is off the stroke");
+                seen++;
+            });
+        Assert.True(seen >= 3, $"only {seen} pictures of the cut");
+    }
+
+    [Fact]
+    public void A_planted_foot_stays_put_and_the_legs_reach_the_feet()
+    {
+        var p = new Play();
+        var dice = new Random(5);
+        Vector2d move = Vector2d.Zero, aim = new(1, 0);
+        var before = new[] { p.Body.Gait[0], p.Body.Gait[1] };
+        int planted = 0;
+        double worst = 0;
+        for (int i = 0; i < 3000; i++)
+        {
+            if (i % 45 == 0)
+            {
+                move = i % 180 == 0 ? Vector2d.Zero : Point(dice.Next(360));
+                aim = Point(dice.Next(360));
+            }
+            p.Step(move, aim, strike: i % 97 == 50, dodge: i % 211 == 100, check: () =>
+            {
+                for (int f = 0; f < 2; f++)
+                {
+                    var now = p.Body.Gait[f];
+                    if (now.Planted && before[f].Planted)
+                    {
+                        Assert.True((now.At - before[f].At).Length < 1e-9 && now.Heading == before[f].Heading, $"foot {f} slid at picture {i}");
+                        planted++;
+                    }
+                    if (now.Planted) worst = Math.Max(worst, p.Body.Rig.Hip(f).Distance(p.Body.Foot(f)) - HunterBody.Thigh - HunterBody.Shin);
+                    before[f] = now;
+                }
+            });
+        }
+        Assert.True(planted > 2000, $"planted in only {planted} pictures");
+        Assert.True(worst < 0.03, $"a planted foot is {worst:F3} m out of the leg's reach");
+    }
+
+    [Fact]
+    public void One_move_gives_way_to_the_next_without_a_jump()
+    {
+        var p = new Play();
+        for (int i = 0; i < 30; i++) p.Step(Vector2d.Zero, Point(0));
+        var hand = p.Body.Pose.Hand;
+        double worst = 0;
+        for (int i = 0; i < 600; i++)
+            p.Step(Vector2d.Zero, Point(0), strike: i % 23 == 0, dodge: i % 71 == 40, check: () =>
+            {
+                worst = Math.Max(worst, p.Body.Pose.Hand.Distance(hand));
+                hand = p.Body.Pose.Hand;
+            });
+        // the blow itself crosses the body in six pictures
+        Assert.True(worst < 0.35, $"the hand jumped {worst:F2} m in one picture");
+    }
+}

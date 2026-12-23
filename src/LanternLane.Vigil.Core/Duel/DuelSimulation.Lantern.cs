@@ -62,7 +62,7 @@ public sealed partial class DuelSimulation
             double a = first + GlareAngle * Math.PI / 180 * i / n;
             cone.AppendVertex(Light.Eye + new Vector2d(Math.Cos(a), Math.Sin(a)) * GlareReach);
         }
-        return Clipper2Polygons.Intersection(new[] { new GeneralPolygon2d(cone) }, new[] { new GeneralPolygon2d(Light.Seen) }).Polygons;
+        return Light.LitPart(cone);
     }
 
     /// <summary>Whoever is about to strike with light in its eyes breaks the blow off, however heavy it is.</summary>

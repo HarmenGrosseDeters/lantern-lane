@@ -113,4 +113,16 @@ public class DuelKeysTests
     [Fact]
     public void ThePictureRunsThroughAllThree() =>
         Assert.Equal(new[] { PictureLevel.Medium, PictureLevel.High, PictureLevel.Low }, new[] { PictureLevel.Low, PictureLevel.Medium, PictureLevel.High }.Select(l => l.Next()));
+
+    [Fact]
+    public void TheVillaFollowsTheSmallRooms_UnlessThePlayerChoseOtherwise()
+    {
+        Assert.False(new DuelProfile().StartsInVilla);
+        Assert.False(new DuelProfile { Farthest = DuelRooms.All.Count - 1 }.StartsInVilla);
+        Assert.True(DuelProfile.FromJson("{\"Version\":2,\"Farthest\":" + DuelRooms.All.Count + "}").StartsInVilla);
+        Assert.False(DuelProfile.FromJson(new DuelProfile { Farthest = DuelRooms.All.Count, Villa = false }.ToJson()).StartsInVilla);
+        Assert.True(DuelProfile.FromJson(new DuelProfile { Villa = true }.ToJson()).StartsInVilla);
+        // written by hand and wrong: as if nobody had chosen
+        Assert.Null(DuelProfile.FromJson("{\"Villa\":\"ja\"}").Villa);
+    }
 }
