@@ -15,6 +15,9 @@ public static class DuelShow
             case "cut": s.Hunter = new(3.3, 4.6); w.Position = new(7.6, 3.6); w.Heading = Math.PI; break;
             case "shadow": s.Hunter = new(9.4, 6.2); w.Position = new(3.4, 6.9); w.Heading = 0; w.Cooldown = 0.5; break;
             case "glare": s.Hunter = new(9, 4.6); w.Position = new(9, 7.6); w.Cooldown = 1.2; break;
+            case "throw": Lift(s, w, new(5.9, 6.4), new(11.6, 6.6)); break;
+            case "throw-wall": Lift(s, w, new(6.8, 6.4), new(14.5, 6.3)); break;
+            case "throw-glare": Lift(s, w, new(6.9, 6.3), new(11.2, 6.7)); break;
             case "salt": s.Hunter = new(7.6, 4.6); w.Position = new(9.0, 6.6); break;
         }
     }
@@ -24,6 +27,7 @@ public static class DuelShow
         "cut" => Cut,
         "shadow" => Shadow,
         "glare" => Glare,
+        "throw" or "throw-wall" or "throw-glare" => (sim, r, m) => Throw(show, sim),
         _ => DuelBots.Salter
     };
 
@@ -45,6 +49,28 @@ public static class DuelShow
         }
         bool open = w.Bare(s.Hunter) >= 0.5 && w.Mood == GhostMood.Stunned && d.Length < 1.9;
         return new(near, w.Position, Strike: open);
+    }
+
+    /// <summary>He stands over a block of a fallen pillar, and the hunter is out of his reach.</summary>
+    private static void Lift(DuelSimulation s, DuelGhost w, Vector2d at, Vector2d hunter)
+    {
+        (s.Hunter, w.Position, w.Cooldown, w.FetchUntil) = (hunter, at, 1.2, 9);
+        var way = (hunter - at).Normalized;
+        w.Heading = Math.Atan2(way.y, way.x);
+        s.Stones.Add(new LooseStone { Id = 900, At = at + way * 0.5, From = at + way * 0.5, Fell = 0 });
+    }
+
+    /// <summary>The three answers to a block over his head: out of its shadow, behind a pillar, or light in his eyes.</summary>
+    private static DuelInput Throw(string show, DuelSimulation s)
+    {
+        var w = s.Ghosts[0];
+        var d = w.Position - s.Hunter;
+        var to = Vector2d.Zero;
+        if (show == "throw-wall" && (w.Carries || s.Hunter.y < 6)) to = new Vector2d(14.6, 3.5) - s.Hunter;
+        bool dodge = show == "throw" && s.Flying.Count > 0 && s.State == HunterState.Free;
+        if (dodge) to = new Vector2d(d.y, -d.x);
+        bool glare = show == "throw-glare" && w.Carries && w.Timer > 0.75 && d.Length < DuelSimulation.GlareReach;
+        return new(to.Length > 0.15 ? to.Normalized * Math.Min(1, to.Length * 2) : Vector2d.Zero, w.Position, Dodge: dodge, Glare: glare);
     }
 
     /// <summary>Waits until the verger comes round the pillar, then cuts a slab off it that falls on them.</summary>

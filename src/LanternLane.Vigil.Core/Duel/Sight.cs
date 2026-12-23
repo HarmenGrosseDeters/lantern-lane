@@ -10,6 +10,7 @@ public static class Sight
     public static IEnumerable<(Vector2d At, double Height)> Matters(DuelSimulation sim)
     {
         yield return (sim.Hunter, 0.9);
+        foreach (var f in sim.Flying) yield return (f.To, 0);
         foreach (var g in sim.Ghosts)
         {
             if (!g.Alive) continue;
