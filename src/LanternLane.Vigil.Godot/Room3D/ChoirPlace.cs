@@ -26,11 +26,14 @@ public sealed partial class ChoirPlace : Node3D
     private readonly double north, east;
     private readonly (double, double)[] windows = { (5.0, 6.7), (7.9, 10.1), (11.3, 13.0) };
     private readonly (double, double)? door;
+    /// <summary>With an apse, an aisle and the night around the fighting floor, see BuildDepth.</summary>
+    private readonly bool deep;
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep = false)
     {
+        this.deep = deep && sim.Door == null;
         (this.sim, this.stone, this.wall, this.shine, this.glow) = (sim, stone, wall, shine, glow);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
@@ -41,7 +44,7 @@ public sealed partial class ChoirPlace : Node3D
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
         BuildFloor();
-        BuildWalls();
+        if (this.deep) BuildDepth(); else BuildWalls();
         BuildWindow();
         if (door != null) BuildDoor();
         BuildGround();
@@ -192,26 +195,28 @@ public sealed partial class ChoirPlace : Node3D
         var lead = new MeshBin();
         var cast = new MeshBin();
         var room = Room;
-        double y = north + 0.18;
-        var moon = new Vector3d(-0.10, -0.62, -0.60).Normalized;
+        double y = deep ? ApseWall + 0.2 : north + 0.18;
+        // from the far wall it must come flatter to reach the fighting floor
+        var moon = (deep ? new Vector3d(-0.10, -0.86, -0.36) : new Vector3d(-0.10, -0.62, -0.60)).Normalized;
         int tint = 0;
         var beams = StrongLight.Runs ? new WindowBeams(windows.Min(w => w.Item1), windows.Max(w => w.Item2), y, moon) : null;
         foreach (var (x0, x1) in windows)
         {
             bool big = x1 - x0 > 2;
-            double foot = 0.75, spring = big ? 2.75 : 2.3, w = x1 - x0, cx = (x0 + x1) / 2;
+            double foot = deep ? ApseFloor + 0.95 : 0.75, spring = deep ? big ? 3.35 : 2.9 : big ? 2.75 : 2.3, w = x1 - x0, cx = (x0 + x1) / 2;
             var arch = new List<Vector2d> { new(x0, foot), new(x1, foot) };
             for (int i = 0; i <= 8; i++) arch.Add(new Vector2d(x0 + w * Math.Cos(Math.PI / 3 * i / 8), spring + w * 0.80 * Math.Sin(Math.PI / 3 * i / 8)));
             for (int i = 7; i >= 0; i--) arch.Add(new Vector2d(x1 - w * Math.Cos(Math.PI / 3 * i / 8), spring + w * 0.80 * Math.Sin(Math.PI / 3 * i / 8)));
             var pane = Poly(arch.ToArray());
+            double heart = spring - 0.13;
             // rows of panes, with a round light in the head of the big one
             var parts = new List<(GeneralPolygon2d, int)>();
             var body = new List<GeneralPolygon2d> { pane };
             if (big)
             {
-                var eye = Disc(new Vector2d(cx, 2.62), 0.62, 20);
+                var eye = Disc(new Vector2d(cx, heart), 0.62, 20);
                 body = Minus(body, new[] { eye });
-                var petals = Enumerable.Range(0, 7).Select(i => i == 6 ? new Vector2d(cx, 2.62) : new Vector2d(cx + 0.42 * Math.Cos(i * Math.PI / 3), 2.62 + 0.42 * Math.Sin(i * Math.PI / 3))).ToList();
+                var petals = Enumerable.Range(0, 7).Select(i => i == 6 ? new Vector2d(cx, heart) : new Vector2d(cx + 0.42 * Math.Cos(i * Math.PI / 3), heart + 0.42 * Math.Sin(i * Math.PI / 3))).ToList();
                 int k = 0;
                 foreach (var c in Cells(eye, petals)) parts.Add((c, k++ % 2 == 0 ? 0 : 4));
             }
@@ -247,12 +252,12 @@ public sealed partial class ChoirPlace : Node3D
                 foreach (var t in m.Triangles) lead.Tri(On(m.Positions[t.a]), On(m.Positions[t.b]), On(m.Positions[t.c]), new(0, -1, 0), new Color(0.05f, 0.05f, 0.06f));
             }
             var frame = Minus(Offset(pane, 0.17), new[] { pane });
-            foreach (var f in frame)
+            foreach (var f in deep ? new() : frame)
                 StoneMason.Block(lead, f, -0.05, 0.22, Vary(new Color(0.66f, 0.62f, 0.60f), 0.05), new StoneMason.Cut
                 {
                     Bevel = 0.05, Relief = 0.012, MaxArea = 0.03, AllSides = true, Place = p => new Vector3d(p.x, y - p.z, p.y)
                 }, 7000);
-            foreach (var f in Minus(new[] { Rect(x0 - 0.02, 0.62, x1 + 0.02, 3.70) }, new[] { pane }))
+            foreach (var f in deep ? new() : Minus(new[] { Rect(x0 - 0.02, 0.62, x1 + 0.02, 3.70) }, new[] { pane }))
             {
                 var m = Triangulate(f);
                 if (m == null) continue;
@@ -622,6 +627,7 @@ public sealed partial class ChoirPlace : Node3D
 
     public void Animate()
     {
+        Flicker();
         MoveDoor();
         foreach (var r in rubble.Values)
             if (r.Piece.Age < 2.2) Move(r);

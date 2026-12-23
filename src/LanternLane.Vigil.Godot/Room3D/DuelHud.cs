@@ -65,6 +65,8 @@ public sealed partial class DuelHud : Control
         noteAge = 0;
     }
 
+    public void Say(string text) => (note, noteAge) = (text, 0);
+
     public void Begin(DuelSimulation sim)
     {
         Sim = sim;

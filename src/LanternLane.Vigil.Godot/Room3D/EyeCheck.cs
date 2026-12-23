@@ -1,0 +1,91 @@
+using Godot;
+using g3;
+using LanternLane.Vigil.Core.Duel;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// Measures how well a fight can be followed from each <see cref="Eye"/>: whole fights of the practice players, without drawing them.
+/// Start: godot --headless res://Room3D/DuelRoom3D.tscn -- --check-views=20
+/// </summary>
+public static class EyeCheck
+{
+    public static void Run(int fights, Camera3D cam, Func<DuelSimulation, Vector2d> middle)
+    {
+        foreach (var eye in Eye.All.Take(2))
+            foreach (var (name, bot) in new (string, DuelBots.Bot)[] { ("adapting", DuelBots.Adapting), ("salter", DuelBots.Salter), ("always back", DuelBots.Always(Habit.DodgeBack)) })
+            {
+                (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
+                double time = 0, hunterOut = 0, wardenOut = 0, lurkerOut = 0, hunterHid = 0, wardenHid = 0, strikeOut = 0, longest = 0;
+                List<double> error = new(), plain = new();
+                for (uint seed = 1; seed <= fights; seed++)
+                {
+                    Vector2d look = default;
+                    double run = 0;
+                    bool started = false;
+                    int count = 0;
+                    DuelBots.Play(bot, seed, 120, (s, _) =>
+                    {
+                        look = started ? look + (middle(s) - look) * (1 - Math.Exp(-3.0 * DuelSimulation.Dt)) : middle(s);
+                        started = true;
+                        eye.Aim(cam, look);
+                        var view = (cam.GlobalPosition, cam.GlobalBasis.Inverse(), eye.Lens);
+                        // every fourth step is enough
+                        if (count++ % 4 != 0) return;
+                        const double dt = 4 * DuelSimulation.Dt;
+                        time += dt;
+                        if (!Shown(view, s.Hunter)) hunterOut += dt;
+                        bool hid = Covered(s, cam.GlobalPosition, s.Hunter);
+                        if (hid) hunterHid += dt;
+                        run = hid ? run + dt : 0;
+                        longest = Math.Max(longest, run);
+                        foreach (var g in s.Ghosts.Where(g => g.Alive))
+                        {
+                            bool there = Shown(view, g.Position), warden = g.Kind == GhostKind.Warden;
+                            if (!there) { if (warden) wardenOut += dt; else lurkerOut += dt; }
+                            if (!there && g.Mood == GhostMood.Windup) strikeOut += dt;
+                            if (warden && Covered(s, cam.GlobalPosition, g.Position)) wardenHid += dt;
+                            double far = (g.Position - s.Hunter).Length;
+                            if (far is < 0.8 or > 3.5) continue;
+                            foreach (double h in new[] { 0.3, 1.5 })
+                            {
+                                var ray = (MeshBin.ToGodot(g.Position, h) - cam.GlobalPosition).Normalized();
+                                var aim = Eye.Mouse(cam.GlobalPosition, ray, s) - s.Hunter;
+                                plain.Add(Math.Abs(Turn(Stage.MouseAt(cam.GlobalPosition, ray) - s.Hunter, g.Position - s.Hunter)));
+                                error.Add(Math.Abs(Turn(aim, g.Position - s.Hunter)));
+                            }
+                        }
+                    });
+                }
+                error.Sort();
+                plain.Sort();
+                GD.Print($"view {eye.Name} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s), warden {wardenHid / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
+            }
+    }
+
+    private static double Turn(Vector2d a, Vector2d b) => Math.Atan2(a.x * b.y - a.y * b.x, a.Dot(b)) * 180 / Math.PI;
+
+    /// <summary>Feet and head are in the picture, for a screen of 16 by 9.</summary>
+    private static bool Shown((Vector3 At, Basis Turn, float Lens) view, Vector2d p)
+    {
+        foreach (double h in new[] { 0.1, 1.5 })
+        {
+            var v = view.Turn * (MeshBin.ToGodot(p, h) - view.At);
+            double t = Math.Tan(view.Lens * Math.PI / 360), y = v.Y / -v.Z / t, x = v.X / -v.Z / t * 9 / 16;
+            if (v.Z > 0 || Math.Abs(x) > 0.98 || Math.Abs(y) > 0.98) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The breast of a figure is behind a pillar, which the shader then opens around it.</summary>
+    private static bool Covered(DuelSimulation s, Vector3 camera, Vector2d p)
+    {
+        Vector2d c = MeshBin.ToGame(camera), d = p - c;
+        double far = d.Length;
+        // where the line of sight comes below the top of the pillars
+        double below = (camera.Y - 2.24) / (camera.Y - 0.9);
+        for (double t = below; t < 1 - 0.2 / far; t += 0.05 / far)
+            if (s.Level.Obstacles.Any(o => o.Active && o.Polygon.Outer.Contains(c + d * t))) return true;
+        return false;
+    }
+}

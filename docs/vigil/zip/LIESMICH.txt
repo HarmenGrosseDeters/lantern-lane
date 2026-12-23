@@ -55,6 +55,7 @@ Es ruckelt?
 Zwei Arten Licht
   Esc, dann "Licht": "stark" zeigt Lichtstrahlen im Dunst, farbiges Licht unter den Fenstern und weichere Schatten.
   Es braucht eine bessere Grafikkarte, "einfach" läuft auch auf schwachen Rechnern. Die Regeln sind gleich.
+F2 im Kampf gegen den Küster wechselt die Ansicht: A von oben wie bisher, B tiefere Kamera, C tiefere Kamera und ein Raum mit Tiefe.
   F3 zeigt, wie lange die Grafikkarte für ein Bild braucht. Unter 16 ms läuft es mit 60 Bildern je Sekunde.
 
 Es startet nicht, oder das Bild bleibt schwarz?
