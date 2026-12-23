@@ -43,6 +43,9 @@ public sealed partial class DuelEffects : Node3D
     private static readonly Color White = new(1f, 0.97f, 0.86f);
     private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
 
+    /// <summary>The drawn shapes follow stairs and loft.</summary>
+    public void On(Func<Vector2d, double>? ground) => light.Ground = flames.Ground = shade.Ground = grains.Ground = ground;
+
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
     {
         switch (e.Kind)
@@ -383,7 +386,7 @@ public sealed partial class DuelEffects : Node3D
                     var p = new Vector2d(x + gap * dice.NextDouble(), y + gap * dice.NextDouble());
                     if (ring.Contains(p)) sites.Add(p);
                 }
-            var bin = new MeshBin();
+            var bin = new MeshBin { Ground = light.Ground };
             int k = 0;
             foreach (var cell in sites.Count > 1 ? Cells(ring, sites) : new List<GeneralPolygon2d> { ring })
             {

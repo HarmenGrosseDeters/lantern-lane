@@ -200,13 +200,10 @@ public sealed partial class DuelSimulation
 
     // ---------------------------------------------------------------- the warden
 
-    private const double BehindTheWall = 5.5;
-
     private void StepWarden(DuelGhost g)
     {
         var to = Hunter - g.Position;
-        // behind the wall of the loft the hunter is far away, however short the straight line is
-        double dist = Apart(g.Position, Hunter) ? Math.Max(to.Length, BehindTheWall) : to.Length;
+        double dist = to.Length;
         switch (g.Mood)
         {
             case GhostMood.Stunned:
@@ -488,7 +485,7 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
-    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && (g.Attack.Shape == AttackShape.Leap
+    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && !Apart(g.Position, Hunter) && (g.Attack.Shape == AttackShape.Leap
         ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
         : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
 
