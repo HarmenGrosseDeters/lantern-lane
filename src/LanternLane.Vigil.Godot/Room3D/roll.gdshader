@@ -29,5 +29,5 @@ void fog() {
 	float thick = near * (1.0 - smoothstep(0.3, 1.0, max(d.y, 0.0) / top)) * smoothstep(0.30, 0.62, swathe + 0.35 * near);
 	DENSITY = thick * 0.55;
 	ALBEDO = tint.rgb;
-	EMISSION = tint.rgb * thick * strength * 0.55;
+	EMISSION = tint.rgb * thick * strength * 1.1;
 }

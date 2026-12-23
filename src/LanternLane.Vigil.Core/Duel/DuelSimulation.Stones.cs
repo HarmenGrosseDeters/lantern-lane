@@ -72,7 +72,7 @@ public sealed partial class DuelSimulation
     {
         g.FarTime = dist > KeepsAway ? g.FarTime + Dt : 0;
         if (!g.Throws || Lessons is { Over: false } || Ghosts.Any(o => o != g && o.Busy)) { g.Fetches = null; return false; }
-        bool angry = Time >= g.NextThrow + (g.HasThrown ? AngryRest : 0) && g.Hp < g.MaxHp * ThrowsBelow && Ghosts.All(o => o == g || !o.Alive);
+        bool angry = Time >= g.NextThrow + (g.HasThrown ? AngryRest : 0) && g.Hp < g.MaxHp * ThrowsBelow && Ghosts.All(o => o == g || !o.Alive || o.Asleep);
         // on his way through the edge of a shadow towards the stairs he does not turn back for a block
         if (Loft != null && g.Forces > 0) { g.Fetches = null; return false; }
         if (g.FetchUntil <= Time)

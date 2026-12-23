@@ -34,7 +34,7 @@ public sealed record Eye(string Title, double Tilt, float Pitch, float Lens, dou
             var to = g.Position - start;
             double far = to.Dot(ahead), beside = to.DotPerp(ahead);
             if (far < 1) continue;
-            double height = from.Y + way.Y * far / flat.Length - Stage.Ground(g.Position), top = g.Kind == GhostKind.Warden ? 1.9 : 1.2;
+            double height = from.Y + way.Y * far / flat.Length - Stage.Ground(g.Position), top = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.9 : 1.2;
             double off = Math.Sqrt(beside * beside + Math.Pow(height - Math.Clamp(height, 0, top), 2));
             double t = Math.Clamp((0.75 - off) / 0.35, 0, 1), w = t * t * (3 - 2 * t);
             if (w <= weight) continue;

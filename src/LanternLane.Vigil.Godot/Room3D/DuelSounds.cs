@@ -213,6 +213,9 @@ public sealed partial class DuelSounds : Node
         DuelEventKind.ShutterClosed => One("latch", -11, 0.9),
         DuelEventKind.ShutterOpened => One("latch", -11, 1.1),
         DuelEventKind.DoorOpened => new[] { ("door", -3.0, 0.8, 0.1), ("latch", -7, 0.7, 0) },
+        DuelEventKind.SoundToll => new[] { ("bell", -3.0, 0.78, 0.0), ("thump", -8, 0.75, 0) },
+        DuelEventKind.SoundBlocked => new[] { ("sealend", -6.0, 1.15, 0.0), ("glass", -10, 0.9, 0) },
+        DuelEventKind.BackstabStun => new[] { ("pinned", -3.0, 1.1, 0.0), ("steel", -6, 0.95, 0) },
         DuelEventKind.Won => One("won", -6),
         _ => Array.Empty<(string, double, double, double)>()
     };

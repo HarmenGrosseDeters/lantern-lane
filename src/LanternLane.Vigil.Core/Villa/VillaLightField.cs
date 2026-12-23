@@ -153,6 +153,7 @@ public sealed class VillaLightField
     private int cachedBorderGeoVersion = -1;
     private int cachedBorderMask;
     private bool cachedBorderOpen;
+    private bool cachedBorderLightning;
 
     /// <summary>Builds a <see cref="LanternLane.Vigil.Core.Duel.LightField"/> adapter backed by this multi-light field with fast radial shadow borders and lazy cached local dark polygons.</summary>
     public LanternLane.Vigil.Core.Duel.LightField ToDuelLightField(VillaGeometry geo) =>
@@ -176,6 +177,7 @@ public sealed class VillaLightField
         int mask = SecondaryLightMask();
         if (cachedBorderGeoVersion == geo.LightRebuildVersion &&
             cachedBorderOpen == Open &&
+            cachedBorderLightning == LightningActive &&
             cachedBorderMask == mask &&
             (cachedBorderEye - Eye).LengthSquared < 1e-4)
             return cachedFastBorders;
@@ -207,6 +209,7 @@ public sealed class VillaLightField
         cachedBorderGeoVersion = geo.LightRebuildVersion;
         cachedBorderMask = mask;
         cachedBorderOpen = Open;
+        cachedBorderLightning = LightningActive;
         cachedFastBorders = borders;
         Borders = borders;
         return borders;

@@ -329,6 +329,9 @@ public sealed partial class ChoirPlace
         if (before != null) before.Position = new Vector3(9 + (camera.X - 9) * 0.88f, 0, camera.Z - (float)Nearness);
     }
 
+    /// <summary>For pictures from another place: without the dark piers in front.</summary>
+    public void Bare() { if (before != null) before.Visible = false; }
+
     /// <summary>What lies about: flat, or close to the walls where nobody walks.</summary>
     private void SmallThings(MeshBin bin, MeshBin light)
     {

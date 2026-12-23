@@ -10,8 +10,8 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public static class Gloom
 {
-    public static readonly Color FogMid = new("a3b17e"), FogBright = new("c6d092"), Violet = new("211a25"), Lilac = new(0.47f, 0.42f, 0.55f), Amber = new(1f, 0.77f, 0.47f),
-        Stone = new(0.52f, 0.49f, 0.52f), Carved = new(0.58f, 0.55f, 0.57f), Slab = new(0.58f, 0.58f, 0.58f);
+    public static readonly Color FogMid = new("9fb86a"), FogBright = new("bcd67a"), Violet = new("211a25"), Lilac = new(0.52f, 0.47f, 0.57f), Amber = new(1f, 0.77f, 0.47f),
+        Stone = new(0.52f, 0.49f, 0.52f), Carved = new(0.58f, 0.55f, 0.57f), Slab = new(0.66f, 0.66f, 0.67f);
 
     /// <summary>What costs something on a graphics card. Each can be switched off for a weaker one (--without=fog,mirror,corners,beams,bounce).
     /// Without fog there are the thin sheets of the plain look instead; it is the most expensive of them.</summary>
@@ -38,12 +38,17 @@ public static class Gloom
         var e = new global::Godot.Environment
         {
             BackgroundMode = global::Godot.Environment.BGMode.Color, BackgroundColor = new Color(0.020f, 0.014f, 0.026f),
-            AmbientLightSource = global::Godot.Environment.AmbientSource.Color, AmbientLightColor = Lilac, AmbientLightEnergy = strong ? 0.30f : 0.34f,
-            TonemapMode = global::Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.05f, TonemapWhite = 1.6f,
-            GlowEnabled = true, GlowIntensity = strong ? 0.45f : 0.5f, GlowBloom = 0.03f,
+            AmbientLightSource = global::Godot.Environment.AmbientSource.Color, AmbientLightColor = Lilac, AmbientLightEnergy = strong ? 1.0f : 0.035f,
+            TonemapMode = global::Godot.Environment.ToneMapper.Filmic, TonemapExposure = 0.80f, TonemapWhite = 1.6f,
+            GlowEnabled = true, GlowIntensity = strong ? 0.45f : 0.3f, GlowBloom = 0.03f,
             AdjustmentEnabled = true, AdjustmentContrast = 1.08f, AdjustmentSaturation = 1.0f
         };
-        if (!strong) return e;
+        if (!strong)
+        {
+            // this renderer has no curve that keeps bright colours apart
+            (e.TonemapExposure, e.AdjustmentContrast, e.AdjustmentSaturation) = (0.32f, 1.0f, 0.80f);
+            return e;
+        }
         e.TonemapMode = global::Godot.Environment.ToneMapper.Agx;
         e.TonemapExposure = 1.35f;
         e.TonemapWhite = 6;
@@ -63,7 +68,7 @@ public static class Gloom
     }
 
     /// <summary>A weak violet light from the side opposite the windows, so that every facet of the walls has its own shade.</summary>
-    public static DirectionalLight3D Dusk(Vector3d from) => Aim(new DirectionalLight3D { LightColor = new Color(0.58f, 0.50f, 0.74f), LightEnergy = StrongLight.Runs ? 0.30f : 0.28f, LightSpecular = 0.1f, ShadowEnabled = false, LightVolumetricFogEnergy = 0 }, from);
+    public static DirectionalLight3D Dusk(Vector3d from) => Aim(new DirectionalLight3D { LightColor = new Color(0.58f, 0.50f, 0.74f), LightEnergy = StrongLight.Runs ? 0.30f : 0.02f, LightSpecular = 0.1f, ShadowEnabled = false, LightVolumetricFogEnergy = 0 }, from);
 
     private static DirectionalLight3D Aim(DirectionalLight3D l, Vector3d from)
     {
@@ -74,7 +79,7 @@ public static class Gloom
     /// <summary>The glow around an opening: short, and only for walls and what stands at them.</summary>
     public static OmniLight3D Seep(Vector3d at, float energy, float range) => new()
     {
-        Position = MeshBin.ToGodot(at), LightColor = new Color(0.72f, 0.92f, 0.38f), LightEnergy = energy, OmniRange = range, OmniAttenuation = 1.2f, LightVolumetricFogEnergy = 0, ShadowEnabled = false
+        Position = MeshBin.ToGodot(at), LightColor = new Color(0.80f, 0.92f, 0.52f), LightEnergy = StrongLight.Runs ? energy : energy * 0.45f, OmniRange = range, OmniAttenuation = 1.2f, LightVolumetricFogEnergy = 0, ShadowEnabled = false
     };
 
     /// <summary>A pointed window in the plane x = Plane: Middle and Half along the wall, from Foot to Spring straight, then the arch.</summary>
@@ -146,7 +151,7 @@ public static class Gloom
         var m = Stage.Shade("outside");
         m.SetShaderParameter("low", FogBright);
         m.SetShaderParameter("high", FogMid);
-        m.SetShaderParameter("strength", strength * (StrongLight.Runs ? 1.25f : 1f));
+        m.SetShaderParameter("strength", strength * (StrongLight.Runs ? 1.25f : 0.9f));
         return m;
     }
 }
