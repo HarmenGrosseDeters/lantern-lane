@@ -80,6 +80,7 @@ jobs:
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
+          Copy-Item src\LanternLane.Vigil.Godot\Furnishings\CREDITS.md "$folder\CREDITS.md"
           Compress-Archive -Path $folder -DestinationPath "build\$name.zip"
 
       - name: Unpack and play one whole fight without a window
