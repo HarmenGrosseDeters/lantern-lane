@@ -50,6 +50,8 @@ public enum DuelEventKind
     Dazzled,
     /// <summary>The lantern was opened close to a ghost that was still searching.</summary>
     Startled,
+    /// <summary>The same, but the ghost knew what to expect: the hunter's last answers were all alike.</summary>
+    Unmoved,
     /// <summary>A dodge began where the blow would have landed, and it missed.</summary>
     Evaded,
     DoorOpened,

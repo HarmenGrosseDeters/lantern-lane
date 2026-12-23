@@ -105,6 +105,7 @@ public class DuelLanternTests
     {
         var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 8.2), new(9, 5)));
         var g = s.Ghosts[0];
+        Puzzle(s);
         Run(s, 10, _ => Still(s));
         var from = s.Hunter;
         Run(s, 60, _ => new DuelInput(new(-1, 0), g.Position, ShutterHeld: true));
@@ -118,6 +119,55 @@ public class DuelLanternTests
         Run(s, 100, _ => Still(s));
         Run(s, 60, _ => Still(s, shut: true));
         Assert.DoesNotContain(Run(s, 1, _ => Still(s)), x => x.Kind == DuelEventKind.Startled);
+    }
+
+    private static void Puzzle(DuelSimulation s)
+    {
+        s.Memory.Note(Habit.DodgeLeft);
+        s.Memory.Note(Habit.Glare);
+    }
+
+    /// <summary>Hiding is no free opening: it takes two different answers before.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(false, Habit.DodgeBack)]
+    [InlineData(false, Habit.DodgeBack, Habit.DodgeBack, Habit.DodgeBack)]
+    [InlineData(false, Habit.DodgeBack, Habit.None, Habit.DodgeBack)]
+    [InlineData(true, Habit.DodgeBack, Habit.DodgeBack, Habit.DodgeLeft)]
+    [InlineData(true, Habit.DodgeBack, Habit.None, Habit.Glare)]
+    public void OnlySomebodyHardToRead_FrightensTheSearcher(bool frightens, params Habit[] answers)
+    {
+        var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 7.5), new(9, 5)));
+        s.Ghosts[0].Cooldown = 9;
+        foreach (var h in answers) s.Memory.Note(h);
+        Run(s, 10, _ => Still(s));
+        Run(s, 60, _ => Still(s, shut: true));
+        var e = Run(s, 1, _ => Still(s));
+        Assert.Equal(frightens, e.Any(x => x.Kind == DuelEventKind.Startled));
+        Assert.Equal(!frightens, e.Any(x => x.Kind == DuelEventKind.Unmoved));
+        Assert.Equal(frightens, s.Ghosts[0].ThrownTo != null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatHappensInTheDark_IsNoAnswer(bool shut)
+    {
+        var s = Fight(new(9, 5), DuelGhost.Warden(new(9, 7), new(9, 5)));
+        s.Memory.Note(Habit.DodgeBack);
+        s.StartAttack(s.Ghosts[0], GhostAttack.Sweep);
+        Run(s, 90, i => new DuelInput(new(1, 0), s.Ghosts[0].Position, Dodge: i == 30, ShutterHeld: shut));
+        Assert.Equal(!shut, s.Memory.Puzzled);
+    }
+
+    /// <summary>Always the same answer is no better with hiding than without, and whoever reads the ghost still gains.</summary>
+    [Fact]
+    public void Hiding_DoesNotSaveWhoeverAlwaysStepsBack()
+    {
+        int Won(DuelBots.Bot b, int n) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(b, (uint)i).Won);
+        foreach (var h in new[] { Habit.DodgeBack, Habit.DodgeLeft, Habit.DodgeRight })
+            Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Always(h)), 60), 0, 24);
+        Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Adapting), 60), 39, 54);
     }
 
     [Fact]
@@ -138,6 +188,7 @@ public class DuelLanternTests
         {
             var s = Charged();
             var g = s.Ghosts[0];
+            Puzzle(s);
             g.Position = s.Hunter + new Vector2d(0, 2.5);
             var e = Run(s, sneak ? 61 : 7, i => Still(s, shut: i < (sneak ? 60 : 6)));
             return Assert.Single(e, x => x.Kind == DuelEventKind.Dazzled).Amount;

@@ -115,6 +115,9 @@ public sealed partial class DuelSimulation
         var lit = Ghosts.Where(g => g.Alive && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
+        // only somebody hard to read can frighten it. Otherwise hiding would be a free opening for whoever always does the same
+        var unmoved = startled.Where(g => !g.Still && !Memory.Puzzled).ToList();
+        startled = startled.Except(unmoved).ToList();
         // whoever opens a charged lantern with nobody before it keeps the charge, unless it was meant as a flash
         if (Charge >= FullCharge && (blink || lit.Count > 0))
         {
@@ -125,6 +128,7 @@ public sealed partial class DuelSimulation
             return;
         }
         if (blink && Charge < FullCharge) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
+        foreach (var g in unmoved) if (Time >= g.StartledUntil) Tell(DuelEventKind.Unmoved, g.Position);
         foreach (var g in startled)
         {
             if (Time < g.StartledUntil) continue;
