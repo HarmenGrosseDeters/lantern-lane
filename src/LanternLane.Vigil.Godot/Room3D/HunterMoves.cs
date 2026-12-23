@@ -117,6 +117,8 @@ public sealed class HunterMoves
         Key(0.95, -.45, .50, .14, -.60, -.02, .5, .5, 1.05, .25, .80, .10));
 
     private readonly double[] values = new double[Channels];
+    private Track? cut;
+    private (double From, double To) cutStroke;
     private HunterState state = HunterState.Free;
     private double since, last, fade, clock;
     private int side = 1;
@@ -150,7 +152,9 @@ public sealed class HunterMoves
                 return new(HunterPose.Cylinder(a.CutFrom * .6, .30, 1.18 + 0.012 * Math.Sin(clock * 5)), HunterPose.Point(a.CutFrom, .55),
                     a.CutFrom * .25 - a.CutTo * .10, a.CutFrom * .5 - a.CutTo * .15, .04, 0, .14, -.04);
             case HunterState.Cut:
-                Cut(a.CutFrom, a.CutTo).Sample(t, values);
+                // the keys of a cut depend on its stroke: made once, when it begins
+                if (cut == null || cutStroke != (a.CutFrom, a.CutTo)) (cut, cutStroke) = (Cut(a.CutFrom, a.CutTo), (a.CutFrom, a.CutTo));
+                cut.Sample(t, values);
                 break;
             case HunterState.Dodge:
             {
