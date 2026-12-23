@@ -52,6 +52,8 @@ public partial class DuelRoom3D : Node3D
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
     private string? shot, show, smoke;
+    private const long Nursery = 8 << 20;
+    private long cleaned;
     private int from, shotAt = 60;
 
     public override void _Ready()
@@ -289,6 +291,8 @@ public partial class DuelRoom3D : Node3D
     {
         frame++;
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        double steppedBefore = stepping;
+        var pausedBefore = GC.GetTotalPauseDuration();
         hud.Paused = paused;
         ambience.Follow(sim, paused, delta);
         if (paused && drawn > 0) return;
@@ -302,8 +306,11 @@ public partial class DuelRoom3D : Node3D
             }
             stepping += clock.Elapsed.TotalMilliseconds;
         }
+        double before = clock.Elapsed.TotalMilliseconds;
+        place.Expect();
         place.Refresh();
         place.Animate();
+        double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
         foreach (var (g, w) in wardens)
         {
@@ -335,6 +342,14 @@ public partial class DuelRoom3D : Node3D
 
         spent += clock.Elapsed.TotalMilliseconds;
         drawn++;
+        // many small cleanups of memory instead of one of 20 to 30 ms every two seconds
+        if (GC.GetTotalAllocatedBytes() - cleaned > Nursery && !place.Working)
+        {
+            GC.Collect(0, GCCollectionMode.Forced, blocking: true);
+            cleaned = GC.GetTotalAllocatedBytes();
+        }
+        if (log && clock.Elapsed.TotalMilliseconds > (OS.GetCmdlineUserArgs().Contains("--times") ? 0 : 8)) GD.Print($"work: {clock.Elapsed.TotalMilliseconds:0.0} ms for the picture at {sim.Time:0.00}, rules {stepping - steppedBefore:0.0}, stone {stonework:0.0}, cleanup {(GC.GetTotalPauseDuration() - pausedBefore).TotalMilliseconds:0.0} gen {GC.CollectionCount(0)}/{GC.CollectionCount(1)}/{GC.CollectionCount(2)}, memory {GC.GetTotalMemory(false) >> 20} MB");
+        if (log && delta > 0.03) GD.Print($"work: {delta * 1000:0} ms between two pictures at {sim.Time:0.00}");
         if (log && drawn % 120 == 0) GD.Print($"duel: {stepping / steps:0.0} ms per step, {(spent - stepping) / drawn:0.0} ms per drawing, {Engine.GetFramesPerSecond()} frames a second");
         if (smoke != null && drawn == 6)
         {

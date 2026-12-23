@@ -66,6 +66,10 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 
 - **Shadows.** Each obstacle throws its shadow from an invisible prism with exactly the polygon of the rules, higher than the lantern.
   The lantern burns at the point the rules look from. All edges are vertical, so uneven paving does not move the shadow's edge.
+- **Broken stone.** `StoneBreak` (rules) says what a heavy blow bites off; a stump under 0.9 square metres comes down. `StoneSolid` turns it into
+  closed solids with the exact boolean of geometry3Sharp: drum minus a ragged column, and the part taken out cut into convex cells. At no
+  height is the column wider than the bite of the rules, so the stump stands where its shadow says. The flying pieces are only for show;
+  what hits a ghost is decided by the flat pieces of the rules.
 - **Mouse.** Read it with `Stage.MouseAt` on a plane at chest height, not on the floor.
 - **Walls** in front of a figure turn into a fine grid (`stone.gdshader`).
 - **Cloth.** The hunter's cloak and the ghosts are flat patterns, filled by `QualityMesh2` and moved as cloth over a few spheres.
@@ -77,6 +81,14 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
   edge is soft; a larger one moves it (0.3: median 11 cm). The plain light in the same run: 0.018 %, at most 1.5 cm.
 - Bounced light takes 0.4 to 0.8 s to prepare for the choir, too long for a fight. A fallen pillar keeps its old share: at 40 times the
   strength used, the picture differed by 73 of 255 at most, so at the strength used by about 2.
+- Breaking a pillar (2026-12-23, exported release build without a window, 4 cores): computing the solid pieces takes 0.25 to 0.45 s. It runs
+  beside the game from the moment the ghost aims at the stone (1.15 s before the blow), the finished parts are built over the next pictures.
+  The picture in which the blow lands takes 7 to 8 ms, the usual one 2.2 ms. The bar set beforehand: at most 8 ms more. The graphics card's
+  share has not been measured.
+- Most pillars are hit by chance, by a heavy blow at the hunter that is fixed only 0.18 s before it lands (600 practice fights). The pieces
+  must therefore be ready in about 0.25 s, the hit pause included. How late they come in the game is still to be measured.
+- Cleaning up memory held the game for 20 to 30 ms every two seconds. The game now cleans up after every 8 MB: 99 of 100 pictures take less
+  than 6 ms. `PublishReadyToRun` spares the first use of most code its compile time.
 - Aim at a figure 3 m away: up to 12.9 degrees off with the floor plane, 0 with the chest plane.
 - 105,000 triangles in 29 draw calls; two steps of both cloths and redrawing the figures take 3 ms per frame optimised.
 - Fight room in a Debug build, as started from the editor: 3.4 ms per step of rules and figures and 2.4 ms per drawing. The time on a real

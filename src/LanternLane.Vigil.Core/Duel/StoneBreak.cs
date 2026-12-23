@@ -27,6 +27,35 @@ public sealed class StoneBreak
     public GeneralPolygon2d? Stays { get; private set; }
     public IReadOnlyList<GeneralPolygon2d> Falls { get; private set; } = Array.Empty<GeneralPolygon2d>();
 
+    /// <summary>What falls, broken into shards that fly away from the impact. Computed once, on whichever thread asks first.</summary>
+    public IReadOnlyList<(Polygon2d Ring, Vector2d Velocity)> Shards => shards.Value;
+    private readonly Lazy<IReadOnlyList<(Polygon2d, Vector2d)>> shards;
+
+    private StoneBreak() => shards = new(Shatter);
+
+    private IReadOnlyList<(Polygon2d, Vector2d)> Shatter()
+    {
+        var all = new List<(Polygon2d, Vector2d)>();
+        // what is bitten off cannot fly through the stump: it springs back to the side the blow came from
+        var free = Stays == null ? Vector2d.Zero : (Impact - VigilLevelGeometry.ComputeCentroid(Stays.Outer)).Normalized;
+        for (int k = 0; k < Falls.Count; k++)
+        {
+            var sites = VigilLevelGeometry.GenerateImpactSites(Falls[k].Outer.Bounds, Impact, Bite == null ? 7 : 4, Seed + k);
+            var broken = PolygonFracture2d.Voronoi(Falls[k], sites);
+            if (!broken.Ok) { all.Add((new Polygon2d(Falls[k].Outer), free)); continue; }
+            var dice = new Random((Seed + k) ^ 0x5A17);
+            foreach (var s in broken.Shards)
+            {
+                if (Math.Abs(s.Polygon.Outer.SignedArea) < 1e-4) continue;
+                var away = VigilLevelGeometry.ComputeCentroid(s.Polygon.Outer) - Impact;
+                var speed = (away.Length > 1e-4 ? away.Normalized : Direction) * (3.3 * (0.55 + 0.85 * dice.NextDouble()));
+                if (Stays != null) speed += free * (1.2 + Math.Max(0, -2 * speed.Dot(free)));
+                all.Add((new Polygon2d(s.Polygon.Outer), speed));
+            }
+        }
+        return all;
+    }
+
     /// <summary>The same blow on the same stone.</summary>
     public bool Same(StoneBreak o) => ObstacleId == o.ObstacleId && ReferenceEquals(Before, o.Before) && Impact == o.Impact && Direction == o.Direction;
 

@@ -489,7 +489,16 @@ public sealed partial class DuelSimulation
     {
         var swing = Swing(g, g.Attack!, 1)[0].Outer;
         return Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer))
-            .Select(o => StoneBreak.Of(o, g.Position, g.AttackDir)).ToList();
+            .Select(o => Known(StoneBreak.Of(o, g.Position, g.AttackDir))).ToList();
+    }
+
+    private readonly Dictionary<int, StoneBreak> announced = new();
+
+    /// <summary>The same blow keeps its shards, which the display may have had computed already.</summary>
+    private StoneBreak Known(StoneBreak b)
+    {
+        if (announced.TryGetValue(b.ObstacleId, out var had) && had.Same(b)) return had;
+        return announced[b.ObstacleId] = b;
     }
 
     private void BreakPillars(DuelGhost g)
@@ -498,18 +507,15 @@ public sealed partial class DuelSimulation
         {
             int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
             var o = Level.Obstacles[i];
-            var shards = b.Falls.SelectMany((f, k) => Level.FracturePolygon(f, b.Impact, b.Bite == null ? 7 : 4, b.Seed + k, "stone")).ToList();
             if (b.Stays != null)
                 Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
             else o.Active = false;
             Level.RebuildAll();
             Pause = 0.08;
             Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
-            foreach (var s in shards)
+            foreach (var (ring, speed) in b.Shards)
             {
-                var ring = new Polygon2d(s.LocalPolygon);
-                ring.Translate(s.Position);
-                var piece = new CutPiece { Id = nextPiece++, Ring = ring, Velocity = s.Velocity * 0.55, Bottom = 0, Break = b };
+                var piece = new CutPiece { Id = nextPiece++, Ring = new Polygon2d(ring), Velocity = speed, Bottom = 0, Break = b };
                 piece.Hit.Add(g.Id); // its own rubble does not hurt it, but it may hit the other one
                 Pieces.Add(piece);
             }

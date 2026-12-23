@@ -182,31 +182,42 @@ public static class StoneSolid
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var column = b.Bite == null ? null : Column(b);
-        var results = new (DMesh3? Left, List<Piece> Pieces)[drums.Length];
-        // every drum is its own work with its own dice, so the result does not depend on the threads
-        Parallel.For(0, drums.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, System.Environment.ProcessorCount / 2) }, i =>
+        int n = drums.Length;
+        var left = new DMesh3[n];
+        var loose = new DMesh3[n];
+        // first the bite out of every drum, then every convex cell for itself: each has its place in a list, so nothing depends on the threads
+        var free = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, System.Environment.ProcessorCount - 1) };
+        Parallel.For(0, 2 * n, free, k =>
         {
-            var pieces = new List<Piece>();
-            results[i].Pieces = pieces;
-            if (drums[i].TriangleCount == 0) return;
-            var loose = column == null ? drums[i] : Boolean(drums[i], column, ExactMeshBoolean.Operations.Intersection);
-            if (column != null) results[i].Left = Boolean(drums[i], column, ExactMeshBoolean.Operations.Difference);
-            if (loose.TriangleCount == 0) return;
+            int i = k / 2;
+            bool stays = k % 2 == 1;
+            var part = drums[i].TriangleCount == 0 || (stays && column == null) ? new DMesh3()
+                : column == null ? drums[i]
+                : Boolean(drums[i], column, stays ? ExactMeshBoolean.Operations.Difference : ExactMeshBoolean.Operations.Intersection);
+            (stays ? left : loose)[i] = part;
+        });
+        var cells = new List<(int Drum, DMesh3 Cell)>();
+        for (int i = 0; i < n; i++)
+        {
+            if (loose[i].TriangleCount == 0) continue;
             var dice = new Random(b.Seed * 13 + i);
-            var box = loose.CachedBounds;
+            var box = loose[i].CachedBounds;
             int count = Math.Clamp((int)Math.Round(box.Diagonal.x * box.Diagonal.y * 5), 2, 6);
             var sites = Enumerable.Range(0, count).Select(_ => box.Min + new Vector3d(dice.NextDouble(), dice.NextDouble(), dice.NextDouble()) * box.Diagonal).ToList();
             box.Expand(0.05);
-            foreach (var cell in Cells(box, sites))
-            {
-                var part = Boolean(loose, cell, ExactMeshBoolean.Operations.Intersection);
-                if (part.TriangleCount > 0) pieces.Add(Finish(part, i, first, tone(i)));
-            }
+            foreach (var cell in Cells(box, sites)) cells.Add((i, cell));
+        }
+        var pieces = new Piece?[cells.Count];
+        Parallel.For(0, cells.Count, free, k =>
+        {
+            var (i, cell) = cells[k];
+            var part = Boolean(loose[i], cell, ExactMeshBoolean.Operations.Intersection);
+            if (part.TriangleCount > 0) pieces[k] = Finish(part, i, first, tone(i));
         });
         var mesh = new MeshBin();
         for (int i = 0; i < drums.Length; i++)
-            if (results[i].Left is { } r) Paint(mesh, r, Vector3d.Zero, i, first, tone(i));
-        return new Broken(results.Select(r => r.Left ?? new DMesh3()).ToArray(), mesh, results.SelectMany(r => r.Pieces).ToList(), clock.Elapsed.TotalMilliseconds);
+            if (left[i].TriangleCount > 0) Paint(mesh, left[i], Vector3d.Zero, i, first, tone(i));
+        return new Broken(left, mesh, pieces.OfType<Piece>().ToList(), clock.Elapsed.TotalMilliseconds);
     }
 
     private static Piece Finish(DMesh3 part, int drum, Polygon2d first, Color colour)
