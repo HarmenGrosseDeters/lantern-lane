@@ -11,7 +11,7 @@ public static class Forecourt
 {
     public const double Width = 15.5, Depth = 16, BodyRadius = 0.48, WalkSpeed = 3.6;
     public const double WellRadius = 1.2, NightLightRadius = 0.3, DoorWidth = 2.2;
-    public static readonly Vector2d Well = new(9, 8), NightLight = new(12, 4), Arrival = new(1.4, 5);
+    public static readonly Vector2d Well = new(9, 8), NightLight = new(12, 4), Arrival = new(3.6, 5);
     public const double ArchY = 5, FrontY = 15, BarrelRadius = 0.28;
     public static readonly IReadOnlyList<Vector2d> Barrels = new Vector2d[] { new(5.0, 15.8), new(5.7, 15.85), new(0.25, 13.2) };
     /// <summary>The cart along the north wall as round places one cannot stand in: the shafts, then the box with its wheel.</summary>

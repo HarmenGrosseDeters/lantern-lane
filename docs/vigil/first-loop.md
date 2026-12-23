@@ -57,7 +57,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Target:** `00-street-approach.jpg` for ground, walls and depth, `00-villa-cutaway.jpg` for the house above.
 - **Size:** 15.5 x 16 m. No fight. Safe place with a night light at (12, 4).
 - **Exits:** `front` in the east wall, up two flat steps. An archway in the west wall is where the hunter comes from; it stays shut behind them.
-- **Must be there:** the well with rope and bucket at (9, 8), radius 1.2 m, covered with boards. The house wall rises along the east and north side.
+- **Must be there:** the well with rope and bucket at (9, 8), radius 1.2 m, covered with boards. The house wall rises along the east side. In the north a low wall with railings closes the yard; the chapel with the bell tower stands about 6 m behind it.
 - **Works in the first version:** arriving, the night light, the front door.
 - **Special:** the normal camera never shows the belfry. The level starts with one short look up the house to the bell and back, which any key skips.
 
