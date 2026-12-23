@@ -1,0 +1,224 @@
+using Godot;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// The painted skins of the villa, one material for each name. Meshes need no texture coordinates: the picture is laid on from three
+/// sides by the place in the room. A picture res://Textures/NAME.png is used if it is there; until then one is made here, so a room looks
+/// the same whether the pictures have arrived or not, only plainer. Relief and roughness come from the brightness of the picture.
+/// The colours of the mesh tint it: 0.6 grey leaves it as it is.
+/// </summary>
+public static class Surfaces
+{
+    /// <summary>Wide and High: metres one picture covers. Depth: how strong its relief is. Dull: roughness of its bright parts. Metal: 0 or more.</summary>
+    private sealed record Skin(double Wide, double High, float Depth, float Dull, float Metal, Color Base, Func<double, double, (double Height, double Tone, Color? Own)> Make);
+
+    public static IEnumerable<string> Names => All.Keys;
+
+    private static readonly Dictionary<string, Skin> All = new()
+    {
+        ["wall-stone"] = new(2, 2, 1.0f, 0.86f, 0, new(0.50f, 0.49f, 0.50f), (u, v) => { double c = Chips(u, v, 9), f = Cloud(u, v, 5); return (0.60 * c + 0.40 * Cloud(u, v, 24), 0.75 * f + 0.25 * c, null); }),
+        ["floor-slabs"] = new(2, 2, 0.7f, 0.70f, 0, new(0.46f, 0.46f, 0.48f), (u, v) => { double f = Cloud(u, v, 4), g = Cloud(u, v, 40); return (0.55 * Chips(u, v, 6) + 0.45 * g, 0.8 * f + 0.2 * g, null); }),
+        ["wood-dark"] = new(1, 1, 0.6f, 0.62f, 0, new(0.33f, 0.21f, 0.14f), (u, v) => { double g = Grain(u, v, 9); return (g, g, null); }),
+        ["cobbles"] = new(2, 2, 0.9f, 0.72f, 0, new(0.42f, 0.42f, 0.46f), (u, v) => (0.5 * Chips(u, v, 14) + 0.5 * Cloud(u, v, 30), Cloud(u, v, 6), null)),
+        ["slate-roof"] = new(2, 2, 0.8f, 0.60f, 0, new(0.27f, 0.29f, 0.36f), (u, v) => { double s = Noise(u, v, 5, 60, 3); return (0.6 * s + 0.4 * Chips(u, v, 10), 0.5 * s + 0.5 * Cloud(u, v, 5), null); }),
+        ["plaster"] = new(2, 2, 0.35f, 0.92f, 0, new(0.58f, 0.55f, 0.52f), (u, v) => { double f = Cloud(u, v, 4), crack = Math.Clamp(Math.Abs(Cloud(u, v, 7) - 0.5) * 22, 0, 1); return (0.7 * crack + 0.3 * Cloud(u, v, 30), 0.75 * f + 0.25 * crack, null); }),
+        ["iron"] = new(1, 1, 0.6f, 0.55f, 0.55f, new(0.20f, 0.20f, 0.22f), (u, v) => { double r = Math.Clamp((Cloud(u, v, 6) - 0.52) * 5, 0, 1); return (0.6 * Cloud(u, v, 26) + 0.4 * Chips(u, v, 16), 0.5 + 0.3 * r, r > 0.05 ? Mix(new(0.20f, 0.20f, 0.22f), new(0.30f, 0.16f, 0.09f), r) : null); }),
+        ["brass"] = new(1, 1, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),
+        ["parquet"] = new(1, 1, 0.4f, 0.48f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
+        ["books"] = new(1, 0.3, 1.4f, 0.66f, 0, new(0.34f, 0.18f, 0.12f), Spines),
+        ["soil-moss"] = new(2, 2, 1.3f, 0.96f, 0, new(0.19f, 0.15f, 0.11f), (u, v) => { double m = Math.Clamp((Cloud(u, v, 5) - 0.46) * 5, 0, 1), g = Cloud(u, v, 44); return (0.5 * g + 0.5 * Chips(u, v, 18), g, Mix(new(0.19f, 0.15f, 0.11f), new(0.20f, 0.27f, 0.11f), m)); })
+    };
+
+    private static readonly Dictionary<string, (ImageTexture Paint, ImageTexture Relief, Vector3 Mean)> made = new();
+
+    /// <summary>False when a stand-in is shown.</summary>
+    public static bool Painted(string name) => ResourceLoader.Exists($"res://Textures/{name}.png");
+
+    /// <summary>
+    /// A new material with this skin. <paramref name="wet"/> from 0 to 1: puddles and shine on whatever looks up. With
+    /// <paramref name="cutaway"/> it opens in front of the figures like every wall. Floors whose slabs sink under a blow say <paramref name="slabs"/>.
+    /// </summary>
+    public static ShaderMaterial Of(string name, float wet = 0, bool cutaway = false, bool slabs = false)
+    {
+        var skin = All[name];
+        var t = Pictures(name);
+        var m = Stage.Shade(slabs ? "painted_slabs" : "painted");
+        m.SetShaderParameter("paint", t.Paint);
+        m.SetShaderParameter("relief", t.Relief);
+        m.SetShaderParameter("mean", t.Mean);
+        m.SetShaderParameter("metres", new Vector2((float)skin.Wide, (float)skin.High));
+        m.SetShaderParameter("depth", skin.Depth);
+        m.SetShaderParameter("dull", skin.Dull);
+        m.SetShaderParameter("metal", skin.Metal);
+        m.SetShaderParameter("wet", wet);
+        m.SetShaderParameter("cutaway", cutaway);
+        return m;
+    }
+
+    /// <summary>
+    /// The picture and its relief (red and green: slope across and down, 0.5 is flat; blue: height) for things that move. They need a shader with
+    /// texture coordinates of their own, because the materials above would slide over them.
+    /// </summary>
+    public static (ImageTexture Paint, ImageTexture Relief, Vector3 Mean) Pictures(string name) => made.TryGetValue(name, out var t) ? t : made[name] = Load(name, All[name]);
+
+    private static (ImageTexture, ImageTexture, Vector3) Load(string name, Skin skin)
+    {
+        Image paint;
+        double[]? height = null;
+        if (Painted(name))
+        {
+            paint = GD.Load<Texture2D>($"res://Textures/{name}.png").GetImage();
+            if (paint.IsCompressed()) paint.Decompress();
+            paint.ClearMipmaps();
+            paint.Convert(Image.Format.Rgb8);
+        }
+        else (paint, height) = StandIn(skin);
+
+        int w = paint.GetWidth(), h = paint.GetHeight();
+        var px = paint.GetData();
+        height ??= Heights(px, w, h);
+        var bytes = new byte[w * h * 3];
+        // how far the ground rises over a pixel, against its size in metres
+        double sx = w / skin.Wide * 0.010, sy = h / skin.High * 0.010;
+        Parallel.For(0, h, y =>
+        {
+            int up = (y + h - 1) % h * w, down = (y + 1) % h * w;
+            for (int x = 0; x < w; x++)
+            {
+                double gx = (height[y * w + (x + 1) % w] - height[y * w + (x + w - 1) % w]) * 0.5 * sx, gy = (height[down + x] - height[up + x]) * 0.5 * sy;
+                int k = (y * w + x) * 3;
+                bytes[k] = Byte(0.5 + 0.5 * Math.Clamp(gx, -1, 1));
+                bytes[k + 1] = Byte(0.5 + 0.5 * Math.Clamp(gy, -1, 1));
+                bytes[k + 2] = Byte(height[y * w + x]);
+            }
+        });
+        double r = 0, g = 0, b = 0;
+        for (int i = 0; i < px.Length; i += 3 * 7) { r += Math.Pow(px[i] / 255.0, 2.2); g += Math.Pow(px[i + 1] / 255.0, 2.2); b += Math.Pow(px[i + 2] / 255.0, 2.2); }
+        double n = Math.Ceiling(px.Length / 21.0);
+        var relief = Image.CreateFromData(w, h, false, Image.Format.Rgb8, bytes);
+        paint.GenerateMipmaps();
+        relief.GenerateMipmaps();
+        return (ImageTexture.CreateFromImage(paint), ImageTexture.CreateFromImage(relief), new Vector3((float)(r / n), (float)(g / n), (float)(b / n)));
+    }
+
+    /// <summary>Bright is high, but a large light or dark patch is only colour: what counts is the difference from the surroundings.</summary>
+    private static double[] Heights(byte[] px, int w, int h)
+    {
+        var l = new double[w * h];
+        for (int i = 0; i < l.Length; i++) l[i] = (0.3 * px[i * 3] + 0.59 * px[i * 3 + 1] + 0.11 * px[i * 3 + 2]) / 255;
+        var wide = Blur(l, w, h, Math.Max(2, w / 24));
+        var fine = Blur(l, w, h, 1);
+        for (int i = 0; i < l.Length; i++) l[i] = Math.Clamp(0.5 + 1.6 * (fine[i] - wide[i]), 0, 1);
+        return l;
+    }
+
+    private static double[] Blur(double[] a, int w, int h, int r)
+    {
+        double[] b = new double[a.Length], c = new double[a.Length];
+        Parallel.For(0, h, y =>
+        {
+            double s = 0;
+            for (int x = -r; x <= r; x++) s += a[y * w + (x + w) % w];
+            for (int x = 0; x < w; x++) { b[y * w + x] = s / (2 * r + 1); s += a[y * w + (x + r + 1) % w] - a[y * w + (x - r + w) % w]; }
+        });
+        Parallel.For(0, w, x =>
+        {
+            double s = 0;
+            for (int y = -r; y <= r; y++) s += b[(y + h) % h * w + x];
+            for (int y = 0; y < h; y++) { c[y * w + x] = s / (2 * r + 1); s += b[(y + r + 1) % h * w + x] - b[(y - r + h) % h * w + x]; }
+        });
+        return c;
+    }
+
+    private static byte Byte(double v) => (byte)Math.Clamp((int)(v * 255 + 0.5), 0, 255);
+    private static Color Mix(Color a, Color b, double t) => a.Lerp(b, (float)t);
+
+    // ---------------------------------------------------------------- the stand-ins; all of them repeat without a seam
+
+    private static (Image, double[]) StandIn(Skin skin)
+    {
+        const int n = 512;
+        int h = skin.High < skin.Wide / 2 ? n / 2 : n;
+        var px = new byte[n * h * 3];
+        var height = new double[n * h];
+        Parallel.For(0, h, y =>
+        {
+            for (int x = 0; x < n; x++)
+            {
+                var (z, tone, own) = skin.Make((x + 0.5) / n, (y + 0.5) / h);
+                var c = own ?? skin.Base;
+                double k = 0.62 + 0.76 * tone * (0.80 + 0.40 * z);
+                int i = (y * n + x) * 3;
+                (px[i], px[i + 1], px[i + 2]) = (Byte(c.R * k), Byte(c.G * k), Byte(c.B * k));
+                height[y * n + x] = Math.Clamp(z, 0, 1);
+            }
+        });
+        return (Image.CreateFromData(n, h, false, Image.Format.Rgb8, px), height);
+    }
+
+    private static double Hash(int a, int b, int c)
+    {
+        uint h = unchecked((uint)a * 374761393u + (uint)b * 668265263u + (uint)c * 2246822519u);
+        h = unchecked((h ^ (h >> 13)) * 1274126177u);
+        return ((h ^ (h >> 16)) & 0xffff) / 65535.0;
+    }
+
+    private static double Noise(double u, double v, int nu, int nv, int seed)
+    {
+        double x = u * nu, y = v * nv;
+        int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y);
+        double fx = x - xi, fy = y - yi;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        double H(int i, int j) => Hash((i % nu + nu) % nu, (j % nv + nv) % nv, seed);
+        return (H(xi, yi) * (1 - fx) + H(xi + 1, yi) * fx) * (1 - fy) + (H(xi, yi + 1) * (1 - fx) + H(xi + 1, yi + 1) * fx) * fy;
+    }
+
+    private static double Cloud(double u, double v, int n) => 0.50 * Noise(u, v, n, n, 1) + 0.27 * Noise(u, v, n * 2, n * 2, 2) + 0.15 * Noise(u, v, n * 4, n * 4, 3) + 0.08 * Noise(u, v, n * 8, n * 8, 4);
+
+    /// <summary>Flat chips as a chisel leaves them, each tilted its own way.</summary>
+    private static double Chips(double u, double v, int n)
+    {
+        double x = u * n + 0.5 * Noise(u, v, n, n, 11), y = v * n + 0.5 * Noise(u, v, n, n, 12), best = 9, z = 0;
+        int xi = (int)Math.Floor(x), yi = (int)Math.Floor(y);
+        for (int j = -1; j <= 1; j++)
+            for (int i = -1; i <= 1; i++)
+            {
+                int a = ((xi + i) % n + n) % n, b = ((yi + j) % n + n) % n;
+                double dx = x - (xi + i + Hash(a, b, 21)), dy = y - (yi + j + Hash(a, b, 22)), d = dx * dx + dy * dy;
+                if (d >= best) continue;
+                best = d;
+                z = 0.5 + 0.35 * (Hash(a, b, 23) - 0.5) + 0.55 * (dx * (Hash(a, b, 24) - 0.5) + dy * (Hash(a, b, 25) - 0.5));
+            }
+        return z;
+    }
+
+    private static double Grain(double u, double v, int rings)
+    {
+        double bend = 0.10 * Noise(u, v, 3, 2, 31) + 0.03 * Noise(u, v, 6, 5, 32);
+        double line = 0.5 + 0.5 * Math.Sin((u + bend) * rings * 2 * Math.PI);
+        return 0.45 * line + 0.35 * Noise(u + bend, v, 90, 4, 33) + 0.20 * Noise(u, v, 160, 14, 34);
+    }
+
+    /// <summary>A row of old books; it repeats sideways only.</summary>
+    private static (double, double, Color?) Spines(double u, double v)
+    {
+        // widths that add up to the whole picture
+        double at = 0, sum = 0;
+        const int books = 26;
+        for (int i = 0; i < books; i++) sum += 0.6 + 0.9 * Hash(i, 1, 51);
+        for (int i = 0; i < books; i++)
+        {
+            double w = (0.6 + 0.9 * Hash(i, 1, 51)) / sum;
+            if (u > at + w && i < books - 1) { at += w; continue; }
+            double x = (u - at) / w, round = Math.Sqrt(Math.Max(0, 1 - Math.Pow(2 * x - 1, 2))), top = 0.05 + 0.22 * Hash(i, 2, 52);
+            if (v < top) return (0.02, 0.10, new Color(0.05f, 0.04f, 0.04f));
+            var c = (int)(Hash(i, 3, 53) * 5) switch { 0 => new Color(0.36f, 0.12f, 0.10f), 1 => new Color(0.16f, 0.22f, 0.18f), 2 => new Color(0.20f, 0.17f, 0.26f), 3 => new Color(0.42f, 0.30f, 0.16f), _ => new Color(0.30f, 0.19f, 0.12f) };
+            double k = (v - top) / (1 - top);
+            bool band = Math.Abs(k - 0.16) < 0.012 || Math.Abs(k - 0.30) < 0.012 || Math.Abs(k - 0.86) < 0.012;
+            return (0.15 + 0.75 * round + (band ? 0.1 : 0), 0.35 + 0.45 * round + 0.2 * Cloud(u, v, 20), band ? new Color(0.62f, 0.47f, 0.20f) : c);
+        }
+        return (0, 0, null);
+    }
+}
