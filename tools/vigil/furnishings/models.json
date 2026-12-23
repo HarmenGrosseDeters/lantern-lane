@@ -7,29 +7,14 @@
   "triangles": 3000,
   "skins": {
    "glass": "drop",
-   "": "wood-dark"
+   "": "wood-dark-plain"
   },
   "tint": [
-   0.55,
-   0.5,
-   0.5
-  ]
- },
- {
-  "name": "suitcase",
-  "source": "polyhaven",
-  "id": "vintage_suitcase",
-  "height": 0.42,
-  "triangles": 2000,
-  "skins": {
-   "": "plaster"
-  },
-  "only": "vintage_suitcase_02",
-  "tint": [
-   1.3,
-   0.85,
-   0.6
-  ]
+   0.42,
+   0.36,
+   0.36
+  ],
+  "cap": 110
  },
  {
   "name": "candelabrum",
@@ -42,7 +27,12 @@
    "": "brass"
   },
   "only": "brass_candleholders_03",
-  "waxAbove": 140
+  "waxAbove": 140,
+  "tint": [
+   0.6,
+   0.56,
+   0.5
+  ]
  },
  {
   "name": "bust",
@@ -54,9 +44,9 @@
    "": "plaster"
   },
   "tint": [
-   0.55,
-   0.55,
-   0.58
+   0.34,
+   0.35,
+   0.4
   ]
  },
  {
@@ -70,7 +60,12 @@
    "": "brass"
   },
   "hang": true,
-  "waxAbove": 140
+  "waxAbove": 140,
+  "tint": [
+   0.55,
+   0.52,
+   0.48
+  ]
  },
  {
   "name": "armchair",
@@ -82,9 +77,9 @@
    "": "plaster"
   },
   "tint": [
-   0.5,
-   0.2,
-   0.22
+   0.3,
+   0.1,
+   0.15
   ]
  },
  {
@@ -98,9 +93,9 @@
    "": "books"
   },
   "tint": [
-   0.75,
-   0.75,
-   0.75
+   0.45,
+   0.4,
+   0.4
   ]
  },
  {
@@ -110,12 +105,12 @@
   "height": 0.78,
   "triangles": 200,
   "skins": {
-   "": "wood-dark"
+   "": "wood-dark-plain"
   },
   "tint": [
-   0.36,
-   0.33,
-   0.36
+   0.28,
+   0.25,
+   0.27
   ]
  },
  {
@@ -125,12 +120,12 @@
   "height": 1.9,
   "triangles": 5000,
   "skins": {
-   "": "wood-dark"
+   "": "wood-dark-plain"
   },
   "tint": [
-   0.65,
-   0.6,
-   0.64
+   0.25,
+   0.22,
+   0.24
   ]
  },
  {
@@ -141,13 +136,13 @@
   "height": 1.0,
   "triangles": 2500,
   "skins": {
-   "Base": "wood-dark",
+   "Base": "wood-dark-plain",
    "": "plaster"
   },
   "tint": [
-   0.55,
-   0.54,
-   0.5
+   0.45,
+   0.44,
+   0.4
   ]
  },
  {
@@ -159,7 +154,12 @@
   "triangles": 4000,
   "skins": {
    "": "iron"
-  }
+  },
+  "tint": [
+   0.7,
+   0.7,
+   0.7
+  ]
  },
  {
   "name": "gargoyle",
@@ -170,7 +170,12 @@
   "triangles": 4000,
   "skins": {
    "": "wall-stone"
-  }
+  },
+  "tint": [
+   0.8,
+   0.8,
+   0.85
+  ]
  },
  {
   "name": "thinker",
@@ -182,9 +187,9 @@
    "": "wall-stone"
   },
   "tint": [
-   0.55,
-   0.55,
-   0.6
+   0.34,
+   0.35,
+   0.4
   ]
  }
 ]

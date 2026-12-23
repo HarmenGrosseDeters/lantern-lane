@@ -112,7 +112,8 @@ void fragment() {
 			}
 		}
 	}
-	ALBEDO = pow(COLOR.rgb, vec3(2.2));
+	// at the edge of a thin triangle a dark mesh colour is carried below zero, pow makes NaN of it and Forward+ spreads that into a white spot
+	ALBEDO = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
 #ifdef PAINTED
 	ALBEDO *= tone;
 	vec3 straight = normalize(facing);
