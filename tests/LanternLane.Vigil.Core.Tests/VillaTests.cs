@@ -544,8 +544,9 @@ public sealed class VillaTests
     [Fact]
     public void Benchmark_AllGhostsAwake_RuleStepUnderHalfMillisecond()
     {
-        // Warm up JIT & solvers
-        MeasureAllAwake(ticks: 120);
+        // Warm up JIT & solvers: with 120 ticks the measurement was mostly .NET compiling the hot methods a second time (first run
+        // about 0.4 ms, seventh 0.08 ms), and slow build machines went over the limit now and then
+        MeasureAllAwake(ticks: 2400);
         var allAwake = MeasureAllAwake(ticks: 2400);
         output.WriteLine($"[Villa Benchmark 60x40m ALL {allAwake.GhostCount} GHOSTS AWAKE, 2 lights] mean={allAwake.MeanMs:0.000} ms  p95={allAwake.P95Ms:0.000} ms  max={allAwake.MaxMs:0.000} ms");
         Assert.True(allAwake.MeanMs < 0.5, $"All-ghosts-awake rule step exceeded 0.5 ms limit: {allAwake.MeanMs:0.000} ms");
