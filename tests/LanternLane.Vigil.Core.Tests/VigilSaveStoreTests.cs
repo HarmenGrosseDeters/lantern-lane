@@ -621,4 +621,240 @@ public sealed class VigilSaveStoreTests : IDisposable
         Assert.False(store.HasLevelSave("chapel"));
         Assert.False(store.TryLoadLevelSave("chapel", out _, out _, out _));
     }
+
+    [Fact]
+    public void SaveAndDelete_NeverOverwriteOrDeleteNewerVersionRoomFile_AndReportBlocked()
+    {
+        var store = new VigilSaveStore(tempDir);
+        string chapelPath = store.GetLevelSavePath("chapel");
+        const string futureChapelJson = """
+        {
+          "version": 3,
+          "levelId": "chapel",
+          "difficulty": "FutureMode",
+          "relicSlots": ["SolarBell"]
+        }
+        """;
+        File.WriteAllText(chapelPath, futureChapelJson);
+
+        // UI inspection reports NewerVersion instead of NotFound so no plain new game starts silently
+        Assert.Equal(SaveLoadStatus.NewerVersion, store.InspectLevelSave("chapel"));
+
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        Assert.False(store.SaveLevel("chapel", chapel.ExportSaveJson(), out var saveStatus));
+        Assert.Equal(SaveMutationStatus.BlockedByNewerVersion, saveStatus);
+        Assert.True(File.Exists(chapelPath));
+        Assert.Equal(futureChapelJson, File.ReadAllText(chapelPath));
+
+        var deleteStatus = store.DeleteLevelSave("chapel");
+        Assert.Equal(SaveMutationStatus.BlockedByNewerVersion, deleteStatus);
+        Assert.True(File.Exists(chapelPath));
+        Assert.Equal(futureChapelJson, File.ReadAllText(chapelPath));
+        Assert.Empty(Directory.GetFiles(tempDir, "*.bak*"));
+    }
+
+    [Fact]
+    public void SaveAndDelete_NeverOverwriteOrDeleteLockedRoomFile_AndReportBlocked()
+    {
+        var store = new VigilSaveStore(tempDir, readRetryAttempts: 3, readRetryDelayMs: 5);
+        var wonChapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        wonChapel.Player.CollectRelic(RelicKind.SaltStepCharm);
+        wonChapel.Player.CollectRelic(RelicKind.EchoLens);
+        var boss = wonChapel.Ghosts.Single(g => g.IsBoss);
+        boss.Hp = 0;
+        boss.State = GhostAiState.Banished;
+        wonChapel.Player.Position = wonChapel.Exits[0].Position;
+        wonChapel.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+        Assert.True(wonChapel.VictoryAchieved);
+        Assert.True(store.SaveLevel("chapel", wonChapel.ExportSaveJson()));
+
+        string chapelPath = store.GetLevelSavePath("chapel");
+        string originalJson = File.ReadAllText(chapelPath);
+        var emptyChapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+
+        using (new FileStream(chapelPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal(SaveLoadStatus.ReadError, store.InspectLevelSave("chapel"));
+
+            Assert.False(store.SaveLevel("chapel", emptyChapel.ExportSaveJson(), out var saveStatus));
+            Assert.Equal(SaveMutationStatus.BlockedByLockedFile, saveStatus);
+
+            var deleteStatus = store.DeleteLevelSave("chapel");
+            Assert.Equal(SaveMutationStatus.BlockedByLockedFile, deleteStatus);
+        }
+
+        // Original won save MUST remain completely intact on disk with zero .bak files
+        Assert.True(File.Exists(chapelPath));
+        Assert.Equal(originalJson, File.ReadAllText(chapelPath));
+        Assert.Empty(Directory.GetFiles(tempDir, "*.bak*"));
+    }
+
+    [Fact]
+    public void SaveAndDelete_DoNotOverwriteUnreadableLockedProfile_PreservingProfileOnlyWins()
+    {
+        var store = new VigilSaveStore(tempDir, readRetryAttempts: 3, readRetryDelayMs: 5);
+
+        // Record wins for both rooms, then delete both room saves so the wins stand ONLY in vigil_profile.json
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        var chapelBoss = chapel.Ghosts.Single(g => g.IsBoss);
+        chapelBoss.Hp = 0;
+        chapelBoss.State = GhostAiState.Banished;
+        chapel.Player.Position = chapel.Exits[0].Position;
+        chapel.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+        Assert.True(chapel.VictoryAchieved);
+        Assert.True(store.SaveLevel("chapel", chapel.ExportSaveJson()));
+
+        var crypt = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+        var cryptBoss = crypt.Ghosts.Single(g => g.IsBoss);
+        cryptBoss.Hp = 0;
+        cryptBoss.State = GhostAiState.Banished;
+        crypt.Player.Position = crypt.Exits[0].Position;
+        crypt.Step(new VigilInput(Vector2d.Zero, new Vector2d(1, 0)));
+        Assert.True(store.SaveLevel("crypt_trial", crypt.ExportSaveJson()));
+
+        Assert.Equal(SaveMutationStatus.Succeeded, store.DeleteLevelSave("chapel"));
+        Assert.Equal(SaveMutationStatus.Succeeded, store.DeleteLevelSave("crypt_trial"));
+
+        string profilePath = store.GetProfilePath();
+        string originalProfileJson = File.ReadAllText(profilePath);
+        Assert.Contains("chapel", originalProfileJson);
+        Assert.Contains("crypt_trial", originalProfileJson);
+
+        // Lock vigil_profile.json while saving a fresh unwon chapel run and then deleting it
+        using (new FileStream(profilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var freshChapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+            Assert.True(store.SaveLevel("chapel", freshChapel.ExportSaveJson(), out var saveStatus));
+            Assert.Equal(SaveMutationStatus.Succeeded, saveStatus);
+
+            Assert.Equal(SaveMutationStatus.Succeeded, store.DeleteLevelSave("chapel"));
+        }
+
+        // Profile MUST remain untouched with both profile-only wins preserved!
+        Assert.Equal(originalProfileJson, File.ReadAllText(profilePath));
+        var loadedProfile = store.LoadProfile(out bool corrupt);
+        Assert.False(corrupt);
+        Assert.Contains("chapel", loadedProfile.CompletedLevelIds);
+        Assert.Contains("crypt_trial", loadedProfile.CompletedLevelIds);
+    }
+
+    [Fact]
+    public void SaveAndDelete_LeaveNewerVersionProfileUntouched()
+    {
+        var store = new VigilSaveStore(tempDir);
+        string profilePath = store.GetProfilePath();
+        const string futureProfileJson = """
+        {
+          "version": 2,
+          "lastLevelId": "chapel",
+          "completedLevelIds": ["chapel", "crypt_trial"],
+          "futureSeasonRank": "Gold"
+        }
+        """;
+        File.WriteAllText(profilePath, futureProfileJson);
+
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        Assert.True(store.SaveLevel("chapel", chapel.ExportSaveJson(), out var saveStatus));
+        Assert.Equal(SaveMutationStatus.Succeeded, saveStatus);
+        Assert.Equal(futureProfileJson, File.ReadAllText(profilePath));
+
+        Assert.Equal(SaveMutationStatus.Succeeded, store.DeleteLevelSave("chapel"));
+        Assert.Equal(futureProfileJson, File.ReadAllText(profilePath));
+        Assert.Empty(Directory.GetFiles(tempDir, "*.bak*"));
+    }
+
+    [Fact]
+    public void Continue_SortsBySavedAtUtcTicksFirst_WithEqualFileTimes_AndAfterCopyOrClockRollback()
+    {
+        var store = new VigilSaveStore(tempDir);
+
+        // Save chapel first, then crypt_trial (crypt_trial receives a strictly higher SavedAtUtcTicks stamp)
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        var crypt = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+        Assert.True(store.SaveLevel("chapel", chapel.ExportSaveJson()));
+        Assert.True(store.SaveLevel("crypt_trial", crypt.ExportSaveJson()));
+
+        string chapelPath = store.GetLevelSavePath("chapel");
+        string cryptPath = store.GetLevelSavePath("crypt_trial");
+
+        // Delete profile so ordering comes purely from the room saves
+        File.Delete(store.GetProfilePath());
+
+        // Case A: Equal filesystem last-write times (e.g. coarse tick or batch copy)
+        var sameTime = new DateTime(2026, 7, 1, 10, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(chapelPath, sameTime);
+        File.SetLastWriteTimeUtc(cryptPath, sameTime);
+
+        Assert.True(store.TryGetContinueSave(out string equalTimeContinue, out _, out _));
+        Assert.Equal("crypt_trial", equalTimeContinue);
+        Assert.Equal("crypt_trial", store.EnumerateValidSaves()[0].LevelId);
+
+        // Case B: Folder copy or system clock set back by 1 hour (chapel file time is 1 hour newer!)
+        File.SetLastWriteTimeUtc(chapelPath, sameTime.AddHours(1));
+        File.SetLastWriteTimeUtc(cryptPath, sameTime);
+
+        Assert.True(store.TryGetContinueSave(out string rolledBackContinue, out _, out _));
+        Assert.Equal("crypt_trial", rolledBackContinue);
+        Assert.Equal("crypt_trial", store.EnumerateValidSaves()[0].LevelId);
+    }
+
+    [Fact]
+    public void WriteFileAtomic_RetriesOnUnauthorizedAccessException_AndSucceeds()
+    {
+        var store = new VigilSaveStore(tempDir, readRetryAttempts: 4, readRetryDelayMs: 1);
+        int moveAttempts = 0;
+        store.AtomicMoveFile = (src, dst) =>
+        {
+            moveAttempts++;
+            if (moveAttempts <= 2)
+                throw new UnauthorizedAccessException("Simulated Windows rename lock.");
+            File.Move(src, dst, overwrite: true);
+        };
+
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        chapel.Player.CollectRelic(RelicKind.EchoLens);
+
+        Assert.True(store.SaveLevel("chapel", chapel.ExportSaveJson(), out var status));
+        Assert.Equal(SaveMutationStatus.Succeeded, status);
+        Assert.True(moveAttempts >= 3, $"Expected retries after UnauthorizedAccessException, got {moveAttempts} attempts.");
+        Assert.True(File.Exists(store.GetLevelSavePath("chapel")));
+        Assert.False(File.Exists(store.GetLevelSavePath("chapel") + ".tmp"));
+        Assert.True(store.TryLoadLevelSave("chapel", out var reloaded, out _, out _));
+        Assert.Contains(RelicKind.EchoLens, reloaded!.CollectedRelics!);
+    }
+
+    [Fact]
+    public void PlayerBackupCopies_SuchAsKopieFile_AreSkippedWithoutRenaming()
+    {
+        var store = new VigilSaveStore(tempDir);
+        var chapel = new VigilSimulation(LevelLoader.LoadEmbedded("chapel"));
+        string chapelJson = chapel.ExportSaveJson();
+        Assert.True(store.SaveLevel("chapel", chapelJson));
+
+        // Player-made copies in the save directory (Windows Explorer German copy, numbered copy, manual copy)
+        string kopiePath = Path.Combine(tempDir, "vigil_save_chapel - Kopie.json");
+        string numberedCopyPath = Path.Combine(tempDir, "vigil_save_chapel (1).json");
+        string manualBackupPath = Path.Combine(tempDir, "vigil_save_chapel_backup.json");
+        File.WriteAllText(kopiePath, chapelJson);
+        File.WriteAllText(numberedCopyPath, "{ edited notes by player");
+        File.WriteAllText(manualBackupPath, chapelJson);
+
+        var profile = store.LoadProfile(out bool profileCorrupt);
+        Assert.False(profileCorrupt);
+        Assert.True(store.TryGetContinueSave(out string continueLevel, out _, out _));
+        Assert.Equal("chapel", continueLevel);
+        Assert.Single(store.EnumerateValidSaves());
+
+        var crypt = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+        Assert.True(store.SaveLevel("crypt_trial", crypt.ExportSaveJson()));
+
+        // All player copy files MUST remain completely untouched with zero .bak files created
+        Assert.True(File.Exists(kopiePath));
+        Assert.Equal(chapelJson, File.ReadAllText(kopiePath));
+        Assert.True(File.Exists(numberedCopyPath));
+        Assert.Equal("{ edited notes by player", File.ReadAllText(numberedCopyPath));
+        Assert.True(File.Exists(manualBackupPath));
+        Assert.Equal(chapelJson, File.ReadAllText(manualBackupPath));
+        Assert.Empty(Directory.GetFiles(tempDir, "*.bak*"));
+    }
 }

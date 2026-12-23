@@ -79,8 +79,9 @@ public partial class VigilFrameUi : CanvasLayer
     private Button confirmNoBtn = null!;
     private Button confirmYesBtn = null!;
 
-    // Confirm New Game Overwrite Panel
+    // Confirm New Game Overwrite / Save Blocked Panel
     private PanelContainer overwritePanel = null!;
+    private Label overwriteTitleLabel = null!;
     private Label overwriteBodyLabel = null!;
     private Button overwriteNoBtn = null!;
     private Button overwriteYesBtn = null!;
@@ -143,13 +144,18 @@ public partial class VigilFrameUi : CanvasLayer
         RefreshSettingsControls();
     }
 
-    public void UpdateTitleSaveSummary(string? continueLevelId, VigilSaveData? save, VigilProfileData? profile)
+    public void UpdateTitleSaveSummary(string? continueLevelId, VigilSaveData? save, VigilProfileData? profile, string? blockedNote = null)
     {
         var completed = profile?.CompletedLevelIds ?? new List<string>();
         if (save == null || string.IsNullOrWhiteSpace(continueLevelId))
         {
             continueBtn.Visible = false;
-            if (completed.Count > 0)
+            if (!string.IsNullOrWhiteSpace(blockedNote))
+            {
+                titleSaveStatusLabel.Text = blockedNote;
+                titleSaveStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.62f, 0.42f));
+            }
+            else if (completed.Count > 0)
             {
                 titleSaveStatusLabel.Text = $"Abgeschlossene Räume: {string.Join(", ", completed.Select(LevelDisplayName))}";
                 titleSaveStatusLabel.AddThemeColorOverride("font_color", new Color(1.0f, 0.88f, 0.44f));
@@ -172,7 +178,8 @@ public partial class VigilFrameUi : CanvasLayer
         int mins = (int)(Math.Max(0.0, save.SimTimeSec) / 60.0);
         int secs = (int)(Math.Max(0.0, save.SimTimeSec) % 60.0);
         string extraWins = completed.Count > 1 ? $" · {completed.Count} Räume befreit" : "";
-        titleSaveStatusLabel.Text = $"Spielstand: {levelName} · {badge} ({mins:D2}:{secs:D2}){extraWins}";
+        string blockedSuffix = string.IsNullOrWhiteSpace(blockedNote) ? "" : $"\n{blockedNote}";
+        titleSaveStatusLabel.Text = $"Spielstand: {levelName} · {badge} ({mins:D2}:{secs:D2}){extraWins}{blockedSuffix}";
         titleSaveStatusLabel.AddThemeColorOverride("font_color",
             won ? new Color(1.0f, 0.88f, 0.44f) : new Color(0.62f, 0.90f, 0.96f));
 
@@ -215,9 +222,33 @@ public partial class VigilFrameUi : CanvasLayer
 
     public void UpdateOverwriteContext(string levelTitle)
     {
+        overwriteTitleLabel.Text = "SPIELSTAND ÜBERSCHREIBEN?";
         overwriteBodyLabel.Text =
             $"Für „{levelTitle}“ existiert bereits ein gespeicherter Spielstand. " +
             "Ein neues Spiel löscht den bisherigen Spielstand dieses Raums (andere Räume bleiben erhalten).";
+        overwriteNoBtn.Text = "Abbrechen  [Esc]";
+        overwriteYesBtn.Text = "Ja, neu beginnen";
+        overwriteYesBtn.Visible = true;
+    }
+
+    public void UpdateSaveBlockedContext(string levelTitle, SaveMutationStatus reason)
+    {
+        if (reason == SaveMutationStatus.BlockedByNewerVersion)
+        {
+            overwriteTitleLabel.Text = "SPIELSTAND AUS NEUERER VERSION";
+            overwriteBodyLabel.Text =
+                $"Der Spielstand von „{levelTitle}“ stammt aus einer neueren Version von Vigil. " +
+                "Er wird weder überschrieben noch gelöscht. Bitte aktualisiere das Spiel oder sichere/entferne die Datei manuell.";
+        }
+        else
+        {
+            overwriteTitleLabel.Text = "SPIELSTAND GESPERRT";
+            overwriteBodyLabel.Text =
+                $"Der Spielstand von „{levelTitle}“ ist derzeit nicht lesbar (z. B. durch ein anderes Programm gesperrt). " +
+                "Die Datei bleibt unverändert — bitte versuche es gleich erneut.";
+        }
+        overwriteNoBtn.Text = "Zurück  [Esc]";
+        overwriteYesBtn.Visible = false;
     }
 
     public void UpdateEnding(EndingSummary summary)
@@ -473,7 +504,8 @@ public partial class VigilFrameUi : CanvasLayer
         box.AddThemeConstantOverride("separation", 14);
         overwritePanel.AddChild(box);
 
-        box.AddChild(CreateLabel("SPIELSTAND ÜBERSCHREIBEN?", 22, new Color(1.0f, 0.84f, 0.44f), HorizontalAlignment.Center));
+        overwriteTitleLabel = CreateLabel("SPIELSTAND ÜBERSCHREIBEN?", 22, new Color(1.0f, 0.84f, 0.44f), HorizontalAlignment.Center);
+        box.AddChild(overwriteTitleLabel);
         box.AddChild(CreateDivider());
 
         overwriteBodyLabel = CreateLabel("", 14, new Color(0.90f, 0.90f, 0.92f), HorizontalAlignment.Center);
