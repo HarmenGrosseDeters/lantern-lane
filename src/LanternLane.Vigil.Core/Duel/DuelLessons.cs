@@ -94,6 +94,8 @@ public sealed class DuelLessons : DuelTeacher
     /// <summary>What the screen shows now: the key and what to do with it, or null.</summary>
     public override (string Key, string Text)? Shown(DuelSimulation s)
     {
+        // whoever has won and walks on needs none of these any more
+        if (s.Won) return null;
         var g = s.Ghosts[0];
         bool open = g.ThrownTo != null;
         switch (Current)
