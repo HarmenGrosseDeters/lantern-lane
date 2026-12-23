@@ -1,6 +1,6 @@
 using Godot;
 using g3;
-using LanternLane.Vigil.Core.Animation;
+using LanternLane.Vigil.Core.Duel;
 using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 
 namespace LanternLane.Vigil.Godot.Room3D;
@@ -16,11 +16,11 @@ public sealed partial class Hunter3D : Node3D
     private readonly MeshBin fire = new();
     private readonly ArrayMesh bodyMesh = new(), fireMesh = new();
     private Vector2d pos, vel, aim = new(1, 0);
-    private double heading, hemHeading, clock, lean, shut;
-    private Vector2d hem, hemPull;
-    private readonly Vector2d[] foot = new Vector2d[2], from = new Vector2d[2], to = new Vector2d[2];
-    private readonly double[] step = { 1, 1 };
-    private Vector3d neck;
+    private double hemHeading, clock, shut;
+    private readonly Vector2d[] hem = new Vector2d[6], hemPull = new Vector2d[6];
+    private Chain? scarf;
+    private Vector2d swing, swingSpeed;
+    private Vector3d held, heldSpeed;
     private readonly SkinnedFigure body = new();
 
     /// <summary>Where the light burns. The rules look from the same point.</summary>
@@ -34,30 +34,15 @@ public sealed partial class Hunter3D : Node3D
         AddChild(new MeshInstance3D { Mesh = fireMesh, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(body);
         pos = at;
-        foot[0] = foot[1] = at;
-        Pose();
+        motion = new HunterMotion(at);
         for (int i = 0; i < 90; i++) Step(1 / 60.0, at, Vector2d.Zero, aim);
     }
 
-    private Vector3d Local(double right, double forward, double up)
-    {
-        var f = new Vector2d(Math.Cos(heading), Math.Sin(heading));
-        var p = pos + f * forward + new Vector2d(f.y, -f.x) * right;
-        return new Vector3d(p.x, p.y, up);
-    }
+    private HunterRig Rig => motion.Rig;
+    private double heading => Rig.Heading;
 
-    /// <summary>
-    /// A point of the body: above the belt it turns with the torso and leans with it, and the whole body sinks when the knees bend.
-    /// </summary>
-    private Vector3d Body(double right, double forward, double up)
-    {
-        double high = Math.Clamp((up - 0.5) / 0.4, 0, 1), a = heading + pose.Twist * high, over = Math.Max(0, up - 0.45);
-        var f = new Vector2d(Math.Cos(a), Math.Sin(a));
-        Vector2d f0 = new(Math.Cos(heading), Math.Sin(heading)), r0 = new(f0.y, -f0.x);
-        var p = pos + f * forward + new Vector2d(f.y, -f.x) * right + f0 * ((lean + pose.LeanForward) * over) + r0 * (pose.LeanRight * over) + f0 * pose.Shift;
-        double tip = 1 - 0.35 * (pose.LeanForward * pose.LeanForward + pose.LeanRight * pose.LeanRight);
-        return new Vector3d(p.x, p.y, HunterBody.Height(up <= 0.45 ? up * (1 - pose.Crouch) : 0.45 * (1 - pose.Crouch) + (up - 0.45) * tip));
-    }
+    private Vector3d Local(double right, double forward, double up) => Rig.Local(right, forward, up);
+    private Vector3d Body(double right, double forward, double up) => Rig.Body(right, forward, up);
 
     public void Step(double dt, Vector2d position, Vector2d velocity, Vector2d aimDir)
     {
@@ -66,43 +51,48 @@ public sealed partial class Hunter3D : Node3D
         pos = position;
         vel = velocity;
         aim = aimDir;
-        pose = HunterPose.Blend(pose, goal, 1 - Math.Exp(-rate * dt));
-        double want = Math.Atan2(aim.y, aim.x);
-        double turn = Math.IEEERemainder(want - heading, Math.PI * 2);
-        heading += turn * (1 - Math.Exp(-14 * dt));
-        lean += (Math.Min(0.22, vel.Length * 0.045) - lean) * (1 - Math.Exp(-8 * dt));
-
-        var side = new Vector2d(Math.Sin(heading), -Math.Cos(heading));
-        for (int i = 0; i < 2; i++)
-        {
-            var home = pos + side * (i == 0 ? -0.13 : 0.13) + vel * 0.13;
-            if (step[i] < 1)
-            {
-                step[i] = Math.Min(1, step[i] + dt * 6.5);
-                to[i] = home;
-                foot[i] = from[i] + (to[i] - from[i]) * (step[i] * step[i] * (3 - 2 * step[i]));
-            }
-            else if (step[1 - i] >= 1 && (foot[i] - home).Length > 0.24 && (foot[i] - home).Length >= (foot[1 - i] - (pos - side * (i == 0 ? -0.13 : 0.13) + vel * 0.13)).Length)
-            {
-                from[i] = foot[i];
-                step[i] = 0;
-            }
-        }
+        motion.Step(dt, position, velocity, aimDir);
         Pose();
         shut += ((Dim ? 1 : 0) - shut) * (1 - Math.Exp(-22 * dt));
-        // the hem comes after the hips, like a pendulum, and turns later than they do
-        hemPull += (vel * -0.075 - hem) * (90 * dt) - hemPull * (7 * dt);
-        hem += hemPull * dt;
-        if (hem.Length > 0.24) hem *= 0.24 / hem.Length;
-        hemHeading += Math.IEEERemainder(heading - hemHeading, Math.PI * 2) * (1 - Math.Exp(-5 * dt));
+        // the hem comes after the hips, like a pendulum, every strip in its own time, and turns later than they do
+        for (int i = 0; i < hem.Length; i++)
+        {
+            double stiff = 75 + 14 * (i % 3);
+            hemPull[i] += (vel * -0.085 - hem[i]) * (stiff * dt) - hemPull[i] * (6 * dt);
+            hem[i] += hemPull[i] * dt;
+            if (hem[i].Length > 0.24) hem[i] *= 0.24 / hem[i].Length;
+        }
+        hemHeading += Math.IEEERemainder(heading + pose.Hips - hemHeading, Math.PI * 2) * (1 - Math.Exp(-6 * dt));
+        Trail(dt);
     }
 
-    private void Pose()
+    /// <summary>The end of the scarf and the lantern on its bow swing after the hunter.</summary>
+    private void Trail(double dt)
     {
-        double bob = vel.Length > 0.3 ? 0.035 * Math.Abs(Math.Sin(step[0] * Math.PI) + Math.Sin(step[1] * Math.PI)) : 0.012 * Math.Sin(clock * 2.2);
-        neck = Body(0, 0, 1.22 + bob);
-        Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight + 0.30 * lifted);
+        var back = Body(0, -0.15, 1.17);
+        var ahead = (Body(0, 1, 1.0) - Body(0, 0, 1.0)).Normalized;
+        scarf ??= new Chain(back, 4, 0.085);
+        scarf.Step(dt, back, p =>
+        {
+            // behind the back and off the ground
+            double into = (p - back).Dot(ahead);
+            if (into > -0.01) p -= ahead * (into + 0.01);
+            p.z = Math.Max(p.z, 0.25);
+            return p;
+        });
+
+        var top = Lantern;
+        var speed = dt > 0 && held != Vector3d.Zero ? (top - held) / dt : Vector3d.Zero;
+        var push = (speed - heldSpeed).xy;
+        held = top;
+        heldSpeed = speed;
+        if (push.Length > 1.2) push *= 1.2 / push.Length;
+        swingSpeed += -swing * (60 * dt) - swingSpeed * (3.5 * dt) - push / 0.23;
+        swing += swingSpeed * dt;
+        if (swing.Length > 0.30) { swing *= 0.30 / swing.Length; swingSpeed *= 0.5; }
     }
+
+    private void Pose() => Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight + 0.30 * lifted);
 
     public static void Ring(MeshBin bin, Vector3d a, Vector3d b, double ra, double rb, Color col, int n)
     {

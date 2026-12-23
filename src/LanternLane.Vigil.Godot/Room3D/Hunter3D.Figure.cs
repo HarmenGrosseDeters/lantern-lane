@@ -22,10 +22,9 @@ public sealed partial class Hunter3D
 
     private (Vector3d Hip, Vector3d Knee, Vector3d Foot) Leg(int i)
     {
-        double s = i == 0 ? -1 : 1, lift = step[i] < 1 ? 0.13 * Math.Sin(step[i] * Math.PI) : 0;
-        var h = Body(0.085 * s, 0, 0.64);
-        var f = new Vector3d(foot[i].x, foot[i].y, HunterBody.Height(0.075) + lift);
-        return (h, Bend(h, f, HunterBody.Thigh, HunterBody.Shin, Local(0.09 * s, 1.2, 0.4)), f);
+        var h = Rig.Hip(i);
+        var f = motion.Foot(i);
+        return (h, Bend(h, f, HunterBody.Thigh, HunterBody.Shin, Local(i == 0 ? -0.09 : 0.09, 1.2, 0.4)), f);
     }
 
     private const double CoatLong = HunterBody.CoatLong, Belt = HunterBody.Belt;
@@ -37,7 +36,7 @@ public sealed partial class Hunter3D
         double turned = heading + pose.Twist;
         var fwd = new Vector3d(Math.Cos(turned), Math.Sin(turned), 0);
         var right = new Vector3d(fwd.y, -fwd.x, 0);
-        double bob = vel.Length > 0.3 ? 0.035 * Math.Abs(Math.Sin(step[0] * Math.PI) + Math.Sin(step[1] * Math.PI)) : 0.012 * Math.Sin(clock * 2.2);
+        double bob = motion.Bob;
 
         Torso(bob);
         for (int i = 0; i < 2; i++) LegBones(i);
@@ -55,7 +54,8 @@ public sealed partial class Hunter3D
         Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
         DrawLantern(top);
-        Sabre(hand, Along, right);
+        Sabre(hand, motion.Blade, right);
+        ScarfEnd(right);
         bin.Commit(bodyMesh);
         fire.Commit(fireMesh);
     }
@@ -67,7 +67,8 @@ public sealed partial class Hunter3D
         {
             var (h, t) = HunterBody.Layout[b];
             double high = Math.Clamp(((h.z + t.z) / 2 - 0.5) / 0.4, 0, 1);
-            body.Place(b, Body(h.x, h.y, h.z + (h.z > 1 ? bob : 0)), Body(t.x, t.y, t.z + (t.z > 1 ? bob : 0)), heading + pose.Twist * high);
+            double turn = heading + pose.Hips + (pose.Twist - pose.Hips) * high + (b == HunterBody.Head ? motion.Look : 0);
+            body.Place(b, Body(h.x, h.y, h.z + (h.z > 1 ? bob : 0)), Body(t.x, t.y, t.z + (t.z > 1 ? bob : 0)), turn);
         }
     }
 
@@ -75,10 +76,13 @@ public sealed partial class Hunter3D
     {
         int first = i == 0 ? HunterBody.LegL : HunterBody.LegR;
         var (hip, knee, f) = Leg(i);
-        var ahead = Local(0, 1, 0) - Local(0, 0, 0);
-        body.Place(first, hip, knee, heading);
-        body.Place(first + 1, knee, f, heading);
-        body.Place(first + 2, f, f + ahead * 0.15 - Up * 0.04, heading);
+        Vector3d ahead;
+        // a planted foot keeps the direction it was put down in
+        double toe = motion.Gait[i].Heading;
+        ahead = new Vector3d(Math.Cos(toe), Math.Sin(toe), 0);
+        body.Place(first, hip, knee, heading + pose.Hips * 0.5, true);
+        body.Place(first + 1, knee, f, toe, true);
+        body.Place(first + 2, f, f + ahead * 0.15 - Up * 0.04, toe);
     }
 
     /// <summary>
@@ -96,7 +100,7 @@ public sealed partial class Hunter3D
             {
                 double t = k / 2.0, z = HunterBody.Height(Belt - CoatLong * t);
                 double turn = heading + Math.IEEERemainder(hemHeading - heading, Math.PI * 2) * t;
-                Vector2d f = new(Math.Cos(turn), Math.Sin(turn)), r = new(f.y, -f.x), at = middle + hem * (t * t);
+                Vector2d f = new(Math.Cos(turn), Math.Sin(turn)), r = new(f.y, -f.x), at = middle + hem[s % hem.Length] * (t * t);
                 double a = HunterBody.Strips[s] * Math.PI * (0.95 - 0.07 * t);
                 var way = r * (Math.Sin(a) * HunterBody.SkirtWide) - f * (Math.Cos(a) * HunterBody.SkirtDeep);
                 double far = HunterBody.SkirtWaist + HunterBody.SkirtFlare * t, push = 0;
@@ -150,21 +154,31 @@ public sealed partial class Hunter3D
         Tube(end - (end - top) * 0.09, end + (end - top) * 0.03, 0.020, 0.004, Buckle, 6);
     }
 
-    private Vector3d Hand => Body(pose.Hand.x, pose.Hand.y + (acting ? 0 : 0.03 * Math.Sin(clock * 2.2)), pose.Hand.z);
-    private Vector3d Along
+    private Vector3d Hand => Rig.Hand;
+
+    /// <summary>The loose end of the scarf, down the back.</summary>
+    private void ScarfEnd(Vector3d right)
     {
-        get
+        if (scarf == null) return;
+        var red = new Color(0.62f, 0.07f, 0.06f);
+        for (int i = 0; i + 1 < scarf.Count; i++)
         {
-            var o = Local(0, 0, 0);
-            var d = (Local(pose.Blade.x, pose.Blade.y, pose.Blade.z) - o).Normalized;
-            return Math.Abs(d.z) > 0.985 ? (d + new Vector3d(0.12, 0.05, 0)).Normalized : d;
+            double w = 0.050 - 0.006 * i, w1 = 0.050 - 0.006 * (i + 1);
+            Vector3d a = scarf[i] - right * w, b = scarf[i] + right * w, c = scarf[i + 1] + right * w1, d = scarf[i + 1] - right * w1;
+            var n = (b - a).Cross(d - a).Normalized;
+            foreach (double k in new[] { 1.0, -1.0 })
+            {
+                bin.Tri(a, b, c, n * k, Worn(red, 3, i));
+                bin.Tri(a, c, d, n * k, Worn(red, 3, i));
+            }
         }
     }
 
     /// <summary>A brass lantern with two shutters that swing shut in front of the flame.</summary>
     private void DrawLantern(Vector3d hand)
     {
-        var c = Lantern;
+        // the flame stays where the rules look from; the lantern swings a little about it
+        var c = Lantern + new Vector3d(swing.x, swing.y, 0) * 0.225;
         var f = new Vector3d(aim.x, aim.y, 0).Normalized;
         var r = new Vector3d(f.y, -f.x, 0);
         if (shut < 0.9)
@@ -229,7 +243,7 @@ public sealed partial class Hunter3D
         }
         Tube(hand + along * 0.065 - edge * 0.03, hand + along * 0.080 - edge * 0.085, 0.012, 0.014, Brass, 5);
         const int parts = 5;
-        const double from = 0.07, to = 1.02;
+        const double from = 0.07, to = HunterMoves.BladeLong;
         Vector3d Mid(int i) { double u = i / (double)parts; return hand + along * (from + (to - from) * u) - edge * (0.032 * 4 * u * (1 - u) * 0.6); }
         double Wide(int i) => i == parts ? 0 : 0.030 - 0.011 * i / parts;
         for (int i = 0; i < parts; i++)
