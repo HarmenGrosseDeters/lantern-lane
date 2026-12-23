@@ -129,6 +129,9 @@ public sealed class ManorSpotDef
     public double W { get; set; } = 2.0;
     public double H { get; set; } = 2.4;
     public string Shape { get; set; } = "wardrobe";
+    /// <summary>Where the witch sits here (trunk lid, windowsill, chair), in room units.</summary>
+    public double PerchX { get; set; }
+    public double PerchY { get; set; }
     public string NameDe { get; set; } = "";
     public string TraceDe { get; set; } = "";
     public int[] Neighbors { get; set; } = Array.Empty<int>();
@@ -150,6 +153,8 @@ public sealed class ManorNightDef
     public double SoundLoudnessMult { get; set; } = 1.0;
     /// <summary>How often this ghost has to be held before it gives up (later ghosts wriggle free first).</summary>
     public int HoldsNeeded { get; set; } = 1;
+    /// <summary>The witch: sits still like a doll while light falls on her, and is gone when it leaves her.</summary>
+    public bool SitsLikeADoll { get; set; }
     /// <summary>Every ghost has its own voice: above 1 is small and bright, below 1 is big and deep.</summary>
     public double VoicePitch { get; set; } = 1.0;
 }
@@ -188,12 +193,19 @@ public sealed class ManorSaveData
     public bool IsNightCompleted(int n) => CompletedNights.Contains(n);
     public int CaughtGhostCount => CompletedNights.Distinct().Count();
 
-    public void MarkNightCompleted(int nightNumber, int totalNights = 5)
+    public void MarkNightCompleted(int nightNumber, int totalNights = 6)
     {
         if (!CompletedNights.Contains(nightNumber))
             CompletedNights = CompletedNights.Append(nightNumber).OrderBy(x => x).ToArray();
         if (nightNumber + 1 <= totalNights && HighestUnlockedNight < nightNumber + 1)
             HighestUnlockedNight = nightNumber + 1;
+    }
+
+    /// <summary>Saves from before a night was added: whoever finished the last night of then may go on to the new one.</summary>
+    public void UnlockNewNights(int totalNights)
+    {
+        if (CompletedNights.Length > 0)
+            HighestUnlockedNight = Math.Clamp(CompletedNights.Max() + 1, HighestUnlockedNight, Math.Max(HighestUnlockedNight, totalNights));
     }
 
     public void MarkStarCollected(int roomId, int totalRooms = 9)

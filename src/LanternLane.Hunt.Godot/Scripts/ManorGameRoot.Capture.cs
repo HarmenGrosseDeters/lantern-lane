@@ -25,9 +25,9 @@ public sealed partial class ManorGameRoot
             audio.StepSimulationAudio(exterior.BuildSoundFrameState());
         }
 
-        // Verify all 5 nights construct cleanly and 2P split-screen activates
+        // Verify all nights construct cleanly and 2P split-screen activates
         bool nightsOk = true;
-        for (int n = 1; n <= 5; n++)
+        for (int n = 1; n <= sim.Layout.Nights.Length; n++)
         {
             sim.Reset(currentSeed + n, nightNumber: n);
             if (sim.CurrentNight.NightNumber != n) nightsOk = false;
@@ -134,6 +134,21 @@ public sealed partial class ManorGameRoot
                 Step(12, new VillaV2PlayerInput(AimX: q.Aim, AimY: 2.4, HasAim: true, BeamHeld: true));
             }));
         }
+        // The witch in every room: a doll in the light, and her broom afterwards.
+        list.Add(("49_witch_card.jpg", () => { NewNight(6); nightCardAge = 1.5; }));
+        for (int id = 0; id < sim.Spots.Length; id++)
+        {
+            int spot = id;
+            list.Add(($"5_{id:D2}_witch_doll.jpg", () => { NewNight(6); FindWitch(spot); }));
+            if (id % 3 == 0) list.Add(($"5_{id:D2}_witch_broom.jpg", () => { sim.Player2.RoomId = (sim.Spots[spot].RoomId + 1) % 8; Put1(sim.Spots[spot].RoomId, sim.Spots[spot].X > 14 ? 3 : 25); Step(80, new VillaV2PlayerInput(AimX: 14, AimY: 2, HasAim: true)); }));
+        }
+        list.Add(("60_witch_flees.jpg", () => { NewNight(6); FindWitch(7); SetTrapNextToGhost(); Step(2, default); for (int i = 0; i < 60 && sim.GhostPhase == VillaGhostPhase.Calm; i++) Step(1, Beam()); Step(14, Beam()); }));
+        list.Add(("61_witch_tug.jpg", () => { for (int i = 0; i < 900 && !(sim.TugEngaged && sim.TugProgressSec > 2.4 && sim.TugLungeState == 2); i++) Step(1, Tug()); }));
+        list.Add(("62_fifth_caught.jpg", () => { NewNight(5); CatchForPicture(); CheckSaveProgressTriggers(); outcomeAge = 9; }));
+        list.Add(("63_title_after_five.jpg", () => { for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 6); currentNightNumber = 6; showTitle = true; inExterior = true; }));
+        list.Add(("64_pause_six.jpg", () => { showTitle = false; inExterior = false; NewNight(6); RefreshNightButtons(); SetPaused(true); }));
+        list.Add(("65_album_five.jpg", () => { SetPaused(false); showAlbum = true; }));
+        list.Add(("66_back.jpg", () => { showAlbum = false; saveData = new ManorSaveData(); NewNight(1); }));
         list.AddRange(
         [
             ("20_instruments.jpg", () => { NewNight(1); var g = sim.Spots[sim.CurrentSpotId]; Put(g.RoomId, g.X > 14 ? g.X - 3 : g.X + 3, g.X > 14 ? g.X - 6 : g.X + 6); Step(45, new VillaV2PlayerInput(AimX: g.X, AimY: 1.5, HasAim: true, InstrumentHeld: true)); }),
@@ -166,7 +181,7 @@ public sealed partial class ManorGameRoot
                 sim.GiftLetterRequested = false;
                 Step(60 * 6 + 46, new VillaV2PlayerInput(AimX: 26, AimY: 5, HasAim: true));
             }),
-            ("41_finale_page.jpg", () => { sim.GiftLetterRequested = false; for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 5); for (int r = 0; r < 9; r++) saveData.MarkStarCollected(r, 9); sim.ApplySaveData(saveData); CatchForPicture(); outcomeAge = 9; }),
+            ("41_finale_page.jpg", () => { sim.GiftLetterRequested = false; NewNight(6); for (int n = 1; n <= 6; n++) saveData.MarkNightCompleted(n, 6); for (int r = 0; r < 9; r++) saveData.MarkStarCollected(r, 9); sim.ApplySaveData(saveData); CatchForPicture(); outcomeAge = 9; }),
             ("42_party.jpg", () => { victoryOverlayDismissed = true; sim.BeginCelebration(); Step(60, new VillaV2PlayerInput(AimX: 10, AimY: 3, HasAim: true)); }),
             ("43_album_full.jpg", () => { showAlbum = true; }),
         ]);
@@ -186,6 +201,22 @@ public sealed partial class ManorGameRoot
             }
             sim.VisitedRooms[room] = true;
         }
+        void Put1(int room, double x) { sim.Player1.RoomId = sim.Player1.PrevRoomId = room; sim.Player1.X = sim.Player1.PrevX = x; }
+        void FindWitch(int spot)
+        {
+            foreach (var l in sim.Lamps) l.Lit = false;
+            // The children follow her through the villa until she sits at the wanted place.
+            for (int i = 0; i < 60 * 3600 && !(sim.DollInLight && sim.CurrentSpotId == spot); i++)
+            {
+                bool at = sim.CurrentSpotId == spot && !sim.GhostIsMovingCalm;
+                var s = sim.Spots[sim.CurrentSpotId];
+                double side = s.X > 14 ? -3.6 : 3.6;
+                if (at || i % 60 < 3) Put(s.RoomId, s.X + side, s.X + side * 1.5); else Put(8, 3, 5);
+                Step(1, new VillaV2PlayerInput(AimX: s.X, AimY: 2.0, HasAim: true));
+            }
+            var q = sim.Spots[spot];
+            Step(30, new VillaV2PlayerInput(AimX: q.PerchX, AimY: q.PerchY + 1, HasAim: true));
+        }
         void Step(int n, VillaV2PlayerInput p1) { for (int i = 0; i < n; i++) sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: false); }
         void Step2(int n, double p2, VillaV2PlayerInput p1 = default) { for (int i = 0; i < n; i++) sim.StepFixed(new VillaV2FrameInput(p1, new VillaV2PlayerInput(MoveX: p2), Player2Active: true), computeRenderVisibility: false); }
         void SetTrapNextToGhost()
@@ -196,7 +227,7 @@ public sealed partial class ManorGameRoot
             double away = g.X >= trap.X ? 1 : -1;
             Put(g.RoomId, g.X + away * 4.4, g.X + away * 6.4);
         }
-        VillaV2PlayerInput Beam() => new(AimX: sim.Spots[sim.CurrentSpotId].X, AimY: 1.3, HasAim: true, BeamHeld: true);
+        VillaV2PlayerInput Beam() => sim.GhostIsDoll ? new(AimX: sim.GhostX, AimY: sim.GhostY, HasAim: true, BeamHeld: true) : new(AimX: sim.Spots[sim.CurrentSpotId].X, AimY: 1.3, HasAim: true, BeamHeld: true);
         VillaV2PlayerInput Tug()
         {
             if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar && sim.Player1.RoomId != sim.GhostRoomId) sim.Player1.RoomId = sim.GhostRoomId;
@@ -222,7 +253,7 @@ public sealed partial class ManorGameRoot
     private int recordSeconds = 120;
     private bool recordFinale;
     private bool recordTwoPlayers;
-    private double recordFinaleSec, recordLetterSec;
+    private double recordFinaleSec, recordLetterSec, recordLampSec;
 
     private void StepRecordMode()
     {
@@ -328,7 +359,7 @@ public sealed partial class ManorGameRoot
                 else
                 {
                     recordFinale = true;
-                    for (int n = 1; n <= 5; n++) saveData.MarkNightCompleted(n, 5);
+                    for (int n = 1; n <= sim.Layout.Nights.Length; n++) saveData.MarkNightCompleted(n, sim.Layout.Nights.Length);
                     sim.ApplySaveData(saveData);
                     currentNightNumber = sim.Layout.Nights.Length;
                     victoryOverlayDismissed = true;
@@ -381,7 +412,17 @@ public sealed partial class ManorGameRoot
             if (trapSpotId == 0 && !gs.Neighbors.Contains(0)) trapSpotId = gs.Neighbors[0];
             var trapSpot = sim.Spots[trapSpotId];
 
-            if (!trapSpot.HasTrap && sim.TrapsCarried > 0)
+            // The witch: first a look at her, then a lamp that keeps her where she is, then the trap.
+            var lamp = sim.Lamps.Where(l => l.RoomId == gs.RoomId && Math.Abs(l.X - gs.PerchX) < 4.6).OrderBy(l => Math.Abs(l.X - gs.PerchX)).FirstOrDefault();
+            if (sim.GhostIsDoll && lamp is { Lit: false } && !trapSpot.HasTrap && sim.TrapsCarried > 0)
+            {
+                bool there = sim.Player1.RoomId == gs.RoomId && Math.Abs(sim.Player1.X - lamp.X) < 1.6;
+                if (there) recordLampSec += 1.0 / 60.0;
+                else if (sim.Player1.RoomId != gs.RoomId) recordLampSec = 0;
+                var look = new VillaV2PlayerInput(AimX: gs.PerchX, AimY: gs.PerchY + 1.0, HasAim: true, UsePressed: recordLampSec > 1.6 && (int)(recordLampSec * 60) % 20 == 0);
+                input = new VillaV2FrameInput(there ? look : sim.SteerChildTo(sim.Player1, gs.RoomId, lamp.X, allowSecrets: true), default);
+            }
+            else if (!trapSpot.HasTrap && sim.TrapsCarried > 0)
             {
                 if (sim.Player1.RoomId != trapSpot.RoomId || Math.Abs(sim.Player1.X - trapSpot.X) > 1.3)
                 {
@@ -406,7 +447,7 @@ public sealed partial class ManorGameRoot
                 }
                 else
                 {
-                    input = new VillaV2FrameInput(new VillaV2PlayerInput(AimX: gs.X, AimY: 1.4, HasAim: true, BeamHeld: true), default);
+                    input = new VillaV2FrameInput(new VillaV2PlayerInput(AimX: sim.GhostIsDoll ? gs.PerchX : gs.X, AimY: sim.GhostIsDoll ? gs.PerchY + 1.0 : 1.4, HasAim: true, BeamHeld: true), default);
                 }
             }
             else

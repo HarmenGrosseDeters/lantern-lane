@@ -37,7 +37,7 @@ public sealed partial class ManorGameRoot : Node2D
     private VBoxContainer pauseMainBox = null!;
     private VBoxContainer quitConfirmBox = null!;
     private Button leaveP2Btn = null!;
-    private readonly Button[] nightButtons = new Button[5];
+    private readonly Button[] nightButtons = new Button[6];
 
     private int currentNightNumber = 1;
     private bool inExterior = true;
@@ -96,7 +96,7 @@ public sealed partial class ManorGameRoot : Node2D
         art.LoadAll();
         exteriorRenderer.LoadAssets(art);
         greetingText = LoadTextFile("gruss.txt",
-            "Willkommen in der Spukvilla im Wald!\n\nSchnappt euch Laterne, Thermometer und Hörrohr,\nstellt schlaue Fallen und fangt alle fünf Geister!\n\nFrohe Weihnachten!");
+            "Willkommen in der Spukvilla im Wald!\n\nSchnappt euch Laterne, Thermometer und Hörrohr,\nstellt schlaue Fallen und fangt alle Geister!\n\nFrohe Weihnachten!");
         giftText = LoadTextFile("geschenk.txt",
             "Überraschung im Glockenturm!\n\nIhr habt das Geheimnis des Glockenturms gelüftet\nund die zweite Geisterfalle gefunden!\n\nFrohe Weihnachten und viel Spaß beim Weiterjagen!");
 
@@ -106,10 +106,12 @@ public sealed partial class ManorGameRoot : Node2D
             saveData = new ManorSaveData();
 
         ApplySavedAudioVolumes();
+        var layout = ManorDataLoader.LoadLayout();
+        saveData.UnlockNewNights(layout.Nights.Length);
         if (currentNightNumber <= 0)
-            currentNightNumber = Math.Clamp(saveData.HighestUnlockedNight, 1, 5);
+            currentNightNumber = Math.Clamp(saveData.HighestUnlockedNight, 1, layout.Nights.Length);
 
-        sim = new ManorSimulation(seed: currentSeed, nightNumber: currentNightNumber);
+        sim = new ManorSimulation(seed: currentSeed, nightNumber: currentNightNumber, layout: layout);
         sim.ApplySaveData(saveData);
         SyncObservedSaveState();
 
@@ -137,7 +139,7 @@ public sealed partial class ManorGameRoot : Node2D
             else if (arg == "--smoke-test") smokeTest = true;
             else if (arg.StartsWith("--smoke-test=", StringComparison.Ordinal)) { smokeTest = true; smokeOutputPath = arg[13..]; }
             else if (arg.StartsWith("--seed=", StringComparison.Ordinal) && int.TryParse(arg[7..], out int s)) currentSeed = s;
-            else if (arg.StartsWith("--night=", StringComparison.Ordinal) && int.TryParse(arg[8..], out int n)) currentNightNumber = Math.Clamp(n, 1, 5);
+            else if (arg.StartsWith("--night=", StringComparison.Ordinal) && int.TryParse(arg[8..], out int n)) currentNightNumber = Math.Clamp(n, 1, 6);
             else if (arg.StartsWith("--capture-manor=", StringComparison.Ordinal)) captureDir = arg[16..];
             else if (arg.StartsWith("--record-manor=", StringComparison.Ordinal)) recordDir = arg[15..];
             else if (arg == "--record-two-players") recordTwoPlayers = true;
@@ -322,14 +324,14 @@ public sealed partial class ManorGameRoot : Node2D
         actionRow.AddChild(bAlbum);
         pauseMainBox.AddChild(actionRow);
 
-        // Night selector (replay any unlocked night 1..5 — Block B #7!)
+        // Night selector (replay any unlocked night — Block B #7!)
         var nightHdr = new Label { Text = "Nacht aussuchen", HorizontalAlignment = HorizontalAlignment.Center };
         nightHdr.AddThemeFontSizeOverride("font_size", 23);
         pauseMainBox.AddChild(nightHdr);
 
         var nightRow = new HBoxContainer();
         nightRow.AddThemeConstantOverride("separation", 8);
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < nightButtons.Length; i++)
         {
             int n = i + 1;
             var nb = new Button { Text = $"Nacht {n}", CustomMinimumSize = new Vector2(0, 56), SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -396,6 +398,9 @@ public sealed partial class ManorGameRoot : Node2D
         quitConfirmBox.AddChild(MakeBigButton("Ja, aufhören", () => { PersistSave(); GetTree().Quit(); }));
     }
 
+    /// <summary>The witch is a surprise: nobody hears of a sixth night before the fifth ghost is caught.</summary>
+    private int KnownNights => saveData.HighestUnlockedNight > 5 || currentNightNumber > 5 ? sim.Layout.Nights.Length : 5;
+
     private void RefreshNightButtons()
     {
         for (int i = 0; i < nightButtons.Length; i++)
@@ -405,6 +410,7 @@ public sealed partial class ManorGameRoot : Node2D
             bool unlocked = n <= Math.Max(1, saveData.HighestUnlockedNight);
             bool done = saveData.IsNightCompleted(n);
             nightButtons[i].Disabled = !unlocked;
+            nightButtons[i].Visible = n <= KnownNights;
             nightButtons[i].Text = done ? $"Nacht {n} ✓" : $"Nacht {n}";
         }
     }

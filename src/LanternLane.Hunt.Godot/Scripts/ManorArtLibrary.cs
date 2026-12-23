@@ -39,7 +39,7 @@ public sealed class ManorArtLibrary
         Load("bg_clockloft", "rooms/bg_clockloft.jpg");
         Load("bg_belfry", "rooms/bg_belfry.jpg");
 
-        // Animated storybook hero & all 5 ghost sprites
+        // Animated storybook hero & the ghosts of the first five nights
         Load("hero_lighter_idle", "sprites/hero_lighter_idle.png");
         Load("hero_lighter_run", "sprites/hero_lighter_run.png");
         Load("hero_lighter_action", "sprites/hero_lighter_action.png");
@@ -67,8 +67,10 @@ public sealed class ManorArtLibrary
         Load("furn_kitchen_stove", "props/furn_kitchen_stove.png");
         Load("fg_stone_pillar", "props/fg_stone_pillar.png");
 
-        foreach (string key in new[] { "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift", "sign", "sign_dark", "boards", "lampstand" })
+        foreach (string key in new[] { "dumbwaiter", "dumbwaiter_car", "trapdoor", "trapdoor_open", "walkway", "gift", "sign", "sign_dark", "boards", "lampstand", "witch_doll", "witch_broom" })
             Load(key, $"manor/{key}.png", extras);
+
+        Load("ghost_witch", "manor/ghost_witch.png", extras); // the smoke test counts the pictures above
 
         // The room paintings with their doors, arches and stairs built in (tools/villa_art/compose_rooms.py).
         foreach (string key in new[] { "foyer", "kitchen", "gallery", "library", "conservatory", "bedroom", "cellar", "clockloft", "belfry" })

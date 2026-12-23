@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using g3;
 using LanternLane.Core.Geometry;
 
@@ -50,6 +51,8 @@ public sealed class ManorSpotState
     public double Y { get; init; }
     public double W { get; init; }
     public double H { get; init; }
+    public double PerchX { get; init; } // where the witch sits
+    public double PerchY { get; init; }
     public string Shape { get; init; } = "wardrobe";
     public string NameDe { get; init; } = "";
     public string TraceDe { get; init; } = "";
@@ -140,7 +143,7 @@ public readonly record struct ManorSensorView(
 
 /// <summary>
 /// Deterministic fixed-timestep (1/60 s) room-graph simulation for the Illustrated Haunted Villa.
-/// Full version: all 9 rooms, 5 nights with distinct ghost habits, Belfry 2P/Partner lever puzzle & gift box,
+/// Full version: all 9 rooms, 6 nights with distinct ghost habits, Belfry 2P/Partner lever puzzle & gift box,
 /// kitchen trapdoor, 3-floor dumbwaiter, 2 secret passages, harmless critters, dedicated T-key traps,
 /// save/load persistence, split-screen 2P, and 32-voice spatial audio.
 /// </summary>
@@ -228,6 +231,18 @@ public sealed class ManorSimulation
     public double HuntTimer { get; private set; }
     public double PostHuntBreakTimer { get; private set; }
     public bool GhostIsMovingCalm => GhostPhase == VillaGhostPhase.Calm && ghostPath.Count > 0 && ghostPathStep < ghostPath.Count;
+
+    // The witch of the last night: a doll while light falls on her, gone as soon as it leaves her.
+    public bool GhostIsDoll => CurrentNight.SitsLikeADoll;
+    /// <summary>Light falls on her: everybody sees her sit there, and she does not move.</summary>
+    public bool DollInLight { get; private set; }
+    /// <summary>Where only her broom is left, or -1. The handle points to where she went.</summary>
+    public int BroomSpotId { get; private set; } = -1;
+    public int BroomDirX { get; private set; }
+    public int BroomDirY { get; private set; }
+    public double BroomAge { get; private set; }
+    public int DollSlipCount { get; private set; }
+    private double dollDarkTimer;
 
     // Tug-of-war & feel feedback
     public int TrappedSpotId { get; private set; } = -1;
@@ -353,6 +368,10 @@ public sealed class ManorSimulation
         recentColdTimer = 0.0;
         PartnerGoingToLever = false;
         DumbwaiterRopeSwing = 0.0;
+        DollInLight = false;
+        BroomSpotId = -1;
+        DollSlipCount = 0;
+        dollDarkTimer = BroomAge = 0.0;
 
         ActiveCritterKind = 0;
         CritterRoomId = -1;
@@ -400,6 +419,7 @@ public sealed class ManorSimulation
             Id = s.Id,
             RoomId = s.RoomId,
             X = s.X, Y = s.Y, W = s.W, H = s.H,
+            PerchX = s.PerchX, PerchY = s.PerchY,
             Shape = s.Shape, NameDe = s.NameDe, TraceDe = s.TraceDe,
             Neighbors = s.Neighbors.ToArray(),
             HasTrap = false
@@ -550,16 +570,29 @@ public sealed class ManorSimulation
         TickAudioEvents.Add(new VillaAudioEvent(bit, r.WorldX + localX, r.WorldY + localY, 0, aux));
     }
 
+    private static readonly (Regex From, string To)[] SheWords = new (string, string)[]
+    {
+        ("Er", "Sie"), ("er", "sie"), ("ihn", "sie"), ("ihm", "ihr"), ("sein", "ihr"), ("dem Geist", "der Hexe"), ("(der|den) Geist", "die Hexe"), ("(Der|Den) Geist", "Die Hexe")
+    }.Select(w => (new Regex($@"\b{w.Item1}\b", RegexOptions.CultureInvariant), w.Item2)).ToArray();
+
+    /// <summary>The texts speak of "him"; tonight's ghost may be a "her".</summary>
+    public string ForGhost(string textDe)
+    {
+        if (!GhostIsDoll) return textDe;
+        foreach (var (from, to) in SheWords) textDe = from.Replace(textDe, to);
+        return textDe;
+    }
+
     private void SetFeedback(string msgDe, double sec = 4.5, bool warning = false)
     {
-        LastFeedbackDe = msgDe;
+        LastFeedbackDe = ForGhost(msgDe);
         LastFeedbackTimer = sec;
         LastFeedbackWarning = warning;
     }
 
     private void SetPartnerSpeech(string msgDe, double sec = 3.2)
     {
-        PartnerSpeechDe = msgDe;
+        PartnerSpeechDe = ForGhost(msgDe);
         PartnerSpeechTimer = sec;
     }
 
@@ -1067,7 +1100,8 @@ public sealed class ManorSimulation
             {
                 l.Lit = true;
                 EmitAudioEvent(VillaV2Simulation.EventLampLit, l.RoomId, l.X, l.Y);
-                SetFeedback("Im Lampenlicht bist du vor dem Geist sicher.", 3.0);
+                bool holdsHer = GhostIsDoll && GhostPhase == VillaGhostPhase.Calm && !GhostIsMovingCalm && l.RoomId == GhostRoomId && Math.Abs(GhostX - l.X) <= Settings.LampSafeRadius;
+                SetFeedback(holdsHer ? "Gut! Im Lampenlicht bleibt sie sitzen, auch wenn du weggehst." : "Im Lampenlicht bist du vor dem Geist sicher.", 3.5);
                 return;
             }
         }
@@ -1210,6 +1244,7 @@ public sealed class ManorSimulation
                             ghostPath.Clear();
                             ghostPath.Add(slipTarget);
                             ghostPathStep = 0;
+                            if (GhostIsDoll) LeaveBroom();
                             GhostRevealFlashTimer = 1.1;
                             EmitAudioEvent(VillaV2Simulation.EventGhostSound, GhostRoomId, GhostX, GhostY);
                             string sideHint = Spots[slipTarget].RoomId != s.RoomId ? "nebenan" : Spots[slipTarget].X > s.X ? "rechts" : "links";
@@ -1374,7 +1409,8 @@ public sealed class ManorSimulation
             if (link.Kind == "SideDoor" && !link.IsOpen)
                 return new VillaV2PlayerInput(UsePressed: true);
             int dstRoom = link.OtherRoom(c.RoomId);
-            bool goesUp = Rooms[dstRoom].FloorLevel >= Rooms[c.RoomId].FloorLevel;
+            // Doors and secret passages are entered with "up", also when they lead to a lower floor.
+            bool goesUp = link.Kind is "SecretPassage" or "BackDoor" || Rooms[dstRoom].FloorLevel >= Rooms[c.RoomId].FloorLevel;
             return new VillaV2PlayerInput(UpPressed: goesUp, DownPressed: !goesUp);
         }
         return new VillaV2PlayerInput(MoveX: Math.Sign(ex - c.X));
@@ -1402,6 +1438,8 @@ public sealed class ManorSimulation
             TriggerFright();
             return;
         }
+
+        if (GhostIsDoll && StepDoll(dt)) return;
 
         // Frostglock (Night 3) & Stillmoor (Night 5) chill their current spot continuously for the Thermometer!
         if (CurrentNight.ColdTrailSec > 0.1 && GhostPhase == VillaGhostPhase.Calm)
@@ -1440,8 +1478,10 @@ public sealed class ManorSimulation
         switch (GhostPhase)
         {
             case VillaGhostPhase.Calm:
+                bool sat = !GhostIsMovingCalm;
                 StepGhostSenses(dt);
                 StepGhostCalm(dt);
+                if (GhostIsDoll && sat && GhostIsMovingCalm) LeaveBroom();
                 break;
 
             case VillaGhostPhase.Fleeing:
@@ -1458,6 +1498,78 @@ public sealed class ManorSimulation
         }
     }
 
+    /// <summary>
+    /// The witch sits like a doll while light falls on her: she neither moves nor makes a sound. When the light leaves
+    /// her she slips to a hiding place next door, and her broom stays behind. Returns true while she sits in the light.
+    /// </summary>
+    private bool StepDoll(double dt)
+    {
+        BroomAge += dt;
+        if (GhostPhase != VillaGhostPhase.Calm || GhostIsMovingCalm) { DollInLight = false; return false; }
+        var spot = Spots[CurrentSpotId];
+        if (GhostRoomId != spot.RoomId) return false;
+        if (LightOnDoll(spot))
+        {
+            GhostX = spot.PerchX;
+            GhostY = spot.PerchY + DollMiddle;
+            dollDarkTimer = 0.0;
+            RecordSign();
+            if (DollInLight) return true;
+            DollInLight = true;
+            BroomSpotId = -1;
+            GhostRevealFlashTimer = 0.0;
+            EmitAudioEvent(VillaSoundEngine.EventGhostVoice, GhostRoomId, GhostX, GhostY, (int)GhostMood.Doll);
+            Remark("doll", "Eine Puppe? Solange Licht auf sie fällt, sitzt sie still!");
+            return true;
+        }
+        if (!DollInLight) return false;
+        dollDarkTimer += dt;
+        if (dollDarkTimer < 0.35) return true;
+        DollInLight = false;
+        PlanNextCalmGhostPath();
+        if (ghostPath.Count == 0) return false; // traps on every side: she stays
+        DollSlipCount++;
+        LeaveBroom();
+        EmitGhostSoundSign(VillaSignKind.GhostSound, VillaV2Simulation.EventGhostSound, GhostMood.Swish);
+        Remark("broom", "Weg ist sie! Aber der Besen zeigt, wohin.");
+        return false;
+    }
+
+    /// <summary>From where she sits to the middle of her body.</summary>
+    private const double DollMiddle = 1.0;
+
+    /// <summary>Lamps, the beam, and the glow around each child, also around the partner whom the computer plays.</summary>
+    private bool LightOnDoll(ManorSpotState s) =>
+        IsPointLitInRoom(s.RoomId, s.PerchX, s.PerchY + DollMiddle) ||
+        (Player2.RoomId == s.RoomId && Math.Abs(s.PerchX - Player2.X) <= Settings.WideGlowRadius);
+
+    private void LeaveBroom()
+    {
+        var goal = Spots[ghostPath[^1]];
+        BroomSpotId = CurrentSpotId;
+        BroomAge = 0.0;
+        var (fx, fy) = ToGlobalPos(GhostRoomId, Spots[CurrentSpotId].X, 0);
+        var (gx, gy) = ToGlobalPos(goal.RoomId, goal.X, 0);
+        BroomDirY = gy > fy + 3.0 ? 1 : gy < fy - 3.0 ? -1 : 0;
+        BroomDirX = BroomDirY != 0 ? 0 : gx >= fx ? 1 : -1;
+    }
+
+    /// <summary>What the children can see of her right now, as a hint, or null.</summary>
+    private string? DollGoalLineDe()
+    {
+        if (!GhostIsDoll || GhostPhase != VillaGhostPhase.Calm) return null;
+        if (DollInLight && (Player1.RoomId == GhostRoomId || (Player2Active && Player2.RoomId == GhostRoomId)))
+        {
+            if (Spots[CurrentSpotId].Neighbors.Any(n => Spots[n].HasTrap)) return "Da sitzt sie! Geh auf die andere Seite und leuchte sie mit [Linksklick] in die Falle.";
+            if (Spots.Any(s => s.HasTrap)) return "Da sitzt sie! Aber die Falle steht zu weit weg. Hol sie mit [T] und stell sie daneben.";
+            return Player2Active
+                ? "Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt mit [T] die Falle daneben."
+                : "Im Licht sitzt sie still. Zünde mit [E] eine Lampe bei ihr an, dann stell mit [T] die Falle daneben.";
+        }
+        if (BroomSpotId < 0 || BroomAge > 25.0 || Spots[BroomSpotId].RoomId != Player1.RoomId || SettingTrapSpotId >= 0) return null;
+        return "Nur der Besen ist noch da. Der Stiel zeigt nach " + (BroomDirY > 0 ? "oben." : BroomDirY < 0 ? "unten." : BroomDirX > 0 ? "rechts." : "links.");
+    }
+
     private void StepGhostCalm(double dt)
     {
         if (ghostPath.Count > 0 && ghostPathStep < ghostPath.Count)
@@ -1465,9 +1577,9 @@ public sealed class ManorSimulation
             int dstId = ghostPath[ghostPathStep];
             var dst = Spots[dstId];
             if (dst.HasTrap || !IsRoomOpenThisNight(dst.RoomId)) { ghostPath.Clear(); ghostStayTimer = 2.0; return; }
-            if (WaitsOrTurnsBack(dst, dt)) return;
+            if (!GhostIsDoll && WaitsOrTurnsBack(dst, dt)) return; // the witch flies over their heads
 
-            if (MoveGhostTowardSpot(dst, dt, Settings.GhostTravelSecPerSpot * (ChildIn(GhostRoomId) ? 1.3 : 1.0)))
+            if (MoveGhostTowardSpot(dst, dt, (GhostIsDoll ? 1.7 : Settings.GhostTravelSecPerSpot) * (ChildIn(GhostRoomId) ? 1.3 : 1.0)))
             {
                 CurrentSpotId = dstId;
                 Spots[dstId].TraceTimer = 5.0; // True animated furniture trace!
@@ -1497,6 +1609,7 @@ public sealed class ManorSimulation
             GhostRoomId = cur.RoomId;
             GhostX = cur.X + Math.Sin(Time * 1.4) * 0.25;
             GhostY = cur.Y + 1.15 + Math.Sin(Time * 2.1) * 0.14;
+            if (GhostIsDoll) (GhostX, GhostY) = (cur.PerchX, cur.PerchY + DollMiddle);
             if (ghostStayTimer <= 0)
                 PlanNextCalmGhostPath();
         }
@@ -1513,7 +1626,8 @@ public sealed class ManorSimulation
         ["clatterkin"] = [GhostMood.Knock, GhostMood.Giggle, GhostMood.Tease],
         ["frostbell"] = [GhostMood.Hum, GhostMood.Whisper, GhostMood.Sigh],
         ["emberwisp"] = [GhostMood.Tease, GhostMood.Giggle, GhostMood.Whisper],
-        ["hushmire"] = [GhostMood.Whisper, GhostMood.Yawn, GhostMood.Hum]
+        ["hushmire"] = [GhostMood.Whisper, GhostMood.Yawn, GhostMood.Hum],
+        ["witch"] = [GhostMood.Cackle, GhostMood.Sweep, GhostMood.Cackle, GhostMood.Sweep, GhostMood.Sweep, GhostMood.Cackle]
     };
 
     /// <summary>Far away he sighs, hums and yawns; next door he gets curious; with a child in the room he can hardly keep quiet.</summary>
@@ -1571,7 +1685,7 @@ public sealed class ManorSimulation
         }
 
         // A burning lamp beside his hiding place drives him away, if there is a dark place left. The lamp blower likes lamps.
-        bool lit = hiding && CurrentNight.LampBlowoutBias < 0.9 && LitByLamp(Spots[CurrentSpotId]);
+        bool lit = hiding && !GhostIsDoll && CurrentNight.LampBlowoutBias < 0.9 && LitByLamp(Spots[CurrentSpotId]);
         ghostLitTimer = lit ? ghostLitTimer + dt : 0.0;
         if (ghostLitTimer > 4.0 && ghostLightCooldown <= 0 && Spots.Any(s => IsRoomOpenThisNight(s.RoomId) && !s.HasTrap && !LitByLamp(s)))
         {
@@ -1703,7 +1817,8 @@ public sealed class ManorSimulation
                 return true;
             }
             GhostX += Math.Sign(dx) * step;
-            GhostY = dst.Y + 1.15 + Math.Sin(Time * 4.5) * 0.12;
+            double hover = dst.Y + 1.15 + Math.Sin(Time * 4.5) * 0.12;
+            GhostY = GhostIsDoll ? MoveToward(GhostY, hover, dt * 9.0) : hover; // she comes down from where she sat
             DropGhostFootprint(Math.Sign(dx), step);
             return false;
         }
@@ -1711,6 +1826,7 @@ public sealed class ManorSimulation
 
     private void DropGhostFootprint(double dirX, double moved)
     {
+        if (GhostIsDoll) return; // she flies; her broom is the trail
         ghostFootprintAccum += moved;
         if (ghostFootprintAccum >= Settings.FootprintStrideUnits)
         {
@@ -1737,6 +1853,12 @@ public sealed class ManorSimulation
         if (candidates.Count == 0)
             candidates = Spots.Where(s => s.Id != CurrentSpotId && !s.HasTrap && IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToList();
         if (candidates.Count == 0) { ghostStayTimer = 4.0; return; }
+        if (GhostIsDoll && !preferOtherRoom)
+        {
+            // She only ever goes one hiding place further, so that who follows the broom finds her.
+            candidates = Spots[CurrentSpotId].Neighbors.Where(id => !Spots[id].HasTrap && IsRoomOpenThisNight(Spots[id].RoomId)).ToList();
+            if (candidates.Count == 0) { ghostStayTimer = 4.0; return; }
+        }
 
         if (preferOtherRoom && candidates.Any(id => Spots[id].RoomId != GhostRoomId))
             candidates = candidates.Where(id => Spots[id].RoomId != GhostRoomId).ToList();
@@ -1754,8 +1876,9 @@ public sealed class ManorSimulation
         else if (CurrentNight.LampBlowoutBias < 0.9) Prefer(id => !LitByLamp(Spots[id]));
 
         // When nobody comes near him for a while he gets bored and hides next door to the children.
+        if (GhostIsDoll) Prefer(id => !LightOnDoll(Spots[id]));
         ghostLuring = false;
-        if (!preferOtherRoom && !preferDark && refusedSpotId < 0 && GhostRoomId != Player1.RoomId && NextInt(5) < 2)
+        if (!GhostIsDoll && !preferOtherRoom && !preferDark && refusedSpotId < 0 && GhostRoomId != Player1.RoomId && NextInt(5) < 2)
         {
             var near = candidates.Where(id => Spots[id].RoomId != Player1.RoomId &&
                 Links.Any(l => l.GhostCanUse && l.ConnectsRoom(Spots[id].RoomId) && l.ConnectsRoom(Player1.RoomId))).ToList();
@@ -2163,6 +2286,7 @@ public sealed class ManorSimulation
             {
                 GhostMood.Hum => "Summen", GhostMood.Giggle => "Kichern", GhostMood.Curious => "Fragendes Hm", GhostMood.Startled => "Leises Quieken",
                 GhostMood.Whisper => "Flüstern", GhostMood.Tease => "Nä-nä-nä", GhostMood.Yawn => "Gähnen", GhostMood.Sneeze => "Niesen", GhostMood.Knock => "Klopfen",
+                GhostMood.Cackle => "Hexenkichern", GhostMood.Sweep => "Besenfegen", GhostMood.Swish => "Besensausen",
                 _ => Player1.RoomId == GhostRoomId ? "Leises Rascheln" : "Leises Seufzen"
             }
         };
@@ -2427,7 +2551,7 @@ public sealed class ManorSimulation
 
     public ManorSensorView GetSensorView()
     {
-        bool ghostVis = GhostPhase is VillaGhostPhase.Fleeing or VillaGhostPhase.Hunting or VillaGhostPhase.TrappedTugOfWar or VillaGhostPhase.Caught || GhostRevealFlashTimer > 0;
+        bool ghostVis = GhostPhase is VillaGhostPhase.Fleeing or VillaGhostPhase.Hunting or VillaGhostPhase.TrappedTugOfWar or VillaGhostPhase.Caught || GhostRevealFlashTimer > 0 || DollInLight;
         return new ManorSensorView(
             Time: Time,
             Outcome: Outcome,
@@ -2464,7 +2588,9 @@ public sealed class ManorSimulation
     /// The one next step, in plain German. Uses only what the players have seen or measured, never the hidden ghost.
     /// Keys are written in square brackets; the host draws them as key caps.
     /// </summary>
-    public string GetGoalLineDe()
+    public string GetGoalLineDe() => DollGoalLineDe() ?? ForGhost(GoalLineDe());
+
+    private string GoalLineDe()
     {
         if (FreeRoam)
             return BelfryGiftOpened
@@ -2569,6 +2695,7 @@ public sealed class ManorSimulation
         Mix(Tick); Mix(Flames); Mix(TrapsCarried); Mix((long)GhostPhase);
         Mix(Player1.RoomId); MixD(Player1.X); Mix(Player2.RoomId); MixD(Player2.X);
         Mix(GhostRoomId); MixD(GhostX); Mix(CurrentSpotId);
+        if (GhostIsDoll) { Mix(DollInLight ? 1 : 0); Mix(BroomSpotId); Mix(BroomDirX + 3 * BroomDirY); }
         foreach (var s in Spots) Mix(s.HasTrap ? 1 : 0);
         foreach (var l in Links) Mix(l.IsOpen ? 1 : 0);
         return h;
