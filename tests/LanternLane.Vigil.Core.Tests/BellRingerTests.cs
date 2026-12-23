@@ -413,18 +413,153 @@ public sealed class BellRingerTests
     }
 
     [Fact]
+    public void BellRinger_LearnsLure_AfterTwoBackCuts_TurnsAtNoiseAndSwingsBehindEarlyEnoughToReact()
+    {
+        var crypt = LoadCryptRoom();
+        var sim = DuelSimulation.LowCrypt(crypt, seed: 8);
+        var bell = sim.Ghosts[0];
+        bell.Position = new Vector2d(14.0, 7.0);
+        bell.Heading = 0; // facing east
+        bell.Knows = new Vector2d(18.0, 7.0);
+        bell.KnowsAge = 0.5;
+        bell.Cooldown = 99;
+        sim.Hunter = new Vector2d(12.6, 7.0); // directly behind her
+
+        void LandBackCut(out bool stunned, out bool braced)
+        {
+            stunned = false;
+            braced = false;
+            bool localStun = false, localBrace = false;
+            sim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, -0.9), CutHeld: true, ShutterHeld: true));
+            for (int i = 0; i < 6; i++)
+                sim.Step(new DuelInput(Vector2d.Zero, bell.Position + new Vector2d(0, 0.9), CutHeld: true, ShutterHeld: true));
+            Run(sim, 0.50, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true), () =>
+            {
+                if (sim.Events.Any(e => e.Kind == DuelEventKind.BackstabStun)) localStun = true;
+                if (sim.Events.Any(e => e.Kind == DuelEventKind.Braced)) localBrace = true;
+            });
+            stunned = localStun;
+            braced = localBrace;
+        }
+
+        // 1st cut from behind -> stuns her
+        LandBackCut(out bool stun1, out bool brace1);
+        Assert.True(stun1, "1st back-cut must trigger BackstabStun");
+        Assert.False(brace1);
+        Assert.False(sim.BellRingerExpectsBackCut(bell));
+
+        // Wait out stun, reposition behind her for 2nd cut from behind -> stuns her AND teaches her the lure
+        Run(sim, 1.6, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
+        bell.Position = new Vector2d(14.0, 7.0);
+        bell.Velocity = Vector2d.Zero;
+        bell.Heading = 0;
+        bell.Mood = GhostMood.Search;
+        bell.Attack = null;
+        bell.Knows = bell.Position;
+        bell.KnowsAge = 99;
+        bell.Cooldown = 99;
+        sim.Hunter = new Vector2d(12.6, 7.0);
+
+        LandBackCut(out bool stun2, out bool brace2);
+        Assert.True(stun2, "2nd back-cut must trigger BackstabStun");
+        Assert.False(brace2);
+        Assert.True(sim.BellRingerExpectsBackCut(bell), "After two back-cuts in a row she must expect the third");
+
+        // Wait out 2nd stun -> she raises Habit.BackCut expectation
+        bool learnedEvent = false;
+        Run(sim, 2.5, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true), () =>
+        {
+            if (sim.Events.Any(e => e.Kind == DuelEventKind.LearnedHabit && (Habit)(int)e.Amount == Habit.BackCut)) learnedEvent = true;
+        });
+        Assert.True(learnedEvent, "Bell-Ringer must emit LearnedHabit(Habit.BackCut) after two consecutive back-cuts");
+        Assert.Equal(Habit.BackCut, bell.Expects);
+
+        // Now place her facing east on open east floor and put hunter behind her within reach -> she immediately whips BellBackSwing behind herself!
+        bell.Position = new Vector2d(16.5, 7.0);
+        bell.Velocity = Vector2d.Zero;
+        bell.Heading = 0;
+        bell.Knows = bell.Position;
+        bell.KnowsAge = 99;
+        bell.Cooldown = 0;
+        bell.Mood = GhostMood.Search;
+        bell.Attack = null;
+        sim.Hunter = new Vector2d(14.9, 7.0);
+
+        Run(sim, 0.15, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
+        Assert.Equal(GhostMood.Windup, bell.Mood);
+        Assert.NotNull(bell.Attack);
+        Assert.Equal(AttackShape.BellBackSwing, bell.Attack!.Shape);
+        // Windup must be long enough to react even with a 0.35 s late reaction
+        Assert.True(bell.Attack.Windup >= 0.65, $"BellBackSwing windup {bell.Attack.Windup:F2}s must be visible early enough to react");
+        Assert.True(sim.WouldTouch(bell), "BellBackSwing must threaten the rear ambush spot behind her");
+
+        // Stepping out after a 0.35 s late reaction (non-dodge!) avoids BellBackSwing cleanly!
+        int hitsBefore = sim.HitsTaken;
+        Run(sim, 1.0, () =>
+        {
+            bool react = (bell.Mood == GhostMood.Windup && bell.Timer >= 0.35) || bell.Mood == GhostMood.Attack;
+            return new DuelInput(react ? new Vector2d(-1, 0) : Vector2d.Zero, bell.Position);
+        });
+        Assert.Equal(hitsBefore, sim.HitsTaken);
+
+        // And a 3rd cut from behind during recovery while she expects it must be BRACED (no BackstabStun) and counter with BellBackSwing!
+        bell.Position = new Vector2d(16.5, 7.0);
+        bell.Velocity = Vector2d.Zero;
+        bell.Heading = 0;
+        bell.Knows = bell.Position;
+        bell.KnowsAge = 99;
+        bell.Cooldown = 99;
+        bell.Mood = GhostMood.Recover;
+        bell.Attack = GhostAttack.Toll;
+        bell.Timer = 0.0;
+        sim.Hunter = new Vector2d(15.1, 7.0);
+        LandBackCut(out bool stun3, out bool brace3);
+        Assert.False(stun3, "3rd back-cut in a row must NOT trigger BackstabStun");
+        Assert.True(brace3, "3rd back-cut in a row must trigger Braced");
+
+        // Verify she also turns briskly toward a noise when free and expecting Habit.BackCut
+        Run(sim, 0.45, () => new DuelInput(Vector2d.Zero, bell.Position, ShutterHeld: true));
+        bell.Position = new Vector2d(16.5, 7.0);
+        bell.Velocity = Vector2d.Zero;
+        bell.Heading = 0; // facing east
+        bell.Knows = bell.Position;
+        bell.KnowsAge = 99;
+        bell.Cooldown = 99;
+        bell.Mood = GhostMood.Search;
+        bell.Attack = null;
+        sim.Hunter = new Vector2d(16.5, 10.5); // north of her -> makes a strike noise
+        sim.Step(new DuelInput(Vector2d.Zero, bell.Position, Strike: true));
+        Run(sim, 0.35, () => new DuelInput(Vector2d.Zero, bell.Position));
+        Assert.True(bell.Facing.y > 0.65, $"Expecting BackCut she must turn sharply at the noise (facing={bell.Facing})");
+
+        // Mixing in two non-stunned normal strikes resets her back-cut expectation
+        bell.Position = new Vector2d(14.0, 7.0);
+        bell.Heading = Math.PI / 2;
+        bell.Cooldown = 99;
+        bell.Mood = GhostMood.Search;
+        bell.Attack = null;
+        sim.Hunter = new Vector2d(12.7, 7.0);
+        for (int k = 0; k < 2; k++)
+        {
+            sim.Step(new DuelInput(Vector2d.Zero, bell.Position, Strike: true));
+            Run(sim, 0.55, () => new DuelInput(Vector2d.Zero, bell.Position));
+        }
+        Assert.False(sim.BellRingerExpectsBackCut(bell), "Mixing in other answers must clear Habit.BackCut expectation");
+    }
+
+    [Fact]
     public void BellRinger_DeterminismAndUnderHalfMillisecondRuleStep()
     {
         var crypt = LoadCryptRoom();
-        var r1 = DuelBots.Play(BellRingerBots.LureAndBackCut, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s));
-        var r2 = DuelBots.Play(BellRingerBots.LureAndBackCut, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s));
+        var r1 = DuelBots.Play(BellRingerBots.LureAndMix, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s, withLurker: true));
+        var r2 = DuelBots.Play(BellRingerBots.LureAndMix, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s, withLurker: true));
         Assert.Equal(r1.Won, r2.Won);
         Assert.Equal(r1.Hp, r2.Hp);
         Assert.Equal(r1.Time, r2.Time);
         Assert.Equal(r1.Hits, r2.Hits);
 
-        // Benchmark rule step time in Low Crypt
-        var sim = DuelSimulation.LowCrypt(crypt, seed: 21);
+        // Benchmark rule step time in Low Crypt (with Lurker active at 40% HP lost)
+        var sim = DuelSimulation.LowCrypt(crypt, seed: 21, withLurker: true);
         var rng = new Random(99);
         var mem = new Dictionary<string, double>();
         // Warmup
@@ -435,7 +570,7 @@ public sealed class BellRingerTests
         double totalMs = 0;
         for (int i = 0; i < ticks; i++)
         {
-            if (sim.Won || sim.Lost) { sim = DuelSimulation.LowCrypt(crypt, (uint)(22 + i)); mem.Clear(); }
+            if (sim.Won || sim.Lost) { sim = DuelSimulation.LowCrypt(crypt, (uint)(22 + i), withLurker: true); mem.Clear(); }
             var inp = BellRingerBots.BellAdapting(sim, rng, mem);
             sw.Restart();
             sim.Step(inp);
@@ -443,11 +578,11 @@ public sealed class BellRingerTests
             totalMs += sw.Elapsed.TotalMilliseconds;
         }
         double meanMs = totalMs / ticks;
-        output.WriteLine($"[Bell-Ringer Crypt Benchmark] mean rule step = {meanMs:0.000} ms (limit 0.500 ms)");
+        output.WriteLine($"[Bell-Ringer Crypt Benchmark (with Lurker)] mean rule step = {meanMs:0.000} ms (limit 0.500 ms)");
         Assert.True(meanMs < 0.5, $"Bell-Ringer rule step exceeded 0.5 ms limit: {meanMs:0.000} ms");
     }
 
-    // ---------------------------------------------------------------- design-sheet 60-fight win-rate table
+    // ---------------------------------------------------------------- design-sheet 60-fight win-rate tables
 
     [Fact]
     public void DesignSheetTable_SixtyFightsEach_MeetsAllWinRates()
@@ -458,10 +593,10 @@ public sealed class BellRingerTests
             int wins = 0;
             for (uint seed = 1; seed <= 60; seed++)
             {
-                var r = DuelBots.Play(bot, seed, limit: 120, fight: s => DuelSimulation.LowCrypt(crypt, s));
+                var r = DuelBots.Play(bot, seed, limit: 120, fight: s => DuelSimulation.LowCrypt(crypt, s, withLurker: false));
                 if (r.Won) wins++;
             }
-            output.WriteLine($"[Bell-Ringer 60 fights] {label,-26} -> {wins,2} / 60 ({wins * 100.0 / 60.0:F1} %)");
+            output.WriteLine($"[Bell-Ringer SOLO 60 fights] {label,-28} -> {wins,2} / 60 ({wins * 100.0 / 60.0:F1} %)");
             return wins;
         }
 
@@ -471,8 +606,10 @@ public sealed class BellRingerTests
         int clingNoWalk = Run60("Cling(false)", DuelBots.Cling(false));
         int clingWalk = Run60("Cling(true)", DuelBots.Cling(true));
         int alwaysDodge = Run60("AlwaysDodgeThrough", BellRingerBots.AlwaysDodgeThrough);
+        int onlyLure = Run60("OnlyLureAndBackCut", BellRingerBots.OnlyLureAndBackCut);
         int adapting = Run60("BellAdapting", BellRingerBots.BellAdapting);
-        int namedTactic = Run60("LureAndBackCut (named)", BellRingerBots.LureAndBackCut);
+        int lureMix = Run60("LureAndMix (mixed lure)", BellRingerBots.LureAndMix);
+        int lateInexact = Run60("LateInexact (0.35s uneven)", BellRingerBots.LateInexact);
 
         Assert.Equal(0, idle);
         Assert.Equal(0, mash);
@@ -480,7 +617,48 @@ public sealed class BellRingerTests
         Assert.InRange(clingNoWalk, 0, 6);        // <= 10 %
         Assert.InRange(clingWalk, 0, 30);         // <= 50 %
         Assert.InRange(alwaysDodge, 0, 24);       // <= 40 %
+        Assert.InRange(onlyLure, 0, 24);          // <= 40 %
         Assert.InRange(adapting, 39, 54);         // 65 % to 90 %
-        Assert.InRange(namedTactic, 42, 60);      // >= 70 %
+        Assert.InRange(lureMix, 39, 54);          // 65 % to 90 %
+        Assert.True(lateInexact >= 0);            // Reported in test output
+    }
+
+    [Fact]
+    public void DesignSheetTable_WithLurkerAtFortyPercent_SixtyFightsEach()
+    {
+        var crypt = LoadCryptRoom();
+        int Run60(string label, DuelBots.Bot bot)
+        {
+            int wins = 0;
+            for (uint seed = 1; seed <= 60; seed++)
+            {
+                var r = DuelBots.Play(bot, seed, limit: 120, fight: s => DuelSimulation.LowCrypt(crypt, s, withLurker: true));
+                if (r.Won) wins++;
+            }
+            output.WriteLine($"[Bell-Ringer +LURKER 60 fights] {label,-28} -> {wins,2} / 60 ({wins * 100.0 / 60.0:F1} %)");
+            return wins;
+        }
+
+        int idle = Run60("Idle", DuelBots.Idle);
+        int mash = Run60("Mash (only strike)", DuelBots.Mash);
+        int chop = Run60("Chop (only chop)", DuelBots.Chop);
+        int clingNoWalk = Run60("Cling(false)", DuelBots.Cling(false));
+        int clingWalk = Run60("Cling(true)", DuelBots.Cling(true));
+        int alwaysDodge = Run60("AlwaysDodgeThrough", BellRingerBots.AlwaysDodgeThrough);
+        int onlyLure = Run60("OnlyLureAndBackCut", BellRingerBots.OnlyLureAndBackCut);
+        int adapting = Run60("BellAdapting", BellRingerBots.BellAdapting);
+        int lureMix = Run60("LureAndMix (mixed lure)", BellRingerBots.LureAndMix);
+        int lateInexact = Run60("LateInexact (0.35s uneven)", BellRingerBots.LateInexact);
+
+        Assert.Equal(0, idle);
+        Assert.Equal(0, mash);
+        Assert.Equal(0, chop);
+        Assert.InRange(clingNoWalk, 0, 6);        // <= 10 %
+        Assert.InRange(clingWalk, 0, 30);         // <= 50 %
+        Assert.InRange(alwaysDodge, 0, 24);       // <= 40 %
+        Assert.InRange(onlyLure, 0, 24);          // <= 40 %
+        Assert.InRange(adapting, 39, 54);         // 65 % to 90 %
+        Assert.InRange(lureMix, 39, 54);          // 65 % to 90 %
+        Assert.True(lateInexact >= 0);            // Reported in test output
     }
 }

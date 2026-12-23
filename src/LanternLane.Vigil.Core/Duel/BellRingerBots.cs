@@ -5,10 +5,12 @@ namespace LanternLane.Vigil.Core.Duel;
 
 /// <summary>
 /// Practice players tailored to evaluate the blind Bell-Ringer against every row of the design-sheet table
-/// (with human-like 0.2 s reaction delay and +/- 0.05 s timing jitter):
-/// - <see cref="AlwaysDodgeThrough"/>: always dodges every toll/swing (same-answer bot; countered by DoubleToll).
-/// - <see cref="BellAdapting"/>: mixes pillar sound shadows, salt-shield rings, dodges, and recovery attacks (target 65-90%).
-/// - <see cref="LureAndBackCut"/>: the sheet's named tactic ("walk quietly, make a noise elsewhere, cut from behind", target >= 70%).
+/// (solo and with the Lurker joining at 40% HP lost):
+/// - <see cref="AlwaysDodgeThrough"/>: always dodges every toll/swing (countered by DoubleToll; target <= 40%).
+/// - <see cref="OnlyLureAndBackCut"/>: only lures and cuts from behind without switching answers (countered by BellBackSwing / Habit.BackCut; target <= 40%).
+/// - <see cref="LureAndMix"/>: mixes lure + back-cut with pillar cover, flank strikes, and BellBackSwing reactions (target 65-90%).
+/// - <see cref="BellAdapting"/>: general adapting player mixing pillar sound shadows, dodges, and recovery blows (target 65-90%).
+/// - <see cref="LateInexact"/>: human player with late (0.35 s), uneven reactions and imperfect aim/positioning.
 /// </summary>
 public static class BellRingerBots
 {
@@ -18,6 +20,9 @@ public static class BellRingerBots
     private static DuelGhost? BellTarget(DuelSimulation s) =>
         s.Ghosts.FirstOrDefault(g => g.Alive && g.Kind == GhostKind.BellRinger) ??
         s.Ghosts.FirstOrDefault(g => g.Alive);
+
+    private static DuelGhost? LurkerTarget(DuelSimulation s) =>
+        s.Ghosts.FirstOrDefault(g => g.Alive && g.Kind == GhostKind.Lurker);
 
     /// <summary>Always tries to dodge through rings and swings; repeats one answer so Habit.DodgeThrough triggers DoubleToll.</summary>
     public static DuelInput AlwaysDodgeThrough(DuelSimulation s, Random r, Dictionary<string, double> m)
@@ -34,7 +39,7 @@ public static class BellRingerBots
         }
 
         // React to BellSwing windup with a dodge
-        if (g.Mood == GhostMood.Windup && g.Attack?.Shape == AttackShape.BellSwing && g.Timer > 0.2)
+        if (g.Mood == GhostMood.Windup && g.Attack?.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing && g.Timer > 0.2)
         {
             double left = g.Attack.Windup - g.Timer;
             if (left <= 0.14 + Jitter(s, r, m, g))
@@ -53,12 +58,18 @@ public static class BellRingerBots
 
     /// <summary>
     /// Adapting player: uses pillar/tomb sound shadows against Toll/DoubleToll, dodges single rings when caught in the open,
-    /// steps back from BellSwing, and alternates strikes and flanking cuts in recovery windows.
+    /// steps back from BellSwing/BellBackSwing, handles the Lurker when it joins, and alternates strikes and flanking cuts in recovery windows.
     /// </summary>
     public static DuelInput BellAdapting(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
         var g = BellTarget(s);
         if (g == null) return DuelBots.Idle(s, r, m);
+        if (g.Kind == GhostKind.Lurker)
+            return FightLurkerSolo(s, g, r, m, reactionDelay: 0.20, jitterScale: 0.08);
+
+        // 0. If a Lurker is mid-leap or winding up a leap, dodge or glare it cleanly (0.20 s human reaction)
+        if (ReactToLurker(s, r, m, reactionDelay: 0.20, jitterScale: 0.08, allowGlare: true) is { } lurkerDefense)
+            return lurkerDefense;
 
         // 1. Dodge an incoming sound ring when caught outside a pillar/tomb sound shadow or hunter salt shield (+/- 0.05 s human jitter)
         var ring = IncomingRing(s, r, m, leadTime: 0.08, jitterScale: 0.10);
@@ -73,7 +84,7 @@ public static class BellRingerBots
             }
         }
 
-        // 2. During Toll / DoubleToll windup, slip behind the nearest pillar or tomb sound shadow (standard 0.2 s reaction delay)
+        // 2. During Toll / DoubleToll / BellSwing / BellBackSwing windup (standard 0.20 s reaction delay)
         if (g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > 0.20)
         {
             if (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll)
@@ -91,14 +102,15 @@ public static class BellRingerBots
                     return new DuelInput(Vector2d.Zero, g.Position);
                 }
             }
-            else if (g.Attack.Shape == AttackShape.BellSwing)
+            else if (g.Attack.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing)
             {
                 double dist = (s.Hunter - g.Position).Length;
-                if (dist < 2.2)
+                double reach = g.Attack.Reach + 0.45;
+                if (dist < reach && s.WouldTouch(g))
                 {
                     double left = g.Attack.Windup - g.Timer;
-                    var away = (s.Hunter - g.Position).Normalized;
-                    if (left <= 0.12 + Jitter(s, r, m, g) && dist < 1.85)
+                    var away = (s.Hunter - g.Position).Length > 1e-4 ? (s.Hunter - g.Position).Normalized : new Vector2d(1, 0);
+                    if (left <= 0.13 + Jitter(s, r, m, g) && dist < g.Attack.Reach + 0.15)
                         return new DuelInput((away + Left(away) * (r.NextDouble() < 0.5 ? 0.5 : -0.5)).Normalized, g.Position, Dodge: true);
                     return new DuelInput(away, g.Position);
                 }
@@ -113,7 +125,18 @@ public static class BellRingerBots
             return new DuelInput(Vector2d.Zero, g.Position + side * (Get(m, "cside", 1) > 0 ? 1 : -1), CutHeld: s.StateTime < 0.11);
         }
 
-        // 4. Attack during recovery/stun openings and circle around flank (general adapting, not stealth back-cut mastery)
+        // 3b. If the Lurker has joined and is exposed/solid right next to us, finish it off so it doesn't ambush from behind
+        var lurker = LurkerTarget(s);
+        if (lurker != null && s.IsSolid(lurker))
+        {
+            double lDist = (lurker.Position - s.Hunter).Length;
+            if (lDist < 1.95 && s.State == HunterState.Free)
+                return new DuelInput(Vector2d.Zero, lurker.Position, Strike: true);
+            if (lurker.Mood == GhostMood.Exposed && lDist < 4.2 && (g.Position - s.Hunter).Length > 2.6)
+                return new DuelInput(NavDir(s, lurker.Position), lurker.Position);
+        }
+
+        // 4. Attack during recovery/stun openings and circle around flank
         var to = g.Position - s.Hunter;
         double d = to.Length;
 
@@ -123,8 +146,8 @@ public static class BellRingerBots
         if (d < 2.05 && s.State == HunterState.Free && (g.Mood == GhostMood.Recover || g.Mood == GhostMood.Search || g.Cooldown > 0.15))
         {
             double frontDot = d > 1e-4 ? (-to / d).Dot(g.Facing) : 1.0;
-            // Use a drawn cut occasionally when flanking, otherwise quick strikes
-            if (frontDot < 0.25 && Get(m, "nextCut") < s.Time)
+            // Use a drawn cut occasionally when flanking (avoid back-cut if she expects it), otherwise quick strikes
+            if (frontDot < 0.25 && !s.BellRingerExpectsBackCut(g) && Get(m, "nextCut") < s.Time)
             {
                 m["nextCut"] = s.Time + 2.8;
                 m["cside"] = -Get(m, "cside", 1);
@@ -135,25 +158,24 @@ public static class BellRingerBots
                 return new DuelInput(Vector2d.Zero, g.Position, Strike: true);
         }
 
-        var desired = g.Position + Left(g.Facing) * (Get(m, "flank", 1) > 0 ? 1.8 : -1.8) - g.Facing * 0.35;
+        double rearOffset = s.BellRingerExpectsBackCut(g) ? 0.35 : -0.35;
+        var desired = g.Position + Left(g.Facing) * (Get(m, "flank", 1) > 0 ? 1.8 : -1.8) + g.Facing * rearOffset;
         if (s.Time > Get(m, "flipT")) { m["flipT"] = s.Time + 2.6; m["flank"] = -Get(m, "flank", 1); }
         desired = s.Level.ResolveCircleCollision(desired, DuelSimulation.HunterRadius + 0.12);
         return new DuelInput(NavDir(s, desired), g.Position);
     }
 
     /// <summary>
-    /// Named tactic from the design sheet: "walk quietly, make a noise elsewhere, cut from behind."
-    /// Sneaks with the shutter closed so the blind bell-ringer cannot track footsteps, lures her toward a noise
-    /// (cutting a nearby pillar or striking once on one side, then slipping quietly behind her), lands a drawn cut
-    /// from behind to trigger BackstabStun, and finishes with 2x double-damage blows while she is stunned.
+    /// One-trick player that ONLY lures and cuts from behind (never switches answers when she learns the lure,
+    /// keeps sneaking behind her and trying to draw a 3rd cut from behind; target <= 40% wins).
     /// </summary>
-    public static DuelInput LureAndBackCut(DuelSimulation s, Random r, Dictionary<string, double> m)
+    public static DuelInput OnlyLureAndBackCut(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
         var g = BellTarget(s);
         if (g == null) return DuelBots.Idle(s, r, m);
 
-        // 1. Always respect an active sound ring (use pillar shadow first, else dodge through)
-        var ring = IncomingRing(s, r, m, leadTime: 0.11);
+        // 1. Respect an active sound ring (use pillar shadow first, else dodge through)
+        var ring = IncomingRing(s, r, m, leadTime: 0.10);
         if (ring != null)
         {
             bool inShadow = ring.SoundField != null && !ring.SoundField.Contains(s.Hunter);
@@ -165,7 +187,7 @@ public static class BellRingerBots
             return new DuelInput(Vector2d.Zero, g.Position, ShutterHeld: true);
         }
 
-        // 2. React to BellSwing or Toll windup
+        // 2. React to BellSwing or Toll windup (ignores her learned BellBackSwing counter because it only tunnels on back-cuts)
         if (g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > 0.20)
         {
             if (g.Attack.Shape == AttackShape.BellSwing && (s.Hunter - g.Position).Length < 2.2)
@@ -195,7 +217,7 @@ public static class BellRingerBots
         double dist = to.Length;
         double frontDot = dist > 1e-4 ? (-to / dist).Dot(g.Facing) : 1.0;
 
-        // 4. While she is stunned from a back-cut, unload 2x double-damage strikes/cuts immediately!
+        // 4. While she is stunned from a back-cut, unload 2x double-damage strikes immediately
         if (g.Mood == GhostMood.Stunned)
         {
             if (dist < 1.85)
@@ -203,44 +225,368 @@ public static class BellRingerBots
             return new DuelInput(NavDir(s, g.Position), g.Position, ShutterHeld: false);
         }
 
-        // 5. If already behind her (outside front arc) and in cut reach, execute drawn cut from behind -> BackstabStun!
+        // 5. If behind her and in cut reach, execute drawn cut from behind (even when she expects it!)
         if (frontDot < 0.0 && dist <= 2.15 && s.State == HunterState.Free)
         {
             var side = Left(to.Normalized) * -0.90;
             return new DuelInput(Vector2d.Zero, g.Position + side, CutHeld: true, ShutterHeld: true);
         }
 
-        // 6. If she is facing us closely and NOT distracted by a lure (> 1.4 m away from us), lure her!
+        // 6. If she is facing us closely and NOT distracted by a lure, lure her with a strike noise
         bool distracted = (g.Knows - s.Hunter).Length > 1.8 && g.KnowsAge < 2.2;
         if (!distracted && dist < 5.2 && dist > 2.4 && frontDot > 0.2 && Get(m, "lureCd") < s.Time)
         {
-            // Make a single strike noise at our current side, then immediately close shutter and sneak around behind!
             m["lureCd"] = s.Time + 2.8;
             m["flankSign"] = r.NextDouble() < 0.5 ? 1.0 : -1.0;
             return new DuelInput(Vector2d.Zero, g.Position, Strike: true, ShutterHeld: false);
         }
 
-        // 7. Sneak quietly (ShutterHeld = true, unheard!) behind her back!
+        // 7. Sneak quietly (ShutterHeld = true) behind her back
         double flankSign = Get(m, "flankSign", 1.0);
         var behindSpot = g.Position - g.Facing * 1.45;
         if (frontDot > 0.15)
         {
-            // Arc around her flank outside her 1.7 m swing reach before closing in behind her
             var sideDir = Left(g.Facing) * flankSign;
             behindSpot = g.Position + sideDir * 2.2 - g.Facing * 0.8;
         }
         behindSpot = s.Level.ResolveCircleCollision(behindSpot, DuelSimulation.HunterRadius + 0.15);
-        // Move fast while far (> 6 m), sneak silently (ShutterHeld = true) within hearing range!
         bool sneak = dist < 6.0;
         return new DuelInput(NavDir(s, behindSpot), g.Position, ShutterHeld: sneak);
     }
 
-    private static SoundRing? IncomingRing(DuelSimulation s, Random r, Dictionary<string, double> m, double leadTime, double jitterScale = 0.10)
+    /// <summary>
+    /// Player that mixes the lure + back-cut tactic with other answers (pillar sound shadows, stepping/dodging BellBackSwing,
+    /// flank strikes when she expects Habit.BackCut, and handling the Lurker when it arrives; target 65-90% wins).
+    /// </summary>
+    public static DuelInput LureAndMix(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = BellTarget(s);
+        if (g == null) return DuelBots.Idle(s, r, m);
+
+        // If the Bell-Ringer is dead and only the Lurker remains, finish the Lurker in the light
+        if (g.Kind == GhostKind.Lurker)
+            return FightLurkerSolo(s, g, r, m, reactionDelay: 0.20, jitterScale: 0.08);
+
+        // 0. Defend against a leaping Lurker if it has joined
+        if (ReactToLurker(s, r, m, reactionDelay: 0.20, jitterScale: 0.08, allowGlare: true) is { } lurkerDef)
+            return lurkerDef;
+
+        bool expectsBackCut = s.BellRingerExpectsBackCut(g) || g.Expects == Habit.BackCut;
+        var lurker = LurkerTarget(s);
+        // Keep lantern open when the Lurker is active (so shadows shrink and it gets exposed) or when mixing non-stealth answers
+        bool keepLanternOpen = lurker != null || expectsBackCut;
+
+        // 1. Respect an active sound ring (pillar shadow or dodge through, standard human timing jitter)
+        var ring = IncomingRing(s, r, m, leadTime: 0.08, jitterScale: 0.12);
+        if (ring != null)
+        {
+            bool inShadow = ring.SoundField != null && !ring.SoundField.Contains(s.Hunter);
+            bool shielded = s.Seal != null && s.Seal.HunterShield && s.Seal.Ring.Contains(s.Hunter);
+            if (!inShadow && !shielded)
+            {
+                var dir = (ring.Origin - s.Hunter).Length > 1e-4 ? (ring.Origin - s.Hunter).Normalized : new Vector2d(1, 0);
+                return new DuelInput(dir, g.Position, Dodge: true, ShutterHeld: !keepLanternOpen);
+            }
+            return new DuelInput(Vector2d.Zero, g.Position, ShutterHeld: !keepLanternOpen);
+        }
+
+        // 2. React to windups (including early reaction to BellBackSwing!)
+        if (g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > 0.20)
+        {
+            if (g.Attack.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing)
+            {
+                double distToBell = (s.Hunter - g.Position).Length;
+                if (distToBell < g.Attack.Reach + 0.45 && s.WouldTouch(g))
+                {
+                    var away = distToBell > 1e-4 ? (s.Hunter - g.Position).Normalized : new Vector2d(1, 0);
+                    double left = g.Attack.Windup - g.Timer;
+                    if (left <= 0.13 + Jitter(s, r, m, g) && distToBell < g.Attack.Reach + 0.15)
+                        return new DuelInput(away, g.Position, Dodge: true, ShutterHeld: !keepLanternOpen);
+                    return new DuelInput(away, g.Position, ShutterHeld: !keepLanternOpen);
+                }
+            }
+            if (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll && !s.InSoundShadow(g.Position, s.Hunter))
+            {
+                var cover = NearestSoundShadowSpot(s, g.Position);
+                if (cover != null && (cover.Value - s.Hunter).Length < 3.1)
+                    return new DuelInput(NavDir(s, cover.Value), g.Position, ShutterHeld: false);
+            }
+        }
+
+        // 3. Complete drawn cut stroke (cancel/abort if she started BellBackSwing right next to us)
+        if (s.State == HunterState.DrawCut)
+        {
+            var d2 = g.Position - s.Hunter;
+            var side = d2.Length > 1e-4 ? Left(d2.Normalized) * 0.90 : new Vector2d(0, 0.90);
+            return new DuelInput(Vector2d.Zero, g.Position + side, CutHeld: s.StateTime < 0.10, ShutterHeld: !keepLanternOpen);
+        }
+
+        // 3b. Punish an exposed/close Lurker when safe
+        if (lurker != null && s.IsSolid(lurker))
+        {
+            double lDist = (lurker.Position - s.Hunter).Length;
+            if (lDist < 1.95 && s.State == HunterState.Free)
+                return new DuelInput(Vector2d.Zero, lurker.Position, Strike: true);
+            if (lurker.Mood == GhostMood.Exposed && lDist < 4.5 && (g.Position - s.Hunter).Length > 2.5)
+                return new DuelInput(NavDir(s, lurker.Position), lurker.Position);
+        }
+
+        var to = g.Position - s.Hunter;
+        double dist = to.Length;
+        double frontDot = dist > 1e-4 ? (-to / dist).Dot(g.Facing) : 1.0;
+
+        // 4. While she is stunned from a back-cut, unload 2x double-damage strikes
+        if (g.Mood == GhostMood.Stunned)
+        {
+            if (dist < 1.85)
+                return new DuelInput(Vector2d.Zero, g.Position, Strike: true, ShutterHeld: !keepLanternOpen);
+            return new DuelInput(NavDir(s, g.Position), g.Position, ShutterHeld: false);
+        }
+
+        // 5. When she expects the 3rd cut from behind, MIX IN other answers (flank strikes in recovery / after dodging BellBackSwing)
+        if (expectsBackCut)
+        {
+            if (dist < 1.90 && s.State == HunterState.Free && (g.Mood == GhostMood.Recover || g.Mood == GhostMood.Search || g.Cooldown > 0.12))
+                return new DuelInput(Vector2d.Zero, g.Position, Strike: true, ShutterHeld: false);
+
+            var flankSpot = g.Position + Left(g.Facing) * (Get(m, "flankSign", 1.0) > 0 ? 1.75 : -1.75);
+            if (s.Time > Get(m, "flipT")) { m["flipT"] = s.Time + 2.2; m["flankSign"] = -Get(m, "flankSign", 1.0); }
+            flankSpot = s.Level.ResolveCircleCollision(flankSpot, DuelSimulation.HunterRadius + 0.12);
+            return new DuelInput(NavDir(s, flankSpot), g.Position, ShutterHeld: false);
+        }
+
+        // 6. When she does NOT expect a back-cut: execute lure + cut from behind!
+        if (frontDot < 0.0 && dist <= 2.15 && s.State == HunterState.Free)
+        {
+            var side = Left(to.Normalized) * -0.90;
+            return new DuelInput(Vector2d.Zero, g.Position + side, CutHeld: true, ShutterHeld: !keepLanternOpen);
+        }
+
+        bool distracted = (g.Knows - s.Hunter).Length > 1.8 && g.KnowsAge < 2.2;
+        if (!distracted && dist < 5.2 && dist > 2.4 && frontDot > 0.2 && Get(m, "lureCd") < s.Time)
+        {
+            m["lureCd"] = s.Time + 2.8;
+            m["flankSign"] = r.NextDouble() < 0.5 ? 1.0 : -1.0;
+            return new DuelInput(Vector2d.Zero, g.Position, Strike: true, ShutterHeld: false);
+        }
+
+        double flankSign = Get(m, "flankSign", 1.0);
+        var behindSpot = g.Position - g.Facing * 1.45;
+        if (frontDot > 0.15)
+        {
+            var sideDir = Left(g.Facing) * flankSign;
+            behindSpot = g.Position + sideDir * 2.2 - g.Facing * 0.8;
+        }
+        behindSpot = s.Level.ResolveCircleCollision(behindSpot, DuelSimulation.HunterRadius + 0.15);
+        bool sneak = !keepLanternOpen && dist < 6.0;
+        return new DuelInput(NavDir(s, behindSpot), g.Position, ShutterHeld: sneak);
+    }
+
+    /// <summary>Alias kept for CLI demo compatibility.</summary>
+    public static DuelInput LureAndBackCut(DuelSimulation s, Random r, Dictionary<string, double> m) => LureAndMix(s, r, m);
+
+    /// <summary>
+    /// Human-like player with late, inexact reactions (0.35 s base reaction delay + uneven timing scatter and
+    /// slightly crooked movement/aim). Mixes pillar cover, dodges, flank strikes, and occasional back-cuts.
+    /// </summary>
+    public static DuelInput LateInexact(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = BellTarget(s);
+        if (g == null) return DuelBots.Idle(s, r, m);
+
+        // Uneven per-attack reaction delay centered around 0.35 s (asymmetric human scatter: ~0.29 s to ~0.49 s)
+        double reactDelay = UnevenReaction(s, r, m, g, baseDelay: 0.35);
+
+        if (g.Kind == GhostKind.Lurker)
+            return FightLurkerSolo(s, g, r, m, reactionDelay: 0.35, jitterScale: 0.18);
+
+        // 0. Late, uneven defense against a leaping Lurker
+        if (ReactToLurker(s, r, m, reactionDelay: 0.35, jitterScale: 0.18, allowGlare: false) is { } lurkerDef)
+            return lurkerDef;
+
+        // 1. Late, uneven dodge on an approaching sound ring (asymmetric uneven timing scatter around ring arrival)
+        var ring = IncomingRing(s, r, m, leadTime: 0.05, jitterScale: 0.26);
+        if (ring != null)
+        {
+            bool inShadow = ring.SoundField != null && !ring.SoundField.Contains(s.Hunter);
+            bool shielded = s.Seal != null && s.Seal.HunterShield && s.Seal.Ring.Contains(s.Hunter);
+            if (!inShadow && !shielded)
+            {
+                var dir = (ring.Origin - s.Hunter).Length > 1e-4 ? (ring.Origin - s.Hunter).Normalized : new Vector2d(1, 0);
+                dir = Crooked(dir, r, m, s, spreadRad: 0.30);
+                return new DuelInput(dir, g.Position, Dodge: true);
+            }
+        }
+
+        // 2. Late reaction to windups (0.35 s + uneven jitter)
+        if (g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > reactDelay)
+        {
+            if (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll)
+            {
+                if (!s.InSoundShadow(g.Position, s.Hunter))
+                {
+                    var cover = NearestSoundShadowSpot(s, g.Position);
+                    if (cover != null && (cover.Value - s.Hunter).Length < 2.9)
+                        return new DuelInput(Crooked(NavDir(s, cover.Value), r, m, s, 0.24), g.Position);
+                    if ((s.Hunter - g.Position).Length > 4.2)
+                        return new DuelInput((s.Hunter - g.Position).Normalized, g.Position);
+                }
+                else
+                {
+                    return new DuelInput(Vector2d.Zero, g.Position);
+                }
+            }
+            else if (g.Attack.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing)
+            {
+                double dist = (s.Hunter - g.Position).Length;
+                if (dist < g.Attack.Reach + 0.4 && s.WouldTouch(g))
+                {
+                    double left = g.Attack.Windup - g.Timer;
+                    var away = dist > 1e-4 ? (s.Hunter - g.Position).Normalized : new Vector2d(1, 0);
+                    away = Crooked(away, r, m, s, spreadRad: 0.32);
+                    if (left <= 0.11 + UnevenJitter(s, r, m, g) && dist < g.Attack.Reach + 0.15)
+                        return new DuelInput(away, g.Position, Dodge: true);
+                    return new DuelInput(away, g.Position);
+                }
+            }
+        }
+
+        // 3. Finish an in-progress cut stroke (slightly slow/crooked)
+        if (s.State == HunterState.DrawCut)
+        {
+            var d2 = g.Position - s.Hunter;
+            var side = d2.Length > 1e-4 ? Left(d2.Normalized) * 0.85 : new Vector2d(0, 0.85);
+            return new DuelInput(Vector2d.Zero, g.Position + side, CutHeld: s.StateTime < 0.12);
+        }
+
+        // 3b. Strike a close exposed Lurker (with imperfect hesitation)
+        var lurker = LurkerTarget(s);
+        if (lurker != null && s.IsSolid(lurker))
+        {
+            double lDist = (lurker.Position - s.Hunter).Length;
+            if (lDist < 1.85 && s.State == HunterState.Free)
+                return new DuelInput(Vector2d.Zero, lurker.Position, Strike: true);
+            if (lurker.Mood == GhostMood.Exposed && lDist < 3.6 && (g.Position - s.Hunter).Length > 2.8)
+                return new DuelInput(Crooked(NavDir(s, lurker.Position), r, m, s, 0.24), lurker.Position);
+        }
+
+        // 4. Offense: strikes in openings and occasional back-cut when she does not expect it
+        var to = g.Position - s.Hunter;
+        double d = to.Length;
+        if (g.Mood == GhostMood.Stunned && d < 1.95)
+            return new DuelInput(Vector2d.Zero, g.Position, Strike: true);
+
+        if (d < 2.0 && s.State == HunterState.Free && (g.Mood == GhostMood.Recover || g.Mood == GhostMood.Search || g.Cooldown > 0.18))
+        {
+            double frontDot = d > 1e-4 ? (-to / d).Dot(g.Facing) : 1.0;
+            if (frontDot < 0.0 && !s.BellRingerExpectsBackCut(g) && Get(m, "lateCutCd") < s.Time)
+            {
+                m["lateCutCd"] = s.Time + 3.6;
+                var side = Left(to.Normalized) * 0.85;
+                return new DuelInput(Vector2d.Zero, g.Position - side, CutHeld: true);
+            }
+            if (d < 1.82)
+                return new DuelInput(Vector2d.Zero, g.Position, Strike: true);
+        }
+
+        var desired = g.Position + Left(g.Facing) * (Get(m, "flank", 1) > 0 ? 1.85 : -1.85) - g.Facing * 0.25;
+        if (s.Time > Get(m, "flipT")) { m["flipT"] = s.Time + 2.8; m["flank"] = -Get(m, "flank", 1); }
+        desired = s.Level.ResolveCircleCollision(desired, DuelSimulation.HunterRadius + 0.12);
+        return new DuelInput(Crooked(NavDir(s, desired), r, m, s, 0.24), g.Position);
+    }
+
+    // ---------------------------------------------------------------- shared Lurker + timing helpers
+
+    private static DuelInput? ReactToLurker(DuelSimulation s, Random r, Dictionary<string, double> m, double reactionDelay, double jitterScale, bool allowGlare)
+    {
+        var l = LurkerTarget(s);
+        if (l == null || l.Attack == null) return null;
+        double dist = (l.Position - s.Hunter).Length;
+
+        if (l.Mood == GhostMood.Windup && l.Timer > reactionDelay && dist < 5.4)
+        {
+            double left = l.Attack.Windup - l.Timer;
+            double jit = (GetOrRoll(r, m, "ljit_" + s.Attacks, jitterScale));
+            if (allowGlare && !s.ShutterClosed && !s.Sunk && dist < DuelSimulation.GlareReach - 0.3 && s.Light.IsLit(l.Position) && left <= 0.10 + jit * 0.5)
+                return new DuelInput(Vector2d.Zero, l.Position, Glare: true);
+            if (left <= 0.16 + jit)
+            {
+                var side = Left(l.AttackDir.Length > 1e-4 ? l.AttackDir : (s.Hunter - l.Position).Normalized);
+                return new DuelInput(side, l.Position, Dodge: true);
+            }
+        }
+        else if (l.Mood == GhostMood.Attack && !l.HasHit && dist < 2.8)
+        {
+            var side = Left(l.AttackDir.Length > 1e-4 ? l.AttackDir : (s.Hunter - l.Position).Normalized);
+            return new DuelInput(side, l.Position, Dodge: true);
+        }
+        return null;
+    }
+
+    private static DuelInput FightLurkerSolo(DuelSimulation s, DuelGhost l, Random r, Dictionary<string, double> m, double reactionDelay, double jitterScale)
+    {
+        if (ReactToLurker(s, r, m, reactionDelay, jitterScale, allowGlare: reactionDelay < 0.3) is { } def)
+            return def;
+        double dist = (l.Position - s.Hunter).Length;
+        if (s.IsSolid(l) && dist < 1.85 && s.State == HunterState.Free)
+            return new DuelInput(Vector2d.Zero, l.Position, Strike: true);
+        return new DuelInput(NavDir(s, l.Position), l.Position);
+    }
+
+    private static double GetOrRoll(Random r, Dictionary<string, double> m, string key, double scale)
+    {
+        if (!m.TryGetValue(key, out double v))
+        {
+            v = (r.NextDouble() - 0.5) * scale;
+            m[key] = v;
+        }
+        return v;
+    }
+
+    private static double UnevenReaction(DuelSimulation s, Random r, Dictionary<string, double> m, DuelGhost g, double baseDelay)
+    {
+        string key = "ur_" + g.Id + "_" + s.Attacks;
+        if (!m.TryGetValue(key, out double delay))
+        {
+            // Uneven scatter: mostly around 0.35 s, sometimes a touch faster (0.29 s), occasionally noticeably late (up to 0.49 s)
+            double u = r.NextDouble();
+            delay = baseDelay + (u < 0.25 ? -0.06 * r.NextDouble() : u < 0.75 ? (r.NextDouble() - 0.4) * 0.08 : 0.05 + 0.09 * r.NextDouble());
+            m[key] = delay;
+        }
+        return delay;
+    }
+
+    private static double UnevenJitter(DuelSimulation s, Random r, Dictionary<string, double> m, DuelGhost g)
+    {
+        string key = "uj_" + g.Id + "_" + s.Attacks;
+        if (!m.TryGetValue(key, out double jit))
+        {
+            jit = (r.NextDouble() - 0.55) * 0.16;
+            m[key] = jit;
+        }
+        return jit;
+    }
+
+    private static Vector2d Crooked(Vector2d dir, Random r, Dictionary<string, double> m, DuelSimulation s, double spreadRad)
+    {
+        if (dir.LengthSquared < 1e-8) return dir;
+        int bucket = (int)(s.Time * 2.5);
+        string key = "crk_" + bucket;
+        if (!m.TryGetValue(key, out double ang))
+        {
+            ang = (r.NextDouble() - 0.5) * 2.0 * spreadRad;
+            m[key] = ang;
+        }
+        double c = Math.Cos(ang), sn = Math.Sin(ang);
+        return new Vector2d(dir.x * c - dir.y * sn, dir.x * sn + dir.y * c);
+    }
+
+    private static SoundRing? IncomingRing(DuelSimulation s, Random r, Dictionary<string, double> m, double leadTime, double jitterScale = 0.10, double minRingAge = 0.0)
     {
         for (int idx = 0; idx < s.SoundRings.Count; idx++)
         {
             var ring = s.SoundRings[idx];
-            if (ring.HasHitHunter) continue;
+            if (ring.HasHitHunter || ring.Age < minRingAge) continue;
             double dist = (s.Hunter - ring.Origin).Length;
             if (dist > ring.MaxRadius + 0.4) continue;
             double speed = (ring.MaxRadius - ring.MinRadius) / ring.Duration;

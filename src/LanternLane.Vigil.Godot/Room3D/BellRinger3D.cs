@@ -118,6 +118,11 @@ public sealed partial class BellRinger3D : Node3D
                     // Drops very low onto one knee (wide hem, forward knee clearly visible outside silhouette) with bell braced high behind/across her bowed head
                     return (new Pose(new(-0.14, 0.22, 1.48 + 0.12 * u), 1.35, -0.18, TorsoYaw: 0.28 * u, LeanForward: 0.42 * u, LeanLeft: 0.14 * u, Rise: -0.54 * u, Kneel: 1.0 * u), 12);
                 }
+                if (a.Shape == AttackShape.BellBackSwing)
+                {
+                    // Coils and glances back over her shoulder, drawing the bell high across her right hip to whip behind herself
+                    return (new Pose(new(-0.34, -0.78 - 0.12 * u, 1.38 + 0.16 * u), -2.35 - 0.30 * u, 0.10, TorsoYaw: -1.45 * u, LeanForward: -0.18 * u, LeanLeft: -0.34 * u, Rise: 0.04 * u, Kneel: 0.0), 14);
+                }
                 // BellSwing: torso twisted far to her right, bell pulled wide to the side
                 return (new Pose(new(-0.08, -0.84 - 0.12 * u, 0.98), -1.35 - 0.25 * u, -0.25, TorsoYaw: -0.95 * u, LeanForward: 0.12, LeanLeft: -0.32 * u, Rise: -0.05, Kneel: 0.0), 12);
             }
@@ -140,6 +145,12 @@ public sealed partial class BellRinger3D : Node3D
                     double bellZ = secondPhase ? 1.65 - 0.85 * sub : (sub < 0.45 ? 0.88 : 0.88 + (sub - 0.45) / 0.55 * 0.82);
                     return (new Pose(new(0.46, 0.0, bellZ), 0.0, secondPhase ? -1.45 : (sub < 0.45 ? -1.45 : 0.85), LeanForward: 0.26, Rise: -0.34, Kneel: 0.85), 40);
                 }
+                if (a.Shape == AttackShape.BellBackSwing)
+                {
+                    // Whips bell in a wide reverse sweep behind herself
+                    double backSweep = -2.6 + 3.4 * Math.Clamp(t * 1.35, 0.15, 1.0);
+                    return (new Pose(new(0.76 * Math.Cos(backSweep), 0.76 * Math.Sin(backSweep), 1.02), backSweep, -0.10, TorsoYaw: backSweep * 0.45, LeanForward: 0.20, LeanLeft: 0.28 * Math.Sin(backSweep), Rise: -0.05), 60);
+                }
                 // BellSwing: whips bell swiftly across front 150 deg arc
                 double sweep = -1.45 + 2.90 * Math.Clamp(t * 1.35, 0.15, 1.0);
                 return (new Pose(new(0.72 * Math.Cos(sweep), 0.72 * Math.Sin(sweep), 0.96), sweep, -0.15, TorsoYaw: sweep * 0.55, LeanForward: 0.28, LeanLeft: 0.24 * Math.Sin(sweep), Rise: -0.06), 60);
@@ -149,7 +160,7 @@ public sealed partial class BellRinger3D : Node3D
             {
                 if (a.Shape == AttackShape.DoubleToll)
                     return (new Pose(new(0.44, 0.0, 0.82), 0.0, -1.35, LeanForward: 0.30, Rise: -0.22, Kneel: 0.45), 6);
-                if (a.Shape == AttackShape.BellSwing)
+                if (a.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing)
                     return (new Pose(new(0.32, 0.55, 0.84), 1.15, -0.85, TorsoYaw: 0.50, LeanForward: 0.25, Rise: -0.08), 7);
                 return (new Pose(new(0.48, 0.0, 0.88), 0.0, -1.40, LeanForward: 0.24, Rise: -0.08), 7);
             }

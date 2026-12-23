@@ -17,7 +17,7 @@ public sealed partial class DuelSimulation
 {
     public const double BellRingerSpeed = 2.2;
     public const double DoubleTollGap = 0.36;
-    public const double BackstabStunTime = 2.2;
+    public const double BackstabStunTime = 1.35;
 
     public IReadOnlyList<SoundRing> SoundRings => soundRings;
 
@@ -31,7 +31,14 @@ public sealed partial class DuelSimulation
         public double LureAge = 99;
         public double ListenTimer;
         public Habit PendingHabit = Habit.None;
+        public int BackCutsInARow;
+        public int OtherHitsSinceBackCut;
+        public bool LearnedBackCutNotified;
+        public double SuspiciousTurnTimer;
     }
+
+    /// <summary>True once the Bell-Ringer has taken two cuts from behind in a row and is expecting the third.</summary>
+    public bool BellRingerExpectsBackCut(DuelGhost g) => g.Kind == GhostKind.BellRinger && BellState(g).BackCutsInARow >= 2;
 
     /// <summary>
     /// Built-in copy of room "crypt" from docs/vigil/rooms.json (22 x 14 m, 8 thin octagonal brittle pillars, central solid tomb wall)
@@ -103,16 +110,47 @@ public sealed partial class DuelSimulation
         st.HeardLure = decoy;
         st.LureAge = 0;
         st.ListenTimer = 0;
+
+        // After two cuts from behind in a row, hearing a noise makes her turn sharply and stay alert for a rear ambush
+        if (st.BackCutsInARow >= 2 && g.Mood != GhostMood.Stunned)
+        {
+            st.SuspiciousTurnTimer = 1.1;
+            g.Expects = Habit.BackCut;
+            if (!st.LearnedBackCutNotified)
+            {
+                st.LearnedBackCutNotified = true;
+                Tell(DuelEventKind.LearnedHabit, g.Position, (int)Habit.BackCut);
+            }
+        }
     }
+
+    private bool inBellCut;
 
     /// <summary>
     /// Frontal bell guard absorbs part of direct face-to-face blows while she is alert and facing the hunter,
     /// rewarding flanking, sound-shadow baiting, and back-cut stuns (which deal 2x via <see cref="HeldFactor"/>).
+    /// Also tracks non-stunned strikes / salt-seal hits so mixing in other answers resets her back-cut expectation
+    /// (failed cuts that clip her front while she turns do not reset it).
     /// </summary>
     private double BellRingerHitFactor(DuelGhost g)
     {
         if (g.Kind != GhostKind.BellRinger) return 1.0;
-        if (g.Mood == GhostMood.Stunned || g.Seal != null) return 1.0;
+        if (g.Mood == GhostMood.Stunned) return 1.0;
+
+        var st = BellState(g);
+        if (!inBellCut || g.Seal != null)
+        {
+            st.OtherHitsSinceBackCut++;
+            if (st.BackCutsInARow > 0 && (st.OtherHitsSinceBackCut >= 2 || g.Seal != null))
+            {
+                st.BackCutsInARow = 0;
+                st.OtherHitsSinceBackCut = 0;
+                st.LearnedBackCutNotified = false;
+                if (g.Expects == Habit.BackCut) g.Expects = Habit.None;
+            }
+        }
+
+        if (g.Seal != null) return 1.0;
         var toHunter = Hunter - g.Position;
         if (toHunter.LengthSquared < 1e-8) return 0.55;
         double frontDot = toHunter.Normalized.Dot(g.Facing);
@@ -123,17 +161,39 @@ public sealed partial class DuelSimulation
     /// <summary>
     /// Drawn blade cut against the blind bell-ringer:
     /// Cutting from behind her front arc stuns her for <see cref="BackstabStunTime"/> (opening 2x follow-up damage),
-    /// replacing ring-parry / lantern-glare stun.
+    /// replacing ring-parry / lantern-glare stun. After two cuts from behind in a row, she expects the third:
+    /// she braces against the stun and whips a telegraphed <see cref="GhostAttack.BellBackSwing"/> behind herself.
     /// </summary>
     private void OnBellRingerCut(DuelGhost g, double baseDamage, bool wasChop)
     {
+        var st = BellState(g);
         var toHunter = Hunter - g.Position;
         double frontDot = toHunter.LengthSquared > 1e-8 ? toHunter.Normalized.Dot(g.Facing) : 1.0;
         bool fromBehind = frontDot < 0.05;
 
         if (fromBehind && !wasChop && g.Mood != GhostMood.Stunned)
         {
-            // Clean drawn cut from behind stuns her and breaks off any wind-up!
+            if (st.BackCutsInARow >= 2)
+            {
+                // Expected the 3rd cut from behind: no stun, glancing damage off her braced bell, immediately counters with a visible rear swing
+                Tell(DuelEventKind.Braced, g.Position);
+                Wound(g, baseDamage * 0.25);
+                if (g.Alive)
+                {
+                    g.Knows = Hunter;
+                    g.KnowsAge = 0;
+                    g.Expects = Habit.BackCut;
+                    if (g.Mood is GhostMood.Hunt or GhostMood.Search or GhostMood.Recover)
+                        Begin(g, GhostAttack.BellBackSwing, g.Facing);
+                }
+                Pause = 0.08;
+                return;
+            }
+
+            // 1st or 2nd cut from behind in a row: clean stun and 2x follow-up window
+            st.BackCutsInARow++;
+            st.OtherHitsSinceBackCut = 0;
+            Memory.Note(Habit.BackCut);
             Wound(g, baseDamage * 1.15);
             if (g.Alive)
             {
@@ -144,8 +204,10 @@ public sealed partial class DuelSimulation
             return;
         }
 
-        // Frontal cut or undrawn chop does not stun and alerts her to the hunter's location
-        Hew(g, baseDamage);
+        // Frontal cut or undrawn chop does not stun, does not reset BackCutsInARow, and alerts her to the hunter's location
+        inBellCut = true;
+        try { Hew(g, baseDamage); }
+        finally { inBellCut = false; }
         if (g.Alive && g.Mood != GhostMood.Stunned)
         {
             g.Knows = Hunter;
@@ -276,6 +338,7 @@ public sealed partial class DuelSimulation
         var st = BellState(g);
         st.LureAge += Dt;
         if (st.LureAge > 3.5) st.HeardLure = false;
+        if (st.SuspiciousTurnTimer > 0) st.SuspiciousTurnTimer = Math.Max(0, st.SuspiciousTurnTimer - Dt);
 
         // Direct physical contact alerts even a blind ghost immediately
         double actualDist = (Hunter - g.Position).Length;
@@ -290,7 +353,21 @@ public sealed partial class DuelSimulation
         {
             case GhostMood.Stunned:
                 g.Velocity *= 0.82;
-                if (g.Timer >= 0) { g.Mood = GhostMood.Search; g.Dazzled = false; g.ThrownTo = null; }
+                if (g.Timer >= 0)
+                {
+                    g.Mood = GhostMood.Search;
+                    g.Dazzled = false;
+                    g.ThrownTo = null;
+                    if (st.BackCutsInARow >= 2)
+                    {
+                        g.Expects = Habit.BackCut;
+                        if (!st.LearnedBackCutNotified)
+                        {
+                            st.LearnedBackCutNotified = true;
+                            Tell(DuelEventKind.LearnedHabit, g.Position, (int)Habit.BackCut);
+                        }
+                    }
+                }
                 return;
 
             case GhostMood.Windup:
@@ -314,6 +391,8 @@ public sealed partial class DuelSimulation
                     var aimDir = g.Knows - g.Position;
                     if (aimDir.Length > 0.2) Turn(g, Angle(aimDir), 2.5);
                 }
+                // BellBackSwing keeps g.AttackDir fixed at her starting facing so the rear 220 deg floor fan
+                // stays telegraphed cleanly behind her throughout the 0.68 s windup (visible early enough to react).
 
                 if (g.Timer < a.Windup) return;
 
@@ -347,6 +426,13 @@ public sealed partial class DuelSimulation
                     TryHitBellSwing(g);
                     if (g.Timer < a.Active) return;
                 }
+                else if (a.Shape == AttackShape.BellBackSwing)
+                {
+                    TryHitBellSwing(g);
+                    // Spins 180 deg through the back-swing so she finishes facing the ambush spot behind her
+                    Turn(g, Angle(-g.AttackDir), 16.0);
+                    if (g.Timer < a.Active) return;
+                }
                 else if (a.Shape == AttackShape.Toll)
                 {
                     if (g.Timer < a.Active) return;
@@ -373,6 +459,10 @@ public sealed partial class DuelSimulation
                 return;
         }
 
+        // Keep amber brow lit while expecting a 3rd cut from behind
+        if (st.BackCutsInARow >= 2 && g.Expects == Habit.None)
+            g.Expects = Habit.BackCut;
+
         // Held inside a salt seal: cannot walk out, can still swing or toll if she hears someone nearby
         if (g.Seal != null)
         {
@@ -387,9 +477,39 @@ public sealed partial class DuelSimulation
             return;
         }
 
+        // Expecting a 3rd cut from behind: if the hunter slips into her rear arc (or starts drawing a cut behind her),
+        // she whips a telegraphed BellBackSwing behind herself (0.68 s windup, visible early enough to react).
+        if (st.BackCutsInARow >= 2 && g.Cooldown <= 0 && MayAttack(g))
+        {
+            var toHunter = Hunter - g.Position;
+            double fDot = actualDist > 1e-4 ? (toHunter / actualDist).Dot(g.Facing) : 1.0;
+            bool sneakingBehind = actualDist <= 2.45 && fDot < 0.15 && Level.HasLineOfSight(g.Position, Hunter, 0.05);
+            bool drawingBehind = State == HunterState.DrawCut && actualDist <= 2.75 && fDot < 0.25 && Level.HasLineOfSight(g.Position, Hunter, 0.05);
+            if (sneakingBehind || drawingBehind)
+            {
+                g.Expects = Habit.BackCut;
+                if (!st.LearnedBackCutNotified)
+                {
+                    st.LearnedBackCutNotified = true;
+                    Tell(DuelEventKind.LearnedHabit, g.Position, (int)Habit.BackCut);
+                }
+                Begin(g, GhostAttack.BellBackSwing, g.Facing);
+                return;
+            }
+        }
+
         // Blind navigation toward the last heard sound (g.Knows)
         var targetDelta = g.Knows - g.Position;
         double knowsDist = targetDelta.Length;
+
+        // When she expects the lure and just heard a noise, she turns briskly toward it instead of walking past blindly
+        if (st.BackCutsInARow >= 2 && st.SuspiciousTurnTimer > 0)
+        {
+            g.Mood = GhostMood.Search;
+            g.Velocity *= 0.80;
+            if (knowsDist > 0.2) Turn(g, Angle(targetDelta), g.TurnRate * 2.8);
+            return;
+        }
 
         // If she has heard a sound recently, hunt/attack toward where she heard it
         if (g.KnowsAge <= 2.4 && knowsDist <= 5.4 && g.Cooldown <= 0 && MayAttack(g))
@@ -431,7 +551,8 @@ public sealed partial class DuelSimulation
 
     private bool TryChooseBellAttack(DuelGhost g, double knowsDist, Vector2d toSound)
     {
-        g.Expects = Memory.Expect;
+        var st = BellState(g);
+        g.Expects = st.BackCutsInARow >= 2 ? Habit.BackCut : Memory.Expect;
         GhostAttack? chosen = null;
 
         switch (g.Expects)
@@ -489,7 +610,7 @@ public sealed partial class DuelSimulation
         var a = g.Attack!;
         g.Mood = GhostMood.Recover;
         g.Timer = 0;
-        g.Expects = Habit.None;
+        g.Expects = st.BackCutsInARow >= 2 ? Habit.BackCut : Habit.None;
         sinceAttack = 0;
         lastAttacker = g.Id;
 

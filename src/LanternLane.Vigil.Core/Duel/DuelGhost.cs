@@ -18,7 +18,7 @@ public enum GhostMood
     Gone
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Toll, BellSwing, DoubleToll }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Toll, BellSwing, DoubleToll, BellBackSwing }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -34,6 +34,7 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack Toll = new(AttackShape.Toll, 0.90, 0.80, 0.65, 5.5, 360, 0, 20);
     public static readonly GhostAttack BellSwing = new(AttackShape.BellSwing, 0.55, 0.14, 0.55, 1.75, 150, 0, 22);
     public static readonly GhostAttack DoubleToll = new(AttackShape.DoubleToll, 0.85, 1.05, 0.72, 5.5, 360, 0, 24);
+    public static readonly GhostAttack BellBackSwing = new(AttackShape.BellBackSwing, 0.68, 0.20, 0.58, 2.25, 220, 180, 26);
 
     /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
     public const double Lock = 0.18;
@@ -137,7 +138,7 @@ public sealed class DuelGhost
     /// <summary>Blind, hunts by sound, carries no plate, ignores light and shadow.</summary>
     public static DuelGhost BellRinger(Vector2d at, Vector2d knows, int id = 1) => new()
     {
-        Id = id, Kind = GhostKind.BellRinger, Radius = 0.55, MaxHp = 190, Hp = 190, Position = at, Heading = Math.PI,
+        Id = id, Kind = GhostKind.BellRinger, Radius = 0.55, MaxHp = 185, Hp = 185, Position = at, Heading = Math.PI,
         Cooldown = 1.0, Knows = knows, TurnRate = 3.5
     };
 

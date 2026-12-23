@@ -221,6 +221,7 @@ public partial class DuelRoom3D : Node3D
             case "toll": sim.StartAttack(bell, GhostAttack.Toll); break;
             case "doubletoll": sim.StartAttack(bell, GhostAttack.DoubleToll); break;
             case "bellswing": sim.StartAttack(bell, GhostAttack.BellSwing); break;
+            case "bellbackswing": bell.Expects = Habit.BackCut; sim.StartAttack(bell, GhostAttack.BellBackSwing); break;
             case "stunned":
                 bell.Mood = GhostMood.Stunned;
                 bell.Timer = -2.2;
