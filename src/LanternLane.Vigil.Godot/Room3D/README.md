@@ -12,11 +12,11 @@ The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder onl
 | WASD, mouse | walk, aim |
 | left button, tap | strike |
 | left button, hold and move | draw the cut, let go to strike |
-| right button or E | parry; a caught blow opens the attacker, the golden arc on the floor shows where |
+| right button | parry; a caught blow opens the attacker, the golden arc on the floor shows where |
 | space | dodge |
-| shift, hold and walk | salt line; back to its start or to a wall closes it |
-| Q, tap | the flash, when three parries have charged the lantern; it dazzles whoever stands in the light |
-| Q, hold | close the lantern: walk slowly and unheard; opened close to a ghost that is searching, it startles it |
+| E (or shift), once on, once off | salt line while walking; it also ends with the pouch; back to its start or to a wall closes it |
+| Q, tap, with a charged lantern | the flash, when three parries have charged the lantern; it dazzles whoever stands in the light |
+| Q, once closed, once open | the lantern (`DuelGrip`; the key page can turn both back into holding; charged, a longer press closes): walk slowly and unheard; opened close to a ghost that is searching, it startles it |
 | Esc, R, F11 | pause (begin again, choose a room, change the keys, picture fine or plain), again at the end, full screen |
 
 These keys are only the start: `DuelMenu` lets every action have another key or mouse button, and hints name the player's own keys

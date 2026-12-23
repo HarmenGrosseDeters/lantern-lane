@@ -1,7 +1,7 @@
 # Vigil: design sheets for ghosts and rooms
 
 For everybody who builds a ghost or a room for the new fight (`LanternLane.Vigil.Core/Duel`). The verger, the lurker and the choir are
-built; their numbers are the ones in the code. The other four ghosts and four rooms are **designs**: their numbers are starting
+built; their numbers are the ones in the code. The other ghosts and four rooms are **designs**: their numbers are starting
 values, and the practice players below decide whether they stay.
 
 Pictures and [`rooms.json`](rooms.json) come from `tools/vigil/design_sheets.py`. All lengths in metres, times in seconds, x to the
@@ -12,7 +12,7 @@ east, y to the north. Angles are counted from where the ghost looks, positive to
 | Tool of the hunter | Numbers | What it does |
 |---|---|---|
 | Strike | reach 1.80, arc 120°, wind-up 0.10, active 0.10, recovery 0.17, 7 damage | bounces off plate |
-| Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force |
+| Drawn cut | up to 2.5 from the hunter, wind-up 0.14, active 0.07, recovery 0.42, up to 17 damage | parts plate, stone, glass and cords exactly along the stroke; without a drawn stroke it has 60 % force. A stroke that passes within 1.35 of a ghost is drawn across it (`Pulled`). When more than 0.15 m² of plate falls, the ghost reels for 1.5, at most every 10 |
 | Dodge | 0.24, safe for the first 0.20, rest 0.30 | |
 | Parry | catches for 0.18 of 0.62 | a caught blow opens the attacker for 1.15: the open side turns to the hunter; if a parry was expected, nothing opens |
 | Lantern | stands 0.45 in front of the hunter at height 0.95; stone throws exact shadows | a ghost in the dark cannot be touched; the edge of a shadow is a wall for armoured ghosts; the shutter makes everything dark |
@@ -117,8 +117,8 @@ Blind. A heavy woman of wax-coloured cloth with a hand bell as large as her head
 | Swing | bell far to one side, body turned | 0.55 / 0.14 / 0.60 | 150°, reach 1.7 | 20 | standing behind a pillar |
 | Double toll | bell over the head, one knee down | 0.90 and again after 0.45 / 0.80 / 1.10 | two rings | 18 each | dodging through the ring |
 
-- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20); parry the ring towards her, which stuns
-  her for 1.2. A salt ring around **you** stops the sound once and breaks.
+- **Answers:** stand in the sound shadow of a pillar; dodge through the ring (safe for 0.20). She cannot be parried, and as she is blind
+  neither the flash nor a glare from the lantern does anything to her. A salt ring around **you** stops the sound once and breaks.
 - **Trick for the player:** a falling piece of pillar makes noise within 9. Cut one down and she goes there.
 - **Named tactic:** walk quietly, make a noise elsewhere, cut from behind.
 - **Look:** the ring lifts dust from the slabs. Her cloth trembles in step with the bell. Warm brass, no blue.
@@ -191,6 +191,88 @@ A shapeless mountain of dripping candles, some of them burning. Slow, and the fl
 
 - **Answers:** close the shutter before "blow out"; melt a way before you need it; cut off the hardened segments.
 - **Named tactic:** fight along the edge and keep half of the floor clean.
+
+---
+
+## 7 The veiled one (design)
+
+A tall figure behind a wide fan of black cloth that it holds up against the light.
+
+- **Question:** from where does your light have to come?
+- **Body:** radius 0.48, health 90, 3.0 per second. Turns its fan towards the lantern (1.6 rad per second); the fan covers 130° in front.
+- **Light:** a glare counts only when the lantern stands outside the fan. From the front the fan flares up and nothing happens: the player
+  sees why. Blinded from the side it drops the fan for 1.6 and is open all round.
+- **Answers:** walk round it faster than it turns; let the lantern shine past a pillar at the last moment, so that it turns too late; cut the
+  fan (it is cloth: a stroke of 0.5 across it takes 60° off for good).
+
+| Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
+|---|---|---|---|---|---|
+| Fan blow | the fan closes and goes back | 0.65 / 0.14 / 0.70 | 100°, reach 2.1 | 18 | walking round the same side |
+| Swallow | the fan opens wide, everything behind it goes dark | 0.95 / 0.60 / 0.80 | cone 50°, 4 long: throws a shadow in which lurkers can stand | 0 | keeping your distance |
+
+- **Named tactic:** round it, glare from the side, cut.
+
+## 8 The stone saint (design)
+
+A figure from a niche. In plain light it walks. Caught in a glare it turns to stone where it stands.
+
+- **Question:** where do you want a pillar?
+- **Body:** radius 0.50, health 110, 2.4 per second. No plate.
+- **Light:** a glare turns it to stone for 5. As stone it cannot be hurt and is an obstacle like any pillar: it throws an exact shadow, holds the
+  others at its edge, and closes a salt ring. A drawn cut parts it like stone; what falls is taken from its health (60 per m²).
+- **Answers:** glare it between you and the verger, then use its shadow; or leave it unglared and strike it like any ghost.
+
+| Attack | Pose of the wind-up | Wind-up / active / recovery | Area | Damage | Against |
+|---|---|---|---|---|---|
+| Hammer of both fists | arms up, joined | 0.85 / 0.12 / 0.90 | circle of 0.9, 1.6 away | 26 | stepping back |
+| Shove | leans forward, palms out | 0.55 / 0.30 / 0.70 | 1.0 wide, 2.4 long, pushes 2.5 away | 8 | standing still behind a pillar |
+
+- **Named tactic:** turn it to stone where its shadow helps. It comes only together with others; alone it asks nothing.
+
+Both need the glare from the lantern, which is not built yet. They wait until it has been played and liked.
+
+---
+
+## Bosses and ordinary ghosts
+
+- **A boss is unique:** its own body, attacks and one idea, and nobody else in the game has them. Every boss passes the table above.
+- **Ordinary ghosts are a few returning kinds** (lurker, servers, veiled one, stone saint). The player should recognise them at once and enjoy
+  knowing them; what changes is the room and the company they come in.
+- **A boss's phases lie in different rooms.** At the end of a phase it flees and is met again later in the level.
+
+### How a boss flees
+
+1. **The end of a phase is a victory, not a rescue.** The health bar shows the phases as separate pieces. When a piece is empty the phase is won,
+   and one blow never takes from the next piece. So nobody is robbed of a kill that was already certain.
+2. **One movement and one sound that belong only to fleeing**, about 2 s, during which nobody can be hurt. It follows the rules for light and
+   takes a way that exists in the room: a door, a stair, a window.
+3. **It leaves something behind:** the way on, a full pouch and full health, and a new starting point. Whoever loses later starts at this point,
+   with the boss as it was then.
+4. **Wounds stay.** Plate that was cut off stays off, exactly as it was cut. Its figure shows it.
+5. **It can be delayed, never stopped.** In a closed salt ring or with its way blocked by a shadow it needs up to 3 s to break free, and the hunter
+   gets one more cut at its plate (not at the next piece of health). That is the reward for planning ahead.
+6. **It does not remember habits** from the last room, or the start of a phase would be unreadable.
+
+### The verger in three rooms (first case)
+
+| Phase | Room | State | New | Ends |
+|---|---|---|---|---|
+| 1 | entrance hall | full plate, 90 health | everything he does today, without the late sweep | up the stairs, dragging the pole |
+| 2 | gallery, long and narrow, windows on one side | what is left of the plate, 80 health, 15 % faster | the late sweep; puts out a lamp to let a lurker in | through a window, the lamp light goes out |
+| 3 | chapel | no plate: the rest falls at the door | attacks in pairs; stands between the hunter and the light | no way out: here he can be beaten |
+
+Weak point of this plan: a careful player who cuts the whole plate off in phase 1 makes phase 2 easier. That is wanted, but phase 2 must stay
+at most 90 % for the adapting player with no plate at all. Check it with that state too.
+
+### What the simulation lacks for this
+
+- **A state of a ghost that outlives a fight:** health per phase, plate polygon, which phase, which habits it has shown its counter to.
+  Today a `DuelSimulation` creates its ghosts and forgets them. Smallest step: a record `GhostState` that `DuelGhost` can be made from and
+  written to, saved in the profile as well (the plate as its vertices with full precision, so that the fight stays the same for the same input).
+- **An end of a fight without death:** a mood `Flees` with a goal and a way through the room, an event for it, and `Won` split into "phase won"
+  and "beaten". Practice players and tests ask for `Won` in many places.
+- **More than one room:** where the way leads and what was already done there. `DuelRooms` is a fixed list in one order.
+- **Health bar in pieces**, and damage that stops at the end of a piece.
 
 ---
 

@@ -212,6 +212,8 @@ public sealed partial class DuelEffects : Node3D
                 Vector2d p = P(a - half), q = P(a + half);
                 Quad(light, p, q, (q - p).Normalized.Perp * wide, 0.115, Fade(gold, here ? 1 : 0.7));
                 if (here) Wall(p, q, 0.12, 0.62, Fade(gold, 0.5));
+                // while it reels, the way into the hole lies on the floor: from here every blow goes through
+                if (g.ThrownTo != null) Quad(light, g.Position + (p - g.Position) * 1.05, g.Position + (p - g.Position).Normalized * (g.Radius + DuelSimulation.StrikeReach * 0.8), (q - p) * 0.5, 0.10, Fade(gold, 0.16 + 0.08 * Math.Sin(clock * 14)));
             }
         }
     }
@@ -227,27 +229,28 @@ public sealed partial class DuelEffects : Node3D
 
     private void DrawStroke(DuelSimulation s)
     {
-        var pupil = s.Ghosts[0];
-        if (s.Lessons?.Current == Lesson.Cut && s.State != HunterState.DrawCut && pupil.Armour != null && (pupil.Position - s.Hunter).Length < 3)
-        {
-            // how a stroke is drawn: a spark runs across the plate again and again
-            var across = (pupil.Position - s.Hunter).Normalized.Perp * 1.1;
-            Vector2d from = pupil.Position - across, way = across * 2;
-            double u = clock * 0.8 % 1.0;
-            Quad(light, from, from + way, across.Normalized.Perp * 0.012, 1.45, Fade(Ember, 0.35));
-            Quad(light, from + way * Math.Max(0, u - 0.25), from + way * u, across.Normalized.Perp * 0.045, 1.45, Ember);
-        }
         if (s.State == HunterState.DrawCut)
         {
             Band(Circle(s.Hunter, DuelSimulation.CutReach), 0.11, 0.012, Fade(Steel, 0.35));
             Vector2d a = s.Hunter + s.CutFrom, b = s.Hunter + s.CutTo;
             var d = b - a;
-            if (d.Length > 0.05)
-            {
-                Quad(light, a, b, d.Normalized.Perp * 0.02, 0.95, Fade(Steel, 0.9));
-                Quad(light, a, b, d.Normalized.Perp * 0.05, 0.11, Fade(Steel, 0.35));
-            }
+            if (d.Length > 0.05) Quad(light, a, b, d.Normalized.Perp * 0.012, 0.95, Fade(Steel, 0.45));
             Band(Circle(a, 0.07), 0.95, 0.02, Steel);
+            // where the blade will really go, gold and thick where it takes plate or stone off
+            var (from, to) = s.Pulled(s.CutFrom, s.CutTo);
+            (from, to) = (s.Hunter + from, s.Hunter + to);
+            const int n = 40;
+            var wide = (to - from).Normalized.Perp;
+            if ((to - from).Length > 0.05)
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2d p = from + (to - from) * i / n, q = from + (to - from) * (i + 1) / n, mid = (p + q) / 2;
+                    bool cuts = s.Ghosts.Any(g => g.Alive && s.IsSolid(g) && g.Armour != null && g.Armour.Contains(g.ToLocal(mid))) || s.Level.Obstacles.Any(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && o.Polygon.Contains(mid));
+                    // above the plate and the stone, or it would be hidden inside them
+                    if (cuts) Quad(light, p, q, wide * (0.05 + 0.012 * Math.Sin(clock * 16)), 2.3, Ember);
+                    Quad(light, p, q, wide * (cuts ? 0.05 : 0.022), 0.95, cuts ? Ember : Fade(Steel, 0.9));
+                    Quad(light, p, q, wide * 0.05, 0.11, Fade(cuts ? Ember : Steel, 0.4));
+                }
         }
         foreach (var (a, b, age) in strokes)
         {

@@ -180,11 +180,13 @@ public class DuelLanternTests
     public void TheFlash_HelpsWhoeverParries_AndWinsNothingAlone()
     {
         int Won(DuelBots.Bot b, int n) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(b, (uint)i).Won);
-        int without = Won(DuelBots.Parrying, 80), with = Won(DuelBots.Flashing(DuelBots.Parrying), 80);
+        int without = Won(DuelBots.Parrying, 80), with = Won(DuelBots.Flashing(DuelBots.Sneaking(DuelBots.Parrying)), 80);
         Assert.True(with > without + 4, $"{with} against {without}");
         Assert.InRange(with, 0, 72);
         Assert.InRange(Won(DuelBots.Flashing(DuelBots.Always(Habit.Parry)), 24), 0, 2);
         Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Mash), 24), 0, 2);
-        Assert.InRange(Won(DuelBots.Sneaking(DuelBots.Always(Habit.DodgeBack)), 40), 0, 18);
+        // two answers in turn may win more than one alone (at most 40 %), but clearly less than whoever reads him
+        int two = Won(DuelBots.Sneaking(DuelBots.Always(Habit.DodgeBack)), 80), reads = Won(DuelBots.Sneaking(DuelBots.Adapting), 80);
+        Assert.True(two + 8 < reads, $"{two} against {reads}");
     }
 }

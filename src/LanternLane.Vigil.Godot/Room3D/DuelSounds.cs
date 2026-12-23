@@ -205,6 +205,7 @@ public sealed partial class DuelSounds : Node
         DuelEventKind.LanternFlash => new[] { ("flash", -1.0, 1.0, 0.0), ("glass", -8, 0.6, 0) },
         DuelEventKind.LanternEmpty => One("latch", -13, 1.2),
         DuelEventKind.Startled => One("startled", -6),
+        DuelEventKind.Staggered => One("startled", -8, 0.8),
         DuelEventKind.ShutterClosed => One("latch", -11, 0.9),
         DuelEventKind.ShutterOpened => One("latch", -11, 1.1),
         DuelEventKind.DoorOpened => new[] { ("door", -3.0, 0.8, 0.1), ("latch", -7, 0.7, 0) },

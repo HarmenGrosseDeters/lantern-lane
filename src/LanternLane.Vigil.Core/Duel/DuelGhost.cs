@@ -90,6 +90,8 @@ public sealed class DuelGhost
     /// <summary>Until then a lantern without a charge does not startle it again.</summary>
     public double StartledUntil { get; set; }
     public double Flash { get; set; }
+    /// <summary>Until then losing plate does not make it reel again.</summary>
+    public double SteadyUntil { get; set; }
 
     public Vector2d Knows { get; set; }
     public double KnowsAge { get; set; }
