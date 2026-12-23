@@ -91,10 +91,10 @@ public sealed partial class Hunter3D : Node3D
         Pose();
         shut += ((Dim ? 1 : 0) - shut) * (1 - Math.Exp(-22 * dt));
         // the hem comes after the hips, like a pendulum, and turns later than they do
-        hemPull += (vel * -0.055 - hem) * (90 * dt) - hemPull * (11 * dt);
+        hemPull += (vel * -0.075 - hem) * (90 * dt) - hemPull * (7 * dt);
         hem += hemPull * dt;
         if (hem.Length > 0.24) hem *= 0.24 / hem.Length;
-        hemHeading += Math.IEEERemainder(heading - hemHeading, Math.PI * 2) * (1 - Math.Exp(-8 * dt));
+        hemHeading += Math.IEEERemainder(heading - hemHeading, Math.PI * 2) * (1 - Math.Exp(-5 * dt));
     }
 
     private void Pose()

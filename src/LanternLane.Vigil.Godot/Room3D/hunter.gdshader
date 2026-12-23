@@ -28,6 +28,8 @@ uniform vec3 lift = vec3(1.20, 0.90, 0.66);
 // the night's cold light on the outline, so that the figure stands out against warm floors
 uniform vec3 edge : source_color = vec3(0.45, 0.62, 1.0);
 uniform float edge_strength = 0.95;
+// shoulders and the hat catch a little more light than the rest: the eye finds the figure by them
+uniform float crown = 0.35;
 varying vec3 rest;
 varying vec3 side;
 
@@ -82,7 +84,7 @@ void fragment() {
 	vec3 r1 = cross(dy, n), r2 = cross(n, dx);
 	float area = dot(dx, r1);
 	NORMAL = normalize(abs(area) * n - sign(area) * (hx * r1 + hy * r2));
-	ALBEDO = colour;
+	ALBEDO = colour * (1.0 + crown * smoothstep(1.05, 1.20, rest.z) * smoothstep(0.25, 0.80, side.z));
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.35;
 	EMISSION = edge * edge_strength * pow(1.0 - clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0), 2.5);

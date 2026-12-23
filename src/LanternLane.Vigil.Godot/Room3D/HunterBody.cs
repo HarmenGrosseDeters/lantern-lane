@@ -295,7 +295,7 @@ public static class HunterBody
     private static DMesh3 Facets(Func<Vector3d, double> f, Vector3d low, Vector3d high, int triangles)
     {
         var box = new AxisAlignedBox3d(low - 0.02 * Vector3d.One, high + 0.02 * Vector3d.One);
-        var cubes = new MarchingCubes { Implicit = new Field(f, box), Bounds = box, CubeSize = Cell, RootMode = MarchingCubes.RootfindingModes.LerpSteps };
+        var cubes = new MarchingCubes { Implicit = new Field(f, box), Bounds = box, CubeSize = Cell, RootMode = MarchingCubes.RootfindingModes.LerpSteps, ParallelCompute = false };
         cubes.Generate();
         var reducer = new Reducer(cubes.Mesh);
         reducer.ReduceToTriangleCount(triangles);
@@ -319,11 +319,21 @@ public static class HunterBody
         return text.ToString();
     }
 
-    public static IReadOnlyList<Part> Parts
+    /// <summary>The figure as stored in Characters/hunter/figure.bin, so that the game need not make it.</summary>
+    public static IReadOnlyList<Part> Parts => made ??= Stored() ?? Build();
+
+    private static List<Part>? Stored()
     {
-        get
-        {
-            if (made != null) return made;
+        using var stream = typeof(HunterBody).Assembly.GetManifestResourceStream("hunter.figure");
+        return stream == null ? null : Read(stream);
+    }
+
+    /// <summary>
+    /// Make the figure from its shapes. This takes a few seconds; the game reads the stored one. After a change here or in
+    /// <see cref="Skinning"/>: run the game once with <c>-- --bake-figure=src/LanternLane.Vigil.Godot/Characters/hunter/figure.bin</c>.
+    /// </summary>
+    public static List<Part> Build()
+    {
             var jobs = new List<Func<Part>>();
             var grey = new Colorf(0.6f, 0.6f, 0.6f);
 
@@ -359,7 +369,47 @@ public static class HunterBody
             Add("scarf", null, 0, new(0.62f, 0.07f, 0.06f), () => Facets(Scarf, new(-0.10, -0.10, 0.99), new(0.10, 0.17, 1.28), 420), Chest, Neck);
             var parts = new Part[jobs.Count];
             Parallel.For(0, jobs.Count, i => parts[i] = jobs[i]());
-            return made = parts.ToList();
+            return parts.ToList();
+    }
+
+    public static void Write(Stream stream, IReadOnlyList<Part> parts)
+    {
+        using var w = new BinaryWriter(stream);
+        w.Write(parts.Count);
+        foreach (var part in parts)
+        {
+            w.Write(part.Name);
+            w.Write(part.Picture ?? "");
+            w.Write(part.Tint);
+            w.Write(part.Colour.r); w.Write(part.Colour.g); w.Write(part.Colour.b);
+            w.Write(part.Mesh.VertexCount);
+            foreach (var v in part.Mesh.Vertices()) { w.Write(v.x); w.Write(v.y); w.Write(v.z); }
+            w.Write(part.Mesh.TriangleCount);
+            foreach (var t in part.Mesh.Triangles()) { w.Write(t.a); w.Write(t.b); w.Write(t.c); }
+            foreach (int b in part.Bone) w.Write((byte)b);
+            foreach (float f in part.Weight) w.Write(f);
         }
+    }
+
+    public static List<Part> Read(Stream stream)
+    {
+        using var r = new BinaryReader(stream);
+        var parts = new List<Part>();
+        for (int n = r.ReadInt32(); n > 0; n--)
+        {
+            string name = r.ReadString(), picture = r.ReadString();
+            float tint = r.ReadSingle();
+            var colour = new Colorf(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+            var mesh = new DMesh3();
+            int verts = r.ReadInt32();
+            for (int i = 0; i < verts; i++) mesh.AppendVertex(new Vector3d(r.ReadDouble(), r.ReadDouble(), r.ReadDouble()));
+            for (int i = r.ReadInt32(); i > 0; i--) mesh.AppendTriangle(r.ReadInt32(), r.ReadInt32(), r.ReadInt32());
+            var bone = new int[verts * Skinning.PerPoint];
+            var weight = new float[bone.Length];
+            for (int i = 0; i < bone.Length; i++) bone[i] = r.ReadByte();
+            for (int i = 0; i < weight.Length; i++) weight[i] = r.ReadSingle();
+            parts.Add(new Part(name, picture.Length == 0 ? null : picture, tint, colour, mesh, bone, weight));
+        }
+        return parts;
     }
 }

@@ -45,7 +45,7 @@ public sealed partial class Hunter3D
 
         var top = Lantern + Up * 0.225;
         var shoulder = Body(-0.19, 0, 1.10 + bob);
-        var elbow = Bend(shoulder, top, ArmPose, ArmPose, shoulder - right * 0.6 - Up * 0.6);
+        var elbow = Bend(shoulder, top, ArmPose, ArmPose, shoulder - right * 0.3 - fwd * 0.2 - Up * 0.9);
         var shoulder2 = Body(0.19, 0, 1.10 + bob);
         var hand = Hand;
         var elbow2 = Bend(shoulder2, hand, ArmPose, ArmPose, shoulder2 + right * 0.5 - fwd * 0.7);
@@ -117,16 +117,16 @@ public sealed partial class Hunter3D
         }
     }
 
-    // a little longer than the arm as made, so that the hand reaches where the poses want it
+    // a little longer than the arm as made, so that the hand reaches where the poses want it; the bones stretch to it
     private const double ArmPose = 0.31;
 
     private void Arm(int first, Vector3d shoulder, Vector3d elbow, Vector3d end, double turned)
     {
         var way = (end - elbow).Normalized;
-        // the glove goes where the hand is, the forearm from the elbow towards it
-        var wrist = elbow + way * ((end - elbow).Length - (HunterBody.ArmHalf - 0.22));
-        body.Place(first, shoulder, elbow, turned);
-        body.Place(first + 1, elbow, wrist, turned);
+        // the fist closes round what it holds, however far that is from the elbow
+        var wrist = end - way * (HunterBody.ArmHalf - 0.22);
+        body.Place(first, shoulder, elbow, turned, true);
+        body.Place(first + 1, elbow, wrist, turned, true);
         body.Place(first + 2, wrist, wrist + way * 0.09, turned);
     }
 

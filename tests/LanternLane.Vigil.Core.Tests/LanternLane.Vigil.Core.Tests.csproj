@@ -18,6 +18,13 @@
     </PackageReference>
   </ItemGroup>
 
+  <!-- the hunter's figure is plain geometry, so it is tested here; the game reads the stored copy -->
+  <ItemGroup>
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterBody.cs" Link="Figure\HunterBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Skinning.cs" Link="Figure\Skinning.cs" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" />
   </ItemGroup>

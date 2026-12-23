@@ -76,6 +76,9 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 2. Its shapes and bones in code, like `HunterBody`. This part is made by hand for each figure.
 3. Compare the outlines: `-- --dump-figure=/tmp/f.obj --shot=/tmp/x.png`, then `tools/vigil/outline_fit.py /tmp/f.obj
    Characters/NAME/turnaround.png overlay.png`, and change the shapes until they match (the hunter: 1.5 to 2 cm apart on average).
+4. Store the finished figure, so the game does not build it at the start: `godot --headless --path src/LanternLane.Vigil.Godot
+   -- --bake-figure=$PWD/src/LanternLane.Vigil.Godot/Characters/NAME/figure.bin`. Do this after every change to its shapes or bones;
+   `HunterFigureTests` fails when the stored figure and the code differ.
 
 ## How it holds together
 
