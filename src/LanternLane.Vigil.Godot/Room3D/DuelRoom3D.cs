@@ -512,11 +512,11 @@ public partial class DuelRoom3D : Node3D
         {
             // for pictures of the figure itself
             var at = self ? sim.Hunter : wardens[0].Ghost.Position;
-            var off = self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4);
+            var off = self ? new Vector2d(0.4, -2.2) : new Vector2d(1.0, -4.2);
             // --turn=180 looks from the other side
             off = new Vector2d(off.x * Math.Cos(turn) - off.y * Math.Sin(turn), off.x * Math.Sin(turn) + off.y * Math.Cos(turn));
-            cam.Position = Stage.At(at + off, self ? 1.6 : 1.75);
-            cam.LookAt(Stage.At(at, self ? 0.82 : 1.0), Vector3.Up);
+            cam.Position = Stage.At(at + off, self ? 1.6 : 2.1);
+            cam.LookAt(Stage.At(at, self ? 0.82 : 1.35), Vector3.Up);
             cam.Fov = 48;
         }
         if (stand is { Length: 7 } st)
