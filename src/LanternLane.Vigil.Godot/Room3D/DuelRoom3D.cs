@@ -60,13 +60,21 @@ public partial class DuelRoom3D : Node3D
 
     public override void _Ready()
     {
-        // the zip starts here; its second starter asks for the two rooms of the first version
+        // the zip starts here; its extra starters open the first-version rooms or the 60x40 m Villa
         if (OS.GetCmdlineUserArgs().Contains("--rooms"))
         {
             SetProcess(false);
             SetPhysicsProcess(false);
             SetProcessUnhandledInput(false);
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Scenes/Main.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--villa"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Villa/VillaRoom3D.tscn");
             return;
         }
         room = DuelRooms.All.Count;
