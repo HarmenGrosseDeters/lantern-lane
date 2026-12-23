@@ -27,9 +27,9 @@ public static class Surfaces
         ["cobbles"] = new(2, 2, 0.9f, 0.72f, 0, new(0.42f, 0.42f, 0.46f), (u, v) => (0.5 * Chips(u, v, 14) + 0.5 * Cloud(u, v, 30), Cloud(u, v, 6), null)),
         ["slate-roof"] = new(2, 2, 0.8f, 0.60f, 0, new(0.27f, 0.29f, 0.36f), (u, v) => { double s = Noise(u, v, 5, 60, 3); return (0.6 * s + 0.4 * Chips(u, v, 10), 0.5 * s + 0.5 * Cloud(u, v, 5), null); }),
         ["plaster"] = new(2, 2, 0.35f, 0.92f, 0, new(0.58f, 0.55f, 0.52f), (u, v) => { double f = Cloud(u, v, 4), crack = Math.Clamp(Math.Abs(Cloud(u, v, 7) - 0.5) * 22, 0, 1); return (0.7 * crack + 0.3 * Cloud(u, v, 30), 0.75 * f + 0.25 * crack, null); }),
-        ["iron"] = new(1, 1, 0.6f, 0.55f, 0.55f, new(0.20f, 0.20f, 0.22f), (u, v) => { double r = Math.Clamp((Cloud(u, v, 6) - 0.52) * 5, 0, 1); return (0.6 * Cloud(u, v, 26) + 0.4 * Chips(u, v, 16), 0.5 + 0.3 * r, r > 0.05 ? Mix(new(0.20f, 0.20f, 0.22f), new(0.30f, 0.16f, 0.09f), r) : null); }),
-        ["brass"] = new(1, 1, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),
-        ["parquet"] = new(1, 1, 0.4f, 0.48f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
+        ["iron"] = new(0.5, 0.5, 0.6f, 0.55f, 0.55f, new(0.20f, 0.20f, 0.22f), (u, v) => { double r = Math.Clamp((Cloud(u, v, 6) - 0.52) * 5, 0, 1); return (0.6 * Cloud(u, v, 26) + 0.4 * Chips(u, v, 16), 0.5 + 0.3 * r, r > 0.05 ? Mix(new(0.20f, 0.20f, 0.22f), new(0.30f, 0.16f, 0.09f), r) : null); }),
+        ["brass"] = new(0.5, 0.5, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),
+        ["parquet"] = new(2, 2, 0.4f, 0.48f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
         ["books"] = new(1, 0.3, 1.4f, 0.66f, 0, new(0.34f, 0.18f, 0.12f), Spines),
         // what the hunter wears; these lie on by the body at rest, see SkinnedFigure
         ["coat-leather"] = new(0.5, 0.5, 0.6f, 0.60f, 0, new(0.56f, 0.38f, 0.25f), (u, v) => { double c = Cloud(u, v, 6), crease = Math.Clamp(Math.Abs(Cloud(u, v, 9) - 0.5) * 14, 0, 1); return (0.6 * crease + 0.4 * Cloud(u, v, 40), 0.7 * c + 0.3 * crease, null); }),
@@ -37,7 +37,7 @@ public static class Surfaces
         ["scarf-wool"] = new(0.3, 0.3, 0.8f, 0.95f, 0, new(0.82f, 0.77f, 0.66f), (u, v) => { double r = 0.5 + 0.5 * Math.Sin((u * 22 + 0.3 * Noise(u, v, 8, 8, 61)) * 2 * Math.PI); return (r, 0.3 + 0.4 * r, null); }),
         ["trousers-cloth"] = new(0.5, 0.5, 0.3f, 0.90f, 0, new(0.27f, 0.24f, 0.21f), (u, v) => (Cloud(u, v, 60), 0.3 + 0.4 * Cloud(u, v, 6), null)),
         ["hunter-face"] = new(0.155, 0.155, 0.3f, 0.70f, 0, new(0.80f, 0.60f, 0.46f), Face),
-        ["soil-moss"] = new(2, 2, 1.3f, 0.96f, 0, new(0.19f, 0.15f, 0.11f), (u, v) => { double m = Math.Clamp((Cloud(u, v, 5) - 0.46) * 5, 0, 1), g = Cloud(u, v, 44); return (0.5 * g + 0.5 * Chips(u, v, 18), g, Mix(new(0.19f, 0.15f, 0.11f), new(0.20f, 0.27f, 0.11f), m)); })
+        ["soil-moss"] = new(1, 1, 1.3f, 0.96f, 0, new(0.19f, 0.15f, 0.11f), (u, v) => { double m = Math.Clamp((Cloud(u, v, 5) - 0.46) * 5, 0, 1), g = Cloud(u, v, 44); return (0.5 * g + 0.5 * Chips(u, v, 18), g, Mix(new(0.19f, 0.15f, 0.11f), new(0.20f, 0.27f, 0.11f), m)); })
     };
 
     public static double Metres(string name) => All[name].Wide;
@@ -72,6 +72,8 @@ public static class Surfaces
         m.SetShaderParameter("dull", skin.Dull);
         m.SetShaderParameter("metal", skin.Metal);
         m.SetShaderParameter("wet", wet);
+        // patches of brick, tarnish and moss would be seen to return on a large face
+        m.SetShaderParameter("scatter", name is "plaster" or "brass" or "iron" or "soil-moss" ? 1f : 0f);
         m.SetShaderParameter("cutaway", cutaway);
         m.SetShaderParameter("tone", new Vector3(k.R, k.G, k.B));
         return materials[(name, wet, cutaway, slabs, k)] = m;
