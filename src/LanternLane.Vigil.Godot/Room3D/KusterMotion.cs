@@ -19,6 +19,8 @@ public sealed class KusterMotion
 
     private readonly SecondOrderSpring1d[] springs;
     private Vector2d pos;
+    private double level;
+    private readonly double[] footGround = new double[2], fromGround = new double[2];
     private double heading;
 
     public Gait Gait { get; }
@@ -58,7 +60,11 @@ public sealed class KusterMotion
         }
     }
 
-    public void Step(double dt, DuelGhost g)
+    /// <summary>
+    /// <paramref name="ground"/> gives the height of the floor or stair under a point; flat where it is left out. In a flight he runs
+    /// as he walks, turned the way the rules turn him.
+    /// </summary>
+    public void Step(double dt, DuelGhost g, Func<Vector2d, double>? ground = null)
     {
         var velocity = (g.Position - pos) / Math.Max(dt, 1e-9);
         if (velocity.Length > 12) velocity = velocity.Normalized * 12;
@@ -74,6 +80,17 @@ public sealed class KusterMotion
         home[0] = winding ? new(-0.34, 0.26) : new(-0.30, 0);
         home[1] = winding ? new(0.34, -0.30) : new(0.30, 0);
         Gait.Step(dt, pos, velocity, heading, home, high: 0.07);
+        double under = ground?.Invoke(pos) ?? 0;
+        for (int i = 0; i < 2; i++)
+        {
+            var f = Gait[i];
+            double there = ground?.Invoke(f.At) ?? 0;
+            // a foot on its way rises from the step it left to the step it is over, clear of the edge between them
+            if (f.Planted) footGround[i] = fromGround[i] = there;
+            else footGround[i] = fromGround[i] + (there - fromGround[i]) * f.Swing;
+        }
+        // the hips go up a stair smoothly, not step by step
+        level += (under - level) * (1 - Math.Exp(-9 * dt));
     }
 
     /// <summary>A point beside him as (right, forward, up) at rest, moved as the body is held.</summary>
@@ -84,7 +101,7 @@ public sealed class KusterMotion
         Vector2d f0 = new(Math.Cos(heading), Math.Sin(heading)), r0 = new(f0.y, -f0.x);
         var p = pos + new Vector2d(Math.Cos(a), Math.Sin(a)) * forward + new Vector2d(Math.Sin(a), -Math.Cos(a)) * right
             + f0 * (Pose.LeanForward * over) - r0 * (Pose.LeanLeft * over);
-        return new Vector3d(p.x, p.y, up - Pose.Sink - Drop * Math.Clamp(up / HipHigh, 0, 1));
+        return new Vector3d(p.x, p.y, level + up - Pose.Sink - Drop * Math.Clamp(up / HipHigh, 0, 1));
     }
 
     // the further the feet are apart, the lower the hips come, so that the legs reach
@@ -96,7 +113,7 @@ public sealed class KusterMotion
             for (int i = 0; i < 2; i++)
             {
                 double aside = Math.Min((Gait[i].At - pos).Length + HipHalf * 0.5, reach * 0.8);
-                need = Math.Max(need, HipHigh - Pose.Sink - Ankle - Math.Sqrt(reach * reach - aside * aside));
+                need = Math.Max(need, HipHigh - Pose.Sink - Ankle + level - footGround[i] - Math.Sqrt(reach * reach - aside * aside));
             }
             return need;
         }
@@ -109,7 +126,7 @@ public sealed class KusterMotion
     public Vector3d Foot(int i)
     {
         var f = Gait[i];
-        return new Vector3d(f.At.x, f.At.y, Ankle + f.Lift);
+        return new Vector3d(f.At.x, f.At.y, footGround[i] + Ankle + f.Lift);
     }
 
     public Vector3d Knee(int i) => TwoBones(Hip(i), Foot(i), Hip(i) + new Vector3d(Math.Cos(heading), Math.Sin(heading), 0));

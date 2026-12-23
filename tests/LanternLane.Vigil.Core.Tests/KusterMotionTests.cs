@@ -77,4 +77,31 @@ public class KusterMotionTests
         for (int i = 0; i < 60; i++) peak = Math.Max(peak, Step(DuelSimulation.Dt));
         Assert.True(peak > KusterMotion.Wanted(g, 0).Twist + 0.02, "nothing swings past");
     }
+
+    [Fact]
+    public void Running_up_a_stair_every_planted_foot_stands_on_its_step()
+    {
+        // steps 18 cm high and 30 cm deep, climbed northwards with his back to the camera
+        static double Stair(Vector2d p) => Math.Clamp(Math.Floor(p.y / 0.30), 0, 20) * 0.18;
+        var g = Verger();
+        g.Heading = Math.PI / 2;
+        var body = new KusterMotion(g);
+        int planted = 0;
+        double out_ = 0;
+        for (int i = 0; i < 240; i++)
+        {
+            g.Position = new Vector2d(0, -1 + 2.0 * i * DuelSimulation.Dt);
+            body.Step(DuelSimulation.Dt, g, Stair);
+            for (int f = 0; f < 2; f++)
+                if (body.Gait[f].Planted && i > 30)
+                {
+                    Assert.Equal(Stair(body.Gait[f].At) + 0.10, body.Foot(f).z, 6);
+                    out_ = Math.Max(out_, body.Hip(f).Distance(body.Foot(f)) - KusterMotion.Thigh - KusterMotion.Shin);
+                    planted++;
+                }
+        }
+        Assert.True(planted > 50, $"planted in only {planted} pictures");
+        Assert.True(out_ < 0.12, $"a planted foot is {out_:F3} m out of the leg's reach");
+        Assert.True(body.Head.z > 3, $"his head is only {body.Head.z:F2} m up");
+    }
 }
