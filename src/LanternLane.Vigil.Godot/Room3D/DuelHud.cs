@@ -179,7 +179,7 @@ public sealed partial class DuelHud : Control
         {
             DrawRect(new Rect2(0, size.Y * 0.36f, size.X, 128), new Color(0, 0, 0.02f, 0.66f));
             Text(Sim.Won ? (isCrypt ? "In der Gruft ist es still" : WalksOn ? "In der Halle ist es still" : "Im Chor ist es still") : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
-            Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   R: noch einmal   Esc: Raum wählen", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
+            Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   {(Sim.Won && WalksOn ? "Die Haustür führt zurück in den Hof" : "R: noch einmal   Esc: Raum wählen")}", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
     }
 
