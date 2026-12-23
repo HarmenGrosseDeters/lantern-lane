@@ -14,20 +14,39 @@ namespace LanternLane.Vigil.Godot.Villa;
 public partial class ForecourtSet : Node3D
 {
     private readonly MeshBin lidWood = new(), lidMetal = new();
-    protected readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
+    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
     private readonly Random random = new(11);
-    private ShaderMaterial walls = null!;
+    private readonly ShaderMaterial walls;
 
     /// <summary>A visit of the yard to show: the boards of the well, what climbs out of it and the door follow it.</summary>
     public void Show(ForecourtYard visit, DuelSimulation sim) => (this.visit, this.sim) = (visit, sim);
 
-    protected void Build()
+    public ForecourtSet() : this(Wall())
     {
+    }
+
+    public ForecourtSet(ShaderMaterial walls)
+    {
+        this.walls = walls;
         Ground();
         Walls();
         Yard();
         Skyline();
         Clutter();
+        Commit();
+        Lamps();
+        AddChild(new Drizzle(strength: 2.2f));
+        BuildStorm();
+    }
+
+    /// <summary>The yard's own copy of the wall: darker towards the ground and in the corners.</summary>
+    public static ShaderMaterial Wall()
+    {
+        var walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
+        walls.SetShaderParameter("grime", 0.4f);
+        walls.SetShaderParameter("calm", 0.75f);
+        walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
+        return walls;
     }
 
     /// <summary>Where the figures are, for the walls that have to become see-through in front of them.</summary>
@@ -37,7 +56,7 @@ public partial class ForecourtSet : Node3D
         walls.SetShaderParameter("figures", figures);
     }
 
-    protected global::Godot.Environment Light()
+    public static global::Godot.Environment Air()
     {
         var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/gloom.gdshader") };
         sky.SetShaderParameter("low", ForecourtLook.SkyLow);
@@ -60,6 +79,11 @@ public partial class ForecourtSet : Node3D
         env.FogDepthEnd = ForecourtLook.FogEnd;
         env.FogDepthCurve = ForecourtLook.FogCurve;
         env.FogSkyAffect = 0;
+        return env;
+    }
+
+    private void Lamps()
+    {
         // the glow of the sky stands behind the house: it edges roofs and ledges
         AddChild(new DirectionalLight3D
         {
@@ -73,7 +97,6 @@ public partial class ForecourtSet : Node3D
         AddChild(Gloom.Roll(new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 0.2), 2.6, 0.7, 0.8f));
         // the night light burns and glows on the ground around it
         AddChild(new OmniLight3D { Position = MeshBin.ToGodot(Forecourt.NightLight, 1.45), LightColor = Gloom.Amber, LightEnergy = 1.6f, OmniRange = 4.5f, OmniAttenuation = 1.2f });
-        return env;
     }
 
     // ---- building blocks ----
@@ -619,13 +642,8 @@ public partial class ForecourtSet : Node3D
 
     // ---- show it ----
 
-    protected void Commit()
+    private void Commit()
     {
-        // the yard's own copy of the wall: darker towards the ground and in the corners
-        walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
-        walls.SetShaderParameter("grime", 0.4f);
-        walls.SetShaderParameter("calm", 0.75f);
-        walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
         AddChild(stone.Node(walls, true));
         AddChild(loose.Node(walls));
         AddChild(far.Node(Surfaces.Of("wall-stone", cutaway: true)));

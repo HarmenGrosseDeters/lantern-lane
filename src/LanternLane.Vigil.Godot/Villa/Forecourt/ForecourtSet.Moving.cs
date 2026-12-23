@@ -116,11 +116,14 @@ public partial class ForecourtSet
         var body = new MeshBin();
         var pale = new Color(0.50f, 0.66f, 0.56f);
         var facets = new List<HouseFacet>();
-        Gothic.Cone(facets, Vector2d.Zero, 0.0, 0.42, 1.25, 9, HousePart.Stone);
-        Gothic.Cone(facets, Vector2d.Zero, 1.0, 0.2, 0.55, 8, HousePart.Stone);
+        // a long wet smock, bent forward: rings from the hem to the shoulders, then the head under its hood
+        Loft(facets, (0.02, 0.36, 0.30, 0.00), (0.35, 0.27, 0.22, 0.00), (0.70, 0.21, 0.17, 0.04), (0.95, 0.29, 0.20, 0.10), (1.14, 0.33, 0.19, 0.16), (1.24, 0.12, 0.11, 0.21));
+        Loft(facets, (1.18, 0.07, 0.07, 0.24), (1.27, 0.14, 0.15, 0.29), (1.40, 0.15, 0.17, 0.28), (1.52, 0.10, 0.13, 0.22), (1.57, 0.02, 0.03, 0.17));
+        // the hood hangs down the back
+        Loft(facets, (0.92, 0.04, 0.02, -0.07), (1.28, 0.17, 0.07, 0.09), (1.54, 0.12, 0.08, 0.14), (1.62, 0.02, 0.02, 0.17));
         foreach (double s in new[] { -1.0, 1.0 })
         {
-            Pipe(facets, new(s * 0.22, 0, 0.95), new(s * 0.34, 0.34, 0.8), 0.06);
+            Pipe(facets, new(s * 0.29, 0.15, 1.08), new(s * 0.34, 0.34, 0.8), 0.06);
             Pipe(facets, new(s * 0.34, 0.34, 0.8), new(s * 0.3, 0.55, 0.98), 0.045);
             for (int finger = -1; finger <= 1; finger++) Pipe(facets, new(s * 0.3, 0.55, 0.98), new(s * 0.3 + finger * 0.07, 0.72, 0.93), 0.016);
         }
@@ -141,8 +144,29 @@ public partial class ForecourtSet
         return node;
     }
 
+    /// <summary>A closed skin over oval rings, each with its height, half width, half depth and how far forward it leans.</summary>
+    private static void Loft(List<HouseFacet> to, params (double Z, double Wide, double Deep, double Lean)[] rings)
+    {
+        const int n = 10;
+        Vector3d At(int ring, int i)
+        {
+            var r = rings[ring];
+            double a = i * 2 * Math.PI / n;
+            return new(r.Wide * Math.Cos(a), r.Lean + r.Deep * Math.Sin(a), r.Z);
+        }
+        for (int k = 0; k + 1 < rings.Length; k++)
+            for (int i = 0; i < n; i++)
+            {
+                var out_ = new Vector3d(Math.Cos((i + 0.5) * 2 * Math.PI / n), Math.Sin((i + 0.5) * 2 * Math.PI / n), 0.3);
+                float shade = (i + k) % 2 == 0 ? 1.08f : 0.9f;
+                to.Add(new HouseFacet(At(k, i), At(k, i + 1), At(k + 1, i + 1), out_, HousePart.Stone, shade));
+                to.Add(new HouseFacet(At(k, i), At(k + 1, i + 1), At(k + 1, i), out_, HousePart.Stone, shade));
+            }
+    }
+
     public override void _Process(double delta)
     {
+        Weather(delta);
         if (visit == null || sim == null) return;
         double? climb = visit.Climbing(sim);
         var ghost = sim.Ghosts.Count > 0 ? sim.Ghosts[0] : null;

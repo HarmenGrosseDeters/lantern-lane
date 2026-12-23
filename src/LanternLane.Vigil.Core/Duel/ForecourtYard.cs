@@ -109,6 +109,16 @@ public sealed class ForecourtYard
         return false;
     }
 
+    /// <summary>Lays the ghost to rest at once, for the automatic walk and for pictures.</summary>
+    public void Rest(DuelSimulation sim)
+    {
+        (sim.Lessons as YardTeacher)?.Stop();
+        foreach (var g in sim.Ghosts) sim.ImpactGhost(g, 9999);
+    }
+
+    /// <summary>Breaks the door without a stroke, for the automatic walk and for pictures.</summary>
+    public void Break() => (DoorBroken, Stroke) = (true, (new(Yard.Width, Yard.FrontY - 0.6), new(Yard.Width, Yard.FrontY + 0.5)));
+
     /// <summary>
     /// The door gives way to one drawn cut across it, once the yard is quiet. A tap, or a stroke that only grazes it, leaves a notch.
     /// </summary>
@@ -170,6 +180,8 @@ public sealed class YardTeacher : DuelTeacher
     private readonly ForecourtYard yard;
 
     public YardTeacher(ForecourtYard yard) => (this.yard, Current) = (yard, Lesson.Glare);
+
+    internal void Stop() => Current = Lesson.None;
 
     public override (string Key, string Text)? Shown(DuelSimulation s)
     {

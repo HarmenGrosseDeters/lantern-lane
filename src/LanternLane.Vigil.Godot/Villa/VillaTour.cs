@@ -26,17 +26,36 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
         if (walk.Room is not { } room) { Press(Vector2d.Zero, Vector2d.AxisY); settled = 0; return; }
         // the black goes first
         if ((settled += Math.Min(delta, 0.05)) < 1) return;
-        if (room is ForecourtRoom yard) InYard(yard);
+        if (room.Name == "ForecourtRoom") InYard((DuelRoom3D)room);
         else InHall((DuelRoom3D)room);
     }
 
-    private void InYard(ForecourtRoom yard)
+    private void InYard(DuelRoom3D yard)
     {
+        var sim = yard.Rules;
+        var ahead = yard.Quiet!.Share > 0.99 ? yard.Quiet.View.Heading : Vector2d.AxisY;
         if (station == 0) { Tap(Key.Space); Picture("gate"); station = 1; return; }
         if (station == 4) { Picture("back in the yard"); station = 5; leg = 0; }
-        var way = station == 1 ? Yard : new Vector2d[] { new(11.5, 14.4), new(15.4, Forecourt.FrontY) };
-        if (leg < way.Length - 1 && yard.At.Distance(way[leg]) < 0.4) leg++;
-        Press(way[leg] - yard.At, yard.Ahead);
+        var door = new Vector2d(15.4, Forecourt.FrontY);
+        if (station == 5)
+        {
+            Press(new Vector2d(11.5, 14.4).x > sim.Hunter.x ? new Vector2d(11.5, 14.4) - sim.Hunter : door - sim.Hunter, ahead);
+            return;
+        }
+        if (sim.Ghosts is [{ Alive: true } g])
+        {
+            // to the well, then stand while it climbs; the fight itself is cut short
+            Press(g.Asleep && woke == 0 ? Forecourt.Well - sim.Hunter : Vector2d.Zero, ahead);
+            if (woke == 0 && g.Position.Distance(Forecourt.Well) > 0.1) { woke = sim.Time; Picture("it climbs"); }
+            if (!g.Asleep && sim.Time - woke > ForecourtYard.ClimbTime + 1.5) { Picture("out of the well"); ((YardRoom)yard.Walked!).Rules.Rest(sim); }
+            return;
+        }
+        var stand = new Vector2d(13.9, Forecourt.FrontY - 0.2);
+        if (sim.Hunter.Distance(stand) > 0.4 && leg == 0) { Press(stand - sim.Hunter, ahead); return; }
+        leg = 1;
+        ((YardRoom)yard.Walked!).Rules.Break();
+        Press(door - sim.Hunter, ahead);
+        if (!shown) { Picture("door open"); shown = true; }
     }
 
     private void InHall(DuelRoom3D hall)
