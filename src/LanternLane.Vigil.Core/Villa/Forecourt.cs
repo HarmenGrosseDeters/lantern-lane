@@ -1,0 +1,45 @@
+using g3;
+
+namespace LanternLane.Vigil.Core.Villa;
+
+/// <summary>
+/// The first room of the villa, the forecourt: 15.5 x 16 m, (0, 0) in the south-west corner, x east, y north. A covered well, a night
+/// light, the front door up two flat steps in the east wall and the archway in the west wall, which stays shut behind the hunter.
+/// There is no fight here; the rules are where one may walk and where the door is.
+/// </summary>
+public static class Forecourt
+{
+    public const double Width = 15.5, Depth = 16, BodyRadius = 0.48, WalkSpeed = 3.6;
+    public const double WellRadius = 1.2, NightLightRadius = 0.3, DoorWidth = 2.2;
+    public static readonly Vector2d Well = new(9, 8), NightLight = new(12, 4), Arrival = new(1.4, 5);
+    public const double ArchY = 5, FrontY = 15;
+
+    /// <summary>The nearest place to <paramref name="wished"/> where the hunter can stand.</summary>
+    public static Vector2d Resolve(Vector2d wished)
+    {
+        var p = wished;
+        // twice: pushed off one thing one may stand in another or in a wall
+        for (int i = 0; i < 2; i++)
+        {
+            p = new Vector2d(Math.Clamp(p.x, BodyRadius, Width - BodyRadius), Math.Clamp(p.y, BodyRadius, Depth - BodyRadius));
+            p = Outside(p, Well, WellRadius);
+            p = Outside(p, NightLight, NightLightRadius);
+        }
+        return p;
+    }
+
+    private static Vector2d Outside(Vector2d p, Vector2d middle, double radius)
+    {
+        double keep = radius + BodyRadius, far = p.Distance(middle);
+        if (far >= keep) return p;
+        return far < 1e-9 ? middle + new Vector2d(-keep, 0) : middle + (p - middle) * (keep / far);
+    }
+
+    /// <summary>One step of walking in the direction <paramref name="wish"/> (any length; zero stands still).</summary>
+    public static Vector2d Walk(Vector2d from, Vector2d wish, double seconds) =>
+        wish.Length < 1e-6 ? from : Resolve(from + wish.Normalized * (WalkSpeed * seconds));
+
+    /// <summary>The name of the door the hunter is going through, or null. A door only gives its name; where it leads is not the room's business.</summary>
+    public static string? Door(Vector2d p) =>
+        p.x >= Width - BodyRadius - 0.05 && Math.Abs(p.y - FrontY) <= DoorWidth / 2 - 0.2 ? "front" : null;
+}
