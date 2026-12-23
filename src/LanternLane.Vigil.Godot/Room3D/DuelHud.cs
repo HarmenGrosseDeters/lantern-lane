@@ -15,6 +15,9 @@ public sealed partial class DuelHud : Control
     /// <summary>1 is black: between two rooms.</summary>
     public double Black;
     public bool Quiet;
+    /// <summary>The hunter can go on walking after the fight: the words about its end are not in the way for long.</summary>
+    public bool WalksOn;
+    private double overAge;
     /// <summary>Where a place in the room appears on the screen, at a height in metres.</summary>
     public Func<Vector2d, double, Vector2>? OnScreen;
     private readonly List<(string Text, Vector2d At, double Age)> reasons = new();
@@ -79,6 +82,8 @@ public sealed partial class DuelHud : Control
         thrown = 0;
         reasons.Clear();
         praiseAge = 99;
+        // nobody was there from the start: nothing ends
+        overAge = sim.Ghosts.Count == 0 ? 99 : 0;
     }
 
     /// <summary>Runs with the steps of the rules, so that a film shows the same as the game.</summary>
@@ -87,6 +92,7 @@ public sealed partial class DuelHud : Control
         time += dt;
         noteAge += dt;
         praiseAge += dt;
+        if (Sim.Won) overAge += dt;
         for (int i = 0; i < reasons.Count; i++) reasons[i] = reasons[i] with { Age = reasons[i].Age + dt };
         reasons.RemoveAll(o => o.Age > 1.3);
         shownHp += (Sim.Hp - shownHp) * (1 - Math.Exp(-6 * dt));
@@ -117,7 +123,7 @@ public sealed partial class DuelHud : Control
         }
 
         float y = 26;
-        foreach (var g in Sim.Ghosts.Where(g => g.Alive))
+        foreach (var g in Sim.Ghosts.Where(g => g.Alive && !g.Asleep))
         {
             // in the small rooms their health decides nothing
             if (Place != "") continue;
@@ -157,10 +163,10 @@ public sealed partial class DuelHud : Control
         }
         if (!Quiet && !Paused && !Sim.Won && !Sim.Lost) { DrawExample(); DrawLesson(size); }
         if (Black > 0) DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.01f, (float)Math.Min(1, Black)));
-        if (!Paused && (Sim.Lost || Sim.Won && Place == ""))
+        if (!Paused && (Sim.Lost || Sim.Won && Place == "" && !(WalksOn && overAge > 5)))
         {
             DrawRect(new Rect2(0, size.Y * 0.36f, size.X, 128), new Color(0, 0, 0.02f, 0.66f));
-            Text(Sim.Won ? "Im Chor ist es still" : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
+            Text(Sim.Won ? WalksOn ? "In der Halle ist es still" : "Im Chor ist es still" : "Das Licht ist aus", new Vector2(size.X / 2, size.Y * 0.36f + 58), 38, Sim.Won ? new Color(1f, 0.85f, 0.55f) : new Color(0.62f, 0.78f, 1f), true);
             Text($"{Sim.Time:0} Sekunden, {Sim.HitsTaken} Treffer eingesteckt.   R: noch einmal   Esc: Raum wählen", new Vector2(size.X / 2, size.Y * 0.36f + 98), 18, pale, true);
         }
     }

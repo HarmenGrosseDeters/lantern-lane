@@ -18,6 +18,44 @@ public static class EntranceHall
         ("stairs", new Vector2d(2, StairSouth)), ("iron", new Vector2d(8, 13)), ("lift", new Vector2d(15.4, 13))
     };
 
+    public const double DoorWidth = 2.2;
+    /// <summary>So near he wakes. Until then he stands and waits, and the hunter may look round, or leave again.</summary>
+    public const double WakesAt = 6.4;
+
+    /// <summary>Where the hunter stands after coming through a door, and which way they look; null for a door nobody comes through yet.</summary>
+    public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door == "front" ? (new Vector2d(1.7, 3), Vector2d.AxisX) : null;
+
+    /// <summary>The name of the open door the hunter is going through, or null.</summary>
+    public static string? Through(Vector2d hunter) =>
+        hunter.x <= DuelSimulation.HunterRadius + 0.05 && Math.Abs(hunter.y - Doors[0].At.y) <= DoorWidth / 2 - 0.2 ? Doors[0].Name : null;
+
+    /// <summary>What the quiet camera turns towards: from the front door into the depth of the hall, further in the stair and the clock.</summary>
+    public static Vector2d Focus(Vector2d hunter)
+    {
+        double t = Math.Clamp((hunter.x - 2) / 6, 0, 1);
+        t = t * t * (3 - 2 * t);
+        return new Vector2d(20, 15) * (1 - t) + new Vector2d(9, 24) * t;
+    }
+
+    /// <summary>The room for a hunter who walks in: he is there but sleeps, or, once he is beaten, nobody.</summary>
+    public static DuelSimulation Enter(string door, uint seed, bool beaten, DuelTeacher? lessons = null)
+    {
+        var room = Room() with { Hunter = Arrival(door)!.Value.At };
+        if (beaten) return new DuelSimulation(room, seed, Array.Empty<DuelGhost>());
+        // the same fight as without the way in, shadows and all
+        var sim = new DuelSimulation(room, seed, lessons: lessons);
+        sim.Ghosts[0].Asleep = true;
+        return sim;
+    }
+
+    /// <summary>Wakes him once the hunter is near. True in the step in which that happens.</summary>
+    public static bool Wake(DuelSimulation sim)
+    {
+        if (sim.Ghosts.FirstOrDefault(g => g is { Alive: true, Asleep: true }) is not { } g || g.Position.Distance(sim.Hunter) > WakesAt) return false;
+        (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
+        return true;
+    }
+
     public static DuelRoom Room()
     {
         var outer = new Polygon2d(new[] { new Vector2d(0, 0), new(18, 0), new(18, 13), new(StairEast, 13), new(StairEast, StairSouth), new(0, StairSouth) });

@@ -8,6 +8,8 @@ public sealed partial class DuelMenu : Control
 {
     public DuelProfile Profile = null!;
     public Action? Resume, Restart, Changed;
+    /// <summary>To the gate of the villa, from where one walks in.</summary>
+    public Action? ToVilla;
     /// <summary>A number in the list of rooms, its length for the verger, one more for the verger with lessons.</summary>
     public Action<int>? Choose;
 
@@ -57,6 +59,7 @@ public sealed partial class DuelMenu : Control
                 }
                 rows.Add(($"{DuelRooms.All.Count + 1}  Der Küster", "", () => Choose!(DuelRooms.All.Count)));
                 rows.Add(($"{DuelRooms.All.Count + 1}  Der Küster, mit Erklärungen im Kampf", "", () => Choose!(DuelRooms.All.Count + 1)));
+                rows.Add(("Die Villa Venn, vom Tor an", "", () => ToVilla!()));
                 rows.Add(("Zurück", "", () => Turn(Page.Main, 2)));
                 break;
             default:
