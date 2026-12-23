@@ -244,7 +244,7 @@ public static class Gothic
                     // the corners keep their stones
                     if (share < 1 && a > 0.05 && b < length - 0.05 && random.NextDouble() >= share) continue;
                     double proud = 0.01 + 0.02 * random.NextDouble();
-                    float shade = (float)(0.82 + 0.34 * random.NextDouble());
+                    float shade = (float)(0.95 + 0.1 * random.NextDouble());
                     var back = new List<Vector2d> { new(a, v0), new(b, v0), new(b, v1), new(a, v1) };
                     if (random.NextDouble() < 0.16)
                     {

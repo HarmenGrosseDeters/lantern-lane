@@ -59,4 +59,19 @@ public class ForecourtTests
 
     [Fact]
     public void StandingStillMovesNothing() => Assert.Equal(new Vector2d(3, 3), Forecourt.Walk(new Vector2d(3, 3), Vector2d.Zero, 1));
+
+    [Fact]
+    public void NobodyStandsInTheBarrelsOrTheCartAtTheWalls()
+    {
+        var things = Forecourt.Barrels.Select(b => (At: b, Radius: Forecourt.BarrelRadius)).Concat(Forecourt.Cart).ToList();
+        for (double x = 0; x <= Forecourt.Width; x += 0.05)
+            for (double y = 12; y <= Forecourt.Depth; y += 0.05)
+            {
+                var p = Forecourt.Resolve(new Vector2d(x, y));
+                Assert.InRange(p.x, Forecourt.BodyRadius - 1e-9, Forecourt.Width - Forecourt.BodyRadius + 1e-9);
+                Assert.InRange(p.y, Forecourt.BodyRadius - 1e-9, Forecourt.Depth - Forecourt.BodyRadius + 1e-9);
+                // two round places that touch can leave a hair of overlap after two passes
+                foreach (var (at, radius) in things) Assert.True(p.Distance(at) >= radius + Forecourt.BodyRadius - 0.05, $"{p} from ({x}, {y}) is in the thing at {at}");
+            }
+    }
 }
