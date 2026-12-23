@@ -557,9 +557,10 @@ public sealed partial class PlatformerSimulation
                 // Enemy orb hits hero (unless invulnerable/dashing)
                 if (Hero.InvulnTimer <= 0.0 && CirclesOverlap(p.X, p.Y, p.Radius, Hero.X, Hero.Y, Hero.HalfW))
                 {
+                    int before = Projectiles.Count;
                     DamageHero(p.Vx >= 0.0 ? 1 : -1);
-                    if (i < Projectiles.Count && ReferenceEquals(Projectiles[i], p))
-                        Projectiles.RemoveAt(i);
+                    if (Projectiles.Count != before) return; // back at the checkpoint: the enemy shots are gone, the others fly on in the next step
+                    Projectiles.RemoveAt(i);
                 }
             }
         }
