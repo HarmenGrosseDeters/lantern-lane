@@ -1,0 +1,298 @@
+using g3;
+using g3.Clipper2;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Villa;
+
+public enum VillaLightMode
+{
+    OneLight,
+    TwoLights
+}
+
+public sealed record ActiveSecondaryLight(
+    int Id,
+    VillaLightKind Kind,
+    VillaRoomId Room,
+    Vector2d Origin,
+    double Range,
+    Polygon2d VisibilityPolygon);
+
+/// <summary>
+/// Computes lantern and secondary room visibility across the 60 x 40 m Villa.
+/// Uses local-window dark-region clipping and caches static secondary light visibility polygons
+/// (recomputed only when <see cref="VillaGeometry.LightRebuildVersion"/> changes) so rule steps
+/// stay well within the 0.5 ms budget even with two active shadow-casting lights.
+/// </summary>
+public sealed class VillaLightField
+{
+    public const double LanternRange = 14.5;
+    public const double LocalWindowHalfSize = 15.0;
+
+    public Vector2d Eye { get; private set; }
+    public bool Open { get; private set; }
+    public VillaLightMode Mode { get; private set; } = VillaLightMode.TwoLights;
+    public Polygon2d? LanternSeen { get; private set; }
+    public IReadOnlyList<ActiveSecondaryLight> SecondaryLights { get; private set; } = Array.Empty<ActiveSecondaryLight>();
+    public IReadOnlyList<GeneralPolygon2d> Dark { get; private set; } = Array.Empty<GeneralPolygon2d>();
+    public IReadOnlyList<Segment2d> Borders { get; private set; } = Array.Empty<Segment2d>();
+    public bool LightningActive { get; private set; }
+    public AxisAlignedBox2d LightningBounds { get; private set; }
+
+    private Vector2d cachedEye = new(double.NaN, double.NaN);
+    private int cachedLightVersion = -1;
+    private bool cachedOpen;
+    private readonly Dictionary<int, (int Version, Polygon2d Vis)> staticVisCache = new();
+    private Polygon2d? lastLanternVis;
+
+    /// <summary>
+    /// Updates light visibility for a single rule step.
+    /// Set <paramref name="computeDarkPolygons"/> to true when shadows/borders are needed (for shadow-trapped ghosts or visual dark veil),
+    /// and <paramref name="forceUncachedSecondary"/> only for worst-case benchmark comparison.
+    /// </summary>
+    public void Update(
+        VillaGeometry geo,
+        Vector2d eye,
+        bool open,
+        VillaLightMode mode,
+        IReadOnlyList<VillaRoomLightDef> activeRoomLights,
+        bool lightningActive,
+        AxisAlignedBox2d conservatoryBounds,
+        bool computeDarkPolygons = true,
+        bool forceUncachedSecondary = false)
+    {
+        Eye = eye;
+        Open = open;
+        Mode = mode;
+        LightningActive = lightningActive;
+        LightningBounds = conservatoryBounds;
+
+        bool geoChanged = cachedLightVersion != geo.LightRebuildVersion;
+        if (geoChanged)
+        {
+            staticVisCache.Clear();
+            lastLanternVis = null;
+        }
+
+        // 1. Hunter's lantern visibility polygon (recompute only when eye moved or geometry changed)
+        if (open)
+        {
+            if (geoChanged || !cachedOpen || (eye - cachedEye).LengthSquared > 1e-6 || lastLanternVis == null)
+            {
+                var safeEye = geo.EnsureInsideLightMesh(eye);
+                var res = geo.LightVisibilitySolver.Compute(safeEye);
+                lastLanternVis = res.Ok && res.Polygon != null && res.Polygon.VertexCount >= 3
+                    ? EnsureCcw(res.Polygon)
+                    : null;
+                cachedEye = eye;
+            }
+            LanternSeen = lastLanternVis;
+        }
+        else
+        {
+            LanternSeen = null;
+        }
+        cachedOpen = open;
+        cachedLightVersion = geo.LightRebuildVersion;
+
+        // 2. Secondary room lights (Hearth, intact Chandelier, Library Moonlight, active Gallery Candles)
+        var sec = new List<ActiveSecondaryLight>();
+        if (mode == VillaLightMode.TwoLights && activeRoomLights.Count > 0)
+        {
+            for (int i = 0; i < activeRoomLights.Count; i++)
+            {
+                var l = activeRoomLights[i];
+                // Only evaluate lights within interaction/camera range of the hunter
+                if ((l.Origin - eye).LengthSquared > (l.Range + LocalWindowHalfSize + 6.0) * (l.Range + LocalWindowHalfSize + 6.0))
+                    continue;
+
+                Polygon2d? vis = null;
+                if (!forceUncachedSecondary &&
+                    staticVisCache.TryGetValue(l.Id, out var entry) &&
+                    entry.Version == geo.LightRebuildVersion)
+                {
+                    vis = entry.Vis;
+                }
+                else
+                {
+                    var safeOrigin = geo.EnsureInsideLightMesh(l.Origin);
+                    var res = geo.LightVisibilitySolver.Compute(safeOrigin);
+                    if (res.Ok && res.Polygon != null && res.Polygon.VertexCount >= 3)
+                    {
+                        vis = EnsureCcw(res.Polygon);
+                        staticVisCache[l.Id] = (geo.LightRebuildVersion, vis);
+                    }
+                }
+
+                if (vis != null)
+                    sec.Add(new ActiveSecondaryLight(l.Id, l.Kind, l.Room, l.Origin, l.Range, vis));
+            }
+        }
+        SecondaryLights = sec;
+
+        if (!computeDarkPolygons)
+        {
+            Dark = Array.Empty<GeneralPolygon2d>();
+            Borders = Array.Empty<Segment2d>();
+            return;
+        }
+
+        ComputeLocalDarkAndBorders(geo, eye, open, sec);
+    }
+
+    /// <summary>True when <paramref name="p"/> is lit by the hunter's lantern, an active secondary room light, or Conservatory lightning.</summary>
+    public bool IsLit(Vector2d p)
+    {
+        if (LightningActive && LightningBounds.Contains(p))
+            return true;
+
+        if (Open && LanternSeen != null &&
+            (p - Eye).LengthSquared <= LanternRange * LanternRange &&
+            LanternSeen.Contains(p))
+            return true;
+
+        for (int i = 0; i < SecondaryLights.Count; i++)
+        {
+            var s = SecondaryLights[i];
+            if ((p - s.Origin).LengthSquared <= s.Range * s.Range && s.VisibilityPolygon.Contains(p))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>True if <paramref name="p"/> is lit specifically by the hunter's lantern.</summary>
+    public bool IsLitByLantern(Vector2d p) =>
+        Open && LanternSeen != null &&
+        (p - Eye).LengthSquared <= LanternRange * LanternRange &&
+        LanternSeen.Contains(p);
+
+    /// <summary>True if <paramref name="p"/> is lit specifically by any secondary room light.</summary>
+    public bool IsLitBySecondary(Vector2d p, VillaLightKind? kind = null)
+    {
+        for (int i = 0; i < SecondaryLights.Count; i++)
+        {
+            var s = SecondaryLights[i];
+            if (kind.HasValue && s.Kind != kind.Value) continue;
+            if ((p - s.Origin).LengthSquared <= s.Range * s.Range && s.VisibilityPolygon.Contains(p))
+                return true;
+        }
+        return false;
+    }
+
+    private void ComputeLocalDarkAndBorders(
+        VillaGeometry geo,
+        Vector2d eye,
+        bool open,
+        List<ActiveSecondaryLight> sec)
+    {
+        if (!open && sec.Count == 0 && !LightningActive)
+        {
+            Dark = Array.Empty<GeneralPolygon2d>();
+            Borders = Array.Empty<Segment2d>();
+            return;
+        }
+
+        double x0 = Math.Max(0.0, eye.x - LocalWindowHalfSize);
+        double y0 = Math.Max(0.0, eye.y - LocalWindowHalfSize);
+        double x1 = Math.Min(VillaLayout.Width, eye.x + LocalWindowHalfSize);
+        double y1 = Math.Min(VillaLayout.Depth, eye.y + LocalWindowHalfSize);
+        if (x1 - x0 < 0.5 || y1 - y0 < 0.5)
+        {
+            Dark = Array.Empty<GeneralPolygon2d>();
+            Borders = Array.Empty<Segment2d>();
+            return;
+        }
+
+        var winBox = new AxisAlignedBox2d(new Vector2d(x0, y0), new Vector2d(x1, y1));
+        var winPoly = new GeneralPolygon2d(new Polygon2d(new[]
+        {
+            new Vector2d(x0, y0),
+            new Vector2d(x1, y0),
+            new Vector2d(x1, y1),
+            new Vector2d(x0, y1)
+        }));
+
+        var subtract = new List<GeneralPolygon2d>();
+
+        // Local light-blocking obstacles overlapping window
+        for (int i = 0; i < geo.Obstacles.Count; i++)
+        {
+            var o = geo.Obstacles[i];
+            if (!o.Active || !o.Def.BlocksLight) continue;
+            if (o.Geometry.Polygon.Outer.Bounds.Intersects(winBox))
+                subtract.Add(o.Geometry.Polygon);
+        }
+
+        // Subtract lit areas inside local window (clipped to range discs)
+        if (open && LanternSeen != null)
+        {
+            var disc = VigilLevelGeometry.BuildDiscPolygon(Eye, LanternRange, sides: 24);
+            var lit = Clipper2Polygons.Intersection(
+                new[] { new GeneralPolygon2d(LanternSeen) },
+                new[] { new GeneralPolygon2d(disc) });
+            if (lit.Ok) subtract.AddRange(lit.Polygons);
+        }
+
+        for (int i = 0; i < sec.Count; i++)
+        {
+            var s = sec[i];
+            var disc = VigilLevelGeometry.BuildDiscPolygon(s.Origin, s.Range, sides: 20);
+            var lit = Clipper2Polygons.Intersection(
+                new[] { new GeneralPolygon2d(s.VisibilityPolygon) },
+                new[] { new GeneralPolygon2d(disc) });
+            if (lit.Ok) subtract.AddRange(lit.Polygons);
+        }
+
+        if (LightningActive)
+        {
+            var b = LightningBounds;
+            subtract.Add(new GeneralPolygon2d(new Polygon2d(new[]
+            {
+                new Vector2d(b.Min.x, b.Min.y),
+                new Vector2d(b.Max.x, b.Min.y),
+                new Vector2d(b.Max.x, b.Max.y),
+                new Vector2d(b.Min.x, b.Max.y)
+            })));
+        }
+
+        var diff = Clipper2Polygons.Difference(new[] { winPoly }, subtract);
+        var darkList = diff.Ok ? diff.Polygons.Where(p => p.Area > 0.04).ToList() : new List<GeneralPolygon2d>();
+        Dark = darkList;
+
+        // Extract shadow-ray border segments (pointing from lantern eye) for visual clarity and shadow trapping
+        var borders = new List<Segment2d>();
+        if (open)
+        {
+            foreach (var d in darkList)
+            {
+                var r = d.Outer;
+                for (int i = 0; i < r.VertexCount; i++)
+                {
+                    var a = r[i];
+                    var b = r[(i + 1) % r.VertexCount];
+                    if ((b - a).Length < 0.25) continue;
+                    // Skip outer window boundary edges
+                    if ((Math.Abs(a.x - x0) < 1e-3 && Math.Abs(b.x - x0) < 1e-3) ||
+                        (Math.Abs(a.x - x1) < 1e-3 && Math.Abs(b.x - x1) < 1e-3) ||
+                        (Math.Abs(a.y - y0) < 1e-3 && Math.Abs(b.y - y0) < 1e-3) ||
+                        (Math.Abs(a.y - y1) < 1e-3 && Math.Abs(b.y - y1) < 1e-3))
+                        continue;
+                    var mid = 0.5 * (a + b);
+                    var dir = (b - a).Normalized;
+                    var fromEye = (mid - Eye).Normalized;
+                    if (Math.Abs(dir.DotPerp(fromEye)) < 0.06)
+                        borders.Add(new Segment2d(a, b));
+                }
+            }
+        }
+        Borders = borders;
+    }
+
+    private static Polygon2d EnsureCcw(Polygon2d poly)
+    {
+        var copy = new Polygon2d(poly);
+        if (copy.SignedArea < 0.0) copy.Reverse();
+        return copy;
+    }
+}

@@ -18,6 +18,6 @@ for f in LanternLane.Vigil.Godot.dll LanternLane.Vigil.Core.dll geometry3Sharp.d
   ls "$out/$name"/data_*/"$f" >/dev/null
 done
 # Notepad and cmd want Windows line ends
-for f in LIESMICH.txt "Alte Raeume.bat"; do sed 's/$/\r/' "$root/docs/vigil/zip/$f" >"$out/$name/$f"; done
+for f in LIESMICH.txt "Alte Raeume.bat" Villa.bat; do sed 's/$/\r/' "$root/docs/vigil/zip/$f" >"$out/$name/$f"; done
 (cd "$out" && zip -q -r "$name.zip" "$name")
 ls -l "$out/$name.zip"

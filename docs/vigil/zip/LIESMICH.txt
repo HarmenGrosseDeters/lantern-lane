@@ -6,6 +6,7 @@ Starten
   2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
   3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
      Sie haben eigene Tasten, H zeigt sie im Spiel.
+  4. Die zusammenhängende 60x40-m-Villa (Graufassung + ausgearbeitete Bibliothek als Stilmuster) startet "Villa.bat".
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
