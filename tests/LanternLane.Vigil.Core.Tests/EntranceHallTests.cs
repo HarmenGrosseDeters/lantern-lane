@@ -96,6 +96,8 @@ public class EntranceHallTests
             Assert.False(he.Asleep);
             Assert.InRange(he.Position.Distance(s.Hunter), EntranceHall.WakesAt - 0.3, EntranceHall.WakesAt);
             Assert.False(EntranceHall.Wake(s));
+            // out of reach of his longest blow, with room to spare
+            Assert.True(he.Position.Distance(s.Hunter) > GhostAttack.Slam.Reach + 2);
             // the hunter runs on straight at him: the shortest time there can be
             double woke = s.Time, blow = 0, shade = 0;
             while (s.Time < woke + 15 && !s.Lost && (blow == 0 || shade == 0))
