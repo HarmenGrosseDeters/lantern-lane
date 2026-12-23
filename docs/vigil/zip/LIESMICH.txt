@@ -51,3 +51,6 @@ Es startet nicht, oder das Bild bleibt schwarz?
     LanternLaneVigil.exe --verbose --log-file protokoll.txt
   Bei Problemen mit der Grafik hilft vielleicht:
     LanternLaneVigil.exe --rendering-driver opengl3_angle
+
+Geräusche
+  Aufnahmen von Jan Schupke (WolfTech), rubberduck, qubodup und Kenney, alle CC0. Wind, Orgel und Stimmen sind berechnet.

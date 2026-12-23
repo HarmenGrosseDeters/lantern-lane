@@ -17,6 +17,7 @@ public partial class DuelRoom3D : Node3D
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private DuelEffects effects = null!;
     private DuelSounds sounds = null!;
+    private DuelAmbience ambience = null!;
     private DuelHud hud = null!;
     private DuelMenu menu = null!;
     private Camera3D cam = null!;
@@ -98,6 +99,7 @@ public partial class DuelRoom3D : Node3D
         cam.MakeCurrent();
         sounds = new DuelSounds();
         AddChild(sounds);
+        AddChild(ambience = new DuelAmbience());
         var layer = new CanvasLayer();
         AddChild(layer);
         if (demo == null) profile = LoadProfile();
@@ -165,6 +167,7 @@ public partial class DuelRoom3D : Node3D
         demoNotes = new();
         hud.Place = room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
+        DuelSounds.Echo(choir: sim.Door == null);
         place = Add(new ChoirPlace(sim, rock, wall, shine, glow));
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts) Show(g);
@@ -245,6 +248,7 @@ public partial class DuelRoom3D : Node3D
         }
         hud.Step(dt);
         effects.Step(dt, sim);
+        sounds.Step(dt, sim);
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
         look += (Middle() - look) * (1 - Math.Exp(-3.0 * dt));
@@ -279,6 +283,7 @@ public partial class DuelRoom3D : Node3D
         frame++;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         hud.Paused = paused;
+        ambience.Follow(sim, paused, delta);
         if (paused && drawn > 0) return;
         if (shot == null)
         {
@@ -338,7 +343,7 @@ public partial class DuelRoom3D : Node3D
                 while (!sim.Won && sim.Time < 120) StepOnce();
                 if (sim.Won) passed++; else GD.PushError($"room {room + 1} was not passed");
             }
-            System.IO.File.WriteAllText(smoke, $"SMOKE_OK duel won={f.Won} lost={f.Lost} time={f.Time:0} attacks={f.Attacks} triangles={triangles} pieces={f.Pieces.Count} rooms={passed}/{DuelRooms.All.Count}\n");
+            System.IO.File.WriteAllText(smoke, (sounds.Missing() is { Length: > 0 } silent ? $"SMOKE_FAILED no sound for {silent};" : "SMOKE_OK") + $" duel won={f.Won} lost={f.Lost} time={f.Time:0} attacks={f.Attacks} triangles={triangles} pieces={f.Pieces.Count} rooms={passed}/{DuelRooms.All.Count}\n");
             GetTree().Quit();
         }
         if (shot != null && drawn == 6)
