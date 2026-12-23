@@ -1,6 +1,7 @@
 using Godot;
 using g3;
 using LanternLane.Vigil.Core.Combat;
+using LanternLane.Vigil.Core.Geometry;
 using LanternLane.Vigil.Core.World;
 
 namespace LanternLane.Vigil.Godot;
@@ -37,7 +38,7 @@ public sealed class VigilVfxSystem
 
     public sealed class DashAfterimage
     {
-        public List<Vector2[]> Polygons { get; } = new();
+        public List<PolygonMesh2d> Meshes { get; } = new();
         public float Life;
         public float MaxLife;
         public Color Tint;
@@ -193,20 +194,13 @@ public sealed class VigilVfxSystem
                 };
                 foreach (var part in sim.Player.Rig.RenderParts)
                 {
-                    if (part.PartId is "cloak_center" or "torso" or "hood" or "silver_blade")
+                    if (part.PartId is "cloak_center" or "torso" or "hood" or "silver_blade"
+                        && part.Mesh.TriangleCount > 0)
                     {
-                        var contour = part.Mesh.OuterContour;
-                        if (contour.Length >= 3)
-                        {
-                            // Snapshot current deformed triangle fan/positions bounding silhouette from Positions
-                            var pts = new Vector2[Math.Min(part.Mesh.Positions.Length, 16)];
-                            for (int k = 0; k < pts.Length; k++)
-                                pts[k] = VigilPolygonRenderer.WorldToPx(part.Mesh.Positions[k]);
-                            if (pts.Length >= 3) img.Polygons.Add(pts);
-                        }
+                        img.Meshes.Add(part.Mesh.Clone());
                     }
                 }
-                if (img.Polygons.Count > 0) Afterimages.Add(img);
+                if (img.Meshes.Count > 0) Afterimages.Add(img);
             }
         }
         else
