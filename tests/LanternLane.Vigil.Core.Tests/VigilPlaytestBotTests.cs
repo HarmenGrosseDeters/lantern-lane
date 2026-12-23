@@ -2,6 +2,7 @@ using g3;
 using LanternLane.Vigil.Core.Combat;
 using LanternLane.Vigil.Core.World;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace LanternLane.Vigil.Core.Tests;
 
@@ -12,6 +13,10 @@ namespace LanternLane.Vigil.Core.Tests;
 /// </summary>
 public sealed class VigilPlaytestBotTests
 {
+    private readonly ITestOutputHelper output;
+
+    public VigilPlaytestBotTests(ITestOutputHelper output) => this.output = output;
+
     [Fact]
     public void PlaytestBot_CompletesFullChapel_AndSavesWin()
     {
@@ -67,16 +72,21 @@ public sealed class VigilPlaytestBotTests
     public void HeavyAttackOnlyBot_WinsCryptTrial_AtMost1Of16()
     {
         const int runs = 16;
-        int wins = 0;
-        int deathsTotal = 0;
+        const int maxTicks = 60 * 300;
+        var wonFlags = new bool[runs];
+        var deathsPerRun = new int[runs];
 
-        for (int seed = 0; seed < runs; seed++)
+        Parallel.For(0, runs, seed =>
         {
             var sim = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
-            var res = RunHeavyOnlyBot(sim, seed, maxTicks: 60 * 90);
-            if (sim.VictoryAchieved) wins++;
-            deathsTotal += res.Deaths;
-        }
+            var res = RunHeavyOnlyBot(sim, seed, maxTicks);
+            wonFlags[seed] = sim.VictoryAchieved;
+            deathsPerRun[seed] = res.Deaths;
+        });
+
+        int wins = wonFlags.Count(w => w);
+        int deathsTotal = deathsPerRun.Sum();
+        output.WriteLine($"HeavyAttackOnlyBot on crypt_trial (300s): wins={wins}/{runs}, totalDeaths={deathsTotal}");
 
         Assert.True(wins <= 1,
             $"Heavy-attack-only bot won {wins}/{runs} runs in crypt_trial (expected <= 1/16; total player deaths={deathsTotal}).");
@@ -96,6 +106,31 @@ public sealed class VigilPlaytestBotTests
         }
 
         Assert.Equal(0, wins);
+    }
+
+    [Fact]
+    public void AveragePlayerBot_WinsCryptTrial_AtLeast20Of24()
+    {
+        const int runs = 24;
+        const int maxTicks = 60 * 300; // 300 seconds at 60 Hz
+        var wonFlags = new bool[runs];
+        var deathsPerRun = new int[runs];
+
+        Parallel.For(0, runs, seed =>
+        {
+            var sim = new VigilSimulation(LevelLoader.LoadEmbedded("crypt_trial"));
+            var res = RunAveragePlayerBot(sim, seed, maxTicks);
+            wonFlags[seed] = sim.VictoryAchieved;
+            deathsPerRun[seed] = res.Deaths;
+        });
+
+        int wins = wonFlags.Count(w => w);
+        var sortedDeaths = deathsPerRun.OrderBy(d => d).ToArray();
+        int medianDeaths = sortedDeaths[runs / 2];
+        output.WriteLine($"AveragePlayerBot on crypt_trial (300s): wins={wins}/{runs}, medianDeaths={medianDeaths}, totalDeaths={deathsPerRun.Sum()}");
+
+        Assert.True(wins >= 20,
+            $"Average player bot (late, inexact reactions) won only {wins}/{runs} runs in crypt_trial within 300s (expected >= 20/24; median deaths={medianDeaths}, total deaths={deathsPerRun.Sum()}).");
     }
 
     private sealed record BotRunResult(
@@ -541,5 +576,336 @@ public sealed class VigilPlaytestBotTests
                 LightAttackPressed: light,
                 HeavyAttackPressed: heavy));
         }
+    }
+
+    private sealed class PlannedDefense
+    {
+        public double TriggerAtTimer;
+        public bool MissedWarning;
+        public bool UseDodge;
+        public bool Executed;
+        public double LastSeenTimer;
+    }
+
+    /// <summary>
+    /// Models an average human player: notices windups/flashes with reaction latency and timing
+    /// jitter (producing a mix of perfect parries, partial deflects, and late misses), misses a
+    /// fraction of warnings altogether, often commits to swings instead of frame-cancelling into
+    /// parry, reacts slowly to staggers, and aims with slight inaccuracy.
+    /// </summary>
+    private static SimpleBotResult RunAveragePlayerBot(VigilSimulation sim, int seed, int maxTicks)
+    {
+        var rng = new Random(31337 + seed * 1009);
+        int deaths = 0;
+        int flashCooldown = 0;
+        int attackCooldown = 0;
+        int parryCooldown = 0;
+        int interactCooldown = 0;
+        int staggerReactTicks = 0;
+        int stuckTicks = 0;
+        Vector2d lastAnchor = sim.Player.Position;
+
+        var defensePlans = new Dictionary<int, PlannedDefense>();
+        var seenProjectiles = new Dictionary<int, (bool Missed, double TriggerDist, bool Acted)>();
+
+        for (int tick = 0; tick < maxTicks && !sim.VictoryAchieved; tick++)
+        {
+            if (flashCooldown > 0) flashCooldown--;
+            if (attackCooldown > 0) attackCooldown--;
+            if (parryCooldown > 0) parryCooldown--;
+            if (interactCooldown > 0) interactCooldown--;
+
+            var p = sim.Player;
+            var pos = p.Position;
+
+            if ((pos - lastAnchor).Length > 0.35)
+            {
+                lastAnchor = pos;
+                stuckTicks = 0;
+            }
+            else if (p.Action == PlayerActionState.Free)
+            {
+                stuckTicks++;
+            }
+
+            if (p.Action == PlayerActionState.ShrineMenu)
+            {
+                sim.Step(new VigilInput(new Vector2d(1, 0), p.AimDir, InteractPressed: true));
+                continue;
+            }
+
+            bool parryPressed = false;
+            bool dodgePressed = false;
+            bool lightPressed = false;
+            bool heavyPressed = false;
+            bool flashPressed = false;
+            bool interactPressed = false;
+            Vector2d move = Vector2d.Zero;
+            Vector2d aim = p.AimDir;
+
+            // 1. Incoming projectiles with missed warnings and noisy reaction distance
+            var incomingProj = sim.Projectiles
+                .Where(pr => !pr.ReflectedByPlayer)
+                .OrderBy(pr => (pr.Position - pos).LengthSquared)
+                .FirstOrDefault();
+            if (incomingProj != null)
+            {
+                if (!seenProjectiles.TryGetValue(incomingProj.Id, out var projPlan))
+                {
+                    bool missProj = rng.NextDouble() < 0.28;
+                    double trigDist = Math.Clamp(1.9 + NextGaussian(rng) * 0.65, 0.5, 3.3);
+                    projPlan = (missProj, trigDist, false);
+                    seenProjectiles[incomingProj.Id] = projPlan;
+                }
+
+                var toProj = incomingProj.Position - pos;
+                double dProj = toProj.Length;
+                if (!projPlan.Missed && !projPlan.Acted && dProj <= projPlan.TriggerDist && incomingProj.Velocity.Dot(-toProj) > 0.0)
+                {
+                    aim = JitterDir(toProj.Normalized, rng, 0.12);
+                    if (parryCooldown <= 0 && p.Action == PlayerActionState.Free)
+                    {
+                        if (rng.NextDouble() < 0.30)
+                        {
+                            dodgePressed = true;
+                            move = new Vector2d(-aim.y, aim.x);
+                        }
+                        else
+                        {
+                            parryPressed = true;
+                            parryCooldown = 20 + rng.Next(0, 10);
+                        }
+                        seenProjectiles[incomingProj.Id] = (projPlan.Missed, projPlan.TriggerDist, true);
+                    }
+                }
+            }
+
+            // 2. Plan and execute late, inexact reactions to enemy windups
+            bool holdingForNoticedWindup = false;
+            foreach (var g in sim.Ghosts)
+            {
+                if (!g.IsAlive || g.CurrentAttack == null || g.CurrentAttack.FiresProjectile)
+                {
+                    defensePlans.Remove(g.Id);
+                    continue;
+                }
+
+                bool inAttack = g.State == GhostAiState.Windup || g.State == GhostAiState.ActiveStrike;
+                if (!inAttack)
+                {
+                    defensePlans.Remove(g.Id);
+                    continue;
+                }
+
+                double dist = (g.Position - pos).Length;
+                double threatRange = g.CurrentAttack.Range + 1.5;
+
+                if (!defensePlans.TryGetValue(g.Id, out var plan)
+                    || (g.State == GhostAiState.Windup && g.StateTimer < plan.LastSeenTimer - 0.05))
+                {
+                    // New attack telegraph observed: model late, inexact human reaction + missed warnings.
+                    // Perfect parry window is 170ms before impact; average player aims ~85ms before
+                    // impact with +/-65ms spread (yielding perfect parries, partial deflects, and late misses).
+                    double windup = g.CurrentAttack.WindupSec;
+                    double targetPress = Math.Max(0.10, windup - 0.085) + NextGaussian(rng) * 0.065;
+                    bool useDodge = rng.NextDouble() < 0.18;
+                    if (useDodge)
+                        targetPress = Math.Max(0.10, windup - 0.11) + NextGaussian(rng) * 0.055;
+                    plan = new PlannedDefense
+                    {
+                        TriggerAtTimer = Math.Max(0.10, targetPress),
+                        MissedWarning = rng.NextDouble() < 0.14,
+                        UseDodge = useDodge,
+                        Executed = false,
+                        LastSeenTimer = g.StateTimer
+                    };
+                    defensePlans[g.Id] = plan;
+                }
+                else
+                {
+                    plan.LastSeenTimer = g.StateTimer;
+                }
+
+                if (plan.MissedWarning || plan.Executed || dist > threatRange)
+                    continue;
+
+                double elapsedAttack = g.State == GhostAiState.Windup
+                    ? g.StateTimer
+                    : g.CurrentAttack.WindupSec + g.StateTimer;
+
+                // After ~150ms of windup, a player who noticed the telegraph holds off starting a new swing
+                if (g.State == GhostAiState.Windup && elapsedAttack >= 0.15)
+                    holdingForNoticedWindup = true;
+
+                if (elapsedAttack >= plan.TriggerAtTimer)
+                {
+                    plan.Executed = true;
+                    var toThreat = g.Position - pos;
+                    if (toThreat.LengthSquared > 1e-6)
+                        aim = JitterDir(toThreat.Normalized, rng, 0.10);
+
+                    // Humans often stay committed to a swing instead of cancelling frame-perfectly
+                    bool canDefend = p.Action == PlayerActionState.Free
+                        || ((p.Action == PlayerActionState.LightAttack || p.Action == PlayerActionState.HeavyAttack)
+                            && rng.NextDouble() < 0.65);
+
+                    if (canDefend && !parryPressed && !dodgePressed)
+                    {
+                        if (plan.UseDodge && p.Action == PlayerActionState.Free)
+                        {
+                            dodgePressed = true;
+                            double side = rng.NextDouble() < 0.5 ? 1.0 : -1.0;
+                            move = (new Vector2d(-aim.y * side, aim.x * side) - aim * 0.6).Normalized;
+                        }
+                        else if (parryCooldown <= 0)
+                        {
+                            parryPressed = true;
+                            parryCooldown = 16 + rng.Next(0, 7);
+                        }
+                    }
+                }
+            }
+
+            // 3. Combat & exploration decisions with human hesitation
+            GhostEntity? combatTarget = FindNearestReachableGhost(sim, pos, maxDist: 9.0, includeBoss: true);
+
+            if (combatTarget != null)
+            {
+                var toTarget = combatTarget.Position - pos;
+                double dist = toTarget.Length;
+                if (!parryPressed && !dodgePressed && toTarget.LengthSquared > 1e-6)
+                    aim = JitterDir(toTarget.Normalized, rng, 0.10);
+                bool hasLos = sim.Level.HasLineOfSight(pos, combatTarget.Position);
+
+                if (combatTarget.State == GhostAiState.Staggered)
+                {
+                    staggerReactTicks++;
+                    if (staggerReactTicks >= 8 && dist <= 2.6)
+                    {
+                        if (dist > 1.85 && !dodgePressed) move = ComputeNavStep(sim, pos, combatTarget.Position);
+                        if (attackCooldown <= 0 && !parryPressed && !dodgePressed)
+                        {
+                            lightPressed = true;
+                            attackCooldown = 19 + rng.Next(0, 9);
+                        }
+                    }
+                    else if (dist > 2.0 && !dodgePressed)
+                    {
+                        move = ComputeNavStep(sim, pos, combatTarget.Position);
+                    }
+                }
+                else
+                {
+                    staggerReactTicks = 0;
+
+                    if (!combatTarget.IsManifested && hasLos && dist <= 8.2 && p.OilCharges > 0 && flashCooldown <= 0 && !parryPressed && !dodgePressed && !holdingForNoticedWindup)
+                    {
+                        flashPressed = true;
+                        flashCooldown = 55 + rng.Next(0, 25);
+                    }
+                    else if (!combatTarget.IsManifested && hasLos && dist <= 7.5)
+                    {
+                        if (!dodgePressed)
+                        {
+                            if (dist > 4.3) move = ComputeNavStep(sim, pos, combatTarget.Position);
+                            else if (dist < 2.5) move = -aim;
+                        }
+                    }
+                    else if (combatTarget.IsManifested && dist <= 2.4 && hasLos)
+                    {
+                        if (!parryPressed && !dodgePressed && !holdingForNoticedWindup && attackCooldown <= 0 && p.Action == PlayerActionState.Free)
+                        {
+                            if (combatTarget.HasArmorShell)
+                            {
+                                heavyPressed = true;
+                                attackCooldown = 28 + rng.Next(0, 12);
+                            }
+                            else
+                            {
+                                if (rng.NextDouble() < 0.18)
+                                {
+                                    heavyPressed = true;
+                                    attackCooldown = 28 + rng.Next(0, 12);
+                                }
+                                else
+                                {
+                                    lightPressed = true;
+                                    attackCooldown = 18 + rng.Next(0, 10);
+                                }
+                            }
+                        }
+                    }
+                    else if (!dodgePressed && !parryPressed)
+                    {
+                        move = ComputeNavStep(sim, pos, combatTarget.Position);
+                    }
+                }
+            }
+            else
+            {
+                staggerReactTicks = 0;
+                var (goalPos, shouldInteract, _) = PickNextObjective(sim, pos);
+                double goalDist = (goalPos - pos).Length;
+
+                if (shouldInteract && goalDist <= 1.85 && interactCooldown <= 0)
+                {
+                    interactPressed = true;
+                    interactCooldown = 30;
+                }
+                else if (!dodgePressed)
+                {
+                    move = ComputeNavStep(sim, pos, goalPos);
+                    if (move.LengthSquared > 1e-6) aim = move.Normalized;
+                }
+            }
+
+            if (stuckTicks > 35 && move.LengthSquared > 1e-6 && !dodgePressed)
+            {
+                double sign = ((tick / 35) % 2 == 0) ? 1.0 : -1.0;
+                move = (move + new Vector2d(-move.y, move.x) * (0.75 * sign)).Normalized;
+                if (stuckTicks > 70)
+                {
+                    dodgePressed = true;
+                    stuckTicks = 0;
+                }
+            }
+
+            int swapRelic = -1;
+            if (p.CollectedRelics.Contains(RelicKind.ShatterGuardCrest) && !p.HasRelic(RelicKind.ShatterGuardCrest) && p.EquippedRelics.Count < PlayerState.MaxRelicSockets)
+                swapRelic = p.CollectedRelics.IndexOf(RelicKind.ShatterGuardCrest);
+            else if (p.CollectedRelics.Contains(RelicKind.EchoLens) && !p.HasRelic(RelicKind.EchoLens) && p.EquippedRelics.Count < PlayerState.MaxRelicSockets)
+                swapRelic = p.CollectedRelics.IndexOf(RelicKind.EchoLens);
+
+            sim.Step(new VigilInput(
+                Move: move,
+                AimDir: aim,
+                LightAttackPressed: lightPressed,
+                HeavyAttackPressed: heavyPressed,
+                ParryPressed: parryPressed,
+                DodgePressed: dodgePressed,
+                LanternFlashPressed: flashPressed,
+                InteractPressed: interactPressed,
+                SwapRelicIndex: swapRelic));
+
+            foreach (var ev in sim.FrameEvents)
+                if (ev.Kind == VigilEventKind.PlayerDefeated) deaths++;
+        }
+
+        return new SimpleBotResult((int)sim.Tick, deaths);
+    }
+
+    private static double NextGaussian(Random rng)
+    {
+        double u1 = Math.Max(1e-12, 1.0 - rng.NextDouble());
+        double u2 = 1.0 - rng.NextDouble();
+        return Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2.0 * Math.PI * u2);
+    }
+
+    private static Vector2d JitterDir(Vector2d dir, Random rng, double maxAngleRad)
+    {
+        double angle = (rng.NextDouble() * 2.0 - 1.0) * maxAngleRad;
+        double c = Math.Cos(angle);
+        double s = Math.Sin(angle);
+        return new Vector2d(dir.x * c - dir.y * s, dir.x * s + dir.y * c);
     }
 }

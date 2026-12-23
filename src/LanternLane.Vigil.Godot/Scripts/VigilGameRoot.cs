@@ -819,7 +819,10 @@ public partial class VigilGameRoot : Node2D
         sim.MergeCompletedLevels(profile.CompletedLevelIds);
 
         if (applySave && !resetSaveFile && activeLevelId != "combat_test_arena")
+        {
             TryLoadLevelSave(activeLevelId);
+            sim.MergeCompletedLevels(profile.CompletedLevelIds);
+        }
 
         endingShownForCurrentRun = sim.VictoryAchieved;
         renderer.Sim = sim;

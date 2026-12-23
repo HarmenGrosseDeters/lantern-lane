@@ -81,6 +81,13 @@ public static class LevelLoader
             .ToList();
     }
 
+    public static bool LevelExists(string? levelId)
+    {
+        if (string.IsNullOrWhiteSpace(levelId)) return false;
+        string trimmed = levelId.Trim();
+        return ListEmbeddedLevelIds().Any(id => string.Equals(id, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static WorldBlueprint BuildBlueprint(LevelDocument doc, EnemyCatalog? enemies = null, string sourceName = "<level.json>")
     {
         if (doc == null) throw new ArgumentNullException(nameof(doc));
