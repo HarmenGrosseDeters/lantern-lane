@@ -221,11 +221,15 @@ public sealed partial class DuelSimulation
 
             case GhostMood.Windup:
                 if (g.Timer > 0.2) NoteAnswer(g);
-                g.Velocity *= 0.80;
-                if (g.Timer < g.Attack!.Windup - GhostAttack.Lock)
+                if (g.Attack!.Shape == AttackShape.Throw) AimThrow(g);
+                else
                 {
-                    if (!g.Smashing && Light.IsLit(g.Position)) g.AttackDir = to.Normalized;
-                    Turn(g, Angle(g.AttackDir), 7);
+                    g.Velocity *= 0.80;
+                    if (g.Timer < g.Attack.Windup - GhostAttack.Lock)
+                    {
+                        if (!g.Smashing && Light.IsLit(g.Position)) g.AttackDir = to.Normalized;
+                        Turn(g, Angle(g.AttackDir), 7);
+                    }
                 }
                 if (g.Timer < g.Attack.Windup) return;
                 g.Mood = GhostMood.Attack;
@@ -236,6 +240,7 @@ public sealed partial class DuelSimulation
                 g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
                 Attacks++;
                 Tell(DuelEventKind.GhostStrike, g.Position);
+                if (g.Attack.Shape == AttackShape.Throw) { g.Velocity = Vector2d.Zero; Release(g); }
                 if (g.Attack.Shape == AttackShape.Slam)
                 {
                     StrikeFloor(g);
@@ -252,10 +257,11 @@ public sealed partial class DuelSimulation
 
             case GhostMood.Recover:
                 g.Velocity *= 0.82;
-                if (g.Timer < (g.Attack?.Recovery ?? 0.4)) return;
+                if (g.Timer < (g.Attack?.Recovery ?? 0.4) * (g.Ready ? ReadySooner : 1)) return;
                 g.Mood = GhostMood.Hunt;
                 g.Attack = null;
-                g.Cooldown = 0.55 + 0.35 * Roll() + (Lessons?.MoreRest ?? 0);
+                g.Cooldown = (g.Ready ? 0.1 : 0.55 + 0.35 * Roll()) + (Lessons?.MoreRest ?? 0);
+                g.Ready = false;
                 return;
         }
 
@@ -285,6 +291,7 @@ public sealed partial class DuelSimulation
         if (closing)
         {
             var out1 = new Vector2d(Math.Cos(gap.Direction), Math.Sin(gap.Direction));
+            Held(g);
             Walk(g, Level.ResolveCircleCollision(g.Position + out1 * 2.2, 0.6), 2.9);
             Turn(g, gap.Direction, 5);
             return;
@@ -346,10 +353,12 @@ public sealed partial class DuelSimulation
         }
         g.Mood = GhostMood.Hunt;
 
+        if (Fetch(g, to, dist)) return;
+
         // while the other one attacks it keeps its distance and shows its plate
         bool mine = Ghosts.All(o => o == g || o.Asleep || !o.Busy);
         double keep = mine ? 1.7 : 3.4;
-        if (dist > keep) Walk(g, Hunter, dist > 5 ? 3.3 : 2.7);
+        if (dist > keep) { Held(g); Walk(g, Hunter, dist > 5 ? 3.3 : 2.7); }
         else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
         else g.Velocity *= 0.85;
         Turn(g, Angle(to) + Guard(g), g.TurnRate);
@@ -373,8 +382,23 @@ public sealed partial class DuelSimulation
         Begin(g, attack, to);
     }
 
+    /// <summary>The share of its recovery that is left when the hunter has done what it expected.</summary>
+    private const double ReadySooner = 0.5;
+
     /// <summary>A shadow it cannot break holds it no longer than this; then it forces its way through the border.</summary>
     public const double ForcesAfter = 6;
+
+    /// <summary>The only way to the hunter, or out of a corner, leads through a shadow: it does not wait before that border for good either.
+    /// To be asked before it walks on: then its speed is what the border has left of it.</summary>
+    private void Held(DuelGhost g)
+    {
+        g.HeldTime = g.Velocity.Length < 0.5 && Lessons is not { Over: false } ? g.HeldTime + Dt : 0;
+        if (g.HeldTime < HeldAtMost) return;
+        g.HeldTime = 0;
+        g.Forces = 1.6;
+    }
+
+    public const double HeldAtMost = 2.5;
 
     /// <summary>The stone that keeps the lantern off this place, the last one on the way.</summary>
     private LevelObstacle? Shading(Vector2d at)
@@ -421,6 +445,8 @@ public sealed partial class DuelSimulation
     {
         g.Mood = GhostMood.Recover;
         g.Timer = 0;
+        // whoever does what it expects gets away once, but it is ready again sooner
+        g.Ready = g.Expects != Habit.None && !g.HasHit;
         g.Expects = Habit.None;
         sinceAttack = 0;
         lastAttacker = g.Id;
@@ -450,6 +476,8 @@ public sealed partial class DuelSimulation
     /// </summary>
     public IReadOnlyList<GeneralPolygon2d> Swing(DuelGhost g, GhostAttack a, double t)
     {
+        if (a.Shape == AttackShape.Throw)
+            return new[] { new GeneralPolygon2d(new Polygon2d(Enumerable.Range(0, 32).Select(i => g.Lands + new Vector2d(Math.Cos(i * Math.PI / 16), Math.Sin(i * Math.PI / 16)) * ThrowRadius))) };
         var from = g.Mood == GhostMood.Attack ? g.BlowFrom : g.Position;
         if (a.Shape == AttackShape.Slam)
             return new[] { new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.SlamHalfWidth, 1).Polygon)) };
@@ -469,7 +497,7 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
-    public bool WouldTouch(DuelGhost g) => g.Attack != null && (g.Attack.Shape == AttackShape.Leap
+    public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && (g.Attack.Shape == AttackShape.Leap
         ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
         : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
 
@@ -490,6 +518,7 @@ public sealed partial class DuelSimulation
             ? (Hunter - g.Position).Length < a.Reach
             : Covers(Swing(g, a, g.Timer / a.Active), Hunter, HunterRadius * 0.85);
         NoteAnswer(g);
+        if (a.Shape == AttackShape.Throw) return; // the block hits when it lands
         if (!touches || g.HasHit || Lost) return;
         if (Safe > 0) return;
         g.HasHit = true;
@@ -501,7 +530,9 @@ public sealed partial class DuelSimulation
     /// before the blow lands. Until the direction is fixed it may still change with the hunter.
     /// </summary>
     public IReadOnlyList<StoneBreak> Coming(DuelGhost g) =>
-        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } ? Breaks(g) : Array.Empty<StoneBreak>();
+        g is not { Alive: true, Mood: GhostMood.Windup } ? Array.Empty<StoneBreak>()
+        : g.Attack!.Shape == AttackShape.Slam ? Breaks(g)
+        : g.Attack.Shape == AttackShape.Throw ? ThrowBreaks(g).ToList() : Array.Empty<StoneBreak>();
 
     private readonly Dictionary<int, StoneBreak> announced = new();
 
@@ -523,26 +554,34 @@ public sealed partial class DuelSimulation
 
     private void BreakPillars(DuelGhost g)
     {
-        bool changed = false;
-        foreach (var b in Breaks(g))
+        foreach (var b in Breaks(g)) BreakPillar(b, g);
+    }
+
+    private void BreakPillar(StoneBreak b, DuelGhost by)
+    {
+        int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
+        var o = Level.Obstacles[i];
+        if (b.Stays == null && LastToStand())
         {
-            int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
-            var o = Level.Obstacles[i];
-            if (b.Stays != null)
-                Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
-            else o.Active = false;
-            Level.RebuildAll();
-            changed = true;
+            LeaveBlocks(b.Impact, -b.Direction, 1);
             Pause = 0.08;
-            Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
-            foreach (var (ring, speed) in b.Shards)
-            {
-                var piece = new CutPiece { Id = nextPiece++, Ring = new Polygon2d(ring), Velocity = speed, Bottom = 0, Break = b };
-                piece.Hit.Add(g.Id); // its own rubble does not hurt it, but it may hit the other one
-                Pieces.Add(piece);
-            }
+            Tell(DuelEventKind.StoneShattered, b.Impact, 0.5);
+            return;
         }
-        if (changed) hooks?.OnGeometryChanged?.Invoke();
+        if (b.Stays != null)
+            Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
+        else o.Active = false;
+        Level.RebuildAll();
+        hooks?.OnGeometryChanged?.Invoke();
+        LeaveBlocks(b.Bite == null ? o.Center : b.Impact, -b.Direction, b.Bite == null ? 2 : 1);
+        Pause = 0.08;
+        Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
+        foreach (var (ring, speed) in b.Shards)
+        {
+            var piece = new CutPiece { Id = nextPiece++, Ring = new Polygon2d(ring), Velocity = speed, Bottom = 0, Break = b };
+            piece.Hit.Add(by.Id); // its own rubble does not hurt it, but it may hit the other one
+            Pieces.Add(piece);
+        }
     }
 
     // ---------------------------------------------------------------- the lurker
