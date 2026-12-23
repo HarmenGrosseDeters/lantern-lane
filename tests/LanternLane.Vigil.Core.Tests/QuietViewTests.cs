@@ -51,36 +51,42 @@ public class QuietViewTests
     }
 
     [Fact]
-    public void TheHeadingTurnsSoftly()
+    public void ItTurnsSlowlyAndNeverFasterThanItsLimit()
     {
         var focus = new Vector2d(100, 0);
         var view = new QuietView { Focus = _ => focus };
         view.Follow(Vector2d.Zero, 0);
         focus = new Vector2d(0, 100);
         view.Follow(Vector2d.Zero, 1.0 / 60);
-        Assert.InRange(view.Heading.y, 0.01, 0.15);
-        for (int i = 0; i < 300; i++) view.Follow(Vector2d.Zero, 1.0 / 60);
+        Assert.InRange(view.Heading.y, 0.001, Math.Sin(40.0 / 60 * Math.PI / 180) + 1e-9);
+        for (int i = 0; i < 90; i++) view.Follow(Vector2d.Zero, 1.0 / 60);
+        // a second and a half is not enough for a quarter turn
+        Assert.InRange(view.Heading.y, 0.3, 0.9);
+        for (int i = 0; i < 900; i++) view.Follow(Vector2d.Zero, 1.0 / 60);
         Assert.Equal(0, view.Heading.Distance(Vector2d.AxisY), 3);
     }
 
     [Fact]
-    public void ItNeverStandsWhereTheRoomForbids()
+    public void ItFollowsAQuickStepWithADelay()
     {
-        var view = new QuietView { Focus = _ => new Vector2d(100, 0), Allowed = p => p.x > -2 };
-        var (eye, _) = view.Follow(Vector2d.Zero, 0);
-        Assert.InRange(eye.x, -2, -0.5);
+        var view = East();
+        var (before, _) = view.Follow(Vector2d.Zero, 0);
+        var (after, _) = view.Follow(new Vector2d(1, 0), 1.0 / 60);
+        Assert.InRange(after.x - before.x, 0.01, 0.2);
     }
 
     [Fact]
-    public void UpCloseTheHunterStaysInTheLowerPartOfThePicture()
+    public void ComingCloserKeepsTheAngleAndTheFeetInThePicture()
     {
-        foreach (double wall in new[] { -100.0, -3, -1.3 })
+        double line = Math.Atan2(QuietView.Places[0].Height - 1, QuietView.Places[0].Back);
+        foreach (double wall in new[] { -100.0, -3, -2.1 })
         {
             var (eye, target) = East(Wall(wall)).Follow(Vector2d.Zero, 0);
+            Assert.Equal(line, Math.Atan2(eye.z - 1, -eye.x), 6);
             var look = (target - eye).Normalized;
-            var chest = (new Vector3d(0, 0, 1.0) - eye).Normalized;
-            double below = Math.Asin(look.z) - Math.Asin(chest.z);
-            Assert.Equal(12, below * 180 / Math.PI, 6);
+            double down = -Math.Asin(look.z), feet = Math.Atan2(eye.z, -eye.x);
+            Assert.Equal(23, (feet - down) * 180 / Math.PI, 6);
+            Assert.InRange(down * 180 / Math.PI, -3, 15);
         }
     }
 
@@ -91,6 +97,6 @@ public class QuietViewTests
         var first = new Vector3d(-QuietView.Places[0].Back, 0, QuietView.Places[0].Height);
         var view = East((from, to) => from.Distance(first) < 0.01 && to.Distance(first) < 1);
         view.Follow(Vector2d.Zero, 0);
-        Assert.NotEqual(QuietView.Places[0].Height, view.Height);
+        Assert.True(view.Back < QuietView.Places[0].Back);
     }
 }

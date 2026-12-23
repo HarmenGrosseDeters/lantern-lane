@@ -22,8 +22,9 @@ public partial class ForecourtRoom : Node3D
     private string? shot;
     private bool concept, lookUp, checkViews, fightCamera, walking;
     private QuietCamera quiet = null!;
+    private ShaderMaterial walls = null!;
     private int leg;
-    private static readonly Vector2d[] Way = { new(4.5, 5.2), new(8.2, 5.6), new(11.2, 8.0), new(11.6, 11.5), new(12.6, 14.2), new(15.2, Forecourt.FrontY) };
+    private static readonly Vector2d[] Way = { new(6.5, 5.2), new(10.8, 6.0), new(11.4, 10.0), new(8.0, 11.6), new(4.5, 12.6), new(7.0, 14.3), new(11.5, 14.4), new(15.2, Forecourt.FrontY) };
     private int frame;
     private Hunter3D hunter = null!;
     private OmniLight3D halo = null!, rim = null!;
@@ -284,6 +285,21 @@ public partial class ForecourtRoom : Node3D
             // flat plates: what lies on the floor stays under 5 cm
             Box(f, east - 2.2, east - 1.5, Forecourt.FrontY - 1.7, Forecourt.FrontY + 1.1, 0, 0.012);
         });
+        // the field above the door is carved stone, and the canopy has a roof of its own
+        var porch = new WallFrame(new Vector2d(east, Forecourt.FrontY), new Vector2d(0, -1), new Vector2d(-1, 0));
+        Solid(stone, ForecourtLook.Stone * 1.15f, f =>
+        {
+            var arch = Gothic.Arch(Forecourt.DoorWidth, 0.02, 1.115, 1.905, 12).Where(p => p.y > 2.32).ToList();
+            double half = arch.Max(p => p.x);
+            arch.Insert(0, new Vector2d(half + 0.03, 2.2));
+            arch.Add(new Vector2d(-half - 0.03, 2.2));
+            Gothic.Extrude(f, porch, arch.ToArray(), 0.02, 0.09, HousePart.Stone);
+            Gothic.Block(f, porch, -1.1, 1.1, 2.2, 2.34, 0, 0.16, HousePart.Stone, 1.25f);
+            Gothic.Extrude(f, porch, new Vector2d[] { new(-0.45, 2.45), new(0.45, 2.45), new(0, 3.05) }, 0.09, 0.14, HousePart.Stone, 0.8f);
+        });
+        Solid(roof, ForecourtLook.Slate, f =>
+            Gothic.Extrude(f, porch, new Vector2d[] { new(-1.55, 3.3), new(-1.38, 3.3), new(0, 4.02), new(1.38, 3.3), new(1.55, 3.3), new(0, 4.18) }, 0, 1.1, HousePart.Roof));
+        Solid(stone, ForecourtLook.Stone * 1.2f, f => Gothic.Extrude(f, porch, new Vector2d[] { new(-1.38, 3.3), new(1.38, 3.3), new(0, 4.02) }, 0.72, 0.82, HousePart.Stone));
         // the front door is where one is going: a steep gable over it, a pinnacle on each side
         Solid(stone, ForecourtLook.Stone * 1.2f, f =>
         {
@@ -602,7 +618,7 @@ public partial class ForecourtRoom : Node3D
     private void Commit()
     {
         // the yard's own copy of the wall: darker towards the ground and in the corners
-        var walls = (ShaderMaterial)Surfaces.Of("wall-stone").Duplicate();
+        walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
         walls.SetShaderParameter("grime", 0.4f);
         walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
         AddChild(stone.Node(walls, true));
@@ -613,12 +629,12 @@ public partial class ForecourtRoom : Node3D
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled
         }));
-        AddChild(roof.Node(Surfaces.Of("slate-roof"), true));
+        AddChild(roof.Node(Surfaces.Of("slate-roof", cutaway: true), true));
         AddChild(wet.Node(Surfaces.Of("cobbles", wet: 1)));
-        AddChild(metal.Node(Surfaces.Of("iron"), true));
-        AddChild(rails.Node(Surfaces.Of("iron")));
-        AddChild(wood.Node(Surfaces.Of("wood-dark"), true));
-        AddChild(brass.Node(Surfaces.Of("brass")));
+        AddChild(metal.Node(Surfaces.Of("iron", cutaway: true), true));
+        AddChild(rails.Node(Surfaces.Of("iron", cutaway: true)));
+        AddChild(wood.Node(Surfaces.Of("wood-dark", cutaway: true), true));
+        AddChild(brass.Node(Surfaces.Of("brass", cutaway: true)));
         // still water: dark, smooth, gives back the sky and the lamps
         AddChild(water.Node(new StandardMaterial3D { AlbedoColor = new Color(0.03f, 0.04f, 0.035f, 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.04f, MetallicSpecular = 1, Emission = new Color(0.10f, 0.13f, 0.085f), EmissionEnabled = true }));
         AddChild(dark.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f }));
@@ -710,6 +726,11 @@ public partial class ForecourtRoom : Node3D
         halo.LightEnergy = 1.5f;
         cone.LightEnergy = 3.5f;
         rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
+        // what stands between the camera and the hunter becomes a fine grid one sees through
+        var none = new Vector3(0, -100, 0);
+        var figures = new[] { MeshBin.ToGodot(pos, 1.0), none, none, none };
+        Surfaces.Everywhere("figures", figures);
+        walls.SetShaderParameter("figures", figures);
         if (concept) return;
         quiet.Aim(cam, pos, Middle(pos), delta);
         if (intro <= 0) return;
@@ -789,7 +810,8 @@ public partial class ForecourtRoom : Node3D
             wish = leg < Way.Length ? Way[leg] - pos : Vector2d.Zero;
             if (leg >= Way.Length || Forecourt.Door(pos) != null) GetTree().Quit();
         }
-        var next = Forecourt.Walk(pos, wish, delta);
+        // filmed at a stroll
+        var next = Forecourt.Walk(pos, wish, walking ? delta * 0.6 : delta);
         vel = delta > 0 ? (next - pos) / delta : Vector2d.Zero;
         if (wish.Length > 0) aim = wish.Normalized;
         pos = next;

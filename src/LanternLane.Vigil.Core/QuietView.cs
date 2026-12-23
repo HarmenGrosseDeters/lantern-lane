@@ -18,23 +18,29 @@ public sealed class QuietView
     /// <summary>Where the camera may stand at all, seen from above: false inside a pier or beyond a wall one cannot see over.</summary>
     public Func<Vector2d, bool> Allowed { get; init; } = _ => true;
 
-    /// <summary>How far behind the hunter and how high, best first: over things rather than closer.</summary>
+    /// <summary>
+    /// How far behind the hunter and how high, best first. All lie on one line from the chest, so that coming closer keeps the angle.
+    /// </summary>
     public static readonly IReadOnlyList<(double Back, double Height)> Places =
-        new[] { (4.8, 2.7), (4.8, 3.4), (4.8, 4.2), (4.0, 3.4), (4.0, 4.3), (3.2, 3.6), (3.2, 4.5), (2.4, 3.6), (1.7, 3.4), (1.1, 3.2) };
+        new[] { 5.5, 4.6, 3.7, 2.8, 2.0 }.Select(back => (back, 1.0 + back * 1.2 / 5.5)).ToArray();
 
-    /// <summary>How far below the middle of the picture the hunter's chest stands, in radians: the lower third.</summary>
-    private const double Below = 12 * Math.PI / 180;
+    /// <summary>How far below the middle of the picture the hunter's feet stand, in radians. In the open that looks a little upwards.</summary>
+    private const double Below = 23 * Math.PI / 180;
+
+    /// <summary>How quickly the camera turns: a part of the way each second, and never more than this many radians.</summary>
+    private const double Turn = 1.2, FastestTurn = 40 * Math.PI / 180;
 
     public Vector2d Heading { get; private set; }
     public double Back { get; private set; } = Places[0].Back;
     public double Height { get; private set; } = Places[0].Height;
+    private Vector2d behind;
     private bool started;
 
     public Vector2d HeadingAt(Vector2d hunter) => (Focus(hunter) - hunter).Normalized;
 
     /// <summary>
-    /// Where the camera wants to be for a hunter there who is seen along <paramref name="heading"/>: the first place from which the whole
-    /// figure is free, else the one that hides least of it.
+    /// Where the camera wants to be for a hunter there who is seen along <paramref name="heading"/>: the furthest place that sees all of
+    /// the figure but perhaps one point, else the one that hides least of it. What is still in the way the room has to fade.
     /// </summary>
     public (double Back, double Height) Choose(Vector2d hunter, Vector2d heading)
     {
@@ -45,7 +51,7 @@ public sealed class QuietView
             int hidden = Hidden(hunter, heading, At(hunter, heading, place.Back, place.Height));
             if (hidden >= least) continue;
             (best, least) = (place, hidden);
-            if (hidden == 0) break;
+            if (hidden <= 1) break;
         }
         return best;
     }
@@ -69,19 +75,25 @@ public sealed class QuietView
     private static Vector3d At(Vector2d hunter, Vector2d heading, double back, double height) =>
         new(hunter.x - heading.x * back, hunter.y - heading.y * back, height);
 
-    /// <summary>Follows softly; comes closer quickly when something is in the way and goes back slowly. The first call jumps there.</summary>
+    /// <summary>
+    /// Follows with a delay and turns slowly; comes closer when something is in the way and goes back more slowly still. The first call
+    /// jumps there.
+    /// </summary>
     public (Vector3d Eye, Vector3d Target) Follow(Vector2d hunter, double seconds)
     {
         var heading = HeadingAt(hunter);
-        if (!started) Heading = heading;
-        Heading = (Heading + (heading - Heading) * Part(3, seconds)).Normalized;
+        if (!started) (Heading, behind) = (heading, hunter);
+        double angle = Math.Atan2(Heading.x * heading.y - Heading.y * heading.x, Heading.Dot(heading));
+        angle = Math.Sign(angle) * Math.Min(Math.Abs(angle) * Part(Turn, seconds), FastestTurn * seconds);
+        Heading = new Vector2d(Heading.x * Math.Cos(angle) - Heading.y * Math.Sin(angle), Heading.x * Math.Sin(angle) + Heading.y * Math.Cos(angle));
+        behind += (hunter - behind) * Part(6, seconds);
         var (back, height) = Choose(hunter, Heading);
-        double rate = back < Back ? 12 : 1.5, share = started ? Part(rate, seconds) : 1;
+        double share = started ? Part(back < Back ? 5 : 1, seconds) : 1;
         Back += (back - Back) * share;
         Height += (height - Height) * share;
         started = true;
-        var eye = At(hunter, Heading, Back, Height);
-        double pitch = Math.Atan2(Height - 1.0, Back) - Below;
+        var eye = At(behind, Heading, Back, Height);
+        double pitch = Math.Atan2(Height, Back) - Below;
         var way = new Vector3d(Heading.x * Math.Cos(pitch), Heading.y * Math.Cos(pitch), -Math.Sin(pitch));
         return (eye, eye + way * 10);
     }
