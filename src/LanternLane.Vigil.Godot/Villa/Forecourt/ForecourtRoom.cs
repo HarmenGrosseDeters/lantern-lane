@@ -14,7 +14,7 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// </summary>
 public partial class ForecourtRoom : Node3D
 {
-    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new();
+    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new();
     private readonly Random random = new(11);
     private string? shot;
     private bool concept, lookUp, checkViews;
@@ -51,6 +51,7 @@ public partial class ForecourtRoom : Node3D
             GetTree().Quit();
             return;
         }
+        Stage.Quality(GetViewport(), fine: true);
         Commit();
         Figures();
         Light();
@@ -64,7 +65,7 @@ public partial class ForecourtRoom : Node3D
         {
             var c = ForecourtLook.Of(f.Part) * (f.Shade * tone);
             c.A = 1;
-            var bin = f.Part == HousePart.Glass ? lit : distant ? far : f.Part is HousePart.Roof or HousePart.RoofDark ? roof : f.Part == HousePart.DarkGlass ? dark : stone;
+            var bin = f.Part == HousePart.Door ? wood : f.Part == HousePart.Timber ? metal : f.Part == HousePart.Glass ? lit : distant ? far : f.Part is HousePart.Roof or HousePart.RoofDark ? roof : f.Part == HousePart.DarkGlass ? dark : stone;
             bin.Tri(f.A, f.B, f.C, f.Outward, c);
         }
     }
@@ -88,6 +89,8 @@ public partial class ForecourtRoom : Node3D
         Gothic.Block(to, Frame(0, 0), x0, x1, z0, z1, -y1, -y0);
 
     private double Between(double a, double b) => a + (b - a) * random.NextDouble();
+
+    private static double Stones => Surfaces.Painted("wall-stone") ? 0.12 : 1;
 
     private BuiltBlock House(double x0, double y0, double x1, double y1, double height, double slope, bool gableEastWest, int seed, StoneHouseStyle? style = null, bool distant = false)
     {
@@ -117,20 +120,38 @@ public partial class ForecourtRoom : Node3D
 
     private void Ground()
     {
-        // small cobbles on the way from the arch to the door, wide flags elsewhere
-        for (int j = 0; j * 0.31 < Forecourt.Depth; j++)
-            for (double x = 0.16 + (j % 2) * 0.16; x < Forecourt.Width; x += 0.33)
+        // round cobbles over the whole yard, a band of flags along the walls behind a kerb and a gutter
+        const double band = 1.15;
+        for (int j = 0; band + j * 0.27 < Forecourt.Depth - band; j++)
+            for (double x = band + (j % 2) * 0.13; x < Forecourt.Width - band; x += 0.29)
             {
-                double y = 0.16 + j * 0.31;
-                if (Path(x, y)) Cobble(wet, ForecourtLook.Cobble, x, y, 0.315, 0.3, 0.012);
+                double y = band + 0.12 + j * 0.27;
+                Cobble(wet, ForecourtLook.Cobble * (Path(x, y) ? 1.12f : 0.9f), x + Between(-0.02, 0.02), y + Between(-0.02, 0.02), Between(0.22, 0.28), Between(0.21, 0.26), 0.014);
             }
         for (int j = 0; j * 0.56 < Forecourt.Depth; j++)
             for (double x = 0.28 + (j % 2) * 0.25; x < Forecourt.Width; x += 0.56)
             {
                 double y = 0.28 + j * 0.56;
-                if (!Path(x, y)) Cobble(wet, ForecourtLook.Flag, x, y, 0.535, 0.535, 0.014);
+                if (x < band - 0.2 || x > Forecourt.Width - band + 0.2 || y > Forecourt.Depth - band + 0.2) Cobble(wet, ForecourtLook.Flag, x, y, 0.53, 0.53, 0.016);
             }
-        Solid(metal, ForecourtLook.Iron * 0.5f, f => Box(f, -12, 30, -14, 40, -0.3, -0.04));
+        for (double y = 0.3; y < Forecourt.Depth - band; y += 0.6)
+            foreach (double x in new[] { band - 0.12, Forecourt.Width - band + 0.12 }) Cobble(wet, ForecourtLook.Flag * 1.3f, x, y, 0.2, 0.57, 0.02);
+        for (double x = band; x < Forecourt.Width - band; x += 0.6) Cobble(wet, ForecourtLook.Flag * 1.3f, x + 0.28, Forecourt.Depth - band + 0.12, 0.57, 0.2, 0.02);
+        // puddles where the yard has sunk: flat water just over the stones' feet
+        foreach (var (x, y, r) in new[] { (4.6, 6.2, 0.9), (7.4, 11.8, 1.2), (11.4, 9.6, 0.7), (2.9, 12.9, 0.8), (12.9, 13.4, 0.6), (6.2, 2.4, 0.7) }) Puddle(new Vector2d(x, y), r);
+        Solid(metal, ForecourtLook.Iron * 0.5f, f => Box(f, -14, 30, -14, 40, -0.3, -0.04));
+    }
+
+    private void Puddle(Vector2d at, double radius)
+    {
+        const int n = 18;
+        var rim = Enumerable.Range(0, n).Select(i =>
+        {
+            double a = i * 2 * Math.PI / n, r = radius * Between(0.55, 1.15);
+            return at + new Vector2d(Math.Cos(a) * r * 1.3, Math.Sin(a) * r * 0.8);
+        }).ToArray();
+        for (int i = 0; i < n; i++)
+            water.Tri(new(at.x, at.y, 0.0095), new(rim[i].x, rim[i].y, 0.0095), new(rim[(i + 1) % n].x, rim[(i + 1) % n].y, 0.0095), Vector3d.AxisZ, new Color(1, 1, 1));
     }
 
     /// <summary>The worn way from the arch in the west to the front door in the north-east.</summary>
@@ -161,17 +182,17 @@ public partial class ForecourtRoom : Node3D
     private void Walls()
     {
         const double north = 16.1, east = Forecourt.Width;
-        var tall = new StoneHouseStyle { Storey = 3.1, Pinnacles = true };
+        var tall = new StoneHouseStyle { Storey = 3.1, Pinnacles = true, Courses = 6.2, Varied = true, Protruding = Stones };
         // the villa: the north wing with its high gable in the middle, the east wing with the front door
         House(-0.5, north, 4.6, north + 7, 7.6, 1.5, false, 1, tall);
-        House(4.6, north + 0.6, 10.4, north + 8, 9.2, 1.8, false, 2, new StoneHouseStyle { Storey = 3.0, Bay = 1.8, Pinnacles = true, LitWindows = 0.12 });
+        House(4.6, north + 0.6, 10.4, north + 8, 9.2, 1.8, false, 2, new StoneHouseStyle { Storey = 3.0, Bay = 1.8, Pinnacles = true, LitWindows = 0.12, Courses = 6.0, Varied = true, Protruding = Stones });
         House(10.4, north, east + 0.4, north + 7, 7.2, 1.5, false, 3, tall);
         House(east, -1, east + 6, 6, 8.5, 1.5, false, 4, tall with { Chimneys = 1, Bay = 2.1 });
         House(east + 0.02, 6.2, east + 6, 12.6, 7.4, 1.8, false, 5, tall);
         // the west wall: two houses with the arch between them
-        House(-6, -1, 0, Forecourt.ArchY - 1.7, 7.0, 1.7, true, 6, new StoneHouseStyle { Buttresses = false });
-        House(-6, Forecourt.ArchY + 1.7, 0, 11.5, 8.6, 1.7, true, 7, new StoneHouseStyle { Buttresses = false, Pinnacles = true });
-        House(-6, 11.7, -0.02, 16, 7.4, 1.9, true, 8, new StoneHouseStyle { Buttresses = false });
+        House(-6, -1, 0, Forecourt.ArchY - 1.7, 7.0, 1.7, true, 6, new StoneHouseStyle { Buttresses = false, Courses = 6.0, Varied = true, Protruding = Stones });
+        House(-6, Forecourt.ArchY + 1.7, 0, 11.5, 8.6, 1.7, true, 7, new StoneHouseStyle { Buttresses = false, Pinnacles = true, Courses = 6.0, Varied = true, Protruding = Stones });
+        House(-6, 11.7, -0.02, 16, 7.4, 1.9, true, 8, new StoneHouseStyle { Buttresses = false, Courses = 6.0, Varied = true, Protruding = Stones });
         Solid(stone, ForecourtLook.Stone, f =>
         {
             var arch = new WallFrame(new Vector2d(-0.45, Forecourt.ArchY), new Vector2d(0, 1), new Vector2d(1, 0));
@@ -205,6 +226,62 @@ public partial class ForecourtRoom : Node3D
         // doorways and windows that go nowhere
         Add(Doorway(new Vector2d(2.6, north - 0.02), new Vector2d(1, 0), new Vector2d(0, -1), 1.6, 2.8));
         Add(Doorway(new Vector2d(east - 0.02, 2.6), new Vector2d(0, 1), new Vector2d(-1, 0), 1.7, 2.9));
+
+        // behind the arch a lane runs off into the fog
+        var lane = new StoneHouseStyle { Buttresses = false, Chimneys = 1, Varied = true };
+        House(-13, -1.5, -6.3, Forecourt.ArchY - 1.9, 8.5, 1.8, true, 31, lane);
+        House(-13.5, Forecourt.ArchY + 1.9, -6.3, 11, 9.5, 1.8, true, 32, lane);
+        Solid(stone, ForecourtLook.Stone, f =>
+        {
+            Gothic.ArchWall(f, new WallFrame(new Vector2d(-9, Forecourt.ArchY), new Vector2d(0, 1), new Vector2d(1, 0)), 4.0, 6.0, 0.7, 2.4, 2.4);
+            var tower = new Vector2d(-24, Forecourt.ArchY + 1);
+            Gothic.Tower(f, tower, 4, 13, 8);
+        });
+        for (double y = Forecourt.ArchY - 1.6; y < Forecourt.ArchY + 1.7; y += 0.27)
+            for (double x = -12; x < 0; x += 0.29) Cobble(wet, ForecourtLook.Cobble, x, y, 0.25, 0.23, 0.012);
+
+        Solid(stone, ForecourtLook.Stone, f =>
+        {
+            // a flying buttress from a pier in the corner up to the north wing
+            Gothic.Block(f, Frame(0.22, 15.8), -0.22, 0.22, 0, 4.6, -0.22, 0.22);
+            Gothic.Pinnacle(f, new Vector2d(0.22, 15.8), 4.6, 0.34, 2.2);
+            Flyer(f, 0.4, 15.85, 4.4, 4.2, 6.4);
+            // an oriel on corbels over the yard, under its own little spire
+            var oriel = new Vector2d(2.0, north);
+            var front = new WallFrame(oriel, new Vector2d(1, 0), new Vector2d(0, -1));
+            Gothic.Block(f, front, -0.95, 0.95, 3.2, 3.45, 0, 0.75, HousePart.Stone, 1.15f);
+            foreach (double u in new[] { -0.7, 0.7 })
+                Gothic.Extrude(f, new WallFrame(oriel + new Vector2d(u, 0), new Vector2d(0, -1), new Vector2d(1, 0)), new Vector2d[] { new(0, 2.5), new(0.65, 3.2), new(0, 3.2) }, -0.12, 0.12, HousePart.Stone);
+            Gothic.Block(f, front, -0.85, 0.85, 3.45, 5.5, 0, 0.62);
+            Gothic.Block(f, front, -0.98, 0.98, 5.5, 5.72, 0, 0.78, HousePart.Stone, 1.15f);
+            Gothic.Cone(f, oriel + new Vector2d(0, -0.3), 5.72, 0.95, 1.7, 8, HousePart.RoofDark);
+        });
+        var bay = new List<HouseFacet>();
+        var baywall = new WallFrame(new Vector2d(2.0, north - 0.62), new Vector2d(1, 0), new Vector2d(0, -1));
+        Gothic.Window(bay, baywall, -0.38, 3.75, 0.55, 1.45, true);
+        Gothic.Window(bay, baywall, 0.38, 3.75, 0.55, 1.45, false);
+        Add(bay);
+
+        // a gallery with an iron railing along the east wing
+        Solid(stone, ForecourtLook.Stone, f =>
+        {
+            Box(f, east - 0.55, east, 7.2, 11.8, 2.95, 3.12);
+            for (double y = 7.4; y < 11.8; y += 1.4) Gothic.Extrude(f, Frame(east, y), new Vector2d[] { new(0, 2.45), new(0, 2.95), new(-0.5, 2.95) }, -0.1, 0.1, HousePart.Stone);
+        });
+        Railing(new Vector2d(east - 0.52, 7.2), new Vector2d(east - 0.52, 11.8), 3.12, 0.8);
+
+        // the front door is where one is going: a steep gable over it, a pinnacle on each side
+        Solid(stone, ForecourtLook.Stone * 1.2f, f =>
+        {
+            var wall = new WallFrame(new Vector2d(east, Forecourt.FrontY), new Vector2d(0, -1), new Vector2d(-1, 0));
+            foreach (double side in new[] { -1.0, 1.0 })
+            {
+                Gothic.Extrude(f, wall, new Vector2d[] { new(side * 1.55, 2.6), new(side * 1.55, 2.95), new(0, 5.3), new(0, 4.95) }, 0, 0.28, HousePart.Stone, 1.2f);
+                Gothic.Buttress(f, wall, side * 1.55, 3.9, 0.34, 0.38, 1.1f);
+                Gothic.Pinnacle(f, new Vector2d(east - 0.14, Forecourt.FrontY - side * 1.55), 3.9, 0.28, 1.7);
+            }
+            Gothic.Pinnacle(f, new Vector2d(east - 0.14, Forecourt.FrontY), 5.2, 0.24, 1.1);
+        });
 
         // the belfry: what the level looks up to at the start
         var tower = new List<HouseFacet>();
@@ -382,7 +459,7 @@ public partial class ForecourtRoom : Node3D
         // rubble, planks, barrels and a cart, all within 30 cm of a wall or lying flat
         Solid(stone, ForecourtLook.Stone * 0.95f, f =>
         {
-            foreach (var (x, y, n) in new[] { (0.2, 10.8, 14), (6.8, 15.9, 18), (15.3, 8.0, 16), (0.2, 1.2, 10), (13.2, 15.9, 8) })
+            foreach (var (x, y, n) in new[] { (0.2, 10.8, 30), (6.8, 15.9, 34), (15.3, 8.0, 30), (0.2, 1.2, 26), (13.2, 15.9, 20), (0.3, 15.7, 40), (15.2, 1.0, 30), (10.4, 15.9, 14) })
                 for (int i = 0; i < n; i++)
                 {
                     var at = new Vector2d(Math.Clamp(x + Between(-0.5, 0.5), 0.1, 15.4), Math.Clamp(y + Between(-0.5, 0.5), 0.1, 15.95));
@@ -460,6 +537,8 @@ public partial class ForecourtRoom : Node3D
         AddChild(metal.Node(Surfaces.Of("iron"), true));
         AddChild(wood.Node(Surfaces.Of("wood-dark"), true));
         AddChild(brass.Node(Surfaces.Of("brass")));
+        // still water: dark, smooth, gives back the sky and the lamps
+        AddChild(water.Node(new StandardMaterial3D { AlbedoColor = new Color(0.03f, 0.04f, 0.035f, 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.04f, MetallicSpecular = 1, Emission = new Color(0.10f, 0.13f, 0.085f), EmissionEnabled = true }));
         AddChild(dark.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f }));
         var glow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true };
         AddChild(lit.Node(glow));
@@ -477,6 +556,10 @@ public partial class ForecourtRoom : Node3D
         // a yard lies open: the shared air, with the fog's sky over it and the far town fading into it
         env.BackgroundMode = global::Godot.Environment.BGMode.Sky;
         env.AmbientLightEnergy = ForecourtLook.AmbientEnergy;
+        // the yard is calmer than the rooms inside: muted, and the darkest wall stays readable
+        env.AmbientLightColor = ForecourtLook.Ambient;
+        env.AdjustmentSaturation = 0.84f;
+        env.AdjustmentContrast = 1.0f;
         env.Sky = new Sky { SkyMaterial = sky };
         env.ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled;
         env.FogEnabled = true;
