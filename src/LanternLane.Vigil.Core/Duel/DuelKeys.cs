@@ -108,9 +108,10 @@ public sealed class DuelProfile
     public int Room { get; set; }
     /// <summary>The farthest place reached; everything before it can be chosen.</summary>
     public int Farthest { get; set; }
-    public bool Fine { get; set; } = true;
+    /// <summary>What the player chose for the picture; null as long as the game suggests it from the graphics card.</summary>
+    public PictureLevel? Picture { get; set; }
 
-    public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Fine }, new JsonSerializerOptions { WriteIndented = true });
+    public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Picture = Picture?.ToString() }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>A damaged or foreign file never stops the game: whatever cannot be read stays as at the start.</summary>
     public static DuelProfile FromJson(string? json)
@@ -126,7 +127,9 @@ public sealed class DuelProfile
             return new DuelProfile
             {
                 Keys = keys, Room = Number("Room"), Farthest = far,
-                Fine = !o.TryGetProperty("Fine", out var f) || f.ValueKind != JsonValueKind.False
+                // files from before knew only "fine" or not
+                Picture = o.TryGetProperty("Picture", out var p) && p.ValueKind == JsonValueKind.String ? PictureLevels.Read(p.GetString())
+                    : o.TryGetProperty("Fine", out var f) && f.ValueKind == JsonValueKind.False ? PictureLevel.Low : null
             };
             int Number(string name) => o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int n) ? Math.Clamp(n, 0, DuelRooms.All.Count) : 0;
         }

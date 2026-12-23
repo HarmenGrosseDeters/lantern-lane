@@ -74,7 +74,7 @@ public partial class ForecourtRoom : Node3D
             GetTree().Quit();
             return;
         }
-        Stage.Quality(GetViewport(), fine: !walking);
+        Picture.Apply(this, walking ? Picture.Choose(null) : LanternLane.Vigil.Core.Duel.PictureLevel.High);
         Commit();
         Figures();
         Light();

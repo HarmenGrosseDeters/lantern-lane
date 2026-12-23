@@ -63,6 +63,7 @@ public partial class Courtyard3D : Node3D
         BuildLights();
         if (check == "--shadowcheck")
         {
+            Picture.Apply(this, Picture.Choose(LanternLane.Vigil.Core.Duel.PictureLevel.High));
             AddChild(new ShadowCheck(level, halo));
             return;
         }

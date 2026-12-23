@@ -13,6 +13,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public sealed partial class ChoirPlace : Node3D
 {
     private readonly DuelSimulation sim;
+    private readonly bool villa;
     private readonly ShaderMaterial stone, slabs, wall, shine, glow;
     private readonly Random rng = new(12);
     private readonly Dictionary<int, Pillar> pillars = new();
@@ -40,7 +41,7 @@ public sealed partial class ChoirPlace : Node3D
     {
         crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
-        (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow) = (sim, stone, slabs, wall, shine, glow);
+        (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow, this.villa) = (sim, stone, slabs, wall, shine, glow, villa);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;

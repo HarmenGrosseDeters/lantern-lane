@@ -59,7 +59,7 @@ public partial class FurnishingShow : Node3D
                 cam.Position += new Vector3(0, 0.35f, 0);
             }
         cam.Current = true;
-        Stage.Quality(GetViewport(), true);
+        Picture.Apply(this, LanternLane.Vigil.Core.Duel.PictureLevel.High);
 
         foreach (var a in OS.GetCmdlineUserArgs())
             if (a.StartsWith("--shot=")) Shot(a[7..]);
