@@ -80,7 +80,8 @@ void vertex() {
 }
 
 void fragment() {
-	if (cutaway && world.y > 0.55) {
+	// close to the lens the foot of a wall is in the way too
+	if (cutaway && (world.y > 0.55 || -VERTEX.z < 2.2)) {
 		// stone between the camera and a figure becomes a fine grid that lets the figure through
 		ivec2 q = ivec2(FRAGCOORD.xy) & ivec2(3);
 		int order = ((q.x ^ q.y) & 1) * 8 + (q.y & 1) * 4 + (((q.x ^ q.y) >> 1) & 1) * 2 + ((q.y >> 1) & 1);
@@ -90,7 +91,7 @@ void fragment() {
 		}
 		for (int i = 0; i < 4; i++) {
 			vec3 f = (VIEW_MATRIX * vec4(figures[i], 1.0)).xyz;
-			if (figures[i].y > -50.0 && VERTEX.z > f.z + 0.7) {
+			if (figures[i].y > -50.0 && VERTEX.z > f.z + 0.45) {
 				vec2 at = VERTEX.xy * (f.z / VERTEX.z);
 				float near = 1.0 - smoothstep(0.55, 1.35, distance(at, f.xy));
 				// right before the lens a post would fill the picture wherever the figure is
