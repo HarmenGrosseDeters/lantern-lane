@@ -176,6 +176,27 @@ public class DuelLessonTests
     }
 
     [Fact]
+    public void AfterTheVictory_NoTipIsLeftOnTheScreen()
+    {
+        int told = 0;
+        for (uint seed = 1; seed <= 4; seed++)
+        {
+            bool before = false;
+            var s = EntranceHall.Fight(seed, new DuelLessons(onlyTips: true));
+            var (dice, notes) = (new Random((int)seed), new Dictionary<string, double>());
+            for (int i = 0; i < 5400 && !s.Won && !s.Lost; i++)
+            {
+                before = s.Lessons!.Shown(s) != null;
+                s.Step(DuelBots.Adapting(s, dice, notes));
+            }
+            if (!s.Won) continue;
+            if (before) told++;
+            Assert.Null(s.Lessons!.Shown(s));
+        }
+        Assert.True(told > 0, "no fight ended with a tip on the screen");
+    }
+
+    [Fact]
     public void TheFirstBlow_WaitsForTheGlare_HoweverLong()
     {
         var s = DuelBots.FirstFight(3);
