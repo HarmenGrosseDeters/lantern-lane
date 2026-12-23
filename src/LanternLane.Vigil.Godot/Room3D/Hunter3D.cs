@@ -69,14 +69,14 @@ public sealed partial class Hunter3D : Node3D
     /// <summary>The end of the scarf and the lantern on its bow swing after the hunter.</summary>
     private void Trail(double dt)
     {
-        var back = Body(0, -0.15, 1.17);
+        var back = Body(0, -0.20, 1.19);
         var ahead = (Body(0, 1, 1.0) - Body(0, 0, 1.0)).Normalized;
         scarf ??= new Chain(back, 4, 0.085);
         scarf.Step(dt, back, p =>
         {
-            // behind the back and off the ground
-            double into = (p - back).Dot(ahead);
-            if (into > -0.01) p -= ahead * (into + 0.01);
+            // behind the back, further the lower down where the coat stands out, and off the ground
+            double out_ = 0.01 + 0.25 * Math.Max(0, back.z - p.z), into = (p - back).Dot(ahead);
+            if (into > -out_) p -= ahead * (into + out_);
             p.z = Math.Max(p.z, 0.25);
             return p;
         });

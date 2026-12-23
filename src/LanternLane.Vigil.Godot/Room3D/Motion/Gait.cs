@@ -54,7 +54,7 @@ public sealed class Gait
             {
                 // both feet leave the ground and go along; they come down when the leap is over
                 f.At += (belongs - f.At) * Math.Min(1, 30 * dt);
-                (f.From, f.Heading, f.FromHeading, f.Swing, f.Long, f.Lift) = (f.At, heading, heading, 0, 0.07, high);
+                (f.From, f.Heading, f.FromHeading, f.Swing, f.Long, f.Lift) = (f.At, heading, heading, 0, 0.07, high * 0.5);
                 continue;
             }
             if (f.Planted)
