@@ -948,14 +948,18 @@ public sealed partial class PlatformerSimulation
                 }
                 if (!Hero.NeedsRevive && Hero.InvulnTimer <= 0.0 && CirclesOverlap(p.X, p.Y, p.Radius, Hero.X, Hero.Y, Hero.HalfW))
                 {
+                    int before = Projectiles.Count;
                     DamageHeroCoop(Hero, p.Vx >= 0 ? 1 : -1);
-                    if (i < Projectiles.Count && ReferenceEquals(Projectiles[i], p)) Projectiles.RemoveAt(i);
+                    if (Projectiles.Count != before) return; // back at the checkpoint: the enemy shots are gone, the others fly on in the next step
+                    Projectiles.RemoveAt(i);
                     continue;
                 }
                 if (!Tinkerer.NeedsRevive && Tinkerer.InvulnTimer <= 0.0 && CirclesOverlap(p.X, p.Y, p.Radius, Tinkerer.X, Tinkerer.Y, Tinkerer.HalfW))
                 {
+                    int before = Projectiles.Count;
                     DamageHeroCoop(Tinkerer, p.Vx >= 0 ? 1 : -1);
-                    if (i < Projectiles.Count && ReferenceEquals(Projectiles[i], p)) Projectiles.RemoveAt(i);
+                    if (Projectiles.Count != before) return; // back at the checkpoint: the enemy shots are gone, the others fly on in the next step
+                    Projectiles.RemoveAt(i);
                 }
             }
         }
