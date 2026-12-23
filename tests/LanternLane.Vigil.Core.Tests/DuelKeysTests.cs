@@ -49,11 +49,11 @@ public class DuelKeysTests
     [Fact]
     public void EverythingComesBackFromTheFile()
     {
-        var p = new DuelProfile { Room = 3, Farthest = 5, Fine = false };
+        var p = new DuelProfile { Room = 3, Farthest = 5, Picture = PictureLevel.Medium };
         p.Keys.Set(DuelAction.Glare, "F");
         p.Keys.Set(DuelAction.Dodge, "Shift", swap: true);
         var q = DuelProfile.FromJson(p.ToJson());
-        Assert.Equal((3, 5, false), (q.Room, q.Farthest, q.Fine));
+        Assert.Equal((3, 5, PictureLevel.Medium), (q.Room, q.Farthest, q.Picture));
         foreach (var (a, _, _) in DuelKeys.Defaults) Assert.Equal(p.Keys[a], q.Keys[a]);
     }
 
@@ -67,7 +67,7 @@ public class DuelKeysTests
         string old = "{\"Keys\":{\"Up\":\"W\",\"Parry\":\"" + parry + "\",\"Dodge\":\"Mouse:Middle\",\"Salt\":\"" + salt + "\",\"Lantern\":\"Q\"},\"Room\":4,\"Farthest\":6,\"Fine\":false}";
         var p = DuelProfile.FromJson(old);
         Assert.Equal((parry, "Mouse:Middle", after), (p.Keys[DuelAction.Glare], p.Keys[DuelAction.Dodge], p.Keys[DuelAction.Salt]));
-        Assert.Equal((4, 6, false, false), (p.Room, p.Farthest, p.Fine, p.Keys.Hold));
+        Assert.Equal((4, 6, PictureLevel.Low, false), (p.Room, p.Farthest, p.Picture, p.Keys.Hold));
         // whoever then puts it back on Shift keeps it there
         p.Keys.Set(DuelAction.Salt, "Shift", swap: true);
         p.Keys.Hold = true;
@@ -87,15 +87,30 @@ public class DuelKeysTests
     }
 
     [Theory]
-    [InlineData(null), InlineData(""), InlineData("{"), InlineData("[1]"), InlineData("{\"Keys\":7,\"Room\":\"x\",\"Fine\":3}"), InlineData("{\"Keys\":{\"Parry\":null,\"Dodge\":\"Escape\"},\"Room\":-4}")]
+    [InlineData(null), InlineData(""), InlineData("{"), InlineData("[1]"), InlineData("{\"Picture\":\"7\"}"), InlineData("{\"Picture\":2}"), InlineData("{\"Keys\":7,\"Room\":\"x\",\"Fine\":3}"), InlineData("{\"Keys\":{\"Parry\":null,\"Dodge\":\"Escape\"},\"Room\":-4}")]
     [InlineData("{\"Keys\":{\"Parry\":\"F\",\"Dodge\":\"F\"},\"Room\":1e99}")]
     public void ADamagedFileMeansTheStart(string? json)
     {
         var p = DuelProfile.FromJson(json);
-        Assert.Equal((0, 0, true), (p.Room, p.Farthest, p.Fine));
+        Assert.Equal((0, 0, (PictureLevel?)null), (p.Room, p.Farthest, p.Picture));
         foreach (var (a, _, k) in DuelKeys.Defaults) Assert.Equal(k, p.Keys[a]);
     }
 
     [Fact]
     public void ARoomThatDoesNotExistIsNotEntered() => Assert.Equal(DuelRooms.All.Count, DuelProfile.FromJson("{\"Room\":99}").Room);
+
+    [Theory]
+    [InlineData(CardKind.Discrete, "NVIDIA RTX 2000 Ada Generation Laptop GPU", PictureLevel.High)]
+    [InlineData(CardKind.Discrete, "NVIDIA GeForce RTX 4060 Laptop GPU", PictureLevel.High)]
+    [InlineData(CardKind.Discrete, "NVIDIA RTX A500 Laptop GPU", PictureLevel.Medium)]
+    [InlineData(CardKind.Discrete, "NVIDIA RTX A5000 Laptop GPU", PictureLevel.High)]
+    [InlineData(CardKind.Discrete, "NVIDIA GeForce GTX 1050", PictureLevel.Medium)]
+    [InlineData(CardKind.Integrated, "Intel(R) Iris(R) Xe Graphics", PictureLevel.Low)]
+    [InlineData(CardKind.Processor, "llvmpipe", PictureLevel.Low)]
+    [InlineData(CardKind.Other, "", PictureLevel.Medium)]
+    public void TheCardSuggestsAPicture(CardKind kind, string card, PictureLevel level) => Assert.Equal(level, PictureLevels.Suggest(kind, card));
+
+    [Fact]
+    public void ThePictureRunsThroughAllThree() =>
+        Assert.Equal(new[] { PictureLevel.Medium, PictureLevel.High, PictureLevel.Low }, new[] { PictureLevel.Low, PictureLevel.Medium, PictureLevel.High }.Select(l => l.Next()));
 }

@@ -101,6 +101,20 @@ public sealed partial class ChoirPlace
             var n = d.Perp;
             Vector3d Place(Vector3d p) => new(d.x * p.x + n.x * p.z, d.y * p.x + n.y * p.z, p.y);
             double inner = reach * Slim * 0.35, thick = reach * 0.42;
+            if (villa)
+            {
+                // here they go on: across the room to each other and to the ribs from the walls, along it up to the ribs of the vault
+                double far = side % 2 == 0 ? 3 : 2.45, high = side % 2 == 0 ? 3.05 : 4.3;
+                const int stones = 9;
+                Vector2d On(double t) => new(inner + (far - inner) * (1 - Math.Cos(t)), Spring + high * Math.Sin(t));
+                Vector2d Q(double t, double r) => On(t) + (On(t + 0.01) - On(t - 0.01)).Normalized.Perp * -r;
+                for (int k = 0; k < stones; k++)
+                {
+                    double t0 = k * 1.56 / stones + 0.002, t1 = (k + 1) * 1.56 / stones;
+                    Lay(Poly(Q(t0, 0), Q(t0, thick), Q(t1, thick), Q(t1, 0)), -0.17, 0.17, 12 + k, Place, 0.04);
+                }
+                continue;
+            }
             for (int k = 0; k < 4; k++)
             {
                 Vector2d P(double t, double r) => new(inner + ArchRadius - (ArchRadius - r) * Math.Cos(t), Spring + (ArchRadius - r) * Math.Sin(t));

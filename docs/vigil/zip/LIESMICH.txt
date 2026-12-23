@@ -33,7 +33,7 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
                                       wenn du vorher auf zwei Arten geantwortet hast
   Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger drücken: schließen)
   Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
-  Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Bild, Vollbild, beenden
+  Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Grafik, Vollbild, beenden
   F11                                 Vollbild
 
 Wie man den Küster verletzt
@@ -53,13 +53,16 @@ Tipps
   oder blende ihn, solange er den Stein über dem Kopf hält. Dann fällt er ihm selbst auf den Kopf.
   Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
 
-Es ruckelt?
-  Esc, dann "Bild" von "fein" auf "einfach" stellen.
-
-Zwei Arten Licht
-  Esc, dann "Licht": "stark" zeigt Lichtstrahlen im Dunst, farbiges Licht unter den Fenstern und weichere Schatten.
-  Es braucht eine bessere Grafikkarte, "einfach" läuft auch auf schwachen Rechnern. Die Regeln sind gleich.
-  F3 zeigt, wie lange die Grafikkarte für ein Bild braucht. Unter 16 ms läuft es mit 60 Bildern je Sekunde.
+Grafik
+  Esc, dann "Grafik": hoch, mittel oder niedrig. Das Bild ändert sich sofort, das Spiel merkt sich die Wahl.
+  Am Anfang schlägt das Spiel die Stufe nach der Grafikkarte vor.
+    hoch     Nebel mit Lichtstrahlen, Spiegelungen, zurückgeworfenes Licht. Für eine eigene Grafikkarte.
+    mittel   dasselbe gröber und mit weniger Staub.
+    niedrig  ohne Nebel und Spiegelungen, kleineres Bild, das vergrößert wird. Für eingebaute Grafik.
+  Was im Kampf zählt, Schatten und Zeichen am Boden, ist in allen drei Stufen gleich.
+  F3 zeigt unten links, wie lange die Grafikkarte für ein Bild braucht, und darunter den Namen der Karte.
+  Unter 16 ms läuft es mit 60 Bildern je Sekunde. Steht dort "eingebaute Grafik", obwohl der Rechner eine zweite
+  Karte hat: Windows-Einstellungen, Bildschirm, Grafik, dort LanternLaneVigil.exe auf "Hohe Leistung" stellen.
 
 Die Kamera
   Sie steht jetzt flacher. F2 wechselt zur alten Ansicht von oben und zurück.
@@ -70,7 +73,7 @@ Es startet nicht, oder das Bild bleibt schwarz?
   Darin im Ordner "Lantern Lane ... Vigil" unter "logs" die Datei godot.log.
   Fehlt die Datei, dann in diesem Ordner eine Eingabeaufforderung öffnen und starten mit:
     LanternLaneVigil.exe --verbose --log-file protokoll.txt
-  Bei Problemen mit der Grafik hilft vielleicht:
+  Bei Problemen mit der Grafik hilft vielleicht der einfache Zeichenweg:
     LanternLaneVigil.exe --rendering-driver opengl3_angle
 
 Geräusche

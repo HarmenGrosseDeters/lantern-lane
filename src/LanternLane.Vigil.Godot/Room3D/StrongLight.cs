@@ -26,12 +26,11 @@ public static class StrongLight
         moon.LightEnergy = 0.08f;
         moon.LightVolumetricFogEnergy = 0;
         // haze only inside the room: the camera stands far away, and haze all the way to it would cover everything
-        env.VolumetricFogEnabled = true;
         env.VolumetricFogDensity = 0;
         env.VolumetricFogLength = 60;
         env.VolumetricFogDetailSpread = 1;
         env.VolumetricFogAnisotropy = 0.2f;
-        RenderingServer.EnvironmentSetVolumetricFogVolumeSize(160, 128);
+        Picture.Wish(env, fog: true);
         on.AddChild(new FogVolume
         {
             Shape = RenderingServer.FogVolumeShape.Box, Size = new Vector3(24, 3.4f, 24), Position = new Vector3(9, 1.7f, -7),
