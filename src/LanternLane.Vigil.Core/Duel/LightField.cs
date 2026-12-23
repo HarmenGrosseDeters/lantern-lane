@@ -66,7 +66,7 @@ public sealed class LightField
     public static LightField Compute(VigilLevelGeometry level, Vector2d eye, bool open, GeneralPolygon2d? beyond = null)
     {
         if (!open) return new LightField { Eye = eye, Open = false };
-        var vis = level.VisibilitySolver.Compute(eye);
+        var vis = level.SeenFrom(eye);
         if (!vis.Ok || vis.Polygon.VertexCount < 3) return new LightField { Eye = eye, Open = true };
 
         var solid = level.Obstacles.Where(o => o.Active).Select(o => o.Polygon).Append(new GeneralPolygon2d(vis.Polygon)).ToList();

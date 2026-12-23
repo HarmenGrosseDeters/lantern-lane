@@ -19,7 +19,7 @@ public readonly record struct DuelInput(
     bool ShutterHeld = false,
     bool BladeHeld = false);
 
-public enum HunterState { Free, Dodge, Glare, Strike, DrawCut, Cut, Hurt, Down }
+public enum HunterState { Free, Dodge, Glare, Strike, DrawCut, Cut, Hurt, Down, Drop }
 
 public enum DuelEventKind
 {
@@ -76,7 +76,11 @@ public enum DuelEventKind
     /// <summary>A piece of its plate lies there for the hunter.</summary>
     PlateLeft,
     /// <summary>The hunter has picked it up; the amount is the share of a blow it takes.</summary>
-    PlateTaken
+    PlateTaken,
+    /// <summary>The hunter steps off a ledge; the amount is how deep it goes.</summary>
+    Dropped,
+    /// <summary>They have landed, and everybody near has heard it.</summary>
+    Landed
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);
@@ -144,6 +148,9 @@ public sealed record DuelHooks(
 
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null, Loft? Loft = null)
 {
+    /// <summary>Where one can drop from a raised floor to the ground.</summary>
+    public Ledge? Ledge { get; init; }
+
     /// <summary>
     /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".
     /// </summary>

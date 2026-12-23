@@ -32,7 +32,8 @@ public sealed partial class DuelSimulation
             ShutterClosed = input.ShutterHeld;
             Tell(ShutterClosed ? DuelEventKind.ShutterClosed : DuelEventKind.ShutterOpened, Hunter);
         }
-        Light = ComputeLight(!ShutterClosed && !Sunk);
+        // on the way down the hunter is above the wall under the ledge, which in the plan they pass through
+        if (State != HunterState.Drop) Light = ComputeLight(!ShutterClosed && !Sunk);
         if (Glaring) Glare();
         if (ShutterClosed) ClosedFor += Dt;
         if (!opened) return;

@@ -97,6 +97,7 @@ public sealed partial class DuelSimulation
         else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
         Door = r.Door;
         Loft = r.Loft;
+        Ledge = r.Ledge;
         Light = ComputeLight(true);
     }
 
@@ -257,6 +258,7 @@ public sealed partial class DuelSimulation
         PressBlade(input);
         Remember(input);
         if (State == HunterState.Down) return;
+        if (State == HunterState.Drop) { StepDrop(); return; }
 
         var to = input.Aim - Hunter;
         bool committed = State is HunterState.Strike or HunterState.Cut or HunterState.Dodge;
@@ -347,6 +349,7 @@ public sealed partial class DuelSimulation
         var was = Hunter;
         if (State != HunterState.Dodge) KeepOffGhosts();
         Hunter = Level.ResolveCircleCollision(Hunter + HunterVelocity * Dt, HunterRadius);
+        if (StepsOff(State == HunterState.Dodge ? dodgeDir : move)) return;
         stepLength += (Hunter - was).Length;
         if (stepLength > 0.9 && State != HunterState.Dodge)
         {
