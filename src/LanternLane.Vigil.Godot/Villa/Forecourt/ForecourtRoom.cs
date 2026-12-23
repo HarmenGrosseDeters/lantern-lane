@@ -1,5 +1,6 @@
 using Godot;
 using g3;
+using LanternLane.Vigil.Core;
 using LanternLane.Vigil.Core.Geometry;
 using LanternLane.Vigil.Core.Villa;
 using LanternLane.Vigil.Godot.Room3D;
@@ -10,14 +11,19 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// The forecourt of the villa, the first room (part 1 of the briefs): walk with WASD or the arrows from the shut archway past the covered
 /// well to the front door. No fight. It starts with one short look up to the belfry, which any key skips. The look follows the concept
 /// picture of the street; fog, light and hunter are to come from the game's shared pieces.
-/// godot res://Villa/Forecourt/ForecourtRoom.tscn -- [--view=concept] [--look-up] [--shot=file.png] [--check-views]
+/// The camera is the quiet one, low behind the hunter; C changes softly to the fight camera and back.
+/// godot res://Villa/Forecourt/ForecourtRoom.tscn -- [--view=concept] [--look-up] [--fight-camera] [--walk] [--shot=file.png] [--check-views]
+/// With --walk the hunter goes from the archway past the well to the door by itself, then the room closes (film it with --write-movie).
 /// </summary>
 public partial class ForecourtRoom : Node3D
 {
     private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
     private readonly Random random = new(11);
     private string? shot;
-    private bool concept, lookUp, checkViews;
+    private bool concept, lookUp, checkViews, fightCamera, walking;
+    private QuietCamera quiet = null!;
+    private int leg;
+    private static readonly Vector2d[] Way = { new(4.5, 5.2), new(8.2, 5.6), new(11.2, 8.0), new(11.6, 11.5), new(12.6, 14.2), new(15.2, Forecourt.FrontY) };
     private int frame;
     private Hunter3D hunter = null!;
     private OmniLight3D halo = null!, rim = null!;
@@ -38,6 +44,8 @@ public partial class ForecourtRoom : Node3D
             if (a == "--view=concept") concept = true;
             if (a == "--look-up") lookUp = true;
             if (a == "--check-views") checkViews = true;
+            if (a == "--fight-camera") fightCamera = true;
+            if (a == "--walk") walking = true;
         }
         Ground();
         Walls();
@@ -51,10 +59,26 @@ public partial class ForecourtRoom : Node3D
             GetTree().Quit();
             return;
         }
-        Stage.Quality(GetViewport(), fine: true);
+        Stage.Quality(GetViewport(), fine: !walking);
         Commit();
         Figures();
         Light();
+    }
+
+    /// <summary>West of the well the camera looks past it into the yard, further east at the front door.</summary>
+    private QuietView View()
+    {
+        var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
+        return new QuietView
+        {
+            Focus = p =>
+            {
+                double t = Math.Clamp((p.x - 5) / 5, 0, 1);
+                t = t * t * (3 - 2 * t);
+                return new Vector2d(14, 11) * (1 - t) + new Vector2d(21, Forecourt.FrontY) * t;
+            },
+            Blocked = sight.Blocked
+        };
     }
 
     // ---- building blocks ----
@@ -126,7 +150,7 @@ public partial class ForecourtRoom : Node3D
             for (double x = band + (j % 2) * 0.13; x < Forecourt.Width - band; x += 0.29)
             {
                 double y = band + 0.12 + j * 0.27;
-                Cobble(wet, ForecourtLook.Cobble * (Path(x, y) ? 1.12f : 0.92f), x + Between(-0.045, 0.045), y + Between(-0.035, 0.035), Between(0.21, 0.32), Between(0.20, 0.29), 0.012, 0.024);
+                Cobble(wet, ForecourtLook.Cobble * (Path(x, y) ? 1.12f : 0.92f), x + Between(-0.045, 0.045), y + Between(-0.035, 0.035), Between(0.25, 0.34), Between(0.23, 0.31), 0.022, 0.024);
             }
         for (int j = 0; j * 0.56 < Forecourt.Depth; j++)
             for (double x = 0.28 + (j % 2) * 0.25; x < Forecourt.Width; x += 0.56)
@@ -140,7 +164,7 @@ public partial class ForecourtRoom : Node3D
         // puddles where the yard has sunk: flat water just over the stones' feet
         foreach (var (x, y, r) in new[] { (4.6, 6.2, 0.9), (7.4, 11.8, 1.2), (11.4, 9.6, 0.7), (2.9, 12.9, 0.8), (12.9, 13.4, 0.6), (6.2, 2.4, 0.7) }) Puddle(new Vector2d(x, y), r);
         // what shows in the joints: earth and grit, not a black hole
-        Solid(wet, ForecourtLook.Cobble * 0.75f, f => Box(f, -14, 30, -14, 40, -0.3, -0.041));
+        Solid(wet, ForecourtLook.Cobble * 0.85f, f => Box(f, -14, 30, -14, 40, -0.3, -0.033));
     }
 
     private void Puddle(Vector2d at, double radius)
@@ -662,10 +686,16 @@ public partial class ForecourtRoom : Node3D
         AddChild(cam);
         cam.Far = 400;
         cam.Current = true;
+        quiet = new QuietCamera(View(), Eye.Low) { On = !fightCamera };
+        if (!concept)
+        {
+            // settle at once, so that the first picture is the right one
+            quiet.Aim(cam, pos, Middle(pos), fightCamera ? 10 : 0);
+        }
         var layer = new CanvasLayer();
         AddChild(layer);
         layer.AddChild(says = new Label { Position = new Vector2(24, 20) });
-        intro = lookUp || shot == null && !concept ? Intro : 0;
+        intro = lookUp || shot == null && !concept && !walking ? Intro : 0;
         if (lookUp) intro = Intro / 2;
         Show(0);
     }
@@ -681,7 +711,7 @@ public partial class ForecourtRoom : Node3D
         cone.LightEnergy = 3.5f;
         rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
         if (concept) return;
-        Eye.Low.Aim(cam, Middle(pos));
+        quiet.Aim(cam, pos, Middle(pos), delta);
         if (intro <= 0) return;
         // up the house to the bell and back: the camera stands still and tips up
         double t = 1 - intro / Intro, up = Math.Sin(Math.Clamp(t, 0, 1) * Math.PI);
@@ -689,7 +719,8 @@ public partial class ForecourtRoom : Node3D
         up = up * up * (3 - 2 * up);
         var toBell = MeshBin.ToGodot(new Vector3d(13.6, 25.9, 14)) - cam.Position;
         float pitch = Mathf.RadToDeg(Mathf.Atan2(toBell.Y, new Vector2(toBell.X, toBell.Z).Length())), yaw = Mathf.RadToDeg(Mathf.Atan2(-toBell.X, -toBell.Z));
-        cam.RotationDegrees = new Vector3(Mathf.Lerp(-Eye.Low.Pitch, pitch - 4, (float)up), Mathf.Lerp(0, yaw, (float)up), 0);
+        var now = cam.RotationDegrees;
+        cam.RotationDegrees = new Vector3(Mathf.Lerp(now.X, pitch - 4, (float)up), Mathf.RadToDeg(Mathf.LerpAngle(Mathf.DegToRad(now.Y), Mathf.DegToRad(yaw), (float)up)), 0);
     }
 
     /// <summary>The camera follows the hunter but keeps the room in the picture: it shows about 14 m and never turns.</summary>
@@ -697,6 +728,7 @@ public partial class ForecourtRoom : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.C }) quiet.On = !quiet.On;
         if (intro > 0 && e is InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true }) intro = 0;
     }
 
@@ -705,24 +737,10 @@ public partial class ForecourtRoom : Node3D
     /// </summary>
     private void CheckViews()
     {
-        var solids = new[] { stone, loose, roof, metal, rails, dark, wood, brass };
-        var cells = new Dictionary<(int, int), List<(Vector3 A, Vector3 B, Vector3 C)>>();
-        foreach (var bin in solids)
-            foreach (var (a, b, c) in bin.Triangles())
-            {
-                // in Godot x is east and -z north; only what stands higher than a knee can hide somebody
-                if (Math.Max(a.Y, Math.Max(b.Y, c.Y)) < 0.5f) continue;
-                for (int i = Cell(Math.Min(a.X, Math.Min(b.X, c.X))); i <= Cell(Math.Max(a.X, Math.Max(b.X, c.X))); i++)
-                    for (int j = Cell(Math.Min(-a.Z, Math.Min(-b.Z, -c.Z))); j <= Cell(Math.Max(-a.Z, Math.Max(-b.Z, -c.Z))); j++)
-                    {
-                        if (!cells.TryGetValue((i, j), out var list)) cells[(i, j)] = list = new();
-                        list.Add((a, b, c));
-                    }
-            }
-        static int Cell(float v) => (int)Math.Floor(v / 2);
+        var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
         var eyeCam = Eye.Low.Camera();
         AddChild(eyeCam);
-        int places = 0, hidden = 0;
+        int places = 0, hidden = 0, behind = 0;
         var where = new List<string>();
         for (double x = 0.25; x < Forecourt.Width; x += 0.5)
             for (double y = 0.25; y < Forecourt.Depth; y += 0.5)
@@ -732,18 +750,15 @@ public partial class ForecourtRoom : Node3D
                 places++;
                 Eye.Low.Aim(eyeCam, Middle(p));
                 Vector3 from = eyeCam.Position, to = MeshBin.ToGodot(p, 1.1), dir = to - from;
-                bool hit = false;
-                for (int k = 0; k <= 64 && !hit; k++)
-                {
-                    var s = from + dir * (k / 64f);
-                    if (cells.TryGetValue((Cell(s.X), Cell(-s.Z)), out var list))
-                        hit = list.Any(t => Geometry3D.SegmentIntersectsTriangle(from, to, t.A, t.B, t.C).VariantType != Variant.Type.Nil);
-                }
+                bool hit = sight.Blocked(new Vector3d(from.X, -from.Z, from.Y), new Vector3d(p.x, p.y, 1.1));
+                var near = View();
+                var (eye, _) = near.Follow(p, 0);
+                if (sight.Blocked(eye, new Vector3d(p.x, p.y, 1.1))) behind++;
                 if (!hit) continue;
                 hidden++;
                 where.Add($"({x:0.00},{y:0.00})");
             }
-        GD.Print($"check-views: hunter behind stone at {hidden} of {places} places ({100.0 * hidden / places:0.0} %) {string.Join(" ", where.Take(40))}");
+        GD.Print($"check-views: hunter behind stone at {hidden} of {places} places ({100.0 * hidden / places:0.0} %) {string.Join(" ", where.Take(40))}; with the quiet camera at {behind}");
     }
 
     public override void _Process(double delta)
@@ -765,6 +780,14 @@ public partial class ForecourtRoom : Node3D
             if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) wish.x += 1;
             if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) wish.y += 1;
             if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) wish.y -= 1;
+        }
+        // with the quiet camera forward is where it looks, with the fight camera north
+        if (quiet.Share > 0.5) wish = quiet.View.Wish(wish);
+        if (walking)
+        {
+            if (leg < Way.Length && pos.Distance(Way[leg]) < 0.35) leg++;
+            wish = leg < Way.Length ? Way[leg] - pos : Vector2d.Zero;
+            if (leg >= Way.Length || Forecourt.Door(pos) != null) GetTree().Quit();
         }
         var next = Forecourt.Walk(pos, wish, delta);
         vel = delta > 0 ? (next - pos) / delta : Vector2d.Zero;
