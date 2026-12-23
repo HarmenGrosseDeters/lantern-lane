@@ -4,6 +4,8 @@ Lantern Lane: Vigil, der Kampf im Chor
 Starten
   1. Den ganzen Ordner entpacken. Der Ordner "data_..." muss neben LanternLaneVigil.exe bleiben.
   2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
+  3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
+     Sie haben eigene Tasten, H zeigt sie im Spiel.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".

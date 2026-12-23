@@ -19,7 +19,7 @@ concurrency:
 jobs:
   export-and-start:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
@@ -47,7 +47,18 @@ jobs:
           if (-not $exe) { throw 'Godot not found' }
           "GODOT_EXE=$($exe.FullName -replace '\\', '/')" | Out-File $env:GITHUB_ENV -Append
 
+      # The compiler and build servers must not outlive the build: a server started by Godot keeps
+      # Godot's output open, and the step then waits for it without end.
+      - name: Build
+        shell: pwsh
+        run: |
+          'MSBUILDDISABLENODEREUSE=1', 'UseSharedCompilation=false', 'DOTNET_CLI_USE_MSBUILD_SERVER=0' | Out-File $env:GITHUB_ENV -Append
+          $env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'
+          dotnet build src/LanternLane.Vigil.Godot/LanternLane.Vigil.Godot.csproj -c ExportRelease
+          if ($LASTEXITCODE -ne 0) { throw "Build ended with $LASTEXITCODE" }
+
       - name: Export
+        timeout-minutes: 6
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -56,7 +67,8 @@ jobs:
           $name = 'LanternLaneVigil-Windows-x64'
           $folder = Join-Path $PWD "build\$name"
           New-Item -ItemType Directory -Force -Path $folder | Out-Null
-          & $env:GODOT_EXE --headless --path $project --import
+          & $env:GODOT_EXE --headless --path $project --import --quit
+          Write-Host 'Imported'
           & $env:GODOT_EXE --headless --path $project --export-release 'Windows Desktop' "$folder\LanternLaneVigil.exe" 2>&1 | Tee-Object build\export.log
           if ($LASTEXITCODE -ne 0) { throw "Export ended with $LASTEXITCODE" }
           if (Select-String -Path build\export.log -Pattern 'ERROR:') { throw 'The export reported errors' }
@@ -64,6 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
+          Get-Content 'docs\vigil\zip\Alte Raeume.bat' | Set-Content "$folder\Alte Raeume.bat" -Encoding ascii
           Compress-Archive -Path $folder -DestinationPath "build\$name.zip"
 
       - name: Unpack and play one whole fight without a window
@@ -102,6 +115,20 @@ jobs:
           if ($colours.Count -lt 100) { throw 'The picture is empty' }
           if (Select-String -Path "$place\window.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
 
+      - name: Play both rooms of the first version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          New-Item -ItemType Directory -Force -Path "$place\rooms", "$place\saves" | Out-Null
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\rooms.log", '--', '--rooms', "--play-both-rooms=$place\rooms", "--save-dir=$place\saves"
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content "$place\rooms.log" -Tail 40; throw 'It did not end within five minutes' }
+          $said = Get-Content "$place\rooms\*.txt" -Raw
+          Write-Host $said
+          foreach ($room in 'chapel', 'crypt_trial') { if ($said -notmatch "room=$room victory=True") { throw "$room was not won" } }
+          if (Select-String -Path "$place\rooms.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
       - uses: actions/upload-artifact@v7
         if: success() || failure()
         with:
@@ -110,6 +137,7 @@ jobs:
             ${{ runner.temp }}/unpacked/*.png
             ${{ runner.temp }}/unpacked/*.log
             ${{ runner.temp }}/unpacked/*.txt
+            ${{ runner.temp }}/unpacked/rooms/*
           if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v7
