@@ -140,6 +140,7 @@ public sealed partial class ManorGameRoot : Node2D
             else if (arg.StartsWith("--night=", StringComparison.Ordinal) && int.TryParse(arg[8..], out int n)) currentNightNumber = Math.Clamp(n, 1, 5);
             else if (arg.StartsWith("--capture-manor=", StringComparison.Ordinal)) captureDir = arg[16..];
             else if (arg.StartsWith("--record-manor=", StringComparison.Ordinal)) recordDir = arg[15..];
+            else if (arg == "--record-two-players") recordTwoPlayers = true;
             else if (arg.StartsWith("--record-seconds=", StringComparison.Ordinal) && int.TryParse(arg[17..], out int rs)) recordSeconds = Math.Clamp(rs, 15, 600);
         }
     }

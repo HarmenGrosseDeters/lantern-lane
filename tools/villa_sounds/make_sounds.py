@@ -457,6 +457,20 @@ def catch_fanfare(rng):
 
 # ---------------------------------------------------------------- animals
 
+def firework(rng, k):  # far away over the town: a soft thump, then crackling
+    n = int(2.4 * SR)
+    t = times(2.4)
+    out = np.zeros(n)
+    f = (74, 62, 86, 68)[k]
+    out += np.sin(2 * np.pi * (f * t + 26 * (1 - np.exp(-t * 14)) / 14)) * np.exp(-t * 9) * np.minimum(1, t / 0.004)
+    out += 0.55 * shaped_noise(rng, n, band(90, 900)) * np.exp(-t * 11)
+    for _ in range((30, 46, 16, 60)[k]):
+        at = 0.25 + 1.3 * rng.beta(1.4, 2.4)
+        m = int(0.02 * SR)
+        put(out, shaped_noise(rng, m, band(900, 4200)) * np.exp(-np.arange(m) / (0.0035 * SR)), at, rng.uniform(0.08, 0.26) * (1.7 - at))
+    return finish(room(rng, out, 1.6, 0.55, 1800), -5)
+
+
 def critter_cat(rng):
     sec = 0.85
     v = voice(rng, sec, [(0, 480), (0.18, 640), (0.45, 610), (sec, 400)], [(0, 380, 2100), (0.2, 850, 1700), (0.5, 820, 1350), (sec, 420, 950)],
@@ -708,7 +722,7 @@ SOUNDS = {
         (ghost_giggle, 6), (ghost_hum, 5), (ghost_curious, 4), (ghost_startled, 4), (ghost_whisper, 4), (ghost_tease, 4), (ghost_yawn, 3), (ghost_sneeze, 3),
         (ghost_knock, 4), (ghost_grumble, 4), (ghost_struggle, 4), (ghost_fright_more, 3), (ghost_aww, 3), (ghost_boo, 3), (ghost_tiptoe, 4),
         (touch_pans, 2), (touch_glass, 2), (touch_book, 2), (touch_chain, 2), (touch_leaves, 2), (touch_cloth, 2), (touch_steam, 2), (touch_gears, 2),
-        (touch_wood, 2), (touch_metal, 2)) for k in range(takes)},
+        (touch_wood, 2), (touch_metal, 2), (firework, 4)) for k in range(takes)},
     **{f.__name__: f for f in (
         ghost_fright, ghost_hunt_over, ghost_breath, lamp_out_puff, lamp_lit, flame_lost, bookcase_scrape, partner_hop, page_turn, star_chime,
         catch_fanfare, critter_cat, critter_mouse, critter_owl, amb_room1_clock, amb_room2_wind, amb_room3_rain, amb_hearth, amb_boiler,

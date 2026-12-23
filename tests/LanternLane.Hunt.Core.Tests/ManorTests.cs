@@ -334,13 +334,40 @@ public sealed class ManorTests
             sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: open ? 1.0 : 0.0, UsePressed: t == 0 || open && t % 20 == 0)), computeRenderVisibility: false);
         }
         Assert.Equal(8, sim.Player1.RoomId);
+        // The second trap is of no use without a ghost: it is neither offered nor picked up.
+        int traps = sim.TrapsCarried;
+        sim.Player1.X = sim.Layout.BelfryRewardTrapX;
+        Assert.DoesNotContain(sim.BuildPrompts(sim.Player1), p => p.TextDe == "Zweite Falle nehmen");
+        sim.StepFixed(P1(new VillaV2PlayerInput(UsePressed: true)), computeRenderVisibility: false);
+        Assert.False(sim.BelfryTrapCollected);
+        Assert.Equal(traps, sim.TrapsCarried);
         sim.Player1.X = sim.Layout.BelfryGiftX;
         sim.StepFixed(P1(new VillaV2PlayerInput(UsePressed: true)), computeRenderVisibility: false);
         Assert.True(sim.BelfryGiftOpened);
 
         // No ghost and no danger any more, for ten minutes of play.
         int flames = sim.Flames;
-        for (int t = 0; t < 36000; t++) sim.StepFixed(default, computeRenderVisibility: false);
+        var engine = new VillaSoundEngine();
+        var bursts = new List<double>();
+        for (int t = 0; t < 36000; t++)
+        {
+            sim.StepFixed(default, computeRenderVisibility: false);
+            // Every rocket that is drawn is also heard, once, at the moment it bursts.
+            foreach (var ev in sim.TickAudioEvents.Where(e => e.EventBit == VillaSoundEngine.EventFirework))
+            {
+                Assert.Equal(bursts.Count, ev.Aux);
+                Assert.InRange(sim.FireworksAge - ManorSimulation.FireworkBurstAt(ev.Aux), 0.0, 0.05);
+                bursts.Add(t / 60.0);
+            }
+            if (t < 1200)
+            {
+                engine.Update(sim.BuildSoundFrameState());
+                if (bursts.Count == 5) Assert.Contains(engine.Voices, v => v.ClipName.StartsWith("firework_", StringComparison.Ordinal));
+            }
+        }
+        Assert.InRange(bursts.Count, 60, 80);
+        Assert.True(bursts[^1] < ManorSimulation.FireworksSec + 1.0, "the fireworks end");
+        Assert.Contains(sim.BuildPrompts(sim.Player1), p => p.TextDe == "Brief noch einmal lesen");
         Assert.Equal(flames, sim.Flames);
         Assert.Equal(VillaRoundOutcome.Won, sim.Outcome);
         Assert.False(sim.GetSensorView().GhostHuntingNow);

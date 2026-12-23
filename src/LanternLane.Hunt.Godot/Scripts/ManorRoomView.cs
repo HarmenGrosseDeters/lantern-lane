@@ -119,6 +119,8 @@ public sealed partial class ManorRoomView : Control
         zoom = 1f;
     }
 
+    private float ghostPull;
+
     public void Frame(ManorChildState child, double dt, double interpolation)
     {
         focus = child;
@@ -137,12 +139,16 @@ public sealed partial class ManorRoomView : Control
         lastHolds = sim.HoldsDone;
 
         float visible = Size.X / Px, room = (float)sim.Layout.RoomWidth;
-        panX = visible >= room - 0.1f ? room * 0.5f : Math.Clamp((float)ChildX(child), visible * 0.5f, room - visible * 0.5f);
-
         // Move closer while the ghost is held on the light rope.
         bool tug = sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar && sim.GhostRoomId == roomId && sim.Player1.RoomId == roomId;
         bool caughtHere = catchAge < 1.8 && sim.GhostRoomId == roomId && !sim.FreeRoam;
-        float wanted = tug || caughtHere ? 1.14f : 1f;
+        bool half = visible < room - 0.1f;
+        // Half a screen has no room to move closer. It slides so that the ghost and the child are both in the picture.
+        ghostPull += ((half && (tug || caughtHere) ? 1f : 0f) - ghostPull) * (float)Math.Min(1.0, dt * 4.0);
+        float childX = (float)ChildX(child), reach = visible * 0.5f - 1.2f;
+        float both = Math.Clamp((childX + (float)sim.GhostX) * 0.5f, childX - reach, childX + reach);
+        panX = half ? Math.Clamp(childX + (both - childX) * ghostPull, visible * 0.5f, room - visible * 0.5f) : room * 0.5f;
+        float wanted = !half && (tug || caughtHere) ? 1.14f : 1f;
         zoom += (wanted - zoom) * (float)Math.Min(1.0, dt * 3.5);
         if (tug || caughtHere)
         {
@@ -447,15 +453,26 @@ public sealed partial class ManorRoomView : Control
     private void DrawRewards(CanvasItem c)
     {
         if (roomId != sim.Layout.BelfryGiftRoomId) return;
-        if (!sim.BelfryTrapCollected && art.Get("trap_bellnet") is { } trap)
+        if (sim.BelfryTrapWaiting && art.Get("trap_bellnet") is { } trap)
         {
             var p = P(sim.Layout.BelfryRewardTrapX, 0.95 + Math.Sin(t * 2.0) * 0.08);
             c.DrawTextureRect(trap, new Rect2(p.X - 44f, p.Y - 44f, 88f, 88f), false);
         }
         if (art.Get("gift") is { } gift)
         {
-            float hop = sim.BelfryGiftOpened ? 1f : 1f + 0.03f * (float)Math.Sin(t * 5.0);
-            ManorUi.DrawStanding(c, gift, P(sim.Layout.BelfryGiftX, 0) + new Vector2(0, 6f), 112f, 0.5f, false, Colors.White, 0f, hop);
+            var foot = P(sim.Layout.BelfryGiftX, 0) + new Vector2(0, 6f);
+            if (!sim.BelfryGiftOpened)
+                ManorUi.DrawStanding(c, gift, foot, 112f, 0.5f, false, Colors.White, 0f, 1f + 0.03f * (float)Math.Sin(t * 5.0));
+            else
+            {
+                // Opened: the box without its lid, and the lid with the bow leans against its side.
+                const float s = 112f / 200f, lid = 93f;
+                c.DrawTextureRectRegion(gift, new Rect2(foot.X - 100f * s, foot.Y - (200f - lid) * s, 200f * s, (200f - lid) * s), new Rect2(0, lid, 200f, 200f - lid));
+                c.DrawRect(new Rect2(foot.X - 73f * s, foot.Y - (200f - lid) * s - 2f, 146f * s, 9f), new Color(1f, 0.86f, 0.50f));
+                c.DrawSetTransform(foot + new Vector2(76f, -44f), 1.12f, Vector2.One);
+                c.DrawTextureRectRegion(gift, new Rect2(-100f * s, -lid * s * 0.5f, 200f * s, lid * s), new Rect2(0, 0, 200f, lid));
+                c.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+            }
         }
     }
 
@@ -710,7 +727,9 @@ public sealed partial class ManorRoomView : Control
         if (!sim.CollectedStars[roomId]) DrawStarGlow(c, room);
         if (roomId == sim.Layout.BelfryGiftRoomId)
         {
-            if (!sim.BelfryTrapCollected) ManorUi.DrawGlow(c, P(sim.Layout.BelfryRewardTrapX, 0.95), 90f, new Color(1f, 0.74f, 0.28f, 0.40f));
+            if (sim.BelfryTrapWaiting) ManorUi.DrawGlow(c, P(sim.Layout.BelfryRewardTrapX, 0.95), 90f, new Color(1f, 0.74f, 0.28f, 0.40f));
+            if (sim.BelfryGiftOpened) DrawGiftSparkle(c);
+            DrawFireworks(c);
             if (!sim.BelfryGiftOpened) ManorUi.DrawGlow(c, P(sim.Layout.BelfryGiftX, 0.8), 130f, new Color(1f, 0.74f, 0.30f, 0.32f + 0.10f * (float)Math.Sin(t * 3.0)));
         }
         DrawCritter(c, eyesOnly: true);
@@ -723,6 +742,68 @@ public sealed partial class ManorRoomView : Control
             double f = (t * (0.32 + (i % 4) * 0.07) + i * 0.618) % 1.0;
             ManorUi.DrawGlow(c, P(x + Math.Sin(i * 2.3 + t * 1.3) * w * (0.4 + f), y + f * 2.6), 6f, new Color(1f, 0.56f, 0.18f, (float)(1 - f) * 0.9f));
         }
+    }
+
+    private void DrawGiftSparkle(CanvasItem c)
+    {
+        ManorUi.DrawGlow(c, P(sim.Layout.BelfryGiftX, 0.95), 110f, new Color(1f, 0.80f, 0.40f, 0.42f + 0.08f * (float)Math.Sin(t * 2.6)));
+        for (int i = 0; i < 9; i++)
+        {
+            double f = (t * 0.32 + Scatter(i)) % 1.0;
+            ManorUi.DrawGlow(c, P(sim.Layout.BelfryGiftX + (Scatter(i + 20) - 0.5) * (0.7 + f) + 0.12 * Math.Sin(t * 2 + i), 0.9 + f * 1.9), 7f, new Color(1f, 0.88f, 0.52f, 0.9f * (float)Math.Sin(f * Math.PI)));
+        }
+    }
+
+    private static readonly Color[] RocketColors = [new(1f, 0.78f, 0.36f), new(0.52f, 0.86f, 1f), new(1f, 0.46f, 0.44f), new(0.60f, 1f, 0.62f), new(0.90f, 0.64f, 1f)];
+
+    /// <summary>Rockets over the town, only inside the great arch, so that they stay behind its stones.</summary>
+    private void DrawFireworks(CanvasItem c)
+    {
+        double age = sim.FireworksAge;
+        if (age < 0) return;
+        const float life = 2.1f;
+        for (int k = Math.Max(0, (int)(age / 1.25) - 3); ManorSimulation.FireworkBurstAt(k) - 0.9 < age; k++)
+        {
+            float a = (float)(age - ManorSimulation.FireworkBurstAt(k));
+            if (a > life) continue;
+            var col = RocketColors[(k * 3 + (int)(Scatter(k) * 2)) % RocketColors.Length];
+            // Most bursts stand between the moon and the roofs, where their colours show best.
+            var at = PaintPx(1330f + 340f * (float)Scatter(k + 300), k % 4 == 3 ? 190f + 90f * (float)Scatter(k + 500) : 470f + 120f * (float)Scatter(k + 500));
+            if (a < 0)
+            {
+                // The rocket climbs from behind the roofs.
+                float up = 1f + a / 0.9f;
+                var from = at + new Vector2(30f * ((float)Scatter(k + 70) - 0.5f), PaintPx(0, 800f).Y - at.Y);
+                for (int j = 0; j < 6; j++) ManorUi.DrawGlow(c, from.Lerp(at, Math.Max(0, 1f - (1f - up) * (1f - up) - j * 0.02f)), 15f - 2f * j, col with { A = 0.7f - j * 0.11f });
+                continue;
+            }
+            float size = 130f + 70f * (float)Scatter(k + 900), open = 1f - (float)Math.Exp(-a * 3.4), fade = (float)Math.Pow(1.0 - a / life, 1.4);
+            if (a < 0.25f) ManorUi.DrawGlow(c, at, size * 1.5f, col with { A = 0.6f * (1f - a / 0.25f) });
+            for (int i = 0; i < 54; i++)
+            {
+                // Two rings of sparks and a loose heart, each spark with a thin trail towards the middle.
+                int ring = i < 26 ? 0 : i < 44 ? 1 : 2, n = ring == 0 ? 26 : ring == 1 ? 18 : 10;
+                double ang = (i + 0.35 * Scatter(i + k * 7)) * Math.Tau / n + k + ring * 0.4;
+                float far = (ring == 0 ? 0.92f : ring == 1 ? 0.62f : 0.30f) + 0.10f * (float)Scatter(i * 3 + k);
+                var fall = new Vector2(0, 38f * a * a);
+                var way = new Vector2((float)Math.Cos(ang), (float)Math.Sin(ang)) * size * far;
+                Vector2 q = at + way * open + fall, tail = at + way * open * (0.62f + 0.25f * Math.Min(1f, a)) + fall * 0.7f;
+                if (!InArch(q) || !InArch(tail)) continue;
+                float tw = a > 1.0f ? 0.5f + 0.5f * (float)Math.Sin(t * 26.0 + i * 1.9) : 1f;
+                var spark = ring == 2 ? Colors.White.Lerp(col, 0.35f) : ring == 1 ? col.Lerp(RocketColors[(k + 2) % RocketColors.Length], 0.5f) : col;
+                c.DrawLine(tail, q, spark with { A = 0.5f * fade }, 2f, true);
+                ManorUi.DrawGlow(c, q, 9f, spark with { A = Math.Min(1f, 1.15f * fade) * tw });
+            }
+        }
+    }
+
+    /// <summary>A point of the 1920 pixel wide painting on this view.</summary>
+    private Vector2 PaintPx(float x, float y) => new(P(x / Px, 0).X, y);
+
+    private bool InArch(Vector2 q)
+    {
+        float x = q.X - P(0, 0).X, y = q.Y, corner = Math.Max(0f, 285f - y);
+        return x > 1215f + corner * 0.50f && x < 1785f - corner * 0.36f && y < 760f;
     }
 
     private void Steam(CanvasItem c, double x, double y, float s)
@@ -1265,7 +1346,7 @@ public sealed partial class ManorRoomView : Control
     /// <summary>Rounded bubble with an optional icon on the left; moves up until it covers no other bubble.</summary>
     private void Bubble(CanvasItem c, Vector2 mid, string text, int size, Color border, Action<CanvasItem, Vector2>? icon, bool paper = false)
     {
-        var lines = ManorUi.Wrap(text, size, 430f);
+        var lines = ManorUi.WrapEven(text, size, 430f);
         float iw = icon == null ? 0f : 40f;
         float w = lines.Max(l => ManorUi.RichWidth(l, size)) + 32f + iw, lh = size * 1.36f, h = Math.Max(icon == null ? 0 : 56f, lines.Count * lh + 16f);
         float x = KeepIn(mid.X, w);

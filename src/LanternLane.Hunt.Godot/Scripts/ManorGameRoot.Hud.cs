@@ -98,7 +98,7 @@ public sealed partial class ManorGameRoot
     private void DrawRibbon(CanvasItem c, string text, Color edge, float a)
     {
         const int size = 27;
-        var lines = ManorUi.Wrap(text, size, 860f);
+        var lines = ManorUi.WrapEven(text, size, 860f);
         float w = Math.Max(340f, lines.Max(l => ManorUi.RichWidth(l, size)) + 64f), h = lines.Count * 40f + 20f;
         var r = new Rect2((BaseW - w) * 0.5f, 14f, w, h);
         ManorUi.Board(c, r.GrowIndividual(18f, 3f, 18f, 3f), "sign_dark", Colors.White.Lerp(edge, 0.25f) with { A = a });
@@ -436,7 +436,7 @@ public sealed partial class ManorGameRoot
         float x = page.Position.X + 402f, y = page.Position.Y + 188f;
         ManorUi.Text(c, new Vector2(x, y), sim.CurrentNight.GhostNameDe, 58, new Color(0.20f, 0.26f, 0.46f), font: ManorUi.Title);
         y += 50f;
-        foreach (string line in ManorUi.Wrap(sim.CurrentNight.AlbumQuoteDe, 25, 570f)) { ManorUi.Text(c, new Vector2(x, y), line, 25, ManorUi.PaperInk); y += 37f; }
+        foreach (string line in ManorUi.WrapEven(sim.CurrentNight.AlbumQuoteDe, 25, 570f)) { ManorUi.Text(c, new Vector2(x, y), line, 25, ManorUi.PaperInk); y += 37f; }
         y += 18f;
         int sec = (int)Math.Round(sim.Time);
         ManorUi.Text(c, new Vector2(x, y), sec < 60 ? $"In {sec} Sekunden" : $"In {sec / 60}:{sec % 60:D2} Minuten", 24, new Color(0.50f, 0.36f, 0.16f)); y += 40f;
