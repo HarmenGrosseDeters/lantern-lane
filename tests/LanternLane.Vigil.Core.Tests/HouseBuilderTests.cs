@@ -129,3 +129,79 @@ public class VillageTests
         Assert.Contains(drop, d => d.By > 0.3);
     }
 }
+
+public class HouseDetailTests
+{
+    public static IEnumerable<object[]> Cases() =>
+        from h in HousePlans.All
+        from trade in Enum.GetValues<HouseTrade>()
+        from low in new[] { false, true }
+        select new object[] { h.Name, trade, low };
+
+    private static HouseBlock[] Plan(string name, HouseTrade trade, bool low, int seed = 3) =>
+        HousePlans.All.First(h => h.Name == name).Blocks
+            .Select(b => b with { Detail = new HouseDetail(seed, trade), WallHeight = low && b.Slope < 2 ? 2.55 : b.WallHeight }).ToArray();
+
+    private static double Outside(Vector2d p, HouseBlock b)
+    {
+        var poly = new GeneralPolygon2d(new Polygon2d(b.Outline));
+        foreach (var hole in b.Holes) poly.AddHole(new Polygon2d(hole), false, false);
+        if (poly.Contains(p)) return 0;
+        return b.Holes.Prepend(b.Outline).Min(r => Math.Sqrt(new Polygon2d(r).DistanceSquared(p)));
+    }
+
+    /// <summary>The rules know only the floor plan, so nothing a figure could bump into may stand far out of it.</summary>
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void NothingBelowHeadHeightStandsFarOutOfThePlan(string name, HouseTrade trade, bool low)
+    {
+        foreach (var block in Plan(name, trade, low))
+        {
+            var house = HouseBuilder.Build(block);
+            Assert.True(house.Roof == HouseRoof.Full, house.Refusal);
+            int count = 0;
+            double worst = 0;
+            foreach (var f in house.Facets)
+            {
+                Assert.True(f.A.IsFinite && f.B.IsFinite && f.C.IsFinite);
+                // corners and the middles of the edges: a slanted facet is tested where it passes head height as well
+                foreach (var p in new[] { f.A, f.B, f.C, (f.A + f.B) / 2, (f.B + f.C) / 2, (f.C + f.A) / 2 })
+                    if (p.z <= HouseBuilder.HeadHeight) worst = Math.Max(worst, Outside(new Vector2d(p.x, p.y), block));
+                count++;
+            }
+            Assert.True(worst <= HouseBuilder.Reach, $"{worst:0.00} m: " + string.Join("; ", house.Facets.Where(f => f.A.z <= 2.2 && Outside(new Vector2d(f.A.x, f.A.y), block) > 0.3).Take(3).Select(f => $"{f.Part} {f.A} {f.Tint}")));
+            Assert.True(count <= 19500, $"{count}: " + string.Join(", ", house.Facets.GroupBy(f => f.Part).Select(g => $"{g.Key} {g.Count()}")));
+        }
+    }
+
+    [Fact]
+    public void TheSameSeedBuildsTheSameHouse()
+    {
+        static List<HouseFacet> All(int seed) => Plan("farmhouse", HouseTrade.Farmer, false, seed).SelectMany(b => HouseBuilder.Build(b).Facets).ToList();
+        Assert.Equal(All(3), All(3));
+        Assert.NotEqual(All(3), All(4));
+    }
+
+    [Fact]
+    public void DetailAddsMuchAndLeavesThePlainHouseAlone()
+    {
+        var plain = HousePlans.All.First(h => h.Name == "cottage").Blocks[0];
+        var rich = HouseBuilder.Build(plain with { Detail = new HouseDetail(1) });
+        var bare = HouseBuilder.Build(plain);
+        Assert.True(rich.Facets.Count > 3 * bare.Facets.Count);
+        Assert.All(bare.Facets, f => Assert.Null(f.Tint));
+        Assert.Equal(bare.Footprint.Outer.Vertices, rich.Footprint.Outer.Vertices);
+    }
+
+    /// <summary>The lane's display counts panes in pairs of facets to choose the dark ones; every pane is one four-sided piece.</summary>
+    [Fact]
+    public void EveryPaneIsAPairOfFacets()
+    {
+        foreach (var trade in Enum.GetValues<HouseTrade>())
+        {
+            var glass = HouseBuilder.Build(Plan("manor", trade, false)[0]).Facets.Where(f => f.Part == HousePart.Glass).ToList();
+            Assert.Equal(0, glass.Count % 2);
+            for (int i = 0; i < glass.Count; i += 2) Assert.True(glass[i].A == glass[i + 1].A, $"pane {i / 2}");
+        }
+    }
+}

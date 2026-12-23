@@ -7,7 +7,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// <summary>
 /// The houses of <see cref="HousePlans"/> in the game's own light, seen at the angle of the flat camera. For pictures only; no level
 /// uses it yet.
-/// godot res://Room3D/HouseStudy.tscn -- [--house=cottage] [--shot=file.png]
+/// godot res://Room3D/HouseStudy.tscn -- [--house=cottage] [--detail] [--low] [--shot=file.png]
 /// </summary>
 public partial class HouseStudy : Node3D
 {
@@ -17,12 +17,20 @@ public partial class HouseStudy : Node3D
     public override void _Ready()
     {
         string only = "";
+        bool detail = false, low = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--house=")) only = a[8..];
+            if (a == "--detail") detail = true;
+            if (a == "--low") low = true;
         }
-        var houses = HousePlans.All.Where(h => only == "" || h.Name == only).ToList();
+        var houses = HousePlans.All.Where(h => only == "" || h.Name == only)
+            .Select(h => (h.Name, Blocks: h.Blocks.Select((b, i) => b with
+            {
+                Detail = detail ? new HouseDetail(3 + i, HouseTrade.Herbalist) : null,
+                WallHeight = low ? 2.6 : b.WallHeight
+            }).ToArray())).ToList();
         for (int i = 0; i < houses.Count; i++)
         {
             // one house in the middle, or all of them in two rows
@@ -41,17 +49,6 @@ public partial class HouseStudy : Node3D
         cam.Current = true;
     }
 
-    private static Color Colour(HousePart p) => p switch
-    {
-        HousePart.Stone => new(0.42f, 0.42f, 0.46f),
-        HousePart.Wall => new(0.66f, 0.58f, 0.47f),
-        HousePart.Timber => new(0.23f, 0.15f, 0.10f),
-        HousePart.Roof => new(0.55f, 0.36f, 0.36f),
-        HousePart.RoofDark => new(0.30f, 0.19f, 0.21f),
-        HousePart.Door => new(0.34f, 0.20f, 0.11f),
-        _ => new(1.0f, 0.68f, 0.28f)
-    };
-
     private void Raise(string name, HouseBlock[] blocks, Vector2d at)
     {
         MeshBin solid = new(), glass = new();
@@ -60,13 +57,8 @@ public partial class HouseStudy : Node3D
         {
             var house = HouseBuilder.Build(block);
             GD.Print($"house {name}: roof {house.Roof}, {house.GablesBuilt} gables, {house.Facets.Count} triangles, {house.Top:0.0} m high {house.Refusal}");
-            var rough = new RandomNumberGenerator { Seed = 7 };
-            foreach (var f in house.Facets)
-            {
-                var c = Colour(f.Part);
-                float k = f.Shade * (f.Part is HousePart.Glass or HousePart.Roof ? 1f : 0.94f + 0.12f * rough.Randf());
-                (f.Part == HousePart.Glass ? glass : solid).Tri(f.A + shift, f.B + shift, f.C + shift, f.Outward, new Color(c.R * k, c.G * k, c.B * k));
-            }
+            HouseView.Add(solid, glass, house.Facets, p => p + shift, d => d);
+            if (block.Detail != null && house.ChimneyTop is { } top) AddChild(new ChimneySmoke(new[] { MeshBin.ToGodot(top + shift) }));
             // warm light falls out of the house
             if (block.Door >= 0)
             {

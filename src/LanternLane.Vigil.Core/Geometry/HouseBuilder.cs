@@ -6,7 +6,11 @@ namespace LanternLane.Vigil.Core.Geometry;
 /// <summary>What a facet of a house is made of; the display gives each its own colour and shader.</summary>
 public enum HousePart { Stone, Wall, Timber, Roof, RoofDark, Glass, Door, DarkGlass }
 
-public readonly record struct HouseFacet(Vector3d A, Vector3d B, Vector3d C, Vector3d Outward, HousePart Part, float Shade);
+public readonly record struct HouseFacet(Vector3d A, Vector3d B, Vector3d C, Vector3d Outward, HousePart Part, float Shade)
+{
+    /// <summary>A colour of its own (0..1), such as ivy or a wood stack; without it the colour of the part serves.</summary>
+    public Vector3f? Tint { get; init; }
+}
 
 /// <summary>How much of the wished roof could be built. Anything but <see cref="Full"/> is a fallback.</summary>
 public enum HouseRoof { Full, Hipped, NoOverhang, Flat }
@@ -31,6 +35,8 @@ public sealed record HouseBlock(Vector2d[] Outline)
     /// <summary>How far the roof has sunk in its middle, in metres.</summary>
     public double Sag { get; init; }
     public int Seed { get; init; }
+    /// <summary>Stonework, timber frame, shingles, deep windows and the traces of its people; null builds the plain house.</summary>
+    public HouseDetail? Detail { get; init; }
 }
 
 public sealed class BuiltBlock
@@ -53,7 +59,7 @@ public sealed class BuiltBlock
 /// from the straight skeleton of the plan (<see cref="PolygonRoofGenerator"/>). A plan the roof generator refuses gets a simpler roof,
 /// never a broken one.
 /// </summary>
-public static class HouseBuilder
+public static partial class HouseBuilder
 {
     private const double Course = 0.34, Lip = 0.055, Footing = 0.45;
 
@@ -61,11 +67,22 @@ public static class HouseBuilder
     {
         Check(block);
         var house = new BuiltBlock { Footprint = Polygon(block.Outline, block.Holes) };
-        AddFooting(house, block);
-        AddWalls(house, block);
-        AddRoof(house, block, skeleton);
+        if (block.Detail == null)
+        {
+            AddFooting(house, block);
+            AddWalls(house, block);
+            AddRoof(house, block, skeleton);
+        }
+        else
+        {
+            // eaves and gutters of a low house must not reach out at head height
+            if (block.WallHeight - block.Overhang * block.Slope < HeadHeight + 0.2) block = block with { Overhang = Math.Min(block.Overhang, 0.1) };
+            AddDetailedWalls(house, block, block.Detail);
+            AddRoof(house, block, skeleton);
+        }
         Darken(house, block);
         if (block.Sag > 0) Sag(house, block);
+        else if (block.Detail != null) Sag(house, block with { Sag = 0.16 });
         return house;
     }
 
@@ -319,7 +336,8 @@ public static class HouseBuilder
 
     private static void AddRoof(BuiltBlock h, HouseBlock b, StraightSkeleton2dOptions? skeleton)
     {
-        foreach (double over in b.Overhang > 0 ? new[] { b.Overhang, 0.0 } : new[] { 0.0 })
+        // a slightly different overhang first: the skeleton can refuse one offset of a round end and take the next
+        foreach (double over in b.Overhang > 0 ? new[] { b.Overhang, b.Overhang * 1.12, b.Overhang * 0.62, 0.0 } : new[] { 0.0 })
         {
             var plan = GrowAll(b, over);
             if (plan == null) continue;
@@ -344,11 +362,13 @@ public static class HouseBuilder
             }
             h.RoofSolid = mesh;
             h.GablesBuilt = gables.Count;
-            h.Roof = over < b.Overhang ? HouseRoof.NoOverhang : gables.Count < b.Gables.Length ? HouseRoof.Hipped : HouseRoof.Full;
+            h.Roof = over == 0 && b.Overhang > 0 ? HouseRoof.NoOverhang : gables.Count < b.Gables.Length ? HouseRoof.Hipped : HouseRoof.Full;
             h.Top = eaves + mesh.GetBounds().Max.z;
-            Tiles(h, mesh, gables, eaves);
+            if (b.Detail == null) Tiles(h, mesh, gables, eaves);
+            else Shingles(h, mesh, gables, eaves, b.Detail);
             RidgeBeams(h, mesh, gables, eaves);
-            if (b.Chimney) Chimney(h, roof.Skeleton!, b.Slope, eaves);
+            if (b.Chimney || b.Detail != null) Chimney(h, roof.Skeleton!, b.Slope, eaves);
+            if (b.Detail != null) RoofExtras(h, b, plan.Value.Outer, eaves, over, b.Detail);
             return;
         }
         Flat(h, b);

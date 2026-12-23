@@ -21,8 +21,6 @@ public sealed partial class VillageBackdrop : Node3D
     };
 
     private static readonly Vector3d Moon = new Vector3d(-0.45, -0.55, 0.70).Normalized;
-    private readonly List<(Vector3 From, float Phase)> smoke = new();
-    private MultiMesh? puffs;
 
     public int Triangles { get; private set; }
 
@@ -56,38 +54,6 @@ public sealed partial class VillageBackdrop : Node3D
         AddChild(bin.Node(paint));
         Triangles = bin.TriangleCount;
         GD.Print($"village: {Triangles} triangles, {tops.Count} smoking chimneys");
-        Smoke(tops, weight);
-    }
-
-    private void Smoke(List<Vector3d> tops, float weight)
-    {
-        var fade = new Gradient { Offsets = new[] { 0f, 1f }, Colors = new[] { new Color(1, 1, 1, 0.55f), new Color(1, 1, 1, 0) } };
-        var round = new GradientTexture2D { Gradient = fade, Fill = GradientTexture2D.FillEnum.Radial, FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0), Width = 32, Height = 32 };
-        var quad = new QuadMesh { Size = new Vector2(1.6f, 1.6f) };
-        var grey = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            BillboardMode = BaseMaterial3D.BillboardModeEnum.Enabled, BillboardKeepScale = true,
-            AlbedoTexture = round, AlbedoColor = new Color(0.32f * weight, 0.36f * weight, 0.48f * weight)
-        };
-        foreach (var top in tops)
-            for (int i = 0; i < 5; i++) smoke.Add((MeshBin.ToGodot(top), i / 5f));
-        // all puffs in one draw call
-        quad.Material = grey;
-        puffs = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = quad, InstanceCount = smoke.Count };
-        AddChild(new MultiMeshInstance3D { Multimesh = puffs, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
-        _Process(0);
-    }
-
-    public override void _Process(double delta)
-    {
-        if (puffs == null) return;
-        float t = Time.GetTicksMsec() / 6000f;
-        for (int i = 0; i < smoke.Count; i++)
-        {
-            var (from, phase) = smoke[i];
-            float a = (t + phase) % 1f, size = (0.35f + a) * (1f - a * a);
-            puffs!.SetInstanceTransform(i, new Transform3D(Basis.FromScale(Vector3.One * size), from + new Vector3(a * a * 2.2f, a * 3.4f, 0)));
-        }
+        AddChild(new ChimneySmoke(tops.Select(t => MeshBin.ToGodot(t))));
     }
 }
