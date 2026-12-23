@@ -16,6 +16,9 @@ public sealed class HabitMemory
         if (last.Count > 3) last.Dequeue();
     }
 
+    /// <summary>Two different answers among the last three: the ghosts cannot tell what comes next.</summary>
+    public bool Puzzled => last.Where(h => h != Habit.None).Distinct().Count() > 1;
+
     public Habit Expect
     {
         get

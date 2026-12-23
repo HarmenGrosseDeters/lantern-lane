@@ -28,7 +28,8 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
                                       ein geschlossener Ring hält den Geist fest,
                                       eine unterbrochene Linie lässt sich an ihrem Ende fortsetzen
   Q                                   Laterne schließen, noch einmal: öffnen. Geschlossen schleichst du leise,
-                                      dicht bei ihm öffnen erschreckt ihn
+                                      dicht bei ihm öffnen erschreckt ihn,
+                                      wenn du vorher auf zwei Arten geantwortet hast
   Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger drücken: schließen)
   Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
   Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Bild, Vollbild, beenden

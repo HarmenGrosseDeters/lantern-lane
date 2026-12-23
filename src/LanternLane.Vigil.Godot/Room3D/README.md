@@ -16,7 +16,7 @@ The rules stay flat (`LanternLane.Vigil.Core`, x east, y north). This folder onl
 | space | dodge |
 | E (or shift), once on, once off | salt line while walking; it also ends with the pouch; back to its start or to a wall closes it |
 | Q, tap, with a charged lantern | the flash, when three good glares have charged the lantern; it dazzles whoever stands in the light |
-| Q, once closed, once open | the lantern (`DuelGrip`; the key page can turn both back into holding; charged, a longer press closes): walk slowly and unheard; opened close to a ghost that is searching, it startles it |
+| Q, once closed, once open | the lantern (`DuelGrip`; the key page can turn both back into holding; charged, a longer press closes): walk slowly and unheard; opened close to a ghost that is searching, it startles it, if the last answers to its blows were not all alike |
 | Esc, R, F11 | pause (begin again, choose a room, change the keys, picture fine or plain), again at the end, full screen |
 
 These keys are only the start: `DuelMenu` lets every action have another key or mouse button, and hints name the player's own keys

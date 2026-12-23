@@ -196,6 +196,7 @@ public static class DuelReasons
         DuelEventKind.LanternEmpty => $"Der Blitz braucht noch {DuelSimulation.FullCharge - (int)e.Amount} × Blenden",
         DuelEventKind.Dazzled => "Vom Blitz getroffen!",
         DuelEventKind.Startled => "Erschrocken!",
+        DuelEventKind.Unmoved => "Er erschrickt nur, wenn du vorher auf zwei Arten geantwortet hast",
         DuelEventKind.SealFizzled => "Der Ring war leer",
         DuelEventKind.SaltScattered => "Er hat die Linie zertreten",
         DuelEventKind.ChunkHit => "Der Stein trifft durch die Platte",

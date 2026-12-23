@@ -411,7 +411,8 @@ public sealed partial class DuelSimulation
         g.Smashing = false;
         if (g.Escaped && !g.HasHit) Tell(DuelEventKind.Evaded, Hunter);
         g.Escaped = false;
-        Memory.Note(answer);
+        // what it could not see teaches it nothing, and does not make the hunter harder to read either
+        if (!ShutterClosed) Memory.Note(answer);
     }
 
     private Habit answer;
