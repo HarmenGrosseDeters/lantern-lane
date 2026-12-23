@@ -35,6 +35,8 @@ public partial class DuelRoom3D : Node3D
     private bool close, self, villa, bare;
     /// <summary>For a picture from another place: x, y, height of the camera and of what it looks at, then the lens.</summary>
     private double[]? stand;
+    private double turn;
+    private bool hidden;
     private double shaking, accumulator, lamp = 1, flash, spent, stepping, glare;
     private int frame, steps, drawn;
     private uint seed = 1;
@@ -91,6 +93,10 @@ public partial class DuelRoom3D : Node3D
             if (a == "--hall") villa = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            // for tools/vigil/outline_fit.py
+            if (a.StartsWith("--dump-figure=")) File.WriteAllText(a[14..], HunterBody.Obj());
+            if (a == "--no-hunter") hidden = true;
+            if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -214,6 +220,7 @@ public partial class DuelRoom3D : Node3D
         if (bare) Surfaces.Everywhere("painted", 0f);
         if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
+        hunter.Visible = !hidden;
         foreach (var g in sim.Ghosts) Show(g);
         effects = Add(new DuelEffects(stone));
         thrown = Add(new ThrownStones(rock));
@@ -406,7 +413,10 @@ public partial class DuelRoom3D : Node3D
         {
             // for pictures of the figure itself
             var at = self ? sim.Hunter : wardens[0].Ghost.Position;
-            cam.Position = MeshBin.ToGodot(at + (self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4)), self ? 1.6 : 1.75);
+            var off = self ? new Vector2d(0.4, -2.2) : new Vector2d(0.5, -2.4);
+            // --turn=180 looks from the other side
+            off = new Vector2d(off.x * Math.Cos(turn) - off.y * Math.Sin(turn), off.x * Math.Sin(turn) + off.y * Math.Cos(turn));
+            cam.Position = MeshBin.ToGodot(at + off, self ? 1.6 : 1.75);
             cam.LookAt(MeshBin.ToGodot(at, self ? 0.82 : 1.0), Vector3.Up);
             cam.Fov = 48;
         }
