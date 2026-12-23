@@ -46,6 +46,7 @@ public sealed partial class VillaRoom3D : Node3D
     private DuelHud hud = null!;
     private DuelMenu menu = null!;
     private DuelEffects effects = null!;
+    private ThrownStones thrown = null!;
     private DuelSounds sounds = null!;
 
     private Vector2d look;
@@ -266,6 +267,8 @@ public sealed partial class VillaRoom3D : Node3D
 
         effects = new DuelEffects(stone);
         AddChild(effects);
+        thrown = new ThrownStones(stone);
+        AddChild(thrown);
 
         wardens.Clear();
         lurkers.Clear();
@@ -370,6 +373,7 @@ public sealed partial class VillaRoom3D : Node3D
         }
         hud.Step(VillaSimulation.Dt);
         effects.Step(VillaSimulation.Dt, sim.Duel);
+        thrown.Step(VillaSimulation.Dt, sim.Duel, g => wardens.Where(w => w.State.Ghost == g).Select(w => (Vector3d?)w.Show.Overhead).FirstOrDefault());
         marks.Step(VillaSimulation.Dt);
         sounds.Step(VillaSimulation.Dt, sim.Duel);
         glare *= Math.Exp(-8 * VillaSimulation.Dt);
@@ -563,6 +567,9 @@ public sealed partial class VillaRoom3D : Node3D
         effects?.QueueFree();
         effects = new DuelEffects(stone);
         AddChild(effects);
+        thrown?.QueueFree();
+        thrown = new ThrownStones(stone);
+        AddChild(thrown);
 
         foreach (var (_, w) in wardens) w.QueueFree();
         foreach (var (_, l) in lurkers) l.QueueFree();
@@ -741,6 +748,7 @@ public sealed partial class VillaRoom3D : Node3D
         foreach (var (_, w) in wardens) w.Visible = false;
         foreach (var (_, l) in lurkers) l.Visible = false;
         effects.Visible = false;
+        thrown.Visible = false;
         ghostLight.Visible = false;
         var gone = new Vector3[4];
         for (int k = 0; k < gone.Length; k++) gone[k] = new Vector3(0, -100, 0);
@@ -751,6 +759,7 @@ public sealed partial class VillaRoom3D : Node3D
     {
         sim.RefreshRenderShadows();
         effects.Draw(sim.Duel);
+        thrown.Draw();
         darkBin.Clear();
         fxBin.Clear();
 
