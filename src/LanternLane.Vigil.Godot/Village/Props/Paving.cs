@@ -1,42 +1,64 @@
 using Godot;
 using g3;
+using g3.Clipper2;
 using LanternLane.Vigil.Godot.Room3D;
 using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 
 namespace LanternLane.Vigil.Godot.Village.Props;
 
 /// <summary>
-/// The floor of an outdoor place, part of the village kit: cobbles laid in rows, rings of slabs around a centre piece and trodden
-/// earth where stones are missing. No facet is larger than 30 cm, so the floor reads as laid stone and not as broken glass. Every stone
-/// rises at most 2 cm above the earth, for the eye only; the rules see a flat floor. The floor is cut into strips along x, one mesh per
-/// strip, so that the camera draws only what it sees.
+/// Floor kit for the village: worn cobble rows with wheel ruts, slab rings around wells and shrines,
+/// a shallow stone gutter, puddles, mossy wall verges and trodden earth where stones are missing.
+/// Every facet is at most <see cref="MaxFacet"/> (0.30 m) and nothing rises more than <see cref="MaxRise"/> (2 cm),
+/// so it is for the eye only and the rules keep a flat floor.
 /// </summary>
 public static class Paving
 {
-    /// <summary>The longest edge any facet of the floor may have.</summary>
     public const double MaxFacet = 0.30;
-    /// <summary>The highest a stone stands above the earth.</summary>
     public const double MaxRise = 0.02;
 
     /// <summary>A ring of slabs around a centre (the well): inner and outer radius.</summary>
     public sealed record Ring(Vector2d Centre, double Inner, double Outer);
 
+    /// <summary>A shallow puddle sheet (z &lt;= 1 cm) sitting in a worn hollow or wheel rut.</summary>
+    public sealed record PuddleDef(Vector2d Centre, double Rx, double Ry, double Yaw);
+
     public sealed class Laid
     {
         public List<MeshBin> Strips { get; } = new();
+        public MeshBin Puddles { get; } = new();
         public int Cobbles { get; set; }
         public int Slabs { get; set; }
+        public int PuddleCount { get; set; }
         public double LongestEdge { get; set; }
         public double HighestPoint { get; set; }
-        public int Triangles => Strips.Sum(s => s.TriangleCount);
+        public int Triangles => Strips.Sum(s => s.TriangleCount) + Puddles.TriangleCount;
     }
 
-    private static readonly Color Earth = new(0.25f, 0.24f, 0.24f);
-    private static readonly Color Cobble = new(0.47f, 0.47f, 0.50f);
+    private static readonly Color Earth = new(0.24f, 0.22f, 0.21f);
+    private static readonly Color Moss = new(0.18f, 0.27f, 0.17f);
+    private static readonly Color Cobble = new(0.46f, 0.46f, 0.49f);
     private static readonly Color Slab = new(0.50f, 0.50f, 0.52f);
+    private static readonly Color Gutter = new(0.39f, 0.40f, 0.43f);
+    private static readonly Color PuddleCol = new(0.24f, 0.29f, 0.38f);
+
+    /// <summary>Distance to the nearest curved wheel rut through the lane (two tracks 1.35 m apart).</summary>
+    private static double RutDistance(Vector2d p)
+    {
+        // gentle S-curve passing south of the well, through both narrows, and across the yard and churchyard
+        double centerY = 4.6 + 0.95 * Math.Sin(p.x * 0.11 - 0.5) + 0.35 * Math.Cos(p.x * 0.23);
+        double d0 = Math.Abs(p.y - (centerY - 0.68));
+        double d1 = Math.Abs(p.y - (centerY + 0.68));
+        return Math.Min(d0, d1);
+    }
 
     /// <summary>Lays the floor over the free area (the floor of the rules minus its obstacles).</summary>
-    public static Laid Lay(IReadOnlyList<GeneralPolygon2d> floor, IReadOnlyList<Ring> rings, double strip = 8.0, int seed = 11)
+    public static Laid Lay(
+        IReadOnlyList<GeneralPolygon2d> floor,
+        IReadOnlyList<Ring> rings,
+        IReadOnlyList<PuddleDef>? puddles = null,
+        double strip = 8.0,
+        int seed = 11)
     {
         var laid = new Laid();
         var box = floor.Aggregate(AxisAlignedBox2d.Empty, (b, p) => { b.Contain(p.Bounds); return b; });
@@ -44,16 +66,22 @@ public static class Paving
         var bins = Enumerable.Range(0, n).Select(_ => new MeshBin()).ToArray();
         int StripOf(double x) => Math.Clamp((int)((x - box.Min.x) / strip), 0, n - 1);
 
-        // the earth beneath: small facets, the colour from a smooth field per point, so no facet shows on its own
+        // inner inset bands: moss hugs within 0.45 m of walls/obstacles, gutter runs 0.30..0.65 m from north/west edges
+        var wallInset = Offset(floor, -0.45);
+        var gutterInner = Offset(floor, -0.68);
+        bool NearWall(Vector2d p) => !wallInset.Any(g => g.Contains(p));
+        bool InGutterBand(Vector2d p) => p.y > 11.5 && NearWall(p) && p.x < 21.0;
+
+        // the earth beneath: small facets <= 0.30 m, colour blended smoothly with wall moss and damp ruts
         for (int i = 0; i < n; i++)
         {
             var band = Rect(box.Min.x + i * strip, box.Min.y - 1, box.Min.x + (i + 1) * strip, box.Max.y + 1);
             foreach (var piece in Clipper2Clip(band, floor))
             {
-                var m = Triangulate(Densify(piece, 0.24), 28, 0.018);
+                var m = Triangulate(Densify(piece, 0.27), 28, 0.036);
                 if (m == null) continue;
                 foreach (var t in m.Triangles)
-                    EarthTri(laid, bins[i], m.Positions[t.a], m.Positions[t.b], m.Positions[t.c]);
+                    EarthTri(laid, bins[i], m.Positions[t.a], m.Positions[t.b], m.Positions[t.c], NearWall);
             }
         }
 
@@ -61,8 +89,9 @@ public static class Paving
         var inner = Offset(floor, -0.05);
         bool Inside(Vector2d p) => inner.Any(g => g.Contains(p));
 
-        // slabs: rings around a centre, each slab an annular piece about 0.28 m long and 0.26 m deep
         var rng = new RandomNumberGenerator { Seed = (ulong)seed };
+
+        // slabs: rings around a centre (the well), each slab an annular piece about 0.27 m long and 0.25 m deep
         foreach (var r in rings)
         {
             int k = 0;
@@ -79,7 +108,6 @@ public static class Paving
                     double g0 = gap / r0, g1 = gap / r1;
                     var quad = new[] { P(r0 + gap, a0 + g0), P(r0 + gap, a1 - g0), P(r1 - gap, a1 - g1), P(r1 - gap, a0 + g1) };
                     if (!quad.All(Inside)) continue;
-                    // worn: the slabs near the centre are a little lower and lighter, where feet go
                     double rise = 0.008 + 0.009 * rng.Randf();
                     float tone = 0.86f + 0.24f * rng.Randf() + (k == 0 ? 0.05f : 0f);
                     Stone(laid, bins[StripOf(quad[0].x)], quad, rise, 0.022, new Color(Slab.R * tone, Slab.G * tone, Slab.B * tone));
@@ -88,8 +116,46 @@ public static class Paving
             }
         }
 
-        // cobbles: rows along x, about 0.25 m apart, each stone 0.20 to 0.32 m long; rows bend gently, and where the field says so
-        // stones are missing and the earth shows
+        // puddles: glossy dark rainwater sheets (< 1 cm) clipped strictly to the floor
+        if (puddles != null)
+        {
+            foreach (var pd in puddles)
+            {
+                var pts = new Vector2d[12];
+                double cs = Math.Cos(pd.Yaw), sn = Math.Sin(pd.Yaw);
+                for (int i = 0; i < 12; i++)
+                {
+                    double a = 2 * Math.PI * i / 12;
+                    double wobble = 0.88 + 0.22 * StoneMason.Noise(Math.Cos(a) * 2.1 + pd.Centre.x, Math.Sin(a) * 2.1 + pd.Centre.y, 3.1);
+                    double lx = Math.Cos(a) * pd.Rx * wobble, ly = Math.Sin(a) * pd.Ry * wobble;
+                    pts[i] = pd.Centre + new Vector2d(lx * cs - ly * sn, lx * sn + ly * cs);
+                }
+                foreach (var clipped in Clipper2Clip(Poly(pts), inner))
+                {
+                    var m = Triangulate(Densify(clipped, 0.26), 25, 0.036);
+                    if (m == null) continue;
+                    foreach (var t in m.Triangles)
+                        PuddleTri(laid, laid.Puddles, m.Positions[t.a], m.Positions[t.b], m.Positions[t.c]);
+                    laid.PuddleCount++;
+                }
+            }
+        }
+
+        bool InPuddle(Vector2d p)
+        {
+            if (puddles == null) return false;
+            foreach (var pd in puddles)
+            {
+                var d = p - pd.Centre;
+                double cs = Math.Cos(-pd.Yaw), sn = Math.Sin(-pd.Yaw);
+                double lx = (d.x * cs - d.y * sn) / (pd.Rx * 0.92);
+                double ly = (d.x * sn + d.y * cs) / (pd.Ry * 0.92);
+                if (lx * lx + ly * ly < 1.0) return true;
+            }
+            return false;
+        }
+
+        // cobbles: worn rows along x with wheel ruts, north stone gutter, wall moss tint and earth patches
         for (double y = box.Min.y + 0.02; y < box.Max.y; y += 0.25)
         {
             double rowH = 0.23 + 0.03 * Math.Sin(y * 3.7);
@@ -99,11 +165,9 @@ public static class Paving
                 double len = 0.18 + 0.11 * rng.Randf();
                 double x0 = x, x1 = x + len;
                 x = x1;
-                // the row bends a little with the lane, so the courses do not look ruled
                 double bend0 = 0.09 * StoneMason.Noise(x0 * 0.21, y * 0.21, 2.2), bend1 = 0.09 * StoneMason.Noise(x1 * 0.21, y * 0.21, 2.2);
                 const double joint = 0.016;
-                // every corner a little off, so the stones look set by hand and not cut to a rule
-                Vector2d J(double cx, double cy) => new(cx + 0.016 * (rng.Randf() - 0.5) * 2, cy + 0.012 * (rng.Randf() - 0.5) * 2);
+                Vector2d J(double cx, double cy) => new(cx + 0.014 * (rng.Randf() - 0.5) * 2, cy + 0.011 * (rng.Randf() - 0.5) * 2);
                 var q = new[]
                 {
                     J(x0 + joint, y + joint + bend0), J(x1 - joint, y + joint + bend1),
@@ -111,13 +175,29 @@ public static class Paving
                 };
                 var mid = (q[0] + q[2]) / 2;
                 if (rings.Any(r => (mid - r.Centre).Length < r.Outer + 0.12)) continue;
+                if (InPuddle(mid)) continue;
+
+                double rut = RutDistance(mid);
+                bool inRut = rut < 0.24;
                 double missing = StoneMason.Noise(mid.x * 0.55, mid.y * 0.55, 7.7) + 0.25 * StoneMason.Noise(mid.x * 2.3, mid.y * 2.3, 1.3);
+                if (inRut) missing += 0.22; // wheel ruts wear stones loose so earth peeks through
                 if (missing > 0.50) continue;
                 if (!q.All(Inside)) continue;
-                double rise = 0.009 + 0.010 * rng.Randf();
-                // worn rows: a slow field lightens whole stretches, single stones vary on top of it
+
+                bool gutter = InGutterBand(mid);
+                bool mossy = NearWall(mid) && !gutter && StoneMason.Noise(mid.x * 1.4, mid.y * 1.4, 9.2) > -0.15;
+                double rise = inRut ? 0.0035 + 0.004 * rng.Randf()
+                    : gutter ? 0.005 + 0.004 * rng.Randf()
+                    : 0.009 + 0.010 * rng.Randf();
+
                 float tone = (0.82f + 0.30f * rng.Randf()) * (0.92f + 0.12f * (float)StoneMason.Noise(mid.x * 0.15, mid.y * 0.6, 3.3));
-                Stone(laid, bins[StripOf(mid.x)], q, rise, 0.028, new Color(Cobble.R * tone, Cobble.G * tone, Cobble.B * tone * 1.01f));
+                var baseCol = gutter ? Gutter : Cobble;
+                if (inRut) tone *= 0.78f;
+                var col = new Color(baseCol.R * tone, baseCol.G * tone, baseCol.B * tone * 1.01f);
+                if (mossy)
+                    col = new Color(Mathf.Lerp(col.R, Moss.R, 0.55f), Mathf.Lerp(col.G, Moss.G, 0.55f), Mathf.Lerp(col.B, Moss.B, 0.55f));
+
+                Stone(laid, bins[StripOf(mid.x)], q, rise, 0.026, col);
                 laid.Cobbles++;
             }
         }
@@ -146,26 +226,48 @@ public static class Paving
         return g;
     }
 
-    /// <summary>One earth triangle, split across its longest edge until every edge is at most <see cref="MaxFacet"/>.</summary>
-    private static void EarthTri(Laid laid, MeshBin bin, Vector2d a, Vector2d b, Vector2d c)
+    private static void PuddleTri(Laid laid, MeshBin bin, Vector2d a, Vector2d b, Vector2d c)
     {
         double ab = (b - a).Length, bc = (c - b).Length, ca = (a - c).Length;
         double longest = Math.Max(ab, Math.Max(bc, ca));
         if (longest > MaxFacet)
         {
-            if (longest == ab) { var m = (a + b) / 2; EarthTri(laid, bin, a, m, c); EarthTri(laid, bin, m, b, c); }
-            else if (longest == bc) { var m = (b + c) / 2; EarthTri(laid, bin, a, b, m); EarthTri(laid, bin, a, m, c); }
-            else { var m = (c + a) / 2; EarthTri(laid, bin, a, b, m); EarthTri(laid, bin, m, b, c); }
+            if (longest == ab) { var m = (a + b) / 2; PuddleTri(laid, bin, a, m, c); PuddleTri(laid, bin, m, b, c); }
+            else if (longest == bc) { var m = (b + c) / 2; PuddleTri(laid, bin, a, b, m); PuddleTri(laid, bin, a, m, c); }
+            else { var m = (c + a) / 2; PuddleTri(laid, bin, a, b, m); PuddleTri(laid, bin, m, b, c); }
             return;
         }
         Edge(laid, a, b, c);
-        bin.Tri(new(a.x, a.y, 0), new(b.x, b.y, 0), new(c.x, c.y, 0), new(0, 0, 1), EarthAt(a), EarthAt(b), EarthAt(c));
+        bin.Tri(new(a.x, a.y, 0.008), new(b.x, b.y, 0.008), new(c.x, c.y, 0.008), new(0, 0, 1), PuddleCol);
     }
 
-    private static Color EarthAt(Vector2d p)
+    /// <summary>One earth triangle, split across its longest edge until every edge is at most <see cref="MaxFacet"/>.</summary>
+    private static void EarthTri(Laid laid, MeshBin bin, Vector2d a, Vector2d b, Vector2d c, Func<Vector2d, bool> nearWall)
+    {
+        double ab = (b - a).Length, bc = (c - b).Length, ca = (a - c).Length;
+        double longest = Math.Max(ab, Math.Max(bc, ca));
+        if (longest > MaxFacet)
+        {
+            if (longest == ab) { var m = (a + b) / 2; EarthTri(laid, bin, a, m, c, nearWall); EarthTri(laid, bin, m, b, c, nearWall); }
+            else if (longest == bc) { var m = (b + c) / 2; EarthTri(laid, bin, a, b, m, nearWall); EarthTri(laid, bin, a, m, c, nearWall); }
+            else { var m = (c + a) / 2; EarthTri(laid, bin, a, b, m, nearWall); EarthTri(laid, bin, m, b, c, nearWall); }
+            return;
+        }
+        Edge(laid, a, b, c);
+        bin.Tri(new(a.x, a.y, 0), new(b.x, b.y, 0), new(c.x, c.y, 0), new(0, 0, 1), EarthAt(a, nearWall), EarthAt(b, nearWall), EarthAt(c, nearWall));
+    }
+
+    private static Color EarthAt(Vector2d p, Func<Vector2d, bool> nearWall)
     {
         float k = 0.85f + 0.25f * (float)StoneMason.Noise(p.x * 0.9, p.y * 0.9, 5.5);
-        return new Color(Earth.R * k, Earth.G * k * 0.98f, Earth.B * k * 0.96f);
+        if (RutDistance(p) < 0.26) k *= 0.72f;
+        var col = new Color(Earth.R * k, Earth.G * k * 0.98f, Earth.B * k * 0.96f);
+        if (nearWall(p))
+        {
+            float m = 0.45f + 0.35f * (float)Math.Max(0, StoneMason.Noise(p.x * 1.3, p.y * 1.3, 6.1));
+            col = new Color(Mathf.Lerp(col.R, Moss.R, m), Mathf.Lerp(col.G, Moss.G, m), Mathf.Lerp(col.B, Moss.B, m));
+        }
+        return col;
     }
 
     private static void Edge(Laid laid, params Vector2d[] p)

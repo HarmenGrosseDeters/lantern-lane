@@ -68,14 +68,17 @@ public sealed class VillageLayout
     private static IReadOnlyList<(string, HouseBlock[])> MakePlans()
     {
         HouseBlock[] Lib(string n) => HousePlans.All.First(h => h.Name == n).Blocks;
-        var manor = Lib("manor")[0];
-        var wide = manor with { Outline = manor.Outline.Select(p => new Vector2d(p.x * 1.56, p.y * 1.25)).ToArray() };
+        // the wide U-shaped manor is built as two L-wings with a 2.9 m archway opening in the middle so you can look through to the slope
+        var manorWest = new HouseBlock(Ring(-10.92, -5.0, -4.99, -5.0, -4.99, 0.625, -1.45, 0.625, -1.45, 5.625, -10.92, 5.625))
+            { Gables = new[] { 0 }, Door = 2, Chimney = true, WallHeight = 4.0, Slope = 0.85 };
+        var manorEast = new HouseBlock(Ring(1.45, 0.625, 4.99, 0.625, 4.99, -5.0, 10.92, -5.0, 10.92, 5.625, 1.45, 5.625))
+            { Gables = new[] { 2 }, Door = 0, Chimney = false, WallHeight = 4.0, Slope = 0.85 };
         return new (string, HouseBlock[])[]
         {
             ("cottage", Lib("cottage")),
             ("farmhouse", Lib("farmhouse")),
             ("chapel", Lib("chapel")),
-            ("manor", new[] { wide }),
+            ("manor", new[] { manorWest, manorEast }),
             ("rowhouse", new[] { new HouseBlock(Box(8.4, 11)) { Gables = new[] { 0, 2 }, Door = 0, Chimney = true, WallHeight = 4.4, Slope = 0.85 } }),
             ("shop", new[] { new HouseBlock(Box(9.2, 6.4)) { Gables = new[] { 1, 3 }, Door = 0, WallHeight = 3.4, Slope = 1.0 } })
         };
@@ -219,12 +222,16 @@ public sealed class VillageLayout
 
         // counter-clockwise from the south west. The north and east edges run inside houses where a house stands (a test checks it),
         // everywhere else they are a high wall. Only the south has notches: the kerb at the two narrow stretches.
-        // the alley between the farm and the cottage east of it: the boundary closes its mouth from corner to corner (a gate), and runs
-        // into the two houses beside it, so the alley itself lies outside the floor and can go down the slope
+        // the alley between the farm and the cottage east of it, and the archway through the middle of the manor:
+        // at each mouth the boundary closes from corner to corner and runs inside the flanking houses so the passage lies outside the floor
         var farm = House("farm").Footprints[0];
         var cot = House("lowcot").Footprints[0];
         Vector2d farmCorner = farm.OrderBy(q => q.y - q.x).First(), cotCorner = cot.OrderBy(q => q.y + q.x).First();
-        Alleys = new[] { (cotCorner, farmCorner) };
+        var manorW = House("manor").Footprints[0];
+        var manorE = House("manor").Footprints[1];
+        // the south-inner archway corners of the two manor wings (local (-1.45, 0.625) and (1.45, 0.625))
+        Vector2d archW = manorW[3], archE = manorE[0];
+        Alleys = new[] { (cotCorner, farmCorner), (archE, archW) };
         var p = new List<Vector2d>
         {
             new(0, 0),
@@ -232,6 +239,7 @@ public sealed class VillageLayout
             new(x2a, 0), s2a, s2b, new(x2b, 0),
             new(69.6, 0),
             new(69.6, 18.4),
+            new(archE.x + 0.9, 18.4), archE, archW, new(archW.x - 0.9, 18.4),
             new(cotCorner.x + 0.9, 18.4), cotCorner, farmCorner, new(farmCorner.x - 0.4, 18.4),
             new(0, 18.4)
         };
@@ -270,18 +278,21 @@ public sealed class VillageLayout
             obs.Add(VigilLevelGeometry.CreateObstacle(id++, name, ObstacleKind.SolidPillar, ring, height, 99));
             props.Add((name, ring.Aggregate(Vector2d.Zero, (a, b) => a + b) / ring.Length, height));
         }
-        // the well
+        // the well: centre stone well, broken-wheel cart E, abandoned market stall NW, bench by the farm front door
         Prop("Well", Disc(new Vector2d(9.2, 7.6), 1.25, 14), 1.1);
-        Prop("Cart", TurnedBox(new Vector2d(14.8, 3.6), 2.6, 1.3, 18), 0.95);
-        // the yard of the manor
-        Prop("Trough", TurnedBox(new Vector2d(38.7, 12.6), 2.4, 0.9, 0), 0.8);
+        Prop("Cart", TurnedBox(new Vector2d(14.0, 9.8), 2.5, 1.3, -24), 0.95);
+        Prop("MarketStall", TurnedBox(new Vector2d(2.35, 12.6), 2.4, 1.25, -14), 1.8);
+        Prop("DoorBench", TurnedBox(new Vector2d(5.7, 14.85), 1.6, 0.72, 2), 0.65);
+        // the yard of the manor: trough beside the archway (leaving the sightline open), loaded hay cart, stacked log pile
+        Prop("Trough", TurnedBox(new Vector2d(35.3, 13.4), 2.1, 0.85, 1.5), 0.8);
         Prop("Haycart", TurnedBox(new Vector2d(33.6, 4.6), 2.6, 1.4, -14), 1.0);
-        Prop("Crates", TurnedBox(new Vector2d(44.6, 6.2), 1.5, 1.5, 25), 1.0);
-        // the churchyard: stones
+        Prop("Logpile", TurnedBox(new Vector2d(44.6, 6.2), 2.0, 1.25, 25), 1.0);
+        // the churchyard: leaning crosses, weathered tomb with sunken lid, open grave with earth mound and spade
         Prop("Stone A", TurnedBox(new Vector2d(60.2, 10.6), 0.9, 0.45, 12), 1.0);
         Prop("Stone B", TurnedBox(new Vector2d(68.4, 10.8), 0.9, 0.45, -9), 1.0);
         Prop("Stone C", TurnedBox(new Vector2d(67.8, 2.6), 1.0, 0.5, 4), 1.2);
         Prop("Tomb", TurnedBox(new Vector2d(60.6, 7.4), 2.0, 1.0, -20), 0.9);
+        Prop("OpenGrave", TurnedBox(new Vector2d(67.1, 7.4), 1.1, 2.2, 6), 0.65);
         Obstacles = obs;
         Props = props;
     }

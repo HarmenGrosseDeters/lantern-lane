@@ -28,7 +28,9 @@ public sealed partial class VillageRoom3D : Node3D
     private Vector2d pos, vel, aim = new(1, 0), look;
     private string? shotFile, tourDir, shotPlace;
     private int frame, tourIndex;
-    private bool perf;
+    private bool perf, lanternMid;
+    private double frameTimeAccum;
+    private int frameTimeCount;
 
     public override void _Ready()
     {
@@ -39,6 +41,7 @@ public sealed partial class VillageRoom3D : Node3D
             else if (a.StartsWith("--tour=")) tourDir = a[7..];
             else if (a == "--view=high") eye = Eye.High;
             else if (a == "--perf") perf = true;
+            else if (a == "--lantern=mid") lanternMid = true;
         }
 
         stone = Stage.Shade("stone");
@@ -67,8 +70,8 @@ public sealed partial class VillageRoom3D : Node3D
             ShadowCasterMask = VillageSlope.Surroundings,
             ShadowEnabled = true,
             ShadowBias = 0.06f,
-            DirectionalShadowMaxDistance = 90,
-            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel2Splits
+            DirectionalShadowMaxDistance = 55,
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal
         };
         AddChild(moon);
         moon.LookAtFromPosition(Vector3.Zero, MeshBin.ToGodot(new Vector3d(0.72, 0.42, -0.55)), Vector3.Up);
@@ -102,13 +105,13 @@ public sealed partial class VillageRoom3D : Node3D
 
     private VillagePlaceDef PlaceByName(string n) => lane.Places.FirstOrDefault(p => p.Id.ToString().StartsWith(n, StringComparison.OrdinalIgnoreCase)) ?? lane.Places[0];
 
-    /// <summary>The hunter stands a few steps off the middle of a place, looking east along the lane, the camera on the middle.</summary>
+    /// <summary>The hunter stands a few steps off the middle of a place (or right in the middle with --lantern=mid), looking east along the lane.</summary>
     private void Stand(VillagePlaceDef pl)
     {
-        pos = pl.Focus + new Vector2d(-2.2, -1.6);
+        pos = lanternMid ? pl.Focus + new Vector2d(-0.6, -1.7) : pl.Focus + new Vector2d(-2.2, -1.6);
         pos = lane.Level.ResolveCircleCollision(pos, 0.48);
         vel = Vector2d.Zero;
-        aim = new Vector2d(1, 0.25).Normalized;
+        aim = lanternMid ? new Vector2d(0.25, 0.96).Normalized : new Vector2d(1, 0.25).Normalized;
         look = pl.Focus;
     }
 
@@ -118,10 +121,10 @@ public sealed partial class VillageRoom3D : Node3D
         world.Follow(look);
         var lPos = MeshBin.ToGodot(pos + aim * Hunter3D.LanternReach, Hunter3D.LanternHeight);
         halo.Position = lPos;
-        halo.LightEnergy = 1.9f;
+        halo.LightEnergy = lanternMid ? 2.6f : 1.9f;
         cone.Position = lPos;
         cone.LookAt(MeshBin.ToGodot(pos + aim * 4.0, 0.35), Vector3.Up);
-        cone.LightEnergy = 6.8f;
+        cone.LightEnergy = lanternMid ? 8.2f : 6.8f;
         rim.Position = MeshBin.ToGodot(pos - aim * 0.4, 1.5);
         hunter.Step(1.0 / 60.0, pos, vel, aim);
         hunter.Draw();
@@ -130,6 +133,8 @@ public sealed partial class VillageRoom3D : Node3D
     public override void _Process(double delta)
     {
         frame++;
+        if (frame > 2) { frameTimeAccum += delta; frameTimeCount++; }
+        world.Step(delta, pos);
         if (tourDir != null)
         {
             if (frame % 10 == 0 && frame >= 10)
@@ -139,7 +144,6 @@ public sealed partial class VillageRoom3D : Node3D
                 {
                     if (i < lane.Places.Count)
                     {
-                        // the picture of the place we stand in, then on to the next
                         Directory.CreateDirectory(tourDir);
                         GetViewport().GetTexture().GetImage().SavePng(Path.Combine(tourDir, $"{i + 1}_{lane.Places[i].Id}.png".ToLowerInvariant()));
                         GD.Print($"village tour: {lane.Places[i].Id}: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world {world.Triangles} triangles");
@@ -157,7 +161,8 @@ public sealed partial class VillageRoom3D : Node3D
             if (frame >= 8)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(shotFile))!);
-                GD.Print($"village shot: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world {world.Triangles} triangles");
+                double avgMs = frameTimeCount > 0 ? frameTimeAccum / frameTimeCount * 1000.0 : delta * 1000.0;
+                GD.Print($"village shot: {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} primitives, world {world.Triangles} triangles, frame {avgMs:0.0} ms");
                 GetViewport().GetTexture().GetImage().SavePng(shotFile);
                 GetTree().Quit();
             }

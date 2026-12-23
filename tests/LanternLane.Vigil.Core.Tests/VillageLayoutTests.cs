@@ -230,7 +230,7 @@ public class VillageLayoutTests
     [Fact]
     public void AnAlleyLeavesTheWellBetweenTwoHousesAndGoesDownTheSlope()
     {
-        Assert.Single(Lane.Alleys);
+        Assert.Equal(2, Lane.Alleys.Count);
         var (a, b) = Lane.Alleys[0];
         double width = (a - b).Length;
         say.WriteLine($"alley mouth {b} .. {a}: {width:0.00} m");
@@ -251,5 +251,54 @@ public class VillageLayoutTests
         // the alley mouth lies at the well, north of the place
         Assert.InRange(mid.x, 9, 19);
         Assert.True(mid.y > 12);
+    }
+
+    [Fact]
+    public void ManorArchwayOpensThroughTheMiddleOfTheYard()
+    {
+        var manor = Lane.Houses.Single(h => h.Name == "manor");
+        Assert.Equal(2, manor.Footprints.Length);
+        var (a, b) = Lane.Alleys[1];
+        double width = (a - b).Length;
+        say.WriteLine($"manor archway {b} .. {a}: {width:0.00} m");
+        Assert.InRange(width, 2.2, 3.6);
+        var mid = (a + b) / 2;
+        Assert.InRange(mid.x, 36, 42);
+        var dir = (a - b).Normalized;
+        var north = new Vector2d(-dir.y, dir.x);
+        if (north.y < 0) north = -north;
+        // looking north through the archway goes outside the fighting floor and between the two wings
+        Assert.False(Lane.Outer.Contains(mid + north * 0.8));
+        Assert.True(Lane.Outer.Contains(mid - north * 0.8));
+        Assert.DoesNotContain(manor.Footprints, f => new Polygon2d(f).Contains(mid + north * 2.0));
+        // the trough no longer blocks the sightline through the middle of the archway
+        var trough = Lane.Level.Obstacles.Single(o => o.Name == "Trough");
+        Assert.True(Math.Abs(trough.Center.x - mid.x) > 2.0, $"Trough at {trough.Center} blocks archway {mid}");
+    }
+
+    [Fact]
+    public void WellSquareHasThreeDistinctStoryGroupsAndCalmFloorBetweenThem()
+    {
+        var well = Lane.Level.Obstacles.Single(o => o.Name == "Well");
+        var stall = Lane.Level.Obstacles.Single(o => o.Name == "MarketStall");
+        var cart = Lane.Level.Obstacles.Single(o => o.Name == "Cart");
+        var bench = Lane.Level.Obstacles.Single(o => o.Name == "DoorBench");
+
+        // each story group stands well clear of the well so calm fighting floor remains between them
+        Assert.True((stall.Center - well.Center).Length >= 4.5, $"MarketStall too close to Well: {(stall.Center - well.Center).Length:0.00} m");
+        Assert.True((cart.Center - well.Center).Length >= 4.5, $"Cart too close to Well: {(cart.Center - well.Center).Length:0.00} m");
+        Assert.True((bench.Center - well.Center).Length >= 4.5, $"DoorBench too close to Well: {(bench.Center - well.Center).Length:0.00} m");
+        // and the three groups stay separated from each other
+        Assert.True((stall.Center - bench.Center).Length >= 3.2);
+        Assert.True((stall.Center - cart.Center).Length >= 8.0);
+        Assert.True((bench.Center - cart.Center).Length >= 6.0);
+    }
+
+    [Fact]
+    public void YardAndChurchyardHaveTheirNamedObjects()
+    {
+        var names = Lane.Level.Obstacles.Select(o => o.Name).ToHashSet();
+        foreach (var expected in new[] { "Haycart", "Trough", "Logpile", "Tomb", "Stone A", "Stone B", "Stone C", "OpenGrave" })
+            Assert.Contains(expected, names);
     }
 }

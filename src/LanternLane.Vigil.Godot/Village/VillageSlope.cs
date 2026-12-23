@@ -26,7 +26,8 @@ public sealed partial class VillageSlope : Node3D
 
     private readonly VillageLayout lane;
     private readonly ShaderMaterial stone, houseMat, glowMat;
-    private readonly MeshBin terrainBin = new(), wallBin = new(), houseBin = new(), glassBin = new(), glowBin = new(), ironBin = new(), woodBin = new(), waterBin = new(), treeBin = new();
+    private readonly MeshBin terrainBin = new(), wallBin = new(), glassBin = new(), glowBin = new(), ironBin = new(), woodBin = new(), waterBin = new(), treeBin = new();
+    private readonly MeshBin[] houseBins = Enumerable.Range(0, 4).Select(_ => new MeshBin()).ToArray();
     private readonly List<GeneralPolygon2d> feet;
     private List<GeneralPolygon2d> level0 = null!, out1 = null!, out2 = null!;
     private readonly List<(Vector3d At, float Energy, float Range)> lamps = new();
@@ -47,20 +48,22 @@ public sealed partial class VillageSlope : Node3D
         Name = "VillageSlope";
     }
 
+    private MeshBin HouseBinAt(double x) => houseBins[Math.Clamp((int)((x + 60.0) / 50.0), 0, houseBins.Length - 1)];
+
     public override void _Ready()
     {
         BuildLevels();
         BuildTerrain();
         BuildRetainingWalls();
-        BuildAlley();
+        BuildAlleys();
         BuildStream();
         BuildShowHouses();
         BuildYews();
         Put(terrainBin, stone);
-        Put(wallBin, stone, shadows: true);
-        Put(houseBin, houseMat, shadows: true);
-        Put(woodBin, stone, shadows: true);
-        Put(ironBin, houseMat, shadows: true);
+        Put(wallBin, stone);
+        foreach (var hb in houseBins) Put(hb, houseMat, shadows: true);
+        Put(woodBin, stone);
+        Put(ironBin, houseMat);
         Put(treeBin, stone, shadows: true);
         var water = Stage.Shade("stone");
         water.SetShaderParameter("gloss", 0.95f);
@@ -68,7 +71,7 @@ public sealed partial class VillageSlope : Node3D
         Put(waterBin, water);
         Put(glassBin, new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true });
         Put(glowBin, glowMat);
-        Triangles = terrainBin.TriangleCount + wallBin.TriangleCount + houseBin.TriangleCount + woodBin.TriangleCount + ironBin.TriangleCount
+        Triangles = terrainBin.TriangleCount + wallBin.TriangleCount + houseBins.Sum(b => b.TriangleCount) + woodBin.TriangleCount + ironBin.TriangleCount
                     + treeBin.TriangleCount + waterBin.TriangleCount + glassBin.TriangleCount + glowBin.TriangleCount;
         AddLamps();
         AddSmoke();
@@ -94,10 +97,10 @@ public sealed partial class VillageSlope : Node3D
 
     // ---------------------------------------------------------------- the levels
 
-    /// <summary>The alley behind its mouth: between the two houses and on down the slope, from <paramref name="from"/> metres in.</summary>
-    private List<GeneralPolygon2d> Corridor(double from, double to, out Vector2d mid, out Vector2d along, out Vector2d across)
+    /// <summary>An alley or archway corridor behind its mouth, from <paramref name="from"/> metres in.</summary>
+    private List<GeneralPolygon2d> Corridor(int idx, double from, double to, out Vector2d mid, out Vector2d along, out Vector2d across)
     {
-        var (a, b) = lane.Alleys[0];
+        var (a, b) = lane.Alleys[idx];
         mid = (a + b) / 2;
         across = (a - b).Normalized;
         along = new Vector2d(-across.y, across.x);
@@ -110,8 +113,14 @@ public sealed partial class VillageSlope : Node3D
     {
         // the ledge the lane stands on: the lane itself, a hand's width beyond its walls, and a strip around every house
         var plateau = Clipper2Polygons.Union(new[] { Rect(-0.8, -60, 70.4, 19.2) }.Concat(Offset(feet, 1.2))).Polygons;
-        var cut = Corridor(1.6, 16, out _, out _, out _);
-        level0 = Minus(plateau, cut);
+        var cuts = new List<GeneralPolygon2d>();
+        for (int i = 0; i < lane.Alleys.Count; i++)
+        {
+            // the manor archway runs 5 m deep before stepping down the slope; the well alley steps down after 1.6 m
+            double start = i == 0 ? 1.6 : 4.8;
+            cuts.AddRange(Corridor(i, start, 18, out _, out _, out _));
+        }
+        level0 = Minus(plateau, cuts);
         out1 = Offset(level0, Band1);
         out2 = Offset(level0, Band2);
     }
@@ -122,10 +131,10 @@ public sealed partial class VillageSlope : Node3D
     {
         var floor = new GeneralPolygon2d(lane.Outer);
         var ledge = Minus(level0.SelectMany(g => Clip(Seen, new[] { g })), new[] { floor });
-        Top(ledge, Ground, 1.2, new Color(0.22f, 0.23f, 0.24f));
-        Top(Minus(out1, level0).SelectMany(g => Clip(Seen, new[] { g })), T1, 2.0, new Color(0.20f, 0.23f, 0.22f));
-        Top(Minus(out2, out1).SelectMany(g => Clip(Seen, new[] { g })), T2, 3.5, new Color(0.19f, 0.22f, 0.21f));
-        Top(Minus(new[] { Seen }, out2), Valley, 8.0, new Color(0.17f, 0.20f, 0.20f));
+        Top(ledge, Ground, 1.4, new Color(0.23f, 0.24f, 0.25f));
+        Top(Minus(out1, level0).SelectMany(g => Clip(Seen, new[] { g })), T1, 2.4, new Color(0.21f, 0.24f, 0.23f));
+        Top(Minus(out2, out1).SelectMany(g => Clip(Seen, new[] { g })), T2, 4.0, new Color(0.19f, 0.22f, 0.22f));
+        Top(Minus(new[] { Seen }, out2), Valley, 9.0, new Color(0.17f, 0.20f, 0.21f));
     }
 
     private void Top(IEnumerable<GeneralPolygon2d> parts, double z, double maxArea, Color col)
@@ -168,7 +177,7 @@ public sealed partial class VillageSlope : Node3D
             }
     }
 
-    /// <summary>A coursed stone face from <paramref name="a"/> to <paramref name="b"/>, facing to the right (out of the ledge above it).</summary>
+    /// <summary>A stone retaining wall face from <paramref name="a"/> to <paramref name="b"/>; near visible faces are coursed.</summary>
     private void Courses(Vector2d a, Vector2d b, double top, double bottom, int seed)
     {
         var d = b - a;
@@ -177,27 +186,28 @@ public sealed partial class VillageSlope : Node3D
         var t = d / len;
         var o = new Vector2d(t.y, -t.x);
         var n3 = new Vector3d(o.x, o.y, 0);
-        var mortar = new Color(0.16f, 0.16f, 0.18f);
+        var mid = (a + b) * 0.5;
+        bool detail = mid.x > -24 && mid.x < 84 && mid.y > -6 && mid.y < 32 && o.y < 0.55;
+        var baseCol = detail ? new Color(0.16f, 0.16f, 0.18f) : new Color(0.32f, 0.33f, 0.36f);
         Vector3d P(double s, double z, double off) { var q = a + t * s + o * off; return new Vector3d(q.x, q.y, z); }
-        wallBin.Tri(P(0, bottom, 0), P(len, bottom, 0), P(len, top, 0), n3, mortar);
-        wallBin.Tri(P(0, bottom, 0), P(len, top, 0), P(0, top, 0), n3, mortar);
+        wallBin.Tri(P(0, bottom, 0), P(len, bottom, 0), P(len, top, 0), n3, baseCol);
+        wallBin.Tri(P(0, bottom, 0), P(len, top, 0), P(0, top, 0), n3, baseCol);
+        if (!detail) return;
         var rng = new RandomNumberGenerator { Seed = (ulong)(seed * 7919 + 13) };
-        const double course = 0.42, joint = 0.025, proud = 0.03, chamfer = 0.035;
-        int row = 0;
-        for (double zt = top; zt > bottom + 0.06; zt -= course, row++)
+        const double course = 0.48, joint = 0.025, proud = 0.03, chamfer = 0.035;
+        for (double zt = top; zt > bottom + 0.06; zt -= course)
         {
             double zb = Math.Max(bottom, zt - course);
             double s = -rng.Randf() * 0.5;
             while (s < len)
             {
-                double l = 0.5 + 0.45 * rng.Randf();
+                double l = 0.65 + 0.50 * rng.Randf();
                 double s0 = Math.Max(0, s) + joint, s1 = Math.Min(len, s + l) - joint;
                 s += l;
-                if (s1 - s0 < 0.08) continue;
+                if (s1 - s0 < 0.12) continue;
                 float k = 0.80f + 0.34f * rng.Randf();
                 var col = new Color(0.40f * k, 0.40f * k, 0.43f * k);
                 double z0 = zb + joint, z1 = zt - joint;
-                // the face, and a chamfer along its top that catches the moon
                 wallBin.Tri(P(s0, z0, proud), P(s1, z0, proud), P(s1, z1 - chamfer, proud), n3, col);
                 wallBin.Tri(P(s0, z0, proud), P(s1, z1 - chamfer, proud), P(s0, z1 - chamfer, proud), n3, col);
                 var up = new Vector3d(o.x, o.y, 1.2);
@@ -208,53 +218,73 @@ public sealed partial class VillageSlope : Node3D
         }
     }
 
-    // ---------------------------------------------------------------- the alley, its gate and its stair
+    // ---------------------------------------------------------------- the alleys, their gates and stairs
 
-    private void BuildAlley()
+    private void BuildAlleys()
     {
-        var corridor = Corridor(1.6, 16, out var mid, out var along, out var across);
-        var (a, b) = lane.Alleys[0];
-        const int steps = 15;
-        double rise = (Ground - T1) / steps, run = 0.34;
-        var stepCol = new Color(0.44f, 0.44f, 0.47f);
-        for (int i = 0; i < steps; i++)
+        for (int idx = 0; idx < lane.Alleys.Count; idx++)
         {
-            double s0 = 1.6 + i * run, s1 = s0 + run + 0.02;
-            var strip = Poly(mid - across * 6 + along * s0, mid + across * 6 + along * s0, mid + across * 6 + along * s1, mid - across * 6 + along * s1);
-            double z = Ground - (i + 1) * rise;
-            foreach (var part in Clipper2Polygons.Intersection(new[] { strip }, corridor).Polygons)
+            bool isArch = idx == 1;
+            double start = isArch ? 4.8 : 1.6;
+            var corridor = Corridor(idx, start, 18, out var mid, out var along, out var across);
+            var (a, b) = lane.Alleys[idx];
+            const int steps = 15;
+            double rise = (Ground - T1) / steps, run = 0.34;
+            var stepCol = new Color(0.44f, 0.44f, 0.47f);
+            for (int i = 0; i < steps; i++)
             {
-                float k = 0.9f + 0.2f * (float)StoneMason.Noise(i * 0.7, 0.3, 2.0);
-                VillaGreyWorld.AddExtrudedPoly(wallBin, part, T1 - 0.05, z, new Color(stepCol.R * k, stepCol.G * k, stepCol.B * k));
+                double s0 = start + i * run, s1 = s0 + run + 0.02;
+                var strip = Poly(mid - across * 6 + along * s0, mid + across * 6 + along * s0, mid + across * 6 + along * s1, mid - across * 6 + along * s1);
+                double z = Ground - (i + 1) * rise;
+                foreach (var part in Clipper2Polygons.Intersection(new[] { strip }, corridor).Polygons)
+                {
+                    float k = 0.9f + 0.2f * (float)StoneMason.Noise(i * 0.7, 0.3, 2.0 + idx);
+                    VillaGreyWorld.AddExtrudedPoly(wallBin, part, T1 - 0.05, z, new Color(stepCol.R * k, stepCol.G * k, stepCol.B * k));
+                }
             }
-        }
 
-        // the gate: two piers just beyond the mouth, both leaves standing open into the alley
-        var pierCol = new Color(0.46f, 0.46f, 0.49f);
-        foreach (var (p, side) in new[] { (b, 1.0), (a, -1.0) })
-        {
-            var c = p + across * (0.22 * side) + along * 0.24;
-            var pier = Poly(c - across * 0.21 - along * 0.21, c + across * 0.21 - along * 0.21, c + across * 0.21 + along * 0.21, c - across * 0.21 + along * 0.21);
-            VillaGreyWorld.AddExtrudedPoly(wallBin, pier, Ground, 1.65, pierCol);
-            var cap = Offset(pier, 0.06);
-            foreach (var g in cap) VillaGreyWorld.AddExtrudedPoly(wallBin, g, 1.65, 1.8, new Color(0.40f, 0.40f, 0.43f));
-            // a leaf, hinged at the pier, swung back against the house beside it
-            double open = side > 0 ? 72 : 66;
-            double ang = open * Math.PI / 180;
-            var dir = across * (Math.Cos(ang) * side) + along * Math.Sin(ang);
-            var hinge = c + across * (0.24 * side) + along * 0.05;
-            double width = ((a - b).Length - 0.9) / 2;
-            Leaf(hinge, dir, width);
-        }
-        var gateLamp = a + across * -0.22 + along * 0.24;
-        Lantern(new Vector3d(gateLamp.x, gateLamp.y, 2.05), 0.13);
-        lamps.Add((new Vector3d(gateLamp.x, gateLamp.y, 2.1), 1.1f, 5.0f));
+            if (!isArch)
+            {
+                // the well alley gate: two piers just beyond the mouth, both leaves standing open into the alley
+                var pierCol = new Color(0.46f, 0.46f, 0.49f);
+                foreach (var (p, side) in new[] { (b, 1.0), (a, -1.0) })
+                {
+                    var c = p + across * (0.22 * side) + along * 0.24;
+                    var pier = Poly(c - across * 0.21 - along * 0.21, c + across * 0.21 - along * 0.21, c + across * 0.21 + along * 0.21, c - across * 0.21 + along * 0.21);
+                    VillaGreyWorld.AddExtrudedPoly(wallBin, pier, Ground, 1.65, pierCol);
+                    var cap = Offset(pier, 0.06);
+                    foreach (var g in cap) VillaGreyWorld.AddExtrudedPoly(wallBin, g, 1.65, 1.8, new Color(0.40f, 0.40f, 0.43f));
+                    double open = side > 0 ? 72 : 66;
+                    double ang = open * Math.PI / 180;
+                    var dir = across * (Math.Cos(ang) * side) + along * Math.Sin(ang);
+                    var hinge = c + across * (0.24 * side) + along * 0.05;
+                    double width = ((a - b).Length - 0.9) / 2;
+                    Leaf(hinge, dir, width);
+                }
+                var gateLamp = a + across * -0.22 + along * 0.24;
+                Lantern(new Vector3d(gateLamp.x, gateLamp.y, 2.05), 0.13);
+                lamps.Add((new Vector3d(gateLamp.x, gateLamp.y, 2.1), 1.1f, 5.0f));
+            }
+            else
+            {
+                // manor archway: paved stone floor strip running straight through the 5 m vault to the steps
+                var floorStrip = Poly(b + across * 0.05, a - across * 0.05, a - across * 0.05 + along * start, b + across * 0.05 + along * start);
+                VillaGreyWorld.AddExtrudedPoly(wallBin, floorStrip, Ground - 0.12, Ground + 0.02, new Color(0.38f, 0.39f, 0.42f));
+                // open wrought-iron arch gate leaves folded against the archway jambs
+                foreach (var (p, side) in new[] { (b, 1.0), (a, -1.0) })
+                {
+                    double open = 82 * Math.PI / 180;
+                    var dir = across * (Math.Cos(open) * side) + along * Math.Sin(open);
+                    Leaf(p + across * (0.14 * side) + along * 0.22, dir, ((a - b).Length - 0.6) * 0.48);
+                }
+            }
 
-        // a lamp at the foot of the stair, so the way down is lit in the distance
-        var foot = mid + along * (1.6 + steps * run + 1.0) + across * 0.75;
-        VillaGreyWorld.AddBeam(woodBin, new Vector3d(foot.x, foot.y, T1), new Vector3d(foot.x, foot.y, T1 + 2.3), 0.05, new Color(0.18f, 0.18f, 0.2f));
-        Lantern(new Vector3d(foot.x, foot.y, T1 + 2.45), 0.15);
-        lamps.Add((new Vector3d(foot.x, foot.y, T1 + 2.5), 1.6f, 7.5f));
+            // a warm lamp post at the foot of the stair, so the way down is lit in the distance
+            var foot = mid + along * (start + steps * run + 1.0) + across * (isArch ? 0.55 : 0.75);
+            VillaGreyWorld.AddBeam(woodBin, new Vector3d(foot.x, foot.y, T1), new Vector3d(foot.x, foot.y, T1 + 2.3), 0.05, new Color(0.18f, 0.18f, 0.2f));
+            Lantern(new Vector3d(foot.x, foot.y, T1 + 2.45), 0.16);
+            lamps.Add((new Vector3d(foot.x, foot.y, T1 + 2.5), 1.8f, 8.5f));
+        }
     }
 
     private void Leaf(Vector2d hinge, Vector2d dir, double width)
@@ -356,11 +386,12 @@ public sealed partial class VillageSlope : Node3D
 
     // ---------------------------------------------------------------- houses further down
 
-    /// <summary>Spots seen from the lane: through the gap west of the farm and down the alley.</summary>
+    /// <summary>Spots seen from the lane: through the west gap, the well alley, and the manor archway.</summary>
     private static readonly Vector2d[] Seen1 =
     {
         new(-7, 30), new(-5, 24), new(-15, 50), new(-8, 56), new(-22, 44), new(-26, 53), new(-3, 50),
-        new(20, 52), new(27, 49), new(16, 46)
+        new(15, 29), new(18, 37), new(20, 52), new(27, 49),
+        new(39, 34), new(38, 43), new(42, 52)
     };
 
     private void BuildShowHouses()
@@ -368,13 +399,14 @@ public sealed partial class VillageSlope : Node3D
         var plans = new[] { "cottage", "farmhouse", "cottage", "hall", "cottage" }
             .Select(n => HousePlans.All.First(h => h.Name == n).Blocks[0]).ToArray();
         var placed = new List<(Vector2d C, double R)>();
-        var alley = Corridor(0, 16, out _, out _, out _);
+        var alleys = new List<GeneralPolygon2d>();
+        for (int i = 0; i < lane.Alleys.Count; i++) alleys.AddRange(Corridor(i, 0, 18, out _, out _, out _));
         var bed = Clipper2Polygons.OffsetPolyLines(new[] { new PolyLine2d(stream) }, 2.6, new Clipper2Options { JoinType = JoinType.Round }).Polygons;
         var zones = new[]
         {
-            (Area: Offset(Minus(out1, level0), -0.35), Z: T1, Max: 16, Scale: 0.62),
-            (Area: Offset(Minus(out2, out1), -0.35), Z: T2, Max: 26, Scale: 0.72),
-            (Area: Offset(Minus(new[] { Seen }, out2), -0.35), Z: Valley, Max: 34, Scale: 0.8)
+            (Area: Offset(Minus(out1, level0), -0.35), Z: T1, Max: 14, Scale: 0.62),
+            (Area: Offset(Minus(out2, out1), -0.35), Z: T2, Max: 22, Scale: 0.72),
+            (Area: Offset(Minus(new[] { Seen }, out2), -0.35), Z: Valley, Max: 28, Scale: 0.8)
         };
         var rng = new RandomNumberGenerator { Seed = 909 };
         int smokeEvery = 0;
@@ -394,7 +426,7 @@ public sealed partial class VillageSlope : Node3D
                 double r = outline.Max(p => (p - c).Length);
                 if (placed.Any(q => (q.C - c).Length < q.R + r + 0.8)) continue;
                 if (!outline.All(p => zone.Area.Any(g => g.Contains(p)))) continue;
-                if (outline.Any(p => bed.Any(g => g.Contains(p)) || alley.Any(g => g.Contains(p)))) continue;
+                if (outline.Any(p => bed.Any(g => g.Contains(p)) || alleys.Any(g => g.Contains(p)))) continue;
                 placed.Add((c, r));
                 count++;
                 var block = plan with { Outline = plan.Outline.Select(p => p * s).ToArray(), Gables = plan.Gables, Door = plan.Door };
@@ -449,6 +481,7 @@ public sealed partial class VillageSlope : Node3D
     private void House(BuiltBlock built, double turn, Vector2d at, double z, int seed, bool smoke)
     {
         double rot = turn * Math.PI / 180, cs = Math.Cos(rot), sn = Math.Sin(rot);
+        var bin = HouseBinAt(at.x);
         int glass = 0;
         foreach (var f in built.Facets)
         {
@@ -463,7 +496,7 @@ public sealed partial class VillageSlope : Node3D
             }
             var c = Grey(f.Part);
             float k = f.Shade;
-            houseBin.Tri(A, B, C, o, new Color(c.R * k, c.G * k, c.B * k));
+            bin.Tri(A, B, C, o, new Color(c.R * k, c.G * k, c.B * k));
         }
         if (smoke) chimneys.Add(ChimneyTop(built, turn, at, z));
     }
