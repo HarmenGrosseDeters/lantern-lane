@@ -33,7 +33,7 @@ public static class VillaEyeCheck
         _ => new Vector2d(22.2, 33.6)
     };
 
-    public static void Run(int fights, Camera3D cam, Func<VillaSimulation, Vector2d> middle)
+    public static void Run(int fights, Camera3D cam, Func<VillaSimulation, Vector2d> middle, bool diag = false)
     {
         foreach (var eye in new[] { Eye.High, Eye.Low })
         {
@@ -43,6 +43,7 @@ public static class VillaEyeCheck
                 double time = 0, hunterOut = 0, bossOut = 0, otherOut = 0, hunterHid = 0, bossHid = 0, strikeOut = 0, longest = 0;
                 List<double> error = new(), plain = new();
                 string roomLabel = roomId.ToString();
+                var ghostAttacks = new Dictionary<int, (string Kind, int Windups, int Attacks)>();
 
                 for (uint seed = 1; seed <= fights; seed++)
                 {
@@ -56,6 +57,8 @@ public static class VillaEyeCheck
                         if (g.Spawn.Room == roomId)
                         {
                             g.Awake = true;
+                            if (!ghostAttacks.ContainsKey(g.Spawn.Id))
+                                ghostAttacks[g.Spawn.Id] = (g.Spawn.Archetype, 0, 0);
                         }
                         else
                         {
@@ -63,6 +66,8 @@ public static class VillaEyeCheck
                             g.Ghost.Mood = GhostMood.Gone;
                         }
                     }
+
+                    var prevMood = sim.Ghosts.Where(g => g.Spawn.Room == roomId).ToDictionary(g => g.Spawn.Id, g => g.Ghost.Mood);
 
                     // Step once so CurrentRoom & light field initialize to roomId
                     sim.Step(new DuelInput(Vector2d.Zero, sim.Layout.GetRoom(roomId).Center), computeDarkPolygons: false);
@@ -80,7 +85,21 @@ public static class VillaEyeCheck
                         var inp = VillaBots.StepRouteAgent(sim, waypoints, ref wpIndex, cutChandelier: false, ref cutPhase, ref cutStart, ref cutEnd);
                         sim.Step(inp, computeDarkPolygons: false);
 
-                        look += (middle(sim) - look) * (1 - Math.Exp(-3.0 * VillaSimulation.Dt));
+                        foreach (var st in sim.Ghosts)
+                        {
+                            if (st.Spawn.Room != roomId) continue;
+                            var m = st.Ghost.Mood;
+                            if (m != prevMood[st.Spawn.Id])
+                            {
+                                var cur = ghostAttacks[st.Spawn.Id];
+                                if (m == GhostMood.Windup) ghostAttacks[st.Spawn.Id] = (cur.Kind, cur.Windups + 1, cur.Attacks);
+                                else if (m == GhostMood.Attack) ghostAttacks[st.Spawn.Id] = (cur.Kind, cur.Windups, cur.Attacks + 1);
+                                prevMood[st.Spawn.Id] = m;
+                            }
+                        }
+
+                        var targetMid = middle(sim);
+                        look += (targetMid - look) * (1 - Math.Exp(-3.0 * VillaSimulation.Dt));
                         eye.Aim(cam, look);
                         var view = (cam.GlobalPosition, cam.GlobalBasis.Inverse(), eye.Lens);
 
@@ -101,7 +120,19 @@ public static class VillaEyeCheck
                             bool there = Shown(view, g.Position);
                             bool primary = g.Kind == GhostKind.Warden;
                             if (!there) { if (primary) bossOut += dt; else otherOut += dt; }
-                            if (!there && g.Mood == GhostMood.Windup) strikeOut += dt;
+                            if (!there && g.Mood == GhostMood.Windup)
+                            {
+                                strikeOut += dt;
+                                if (diag && eye == Eye.Low)
+                                {
+                                    var rel = g.Position - sim.Hunter;
+                                    var off = look - sim.Hunter;
+                                    GD.Print($"  [WINDUP_OUT] {roomLabel} seed={seed} t={sim.Time:0.00}s ghost={st.Spawn.Archetype}#{st.Spawn.Id} " +
+                                             $"camMid=({look.x:0.00},{look.y:0.00}) targetMid=({targetMid.x:0.00},{targetMid.y:0.00}) " +
+                                             $"hunter=({sim.Hunter.x:0.00},{sim.Hunter.y:0.00}) ghostPos=({g.Position.x:0.00},{g.Position.y:0.00}) " +
+                                             $"dGhost=({rel.x:+0.00;-0.00},{rel.y:+0.00;-0.00} |{rel.Length:0.00}m|) camOff=({off.x:+0.00;-0.00},{off.y:+0.00;-0.00})");
+                                }
+                            }
                             if (primary && Covered(sim, roomId, cam.GlobalPosition, g.Position, eye.Deep)) bossHid += dt;
 
                             double far = (g.Position - sim.Hunter).Length;
@@ -124,6 +155,11 @@ public static class VillaEyeCheck
                 double medPlain = plain.Count > 0 ? plain[plain.Count / 2] : 0;
                 double p95Plain = plain.Count > 0 ? plain[(int)(plain.Count * 0.95)] : 0;
                 GD.Print($"villa view {(eye == Eye.Low ? "low " : "high")} {roomLabel,-14} of {time:0} s: outside the picture hunter {hunterOut / Math.Max(time, 1e-6):0.0%}, primary {bossOut / Math.Max(time, 1e-6):0.0%}, secondary {otherOut / Math.Max(time, 1e-6):0.0%}, while winding up {strikeOut / Math.Max(time, 1e-6):0.0%}; behind stone hunter {hunterHid / Math.Max(time, 1e-6):0.0%} (longest {longest:0.0} s), primary {bossHid / Math.Max(time, 1e-6):0.0%}; aim at feet or head off by {medErr:0.0} degrees, one in twenty {p95Err:0.0} (on a plane {medPlain:0.0}, {p95Plain:0.0})");
+                if (diag && eye == Eye.Low)
+                {
+                    foreach (var (id, info) in ghostAttacks.OrderBy(kv => kv.Key))
+                        GD.Print($"  [ATTACKS] {roomLabel} {info.Kind}#{id}: windups={info.Windups} ({info.Windups / (double)fights:0.00}/fight), attacks={info.Attacks} ({info.Attacks / (double)fights:0.00}/fight)");
+                }
             }
         }
     }

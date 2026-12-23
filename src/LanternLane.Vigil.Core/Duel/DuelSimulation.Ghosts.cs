@@ -14,7 +14,7 @@ public sealed partial class DuelSimulation
     private double sinceLessons;
     private double sinceAttack = 1;
 
-    private bool IsLargeLevel => Level.OuterBoundary.Bounds.Width > 25;
+    private bool IsLargeLevel => hooks?.LargeLevel ?? false;
 
     /// <summary>Only one ghost attacks at a time, and there is a breath between two attacks.</summary>
     private bool MayAttack(DuelGhost me)

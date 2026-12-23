@@ -26,8 +26,9 @@ public sealed partial class VillaGreyWorld
         var stairGrey = new Color(0.46f, 0.46f, 0.49f);
         var lampWarm = new Color(0.95f, 0.78f, 0.46f);
 
-        // 1. South exterior kerb (<= 0.42 m, open camera side across the entire 60 m south facade)
-        AddBox(sharedFloorBin, null, -0.6, -0.55, 60.6, 0.0, -0.05, 0.42, darkGrey, false);
+        // 1. South exterior kerb (<= 0.42 m, open camera side across the entire 60 m south facade) + south stone apron so low views never show black void
+        AddBox(sharedFixtureWallBin, null, -0.6, -0.55, 60.6, 0.0, -0.05, 0.42, darkGrey, false);
+        AddBox(sharedFixtureWallBin, null, -8.5, -5.5, 67.5, -0.55, -0.35, -0.02, new Color(0.24f, 0.24f, 0.27f), false);
 
         // 2. Doorway lintel headers spanning the 3.6 m doorways in the north-south spine walls (X = 19.5..20.5, 39.5..40.5)
         foreach (double x0 in new[] { 19.5, 39.5 })

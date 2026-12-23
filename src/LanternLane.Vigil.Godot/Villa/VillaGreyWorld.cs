@@ -27,7 +27,8 @@ public sealed partial class VillaGreyWorld : Node3D
     private readonly bool tall;
 
     private readonly Dictionary<int, Node3D> dynamicObstacleNodes = new();
-    private readonly List<(VillaRoomId Room, MeshInstance3D Caster)> dynamicShadowCasters = new();
+    private readonly Dictionary<int, GeneralPolygon2d> dynamicPolygons = new();
+    private readonly List<(int Id, VillaRoomId Room, MeshInstance3D Caster)> dynamicShadowCasters = new();
     private readonly List<(VillaRoomLightDef Def, bool IsLibrary)> flameDefs = new();
     private readonly Dictionary<int, bool> lastFlameStates = new();
     private readonly MeshBin flameBin = new();
@@ -151,19 +152,25 @@ public sealed partial class VillaGreyWorld : Node3D
                 VillaRoomId.Gallery => new Color(0.45f, 0.42f, 0.43f),
                 _ => new Color(0.49f, 0.48f, 0.47f)
             };
-            AddTileGrid(sharedFloorBin, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.0, baseCol, (int)room.Id * 137);
+            AddTileGrid(sharedFloorBin, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 1.6, baseCol, (int)room.Id * 137);
         }
 
         // Fill doorway threshold strips so there are zero floor seams between rooms
-        AddQuad(sharedFloorBin, 19.5, 12.6, 20.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(sharedFloorBin, 39.5, 12.6, 40.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(sharedFloorBin, 19.5, 31.6, 20.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(sharedFloorBin, 39.5, 31.6, 40.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
-        AddQuad(sharedFloorBin, 7.8, 19.0, 11.8, 20.0, 0.002, new Color(0.44f, 0.44f, 0.45f));
-        AddQuad(sharedFloorBin, 48.2, 19.0, 52.2, 20.0, 0.002, new Color(0.45f, 0.44f, 0.43f));
-        AddQuad(sharedFloorBin, 28.0, 26.5, 32.0, 27.5, 0.002, new Color(0.47f, 0.46f, 0.45f));
+        static void AddSlabQuad(MeshBin bin, double x0, double y0, double x1, double y1, double z, Color col)
+        {
+            bin.Middle = new Vector2d((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+            AddQuad(bin, x0, y0, x1, y1, z, col);
+        }
+        AddSlabQuad(sharedFloorBin, 19.5, 12.6, 20.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddSlabQuad(sharedFloorBin, 39.5, 12.6, 40.5, 16.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddSlabQuad(sharedFloorBin, 19.5, 31.6, 20.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddSlabQuad(sharedFloorBin, 39.5, 31.6, 40.5, 35.6, 0.002, new Color(0.45f, 0.44f, 0.44f));
+        AddSlabQuad(sharedFloorBin, 7.8, 19.0, 11.8, 20.0, 0.002, new Color(0.44f, 0.44f, 0.45f));
+        AddSlabQuad(sharedFloorBin, 48.2, 19.0, 52.2, 20.0, 0.002, new Color(0.45f, 0.44f, 0.43f));
+        AddSlabQuad(sharedFloorBin, 28.0, 26.5, 32.0, 27.5, 0.002, new Color(0.47f, 0.46f, 0.45f));
 
         // Subtle carpet runner markers in Entrance Hall and Gallery (flat on the floor, <= 2 cm)
+        sharedFloorBin.Middle = new Vector2d(0, -100);
         AddQuad(sharedFloorBin, 28.4, 2.0, 31.6, 25.0, 0.015, new Color(0.52f, 0.40f, 0.40f));
         AddQuad(sharedFloorBin, 48.6, 21.5, 51.4, 38.2, 0.015, new Color(0.52f, 0.40f, 0.40f));
 
@@ -244,6 +251,7 @@ public sealed partial class VillaGreyWorld : Node3D
     {
         var def = obs.Def;
         var poly = obs.Geometry.Polygon;
+        dynamicPolygons[def.Id] = poly;
         var bin = new MeshBin();
         AddExtrudedPoly(bin, poly, 0.0, def.Height, ColorForProp(def.PropKind));
         AddPropAccentDetails(bin, def);
@@ -255,7 +263,7 @@ public sealed partial class VillaGreyWorld : Node3D
             StoneMason.ShadowCaster(cast, poly, Math.Max(def.Height, 3.6));
             var caster = PutShadowCaster(cast, parent);
             if (caster != null && def.PropKind != VillaPropKind.ShortcutGate)
-                dynamicShadowCasters.Add((def.Room, caster));
+                dynamicShadowCasters.Add((def.Id, def.Room, caster));
         }
     }
 
@@ -341,7 +349,7 @@ public sealed partial class VillaGreyWorld : Node3D
             var q = cp + new Vector2d(Math.Cos(a) * r, Math.Sin(a) * r);
             AddBox(rubBin, null, q.x - 0.22, q.y - 0.14, q.x + 0.22, q.y + 0.14, 0.02, 0.20, new Color(0.34f, 0.34f, 0.36f), false);
         }
-        Put(rubBin, floorMat, chandelierFallenNode);
+        Put(rubBin, wallMat, chandelierFallenNode);
 
         // 2. Behind-only shortcut latch indicator on Chapel side
         shortcutLatchNode = new Node3D { Name = "ShortcutLatch" };
@@ -381,7 +389,7 @@ public sealed partial class VillaGreyWorld : Node3D
         foreach (var ex in sim.Layout.KuesterDarkExits)
         {
             var b = ex.RecessBounds;
-            AddBox(sharedFloorBin, null, b.Min.x + 0.12, b.Min.y + 0.12, b.Max.x - 0.12, b.Max.y - 0.12, 0.02, 2.35, new Color(0.05f, 0.05f, 0.07f), false);
+            AddBox(sharedFixtureWallBin, null, b.Min.x + 0.12, b.Min.y + 0.12, b.Max.x - 0.12, b.Max.y - 0.12, 0.02, 2.35, new Color(0.05f, 0.05f, 0.07f), false);
             AddBox(sharedFixtureWallBin, null, b.Min.x, b.Min.y, b.Max.x, b.Max.y, 2.35, 2.68, new Color(0.32f, 0.32f, 0.36f), false);
         }
 
@@ -484,7 +492,7 @@ public sealed partial class VillaGreyWorld : Node3D
 
     private void SyncRoomDividers(VillaRoomId room)
     {
-        foreach (var (r, caster) in dynamicShadowCasters) caster.Visible = r == room;
+        foreach (var (_, r, caster) in dynamicShadowCasters) caster.Visible = r == room;
         if (!tall) return;
         // Hide the upper half of an east-west divider when standing north of it so the camera side stays <= 0.48 m kerb
         if (divConsLibUpper != null) divConsLibUpper.Visible = room != VillaRoomId.Library;
@@ -499,8 +507,14 @@ public sealed partial class VillaGreyWorld : Node3D
 
         foreach (var obs in sim.Geometry.Obstacles)
         {
-            if (dynamicObstacleNodes.TryGetValue(obs.Def.Id, out var node))
-                node.Visible = obs.Active;
+            if (!dynamicObstacleNodes.TryGetValue(obs.Def.Id, out var node)) continue;
+            node.Visible = obs.Active;
+            if (obs.Active && (!dynamicPolygons.TryGetValue(obs.Def.Id, out var prev) || !ReferenceEquals(prev, obs.Geometry.Polygon)))
+            {
+                foreach (var child in node.GetChildren()) child.QueueFree();
+                dynamicShadowCasters.RemoveAll(c => c.Id == obs.Def.Id);
+                BuildDynamicObstacleVisual(node, obs);
+            }
         }
 
         if (lastChandelierIntact != sim.ChandelierIntact)
@@ -573,7 +587,9 @@ public sealed partial class VillaGreyWorld : Node3D
             {
                 float k = 0.94f + 0.12f * (float)(0.5 + 0.5 * StoneMason.Noise(ix * 1.7 + seed, iy * 1.7, 0.3));
                 var c = new Color(baseCol.R * k, baseCol.G * k, baseCol.B * k);
-                AddQuad(bin, x0 + ix * dx, y0 + iy * dy, x0 + (ix + 1) * dx, y0 + (iy + 1) * dy, 0.0, c);
+                double tx0 = x0 + ix * dx, ty0 = y0 + iy * dy;
+                bin.Middle = new Vector2d(tx0 + dx * 0.5, ty0 + dy * 0.5);
+                AddQuad(bin, tx0, ty0, tx0 + dx, ty0 + dy, 0.0, c);
             }
         }
     }

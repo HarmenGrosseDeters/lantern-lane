@@ -102,7 +102,8 @@ public sealed class SaltSeal
 public sealed record DuelHooks(
     VigilLevelGeometry? Level = null,
     Func<Vector2d, bool, LightField>? ComputeLight = null,
-    Action? OnGeometryChanged = null);
+    Action? OnGeometryChanged = null,
+    bool LargeLevel = false);
 
 public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pillars, Vector2d Hunter, Vector2d Warden, Vector2d? Door = null)
 {
