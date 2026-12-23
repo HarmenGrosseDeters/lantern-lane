@@ -16,7 +16,7 @@ east, y to the north. Angles are counted from where the ghost looks, positive to
 | Dodge | 0.24, safe for the first 0.20, rest 0.30 | |
 | Parry | catches for 0.18 of 0.62 | a caught blow opens the attacker for 1.15: the open side turns to the hunter; if a parry was expected, nothing opens |
 | Lantern | stands 0.45 in front of the hunter at height 0.95; stone throws exact shadows | a ghost in the dark cannot be touched; the edge of a shadow is a wall for armoured ghosts; the shutter makes everything dark |
-| Salt | 17 of line, comes back with 2 per second, lies 7.5 | a closed ring (0.8 to 24 m²) holds ghosts; below 3.5 m² it has full force; walls and pillars count as part of the ring |
+| Salt | 17 of line, comes back with 2 per second, lies 12; whoever lets go within 1.6 of its end goes on with it | a closed ring (0.8 to 24 m²) holds ghosts; below 3.5 m² it has full force; walls and pillars count as part of the ring |
 
 A ghost that is held or stunned takes double damage. The hunter has 100 health, radius 0.34, and walks 4.3 per second.
 

@@ -246,7 +246,7 @@ public sealed partial class DuelEffects : Node3D
         for (int i = 0; i < s.SaltLine.Count; i++)
         {
             var (at, age) = s.SaltLine[i];
-            double left = Math.Clamp((DuelSimulation.SaltLife - age) / 1.5, 0, 1);
+            double left = Math.Clamp((DuelSimulation.SaltLife - age) / 4, 0, 1);
             var h = new Random(i * 7919 + (int)(at.x * 100));
             for (int k = 0; k < 9; k++)
             {

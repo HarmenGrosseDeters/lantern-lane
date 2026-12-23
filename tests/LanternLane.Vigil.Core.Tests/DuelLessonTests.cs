@@ -130,6 +130,36 @@ public class DuelLessonTests
         }
     }
 
+    /// <summary>Letting go, a strike or a blow in the middle of the ring does not wipe the line; a line begun elsewhere is a new one.</summary>
+    [Theory]
+    [InlineData(20, 0, true)]
+    [InlineData(60 * 7, 0, true)]
+    [InlineData(60 * 13, 0, false)]
+    [InlineData(20, 1.2, true)]
+    [InlineData(20, 2.5, false)]
+    public void ASaltLine_CanBeContinued(int pause, double aside, bool closes)
+    {
+        var center = new Vector2d(9, 6);
+        var (s, g) = Fight(center + new Vector2d(1.5, 0), center);
+        bool closed = false;
+        void Walk(double from, double to)
+        {
+            for (double a = from; a <= to && !closed; a += 0.03)
+            {
+                s.Hunter = center + new Vector2d(Math.Cos(a), Math.Sin(a)) * 1.5;
+                g.Position = center;
+                g.Cooldown = 99;
+                s.Step(new DuelInput(Vector2d.Zero, center, SaltHeld: true));
+                closed |= s.Events.Any(e => e.Kind == DuelEventKind.SealClosed);
+            }
+        }
+        Walk(0, Math.PI);
+        for (int i = 0; i < pause; i++) { g.Position = center; g.Cooldown = 99; s.Step(new DuelInput(Vector2d.Zero, center)); }
+        Walk(Math.PI + aside / 1.5, Math.PI * 2 - 0.1);
+        Assert.Equal(closes, closed);
+        Assert.Equal(closes, g.Seal != null);
+    }
+
     [Fact]
     public void ACutThroughTheDark_SaysSo()
     {

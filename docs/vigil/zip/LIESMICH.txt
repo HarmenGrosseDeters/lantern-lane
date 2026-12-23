@@ -18,7 +18,8 @@ Tasten
   Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
   Rechte Maustaste (oder E)           parieren
   Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
-  Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest
+  Umschalt halten und laufen          Salz streuen; ein geschlossener Ring hält den Geist fest,
+                                      eine unterbrochene Linie lässt sich an ihrem Ende fortsetzen
   Q halten                            Laterne schließen
   Esc                                 Pause (darin: alle Tasten, R neu beginnen, L Lektionen noch einmal, Entf beenden)
   F11                                 Vollbild
