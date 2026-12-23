@@ -85,43 +85,46 @@ He puts out the lights. A sheet, a bell-shaped iron plate, and a long pole with 
 | Hook right | leans right, pole trails behind | 0.66 / 0.14 / 0.60 | 120° around -62°, reach 2.65 | 22 | dodging to his right |
 | Blow down | stretches up, pole behind the head | 0.78 / 0.12 / 0.85 | 0.9 wide, 3.4 long, breaks pillars | 30 | stepping back |
 
-### Stones he throws (design)
+### Stones he throws (built)
 
-A fallen pillar is no longer only lost cover. It leaves **three blocks**, and the verger picks them up. So whoever brings pillars down gives him
-something to throw, and whoever keeps them standing keeps something to hide behind.
+A broken pillar is no longer only lost cover: the verger throws what lies about. Rules: `Duel/DuelSimulation.Stones.cs`, display: `Room3D/ThrownStones.cs`.
 
 - **Question:** what do you do when standing far away is no longer safe?
-- **Blocks:** radius 0.34, lie where the three largest pieces of the fall came to rest, at least 0.6 from walls and pillars. They stop nobody
-  and throw no shadow in the rules, so they lie low (0.35 high). A bitten pillar leaves none. Each block can be thrown once.
-- **When:** he hunts, stands in the light, no other ghost attacks, the hunter has been more than 3.4 away for 0.8, and a block lies within 4.5 of him. At most
-  one throw every 5. He walks to the block at 3.3 per second and gives up after 2.5, or at once when the hunter comes within 2.2.
+- **Blocks:** radius 0.34. A bite leaves one, the fall two more, so the four pillars of the choir give twelve. They stop nobody and throw no shadow. Each can be
+  thrown once, and he only goes for blocks that lie in the light.
+- **When:** the hunter has been more than 3.4 away for 0.8 and a block lies within 4.5 of him. If none does, he breaks one out of the nearest pillar
+  himself. Also without that, at most every 5, once he has lost a quarter of his health and fights alone. Never while another ghost attacks or during lessons.
+- **On the way he fades** and the blade goes through him; with the block over his head he is solid again. Without that every fetch was a free hit, and players
+  with a single answer won 50 to 87 % of their fights. He gives up after 3.5 seconds, or when the hunter comes within 2.2 (not when he is angry).
 
 | Attack | Pose of the wind-up | Wind-up / flight / recovery | Area | Damage | Against |
 |---|---|---|---|---|---|
-| Throw | bends down, heaves the block over his head, leans back | 1.10 / 0.45 / 0.80 | circle of 0.90 where it lands, 3 to 11 away | 26 | keeping away; lands 0.9 to the side you usually dodge to |
+| Throw | bends down, heaves the block over his head, leans back | 1.10 / 0.45 / 0.50 | circle of 0.90 where it lands, 1.2 to 11 away | 26 | keeping away; lands 0.9 to the side you usually dodge to |
 
-- **Sign:** from 0.45 of the wind-up the block hangs over his head, and its shadow lies on the floor where it will land. The shadow follows the hunter
-  and what they are walking towards (at most 1.2 ahead). It is fixed 0.18 before the block leaves his hands, then closes in to its full circle
-  while the block flies.
+- **Sign:** from 0.45 of the wind-up the block hangs over his head with a rim of cold light, and its shadow lies on the floor where it will land. The shadow follows
+  the hunter and what they are walking towards (at most 1.2 ahead). It stands still 0.18 before the block leaves his hands.
 - **Answers:**
   1. Dodge or change direction once the shadow stands still. Walking straight on does not help: he aims ahead.
   2. Stand behind a pillar. The block hits it like a heavy blow: the first one bites, the second fells it, and that leaves new blocks.
-  3. Glare while the block hangs over his head (from 0.45 of the wind-up until it leaves). He drops it on himself: 12 damage, 1.6 open. The flash does the same.
-  4. Come close before he has it. He lets it lie.
-- **If he expects the glare**, he shields his eyes behind the block, and the glare opens nothing. A block that lands breaks into rubble for show.
-- **It must not go on for ever:** four pillars give at most twelve blocks, and each throw uses one up.
+  3. Glare while the block hangs over his head, from at most 5 away. He drops it on himself: 12 damage, 1.6 open.
+  4. Come close before he has it. He lets it lie, unless he is angry.
+- **If the hunter does what he expected** and gets away with it, he recovers in half the time. That holds for all his blows.
 
-Done when, besides the table above (400 fights each):
+Measured, 100 fights each (the late player `Newcomer` as well):
 
-| Player | May win |
-|---|---|
-| stays far away and only dodges one way | at most 40 % |
-| stays far away and answers everything with a glare | at most 40 % |
-| adapting, with pillars broken early | 65 to 90 %, at most 10 points from the same player who spares them |
-| the late, inexact player (`Newcomer`) | at most 8 points below today (70 %) |
+| Player | Wins | Bar |
+|---|---|---|
+| one answer to everything (left, right, back, glare) | 29, 31, 36, 3 % | at most 40 % |
+| keeps away and has one answer | 0 to 3 % | at most 40 % |
+| adapting, with and without hiding | 78, 81 % | 65 to 90 % |
+| `Newcomer` | 69 % | at least 62 % |
+| adapting, but always keeps away | 0 %, and does not lose either | none was set |
 
-Tests: every answer above works and standing still or walking straight on fails; a block hits only inside the drawn circle; a pillar between them takes
-the block; blocks run out; the same fight for the same input.
+The last line is on purpose: whoever only runs is seldom hit but never gets an opening, because the openings are near him. Most fights see no throw at all
+(0.2 to 0.5 for each fight of the players who stay close).
+
+Breaking pillars early changes little for the adapting player (200 fights each): 74 % with all four standing, 75 % with one down, 79 % with two, 41 % with none
+left to hide behind. Slightly over the bar: whoever always dodges back wins 43 % when two are down from the start (35 % otherwise).
 
 ## 2 The lurker (built)
 

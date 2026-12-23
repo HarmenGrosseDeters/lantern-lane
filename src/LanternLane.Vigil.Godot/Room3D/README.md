@@ -34,13 +34,14 @@ beams stand, coloured beams under the windows (`WindowBeams`), softer shadows an
 the game with the other one, `--rendering-method forward_plus` starts it directly. F3 or `-- --frames` shows how long the graphics card needs
 for a picture.
 
-After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `glare`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow` or `salt` plays one idea, `--seed=N`,
+After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small ones, `--demo=adapting`, `salter`, `glare`, `lantern`, `sneak` or `newcomer` (only does what the lessons have shown) lets a practice player fight, `--show=cut`, `shadow`, `salt`, `glare`, `throw`, `throw-wall` or `throw-glare` plays one idea, `--seed=N`,
 `--shot=file.png --at=N` makes a picture after N steps, `--log` prints events and times.
 
 | File | What it shows |
 |---|---|
 | `ChoirPlace` | floor, walls, windows, the door of a small room; pillars and rubble, rebuilt from the polygon of the rules after each cut |
 | `ChoirPlace.Shafts`, `Sight` (core) | the shafts, capitals and arch starts on the pillars for the flat camera, when they open for the view, and how they come down |
+| `ThrownStones` | the blocks of a broken pillar: they lie about, hang over his head with a rim of cold light, fly and shatter |
 | `StoneStock`, `StoneSolid` | what a heavy blow makes of a pillar, as closed solids, prepared for every place it can land |
 | `BlowMarks` | the last 20 heavy blows: slabs sink and lean by up to 7 cm, never upwards, and cracks run out; only for show |
 | `Hunter3D.Moves` | the hunter's poses for each state |
