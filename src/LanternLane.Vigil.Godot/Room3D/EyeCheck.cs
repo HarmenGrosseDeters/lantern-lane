@@ -17,7 +17,9 @@ public static class EyeCheck
             {
                 ("adapting", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s))),
                 ("salter", (seed, watch) => DuelBots.Play(DuelBots.Salter, seed, 120, (s, _) => watch(s))),
-                ("always back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s)))
+                ("always back", (seed, watch) => DuelBots.Play(DuelBots.Always(Habit.DodgeBack), seed, 120, (s, _) => watch(s))),
+                ("crypt adapt", (seed, watch) => DuelBots.Play(BellRingerBots.BellAdapting, seed, 120, (s, _) => watch(s), fight: s => DuelSimulation.LowCrypt(seed: s, withLurker: true))),
+                ("crypt lure", (seed, watch) => DuelBots.Play(BellRingerBots.LureAndMix, seed, 120, (s, _) => watch(s), fight: s => DuelSimulation.LowCrypt(seed: s, withLurker: true)))
             }.Concat(Enumerable.Range(0, DuelRooms.All.Count).Select(k => ($"room {k + 1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) => DuelPupil.Play(k, seed, watch: (s, _) => watch(s)))))))
             {
                 (cam.Fov, cam.KeepAspect) = (eye.Lens, Camera3D.KeepAspectEnum.Height);
@@ -46,7 +48,7 @@ public static class EyeCheck
                         longest = Math.Max(longest, run);
                         foreach (var g in s.Ghosts.Where(g => g.Alive))
                         {
-                            bool there = Shown(view, g.Position), warden = g.Kind == GhostKind.Warden;
+                            bool there = Shown(view, g.Position), warden = g.Kind is GhostKind.Warden or GhostKind.BellRinger;
                             if (!there) { if (warden) wardenOut += dt; else lurkerOut += dt; }
                             if (!there && g.Mood == GhostMood.Windup) strikeOut += dt;
                             if (warden && Covered(s, cam.GlobalPosition, g.Position)) wardenHid += dt;

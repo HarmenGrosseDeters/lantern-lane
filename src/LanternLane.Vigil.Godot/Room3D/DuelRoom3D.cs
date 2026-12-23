@@ -351,8 +351,11 @@ public partial class DuelRoom3D : Node3D
 
     private static Vector2d Middle(DuelSimulation sim)
     {
-        var g = sim.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault();
+        var g = sim.Ghosts.Where(g => g.Alive && g.Kind is GhostKind.Warden or GhostKind.BellRinger).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault()
+            ?? sim.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault();
         var m = g == null ? sim.Hunter : sim.Hunter * 0.62 + g.Position * 0.38;
+        // Never let a far-away ghost in a wide room (e.g. 22 m crypt) pull the hunter out of the frame
+        m = new Vector2d(Math.Clamp(m.x, sim.Hunter.x - 4.4, sim.Hunter.x + 4.4), Math.Clamp(m.y, sim.Hunter.y - 3.0, sim.Hunter.y + 3.0));
         var b = sim.Level.OuterBoundary.Bounds;
         if (sim.DoorOpen) m = sim.Hunter * 0.6 + sim.Door!.Value * 0.4;
         return new Vector2d(Keep(m.x, 4.8, b.Max.x - 4.8), Keep(m.y, 3.6, b.Max.y - 3.0));

@@ -53,7 +53,7 @@ public sealed partial class ChoirPlace : Node3D
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
         BuildFloor();
-        if (this.deep) BuildDepth(); else BuildWalls();
+        if (this.deep) BuildDepth(); else if (crypt && tall) BuildCryptDepth(); else BuildWalls();
         if (!crypt) BuildWindow();
         if (door != null) BuildDoor();
         BuildGround();
