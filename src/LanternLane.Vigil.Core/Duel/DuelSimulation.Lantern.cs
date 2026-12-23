@@ -73,7 +73,8 @@ public sealed partial class DuelSimulation
         foreach (var g in Ghosts)
         {
             if (!g.Alive || g.Asleep || g.Kind == GhostKind.BellRinger || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue;
-            if (!(g.Mood == GhostMood.Attack || g.Mood == GhostMood.Windup && g.Kind == GhostKind.Warden && g.Timer >= g.Attack.Windup - GlareMoment)) continue;
+            if (!(g.Mood == GhostMood.Attack || g.Mood == GhostMood.Windup && g.Kind == GhostKind.Warden && (g.Carries || g.Timer >= g.Attack.Windup - GlareMoment))) continue;
+            if (g.Faded || g.Attack.Shape == AttackShape.Throw && !g.Carries) continue; // too early, or the block is in the air already
             cone ??= GlareCone();
             if (!Covers(cone, g.Position, g.Radius * 0.5))
             {

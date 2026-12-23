@@ -19,6 +19,7 @@ public sealed partial class DuelHud : Control
     public Func<Vector2d, double, Vector2>? OnScreen;
     private readonly List<(string Text, Vector2d At, double Age)> reasons = new();
     private string praise = "";
+    private int thrown;
     private double praiseAge = 99, cardAge, exampleFrom;
     private string card = "";
     private string note = "";
@@ -63,6 +64,8 @@ public sealed partial class DuelHud : Control
             DuelEventKind.SoundBlocked => "Der Salzring schluckt den Klang",
             DuelEventKind.BackstabStun => "Von hinten getroffen — offen",
             DuelEventKind.ArmourFell => "Die Rüstung fällt",
+            DuelEventKind.StoneLifted => thrown++ > 0 ? "Er wirft!"
+                : Sim != null && (Sim.Hunter - e.At).Length < DuelSimulation.GlareReach - 0.3 ? "Er wirft! Raus aus dem Schatten, oder blende ihn" : "Er wirft! Raus aus dem Schatten",
             _ => null
         };
         if (s == null || said.TryGetValue(s, out double at) && time - at < 12) return;
@@ -79,6 +82,7 @@ public sealed partial class DuelHud : Control
         noteAge = 99;
         shownHp = DuelSimulation.FullHp;
         said.Clear();
+        thrown = 0;
         reasons.Clear();
         praiseAge = 99;
     }

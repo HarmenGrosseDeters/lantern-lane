@@ -60,6 +60,7 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.ArmourCut: Burst(e.At, 1.1, 30, Ember, 5.5, 0.45); break;
             case DuelEventKind.StoneCut: Burst(e.At, 0.9, 20, Ember, 5, 0.35); Burst(e.At, 0.5, 26, Dust, 2.0, 0.9); break;
             case DuelEventKind.FloorStruck: Burst(e.At, 0.1, 34, Dust, 2.4, 0.8); break;
+            case DuelEventKind.StoneLanded: Burst(e.At, 0.2, 46, Dust, 3.2, 0.9); break;
             case DuelEventKind.StoneShattered: Burst(e.At, 0.9, 60, Dust, 3.5, 1.1); break;
             case DuelEventKind.StoneFell: Burst(e.At, 0.2, 24, Dust, 2.2, 0.9); break;
             case DuelEventKind.ChunkHit: Burst(e.At, 0.9, 30, Dust, 3.5, 0.7); break;
@@ -121,7 +122,7 @@ public sealed partial class DuelEffects : Node3D
             // each step adds what the blade has swept so far; together they fade like one stroke
             if (s.Swept is { } swept && Triangulate(new GeneralPolygon2d(new Polygon2d(swept.Polygon))) is { } m) trails.Add((m, 0, 0.16, Steel, 0.80));
             foreach (var g in s.Ghosts)
-                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Toll or AttackShape.DoubleToll))
+                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Throw or AttackShape.Toll or AttackShape.DoubleToll))
                     foreach (var part in s.Swing(g, g.Attack, g.Timer / g.Attack.Active))
                         if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, g.Kind == GhostKind.BellRinger ? Brass : Cold, 0.55));
             for (int i = 0; i < trails.Count; i++) trails[i] = trails[i] with { Age = trails[i].Age + dt };
@@ -152,6 +153,7 @@ public sealed partial class DuelEffects : Node3D
         DrawSoundRings(s);
         DrawOffscreenBellEcho(s);
         DrawTelegraph(s);
+        foreach (var f in s.Flying) DrawLanding(s, f.To, f.Flight - f.Age, true, glare: false);
         DrawOpenSides(s);
         DrawStroke(s);
         DrawSalt(s);
@@ -323,6 +325,11 @@ public sealed partial class DuelEffects : Node3D
         foreach (var g in s.Ghosts)
         {
             if (g.Mood != GhostMood.Windup || g.Attack == null) continue;
+            if (g.Attack.Shape == AttackShape.Throw)
+            {
+                if (g.Carries) DrawLanding(s, g.Lands, g.Attack.Windup - g.Timer + DuelSimulation.ThrowFlight, g.Timer > g.Attack.Windup - GhostAttack.Lock, glare: true);
+                continue;
+            }
             DrawMoment(s, g);
             double u = g.Timer / g.Attack.Windup;
             if (u < 0.35) continue;
@@ -350,6 +357,20 @@ public sealed partial class DuelEffects : Node3D
                 Band(area.Outer.Vertices.ToList(), 0.11, 0.02, c);
             }
         }
+    }
+
+    /// <summary>
+    /// The shadow of the block lies where it will come down. It is faint while it still follows the hunter and dark once it stands still. The ring round it
+    /// closes until the block lands, golden for as long as a glare makes him drop it.
+    /// </summary>
+    private void DrawLanding(DuelSimulation s, Vector2d at, double left, bool still, bool glare)
+    {
+        double whole = GhostAttack.Throw.Windup - DuelSimulation.Heaved + DuelSimulation.ThrowFlight, u = 1 - Math.Clamp(left / whole, 0, 1);
+        if (Triangulate(new GeneralPolygon2d(new Polygon2d(Circle(at, DuelSimulation.ThrowRadius)))) is { } wide) Fill(shade, wide, 0.094, new Color(0, 0, 0, (float)(still ? 0.55 : 0.22 + 0.15 * u)));
+        if (Triangulate(new GeneralPolygon2d(new Polygon2d(Circle(at, 0.25 + 0.45 * u)))) is { } core) Fill(shade, core, 0.096, new Color(0, 0, 0, 0.55f));
+        var edge = still ? new Color(1f, 0.45f, 0.30f) : Cold;
+        Band(Circle(at, DuelSimulation.ThrowRadius), 0.115, still ? 0.035 : 0.022, Fade(edge, still ? 0.95 : 0.7));
+        Band(Circle(at, DuelSimulation.ThrowRadius + 1.3 * (1 - u)), 0.12, 0.02, glare && (s.Hunter - at).Length < 3 ? new Color(1f, 0.80f, 0.30f) : Fade(Steel, 0.6));
     }
 
     /// <summary>

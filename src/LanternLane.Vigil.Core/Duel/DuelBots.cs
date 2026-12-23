@@ -42,7 +42,17 @@ public static class DuelBots
     {
         foreach (var g in s.Ghosts)
         {
-            if (!g.Alive || g.Mood != GhostMood.Windup || g.Timer < 0.2) continue;
+            if (!g.Alive) continue;
+            if (Landing(s, g) != null)
+            {
+                // the block comes down some time after it has left the hands
+                if (Landing(s, g) is not { } left || !s.WouldTouch(g)) continue;
+                string late = "jitter" + g.Id;
+                if (m.Get("throw" + g.Id) != g.NextThrow + (g.Fetches == null ? 0 : 1000)) { m["throw" + g.Id] = g.NextThrow + (g.Fetches == null ? 0 : 1000); m[late] = (r.NextDouble() - 0.5) * 0.10; }
+                if (left <= before + m[late]) return g;
+                continue;
+            }
+            if (g.Mood != GhostMood.Windup || g.Timer < 0.2) continue;
             if ((g.Position - s.Hunter).Length > (g.Kind == GhostKind.Lurker ? 6 : g.Attack!.Reach + 0.9)) continue;
             string key = "jitter" + g.Id;
             if (m.Get("atk" + g.Id) != s.Attacks + 1) { m["atk" + g.Id] = s.Attacks + 1; m[key] = (r.NextDouble() - 0.5) * 0.10; }
@@ -52,6 +62,15 @@ public static class DuelBots
         }
         return null;
     }
+
+    /// <summary>Time until the block of this ghost comes down, or null when it has none.</summary>
+    private static double? Landing(DuelSimulation s, DuelGhost g) =>
+        g is { Mood: GhostMood.Windup, Attack.Shape: AttackShape.Throw } ? g.Attack!.Windup - g.Timer + DuelSimulation.ThrowFlight
+        : s.Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Flight - fly.Age : null;
+
+    /// <summary>The ghost that has held a block over its head for 0.2 s, near enough for the glare.</summary>
+    private static DuelGhost? Lifting(DuelSimulation s) => s.Ghosts.FirstOrDefault(g => g is { Alive: true, Carries: true, Mood: GhostMood.Windup } &&
+        g.Timer > DuelSimulation.Heaved + 0.2 && (g.Position - s.Hunter).Length < DuelSimulation.GlareReach - 0.4);
 
     public static DuelInput Idle(DuelSimulation s, Random r, Dictionary<string, double> m) => new(Vector2d.Zero, s.Hunter + new Vector2d(0, 1));
 
@@ -99,6 +118,7 @@ public static class DuelBots
     {
         var g = Target(s);
         if (g == null) return Idle(s, r, m);
+        if (answer == Habit.Glare && Lifting(s) is { } lifts) return new(Vector2d.Zero, lifts.Position, Glare: true);
         var t = Threat(s, r, m, answer == Habit.Glare ? 0.09 : 0.10, byHeart: true);
         if (t != null)
         {
@@ -147,6 +167,11 @@ public static class DuelBots
     {
         var g = Target(s);
         if (g == null) return Idle(s, r, m);
+        if (Lifting(s) is { } lifts && lifts.Expects != Habit.Glare)
+        {
+            if (m.Get("lifted") != s.Attacks + 1) (m["lifted"], m["dares"]) = (s.Attacks + 1, r.NextDouble());
+            if (m["dares"] < 0.5) return new(Vector2d.Zero, lifts.Position, Glare: true);
+        }
         var t = Threat(s, r, m, 0.10);
         if (t != null)
         {
@@ -155,10 +180,10 @@ public static class DuelBots
                 m["answered"] = s.Attacks + 1;
                 double pick = r.NextDouble();
                 // a hook comes from one side: go to the other
-                m["answer"] = t.Attack!.Shape switch
+                m["answer"] = (t.Attack?.Shape ?? AttackShape.Throw) switch
                 {
                     AttackShape.HookLeft => 2, AttackShape.HookRight => 1,
-                    AttackShape.Slam or AttackShape.Leap => pick < 0.5 ? 1 : 2,
+                    AttackShape.Slam or AttackShape.Leap or AttackShape.Throw => pick < 0.5 ? 1 : 2,
                     _ => (m.Get("answer") + 1 + (pick < 0.5 ? 1 : 0)) % 4
                 };
                 m["turn"] = pick < 0.5 ? 1 : -1;
@@ -177,10 +202,11 @@ public static class DuelBots
     {
         var g = Target(s);
         if (g == null) return Idle(s, r, m);
+        if (Lifting(s) is { } lifts && lifts.Expects != Habit.Glare) return new(Vector2d.Zero, lifts.Position, Glare: true);
         var t = Threat(s, r, m, 0.09);
         if (t == null) return Fight(s, g, m, flank: true, chop: true);
         var line = (s.Hunter - t.Position).Normalized;
-        bool glare = t.Expects != Habit.Glare && t.Attack!.Shape != AttackShape.Slam;
+        bool glare = t.Expects != Habit.Glare && t.Attack?.Shape is not (AttackShape.Slam or AttackShape.Throw or null);
         return new(Left(line) * (r.Next(2) * 2 - 1), t.Position, Dodge: !glare, Glare: glare);
     }
 
@@ -279,7 +305,7 @@ public static class DuelBots
                 // hooks and the blow down invite a step aside, the rest either answer
                 m["reply"] = r.NextDouble() < 1 / 7.0 || !glare && !dodge ? 0 : glare && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
             }
-            double left = o.Attack!.Windup + (o.Kind == GhostKind.Lurker ? Math.Max(0, (o.Position - s.Hunter).Length - 0.9) / 12 : 0.02) - o.Timer;
+            double left = o.Attack!.Shape == AttackShape.Throw ? Landing(s, o)!.Value : o.Attack!.Windup + (o.Kind == GhostKind.Lurker ? Math.Max(0, (o.Position - s.Hunter).Length - 0.9) / 12 : 0.02) - o.Timer;
             int reply = (int)m["reply"];
             if (reply == 0) break;
             var line = (s.Hunter - o.Position).Normalized;

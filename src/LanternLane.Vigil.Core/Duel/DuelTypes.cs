@@ -57,6 +57,10 @@ public enum DuelEventKind
     DoorOpened,
     /// <summary>The head of a pole hit the floor in a heavy blow; the amount is how hard.</summary>
     FloorStruck,
+    /// <summary>A block of a fallen pillar hangs over the head of the verger.</summary>
+    StoneLifted,
+    /// <summary>It has come down, on the floor, on a pillar or on himself.</summary>
+    StoneLanded,
     /// <summary>A lesson is over; the amount says which.</summary>
     Learned,
     /// <summary>The bell-ringer lets out a ring of sound that stops at pillars.</summary>

@@ -14,7 +14,8 @@ public sealed partial class Warden3D : Node3D
 {
     private readonly MeshBin veil = new(), dark = new(), eyes = new(), iron = new();
     private readonly ArrayMesh veilMesh = new(), darkMesh = new(), eyeMesh = new(), ironMesh = new(), plateMesh = new();
-    private readonly MeshInstance3D plate;
+    private readonly MeshInstance3D plate, tools;
+    private readonly Material iron3D;
     private readonly ShaderMaterial spirit;
 
     /// <summary>The ghost turns thin where it would hide this point.</summary>
@@ -24,7 +25,7 @@ public sealed partial class Warden3D : Node3D
     private readonly List<Cloth.Ball> body = new();
     private int plateVersion = -1;
     private bool covers;
-    private double cover;
+    private double cover, load, breath = 1;
     private double clock, heading, seen = 1, blaze = 1;
     private Vector2d pos, vel;
     private Vector3d skull, tip;
@@ -46,13 +47,17 @@ public sealed partial class Warden3D : Node3D
     /// <summary>The mouth of the snuffer, for sparks and sounds.</summary>
     public Vector3d Tip => tip;
 
+    /// <summary>The middle of a block that it holds over its head.</summary>
+    public Vector3d Overhead => At(0.02 + pose.LeanForward * 0.5, 0, 2.32 + pose.Rise);
+
     public Warden3D(Material stone, Material glow, DuelGhost g)
     {
         spirit = Stage.Shade("spirit");
         AddChild(Mesh(veilMesh, spirit));
         AddChild(Mesh(darkMesh, glow));
         AddChild(Mesh(eyeMesh, glow));
-        AddChild(Mesh(ironMesh, stone));
+        iron3D = stone;
+        AddChild(tools = Mesh(ironMesh, stone));
         AddChild(plate = Mesh(plateMesh, stone));
         pos = g.Position;
         heading = g.Heading;
@@ -105,6 +110,9 @@ public sealed partial class Warden3D : Node3D
         pose = Pose.Blend(pose, want, 1 - Math.Exp(-rate * dt));
         seen += ((g.InDark ? 0.42 : 1) - seen) * (1 - Math.Exp(-6 * dt));
         cover += ((covers ? 1 : 0) - cover) * (1 - Math.Exp(-34 * dt));
+        bool lifts = g is { Mood: GhostMood.Windup, Attack.Shape: AttackShape.Throw } && g.Timer > 0.1;
+        load += ((lifts ? 1 : 0) - load) * (1 - Math.Exp((lifts ? -12 : -22) * dt));
+        breath += ((g.Faded ? 0.30 : 1) - breath) * (1 - Math.Exp(-10 * dt));
         blaze += ((g.Mood == GhostMood.Windup && g.Timer > g.Attack!.Windup - GhostAttack.Lock ? 2.6 : 1) - blaze) * (1 - Math.Exp(-30 * dt));
         spirit.SetShaderParameter("glow", (float)(seen * (g.Flash > 0 ? 2.4 : g.Seal != null ? 1.5 : 1.0)));
         Place();
@@ -138,6 +146,8 @@ public sealed partial class Warden3D : Node3D
         {
             case GhostMood.Windup:
                 double u = g.Timer / a.Windup;
+                if (a.Shape == AttackShape.Throw)
+                    return g.Timer < 0.32 ? (new(new(-0.30, -0.62, 0.80), -0.4, 1.40, 1.35, 0.95, 0, -0.30, 1.4), 12) : (new(new(-0.30, -0.62, 0.95), -0.4, 1.45, 1.35, -0.40, 0, 0.20, 2.0), 11);
                 if (a.Shape == AttackShape.Slam)
                     return (new(new(0.05, -0.30, 1.55), 0, 1.75 + 0.18 * u, 1.75, -0.35, 0, 0.26, 1.6), 9);
                 if (a.Shape == AttackShape.LateSweep && u < 0.62)
@@ -146,6 +156,7 @@ public sealed partial class Warden3D : Node3D
                 return (new(new(-0.05 + 0.25 * Math.Cos(from), 0.62 * Math.Sin(from) - 0.1, 1.0), from - back * u, 0.10, a.Shape == AttackShape.HookLeft ? 1.2 : 1.75,
                     0.10, a.Shape == AttackShape.HookLeft ? 0.55 : a.Shape == AttackShape.HookRight ? -0.60 : -0.30, -0.04, 1.3), a.Shape == AttackShape.LateSweep ? 16 : 9);
             case GhostMood.Attack:
+                if (a.Shape == AttackShape.Throw) return (new(new(-0.20, -0.62, 0.85), -0.4, 1.30, 1.35, 0.95, 0, -0.10, 2.4), 40);
                 double t = g.Timer / a.Active;
                 if (a.Shape == AttackShape.Slam)
                 {
@@ -155,6 +166,7 @@ public sealed partial class Warden3D : Node3D
                 double yaw = from + 2 * half * Math.Clamp(t * 1.2, 0.2, 1);
                 return (new(new(0.45 * Math.Cos(yaw), 0.45 * Math.Sin(yaw), 0.90), yaw, -0.16, a.Reach - 0.45, 0.35, 0.5 * Math.Sin(yaw), -0.05, 2.0), 90);
             default:
+                if (a.Shape == AttackShape.Throw) return (new(new(0.10, -0.68, 0.90), -0.3, 1.25, 1.35, 0.45, 0, -0.08, 1), 7);
                 double end = a.Shape == AttackShape.Slam ? turned : mid + half;
                 return (new(new(0.45 * Math.Cos(end), 0.45 * Math.Sin(end), 0.74), end + 0.15, -0.34, 1.6, 0.55, 0.25 * Math.Sin(end), -0.14, 0.6), 7);
         }
@@ -164,6 +176,9 @@ public sealed partial class Warden3D : Node3D
     {
         if (g.ArmourVersion != plateVersion) { BuildPlate(g); plateVersion = g.ArmourVersion; }
         plate.Visible = g.Armour != null;
+        // on its way to a block all of it is only a breath, iron too
+        plate.MaterialOverride = tools.MaterialOverride = breath < 0.8 ? spirit : iron3D;
+        spirit.SetShaderParameter("breath", (float)breath);
         plate.Position = MeshBin.ToGodot(new Vector3d(pos.x, pos.y, pose.Rise));
         plate.Rotation = new Vector3(0, (float)heading, 0);
 
@@ -222,6 +237,11 @@ public sealed partial class Warden3D : Node3D
             {
                 hand += (skull + look(0.30, -0.16, 0.11) - hand) * cover;
                 bend += (skull + look(0.45, 0.60, -0.10) - bend) * cover;
+            }
+            if (load > 0.01)
+            {
+                hand += (Overhead + Turn(0, 0.30 * s, -0.10) - hand) * load;
+                bend += (shoulder + Turn(0.1, 0.7 * s, 0.4) - bend) * load;
             }
             var elbow = Hunter3D.Bend(shoulder, hand, 0.55, 0.55, bend);
             Hunter3D.Ring(veil, shoulder, elbow, 0.10, 0.075, white, 7);

@@ -87,6 +87,7 @@ public sealed partial class DuelSimulation
         var r = room ?? DuelRoom.Choir();
         dice = seed * 2654435761u + 12345u;
         Level = hooks?.Level ?? new VigilLevelGeometry(r.Outer, r.Pillars, 0.40);
+        pillarsAtFirst = Standing;
         Hunter = r.Hunter;
         if (ghosts != null)
         {
@@ -176,6 +177,7 @@ public sealed partial class DuelSimulation
         StepSalt(input);
         StepPieces();
         StepGhosts();
+        StepStones();
         StepSoundRings();
         if (Door is { } door)
         {
@@ -496,8 +498,8 @@ public sealed partial class DuelSimulation
         else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Glare) Begin(move, false, aim);
     }
 
-    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring. The blind bell-ringer ignores light and shadow.</summary>
-    public bool IsSolid(DuelGhost g) => g.Kind == GhostKind.BellRinger || g.Seal != null || Light.IsLit(g.Position);
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded. The blind bell-ringer ignores light and shadow.</summary>
+    public bool IsSolid(DuelGhost g) => g.Kind == GhostKind.BellRinger || g.Seal != null || !g.Faded && Light.IsLit(g.Position);
 
     private void LandCut()
     {
@@ -560,6 +562,7 @@ public sealed partial class DuelSimulation
             var cut = Blade.Cut(o.Polygon, a, b, 0.30);
             if (!cut.Touched) continue;
             Pause = 0.08;
+            if (cut.Stays == null && LastToStand()) { Tell(DuelEventKind.StoneShattered, o.Center, 0.5); continue; }
             Tell(DuelEventKind.StoneCut, o.Center);
             var middle = cut.Stays != null ? VigilLevelGeometry.ComputeCentroid(cut.Stays.Outer) : Hunter;
             if (cut.Stays != null)
@@ -567,6 +570,7 @@ public sealed partial class DuelSimulation
             else o.Active = false;
             Level.RebuildAll();
             geoChanged = true;
+            if (cut.Stays == null) LeaveBlocks(o.Center, Aim, 2);
             foreach (var f in cut.Falls)
             {
                 var c = VigilLevelGeometry.ComputeCentroid(f.Outer);

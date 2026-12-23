@@ -661,4 +661,38 @@ public sealed class BellRingerTests
         Assert.InRange(lureMix, 39, 54);          // 65 % to 90 %
         Assert.True(lateInexact >= 0);            // Reported in test output
     }
+
+    [Fact]
+    public void ThrownStonesAndHoldingPillars_DoNotBreakLowCrypt()
+    {
+        var sim = DuelSimulation.LowCrypt(seed: 5, withLurker: true);
+        var bell = sim.Ghosts.First(g => g.Kind == GhostKind.BellRinger);
+        Assert.False(bell.Throws);
+
+        // Attempt to slice all 8 brittle pillars completely down: the first 6 may fall (leaving loose blocks),
+        // while the last 2 must hold so sound-cover pillars never disappear completely.
+        var pillars = sim.Level.Obstacles.Where(o => o.Kind == ObstacleKind.BrittlePillar).Select(o => o.Id).ToList();
+        Assert.Equal(8, pillars.Count);
+
+        foreach (int id in pillars)
+        {
+            for (int tries = 0; tries < 6; tries++)
+            {
+                var o = sim.Level.Obstacles.First(x => x.Id == id);
+                if (!o.Active) break;
+                var c = o.Center;
+                sim.Hunter = sim.Level.ResolveCircleCollision(c + new Vector2d(0, -1.5), DuelSimulation.HunterRadius);
+                var from = new Vector2d(c.x - 1.4, c.y);
+                var to = new Vector2d(c.x + 1.4, c.y);
+                sim.Step(new DuelInput(Vector2d.Zero, from, CutHeld: true));
+                for (int t = 0; t < 40; t++) sim.Step(new DuelInput(Vector2d.Zero, to, CutHeld: t < 5));
+            }
+        }
+
+        int standing = sim.Level.Obstacles.Count(o => o.Active && o.Kind == ObstacleKind.BrittlePillar);
+        Assert.Equal(DuelSimulation.PillarsThatHold, standing);
+        Assert.True(sim.Stones.Count > 0, "Felled Crypt pillars should safely leave loose blocks without crashing");
+        Assert.False(bell.Faded, "Blind Bell-Ringer should never fade into stone-fetching state");
+        Assert.Empty(sim.Flying);
+    }
 }

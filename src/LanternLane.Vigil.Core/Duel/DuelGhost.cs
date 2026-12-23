@@ -18,7 +18,7 @@ public enum GhostMood
     Gone
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Toll, BellSwing, DoubleToll, BellBackSwing }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -35,6 +35,9 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack BellSwing = new(AttackShape.BellSwing, 0.55, 0.14, 0.55, 1.75, 150, 0, 22);
     public static readonly GhostAttack DoubleToll = new(AttackShape.DoubleToll, 0.85, 1.05, 0.72, 5.5, 360, 0, 24);
     public static readonly GhostAttack BellBackSwing = new(AttackShape.BellBackSwing, 0.68, 0.20, 0.58, 2.25, 220, 180, 26);
+
+    /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
+    public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
 
     /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
     public const double Lock = 0.18;
@@ -71,6 +74,8 @@ public sealed class DuelGhost
     public double DarkTime { get; set; }
     /// <summary>While above zero it forces its way through borders.</summary>
     public double Forces { get; set; }
+    /// <summary>For how long it has not come forward in the light.</summary>
+    public double HeldTime { get; set; }
     public double PinTime { get; set; }
     public double PinRest { get; set; }
     public SaltSeal? Seal { get; set; }
@@ -115,10 +120,27 @@ public sealed class DuelGhost
     /// <summary>Optional room bounds that keep a searching ghost patrolling inside its own room.</summary>
     public AxisAlignedBox2d? HomeBounds { get; set; }
 
+    /// <summary>It throws the blocks of fallen pillars.</summary>
+    public bool Throws { get; init; }
+    /// <summary>The block it is going for or has in its hands.</summary>
+    public LooseStone? Fetches { get; set; }
+    /// <summary>The block hangs over its head.</summary>
+    public bool Carries { get; set; }
+    /// <summary>Where the block will come down.</summary>
+    public Vector2d Lands { get; set; }
+    public double FarTime { get; set; }
+    public double FetchUntil { get; set; }
+    public double NextThrow { get; set; }
+    public bool HasThrown { get; set; }
+    /// <summary>On its way to a block it is only a breath: the blade goes through it. With the block over its head it is solid again.</summary>
+    public bool Faded { get; set; }
+    /// <summary>The hunter did what it had expected: it recovers sooner.</summary>
+    public bool Ready { get; set; }
+
     public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1) => new()
     {
         Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 230, Hp = 230, Position = at, Heading = -Math.PI / 2,
-        Armour = WardenPlate(), Cooldown = 1.4, Knows = knows
+        Armour = WardenPlate(), Cooldown = 1.4, Knows = knows, Throws = true
     };
 
     /// <summary>A helper of the verger in the small rooms, with less health.</summary>
