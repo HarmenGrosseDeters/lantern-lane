@@ -94,7 +94,19 @@ public sealed partial class DuelSimulation
         }
         else Ghosts.Add(DuelGhost.Warden(r.Warden, r.Hunter));
         Door = r.Door;
-        Light = LightField.Compute(Level, Eye, true);
+        Loft = r.Loft;
+        Light = LightField.Compute(Level, Eye, true, Loft?.Dark(Hunter, Eye));
+    }
+
+    /// <summary>The raised floor of this room, if it has one.</summary>
+    public Loft? Loft { get; }
+
+    /// <summary>The wall between the choir and the loft stands between them: no blow goes through it.</summary>
+    private bool Apart(Vector2d a, Vector2d b)
+    {
+        if (Loft == null) return false;
+        var way = new Segment2d(a, b);
+        return Level.OuterBoundary.SegmentItr().Any(e => way.Intersects(e));
     }
 
     public const double DoorReach = 1.0;
@@ -464,7 +476,7 @@ public sealed partial class DuelSimulation
         if (swept != null)
             foreach (var g in Ghosts)
             {
-                if (!g.Alive || hitThisSwing.Contains(g.Id) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
+                if (!g.Alive || hitThisSwing.Contains(g.Id) || Apart(Hunter, g.Position) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
                 hitThisSwing.Add(g.Id);
                 if (!IsSolid(g)) Tell(DuelEventKind.Nothing, g.Position);
                 else if (g.Bare(Hunter) >= 0.5)
@@ -493,7 +505,7 @@ public sealed partial class DuelSimulation
         Vector2d a = Hunter + CutFrom, b = Hunter + CutTo;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive) continue;
+            if (!g.Alive || Apart(Hunter, g.Position)) continue;
             if (!IsSolid(g))
             {
                 if (new Segment2d(a, b).DistanceSquared(g.Position) < g.Radius * g.Radius) Tell(DuelEventKind.Nothing, g.Position);
