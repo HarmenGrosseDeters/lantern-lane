@@ -7,6 +7,9 @@ const bool FLOOR = false;
 
 uniform vec3 figures[4];
 uniform bool cutaway = false;
+// how much nearer than the figure stone must be to open, and the size of the opening: free up to the first distance, closed from the second
+uniform float clear_from = 0.7;
+uniform vec2 clear_size = vec2(0.55, 1.35);
 // the whole piece as a grid, 0 to 1
 uniform float open = 0.0;
 uniform float gloss = 0.35;
@@ -91,9 +94,9 @@ void fragment() {
 		}
 		for (int i = 0; i < 4; i++) {
 			vec3 f = (VIEW_MATRIX * vec4(figures[i], 1.0)).xyz;
-			if (figures[i].y > -50.0 && VERTEX.z > f.z + 0.7) {
+			if (figures[i].y > -50.0 && VERTEX.z > f.z + clear_from) {
 				vec2 at = VERTEX.xy * (f.z / VERTEX.z);
-				float near = 1.0 - smoothstep(0.55, 1.35, distance(at, f.xy));
+				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, distance(at, f.xy));
 				if (near * 0.94 > grid) {
 					discard;
 				}
