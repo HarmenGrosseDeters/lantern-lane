@@ -231,9 +231,10 @@ public class DuelLanternTests
     public void TheFlash_HelpsWhoeverGlares_AndWinsNothingAlone()
     {
         int Won(DuelBots.Bot b, int n) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(b, (uint)i).Won);
-        int without = Won(DuelBots.Glaring, 80), with = Won(DuelBots.Flashing(DuelBots.Sneaking(DuelBots.Glaring)), 80);
+        // the gain is about five in a hundred (246 and 266 of 400), so it takes many fights to see it
+        int without = Won(DuelBots.Glaring, 200), with = Won(DuelBots.Flashing(DuelBots.Glaring), 200);
         Assert.True(with > without + 4, $"{with} against {without}");
-        Assert.InRange(with, 0, 72);
+        Assert.InRange(with, 0, 170);
         Assert.InRange(Won(DuelBots.Always(Habit.Glare), 40), 0, 4);
         // the bar for one repeated answer: 40 %
         Assert.InRange(Won(DuelBots.Flashing(DuelBots.Always(Habit.Glare)), 60), 0, 24);

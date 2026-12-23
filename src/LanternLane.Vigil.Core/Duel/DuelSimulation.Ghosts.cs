@@ -477,22 +477,45 @@ public sealed partial class DuelSimulation
         Hurt(g, a.Damage);
     }
 
-    private void BreakPillars(DuelGhost g)
+    /// <summary>
+    /// What the heavy blow it is winding up for would do to the pillars, once its direction is fixed. The display computes the solid pieces
+    /// from it before the blow lands.
+    /// </summary>
+    public IReadOnlyList<StoneBreak> Coming(DuelGhost g) =>
+        g is { Alive: true, Mood: GhostMood.Windup, Attack.Shape: AttackShape.Slam } && g.Velocity.Length < 0.02 && (g.Smashing || g.Timer >= g.Attack.Windup - GhostAttack.Lock)
+            ? Breaks(g) : Array.Empty<StoneBreak>();
+
+    private List<StoneBreak> Breaks(DuelGhost g)
     {
         var swing = Swing(g, g.Attack!, 1)[0].Outer;
-        foreach (var o in Level.Obstacles.ToList())
+        return Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer))
+            .Select(o => Known(StoneBreak.Of(o, g.Position, g.AttackDir))).ToList();
+    }
+
+    private readonly Dictionary<int, StoneBreak> announced = new();
+
+    /// <summary>The same blow keeps its shards, which the display may have had computed already.</summary>
+    private StoneBreak Known(StoneBreak b)
+    {
+        if (announced.TryGetValue(b.ObstacleId, out var had) && had.Same(b)) return had;
+        return announced[b.ObstacleId] = b;
+    }
+
+    private void BreakPillars(DuelGhost g)
+    {
+        foreach (var b in Breaks(g))
         {
-            if (!o.Active || o.Kind != ObstacleKind.BrittlePillar || !HitboxGeometry.PolygonsIntersect(swing, o.Polygon.Outer)) continue;
-            var shards = Level.FracturePolygon(o.Polygon, g.Position + g.AttackDir * 1.2, 7, o.Id * 31, "stone");
-            o.Active = false;
+            int i = Level.Obstacles.FindIndex(o => o.Id == b.ObstacleId);
+            var o = Level.Obstacles[i];
+            if (b.Stays != null)
+                Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
+            else o.Active = false;
             Level.RebuildAll();
             Pause = 0.08;
-            Tell(DuelEventKind.StoneShattered, o.Center);
-            foreach (var s in shards)
+            Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
+            foreach (var (ring, speed) in b.Shards)
             {
-                var ring = new Polygon2d(s.LocalPolygon);
-                ring.Translate(s.Position);
-                var piece = new CutPiece { Id = nextPiece++, Ring = ring, Velocity = s.Velocity * 0.55, Bottom = 0 };
+                var piece = new CutPiece { Id = nextPiece++, Ring = new Polygon2d(ring), Velocity = speed, Bottom = 0, Break = b };
                 piece.Hit.Add(g.Id); // its own rubble does not hurt it, but it may hit the other one
                 Pieces.Add(piece);
             }

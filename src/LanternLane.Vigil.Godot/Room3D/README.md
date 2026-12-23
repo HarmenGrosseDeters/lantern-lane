@@ -66,6 +66,15 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
 
 - **Shadows.** Each obstacle throws its shadow from an invisible prism with exactly the polygon of the rules, higher than the lantern.
   The lantern burns at the point the rules look from. All edges are vertical, so uneven paving does not move the shadow's edge.
+- **Camera.** `Eye.Low` is the standard, `Eye.High` the view from above of the first versions (F2 switches, `--view=high`). How to build a room
+  for it: [docs/vigil/rooms-for-the-flat-camera.md](../../../docs/vigil/rooms-for-the-flat-camera.md). The choir has depth around the
+  fighting floor (`ChoirDepth.cs`): apse, aisle, valley and the shapes in front are only for show and throw no shadow.
+- **Mouse on a ghost.** At a low angle the level plane at chest height is not enough (see the numbers below): `Eye.Mouse` takes the ghost
+  wherever the view ray passes through its body.
+- **Broken stone.** `StoneBreak` (rules) says what a heavy blow bites off; a stump under 0.9 square metres comes down. `StoneSolid` turns it into
+  closed solids with the exact boolean of geometry3Sharp: drum minus a ragged column, and the part taken out cut into convex cells. At no
+  height is the column wider than the bite of the rules, so the stump stands where its shadow says. The flying pieces are only for show;
+  what hits a ghost is decided by the flat pieces of the rules.
 - **Mouse.** Read it with `Stage.MouseAt` on a plane at chest height, not on the floor.
 - **Walls** in front of a figure turn into a fine grid (`stone.gdshader`).
 - **Cloth.** The hunter's cloak and the ghosts are flat patterns, filled by `QualityMesh2` and moved as cloth over a few spheres.
@@ -77,6 +86,17 @@ starter for the two older rooms come from `docs/vigil/zip`; the program opens th
   edge is soft; a larger one moves it (0.3: median 11 cm). The plain light in the same run: 0.018 %, at most 1.5 cm.
 - Bounced light takes 0.4 to 0.8 s to prepare for the choir, too long for a fight. A fallen pillar keeps its old share: at 40 times the
   strength used, the picture differed by 73 of 255 at most, so at the strength used by about 2.
+- Camera, whole fights of practice players (2026-12-23, `--headless ... -- --check-views=20`): numbers in the page above. The choir has
+  137 000 triangles and 61 draw calls from below, 66 000 and 42 from above. No real graphics card has been measured, and no person's opinion.
+- Breaking a pillar (2026-12-23, exported release build without a window, 4 cores): computing the solid pieces takes 0.25 to 0.45 s. It runs
+  beside the game from the moment the ghost aims at the stone (1.15 s before the blow), the finished parts are built over the next pictures.
+  The picture in which the blow lands takes 7 to 8 ms, the usual one 2.2 ms. The bar set beforehand: at most 8 ms more. The graphics card's
+  share has not been measured.
+- Most pillars are hit by chance, by a heavy blow at the hunter that is fixed only 0.18 s before it lands (600 practice fights). Eight such
+  blows in the exported program: the pieces came 0 to 0.2 s after the blow, mostly 0.13 s. Until then the old stone stays, while its
+  shadow has changed already.
+- Cleaning up memory held the game for 20 to 30 ms every two seconds. The game now cleans up after every 8 MB: 99 of 100 pictures take less
+  than 6 ms. `PublishReadyToRun` spares the first use of most code its compile time.
 - Aim at a figure 3 m away: up to 12.9 degrees off with the floor plane, 0 with the chest plane.
 - 105,000 triangles in 29 draw calls; two steps of both cloths and redrawing the figures take 3 ms per frame optimised.
 - Fight room in a Debug build, as started from the editor: 3.4 ms per step of rules and figures and 2.4 ms per drawing. The time on a real
