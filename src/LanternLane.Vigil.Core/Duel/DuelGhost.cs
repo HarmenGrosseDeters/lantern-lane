@@ -2,7 +2,7 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum GhostKind { Warden, Lurker }
+public enum GhostKind { Warden, Lurker, BellRinger }
 
 public enum GhostMood
 {
@@ -18,7 +18,7 @@ public enum GhostMood
     Gone
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -31,6 +31,10 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack HookRight = new(AttackShape.HookRight, 0.66, 0.14, 0.60, 2.65, 120, -62, 22);
     public static readonly GhostAttack LateSweep = new(AttackShape.LateSweep, 1.02, 0.14, 0.60, 2.35, 140, 0, 28);
     public static readonly GhostAttack Leap = new(AttackShape.Leap, 0.72, 0.42, 0.10, 0.80, 0, 0, 20);
+    public static readonly GhostAttack Toll = new(AttackShape.Toll, 0.90, 0.80, 0.65, 5.5, 360, 0, 20);
+    public static readonly GhostAttack BellSwing = new(AttackShape.BellSwing, 0.55, 0.14, 0.55, 1.75, 150, 0, 22);
+    public static readonly GhostAttack DoubleToll = new(AttackShape.DoubleToll, 0.85, 1.05, 0.72, 5.5, 360, 0, 24);
+    public static readonly GhostAttack BellBackSwing = new(AttackShape.BellBackSwing, 0.68, 0.20, 0.58, 2.25, 220, 180, 26);
 
     /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
     public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
@@ -155,6 +159,13 @@ public sealed class DuelGhost
     public static DuelGhost Lurker(Vector2d at, Vector2d knows, int id = 2) => new()
     {
         Id = id, Kind = GhostKind.Lurker, Radius = 0.42, MaxHp = 46, Hp = 46, Position = at, Heading = 0, Cooldown = 2.0, Knows = knows, InDark = true
+    };
+
+    /// <summary>Blind, hunts by sound, carries no plate, ignores light and shadow.</summary>
+    public static DuelGhost BellRinger(Vector2d at, Vector2d knows, int id = 1) => new()
+    {
+        Id = id, Kind = GhostKind.BellRinger, Radius = 0.55, MaxHp = 185, Hp = 185, Position = at, Heading = Math.PI,
+        Cooldown = 1.0, Knows = knows, TurnRate = 3.5
     };
 
     public bool Alive => Mood != GhostMood.Gone;

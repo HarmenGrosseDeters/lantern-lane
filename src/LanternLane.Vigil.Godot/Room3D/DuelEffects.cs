@@ -19,6 +19,8 @@ public sealed partial class DuelEffects : Node3D
     private readonly List<(Vector2d A, Vector2d B, double Age)> strokes = new();
     private readonly List<(Vector3d At, Vector3d Speed, double Age, double Life, Color Colour, double Size)> sparks = new();
     private readonly List<(Vector2d At, double Age, double Reach, Color Colour)> rings = new();
+    private readonly Dictionary<SoundRing, double[]> soundRays = new();
+    private const int SoundRayCount = 96;
     private readonly Random rng = new(3);
     private SaltSeal? drawnSeal;
     private double clock, flashAge = 9;
@@ -42,6 +44,11 @@ public sealed partial class DuelEffects : Node3D
     private bool glareHit;
     private static readonly Color White = new(1f, 0.97f, 0.86f);
     private static readonly Color Steel = new(0.95f, 0.88f, 0.72f), Cold = new(0.30f, 0.75f, 1f), Ember = new(1f, 0.55f, 0.18f), Dust = new(0.45f, 0.42f, 0.40f);
+    private static readonly Color Brass = new(0.96f, 0.78f, 0.42f);
+    private static readonly Color BellEcho = new(0.66f, 0.78f, 0.92f);
+
+    /// <summary>0..1 blend driven by the camera when a living Bell-Ringer stands outside the picture.</summary>
+    public double BellOffscreenAlpha { get; set; }
 
     public void Tell(DuelSimulation s, DuelEvent e, Vector3d poleTip)
     {
@@ -77,6 +84,9 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.SealClosed: rings.Add((e.At, 0, 3.2, new Color(1f, 0.85f, 0.5f))); break;
             case DuelEventKind.SaltScattered: Burst(e.At, 0.1, 18, Steel, 2.5, 0.4); break;
             case DuelEventKind.LurkerCame: rings.Add((e.At, 0, 2.0, new Color(0.45f, 0.3f, 1f))); break;
+            case DuelEventKind.SoundToll: Burst(e.At, 0.14, 28, Dust, 3.6, 0.65); break;
+            case DuelEventKind.SoundBlocked: rings.Add((e.At, 0, 2.4, Glow)); Burst(e.At, 0.4, 34, Glow, 4.5, 0.55); break;
+            case DuelEventKind.BackstabStun: rings.Add((e.At, 0, 2.2, Brass)); Burst(e.At, 1.1, 36, Brass, 5.0, 0.55); break;
             case DuelEventKind.GhostGone:
                 Burst(e.At, 1.0, 90, Cold, 4, 1.3);
                 for (int i = 0; i < 40; i++) sparks.Add((new(e.At.x, e.At.y, 0.3 + 1.4 * rng.NextDouble()), new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5, 1.5 + 2 * rng.NextDouble()), 0, 1.6, Cold, 0.035));
@@ -112,9 +122,9 @@ public sealed partial class DuelEffects : Node3D
             // each step adds what the blade has swept so far; together they fade like one stroke
             if (s.Swept is { } swept && Triangulate(new GeneralPolygon2d(new Polygon2d(swept.Polygon))) is { } m) trails.Add((m, 0, 0.16, Steel, 0.80));
             foreach (var g in s.Ghosts)
-                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Throw))
+                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Throw or AttackShape.Toll or AttackShape.DoubleToll))
                     foreach (var part in s.Swing(g, g.Attack, g.Timer / g.Attack.Active))
-                        if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, Cold, 0.55));
+                        if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, g.Kind == GhostKind.BellRinger ? Brass : Cold, 0.55));
             for (int i = 0; i < trails.Count; i++) trails[i] = trails[i] with { Age = trails[i].Age + dt };
             for (int i = 0; i < strokes.Count; i++) strokes[i] = strokes[i] with { Age = strokes[i].Age + dt };
         }
@@ -140,6 +150,8 @@ public sealed partial class DuelEffects : Node3D
         shade.Clear();
         grains.Clear();
         DrawDark(s);
+        DrawSoundRings(s);
+        DrawOffscreenBellEcho(s);
         DrawTelegraph(s);
         foreach (var f in s.Flying) DrawLanding(s, f.To, f.Flight - f.Age, true, glare: false);
         DrawOpenSides(s);
@@ -165,6 +177,124 @@ public sealed partial class DuelEffects : Node3D
         flames.Commit(flameMesh);
         shade.Commit(shadeMesh);
         grains.Commit(grainMesh);
+    }
+
+    /// <summary>
+    /// Calm, cool pale-silver floor ripples radiating from an off-screen Bell-Ringer into the visible room so the player
+    /// can always read which side she is on. Kept flat, thin, and cool-toned so it never reads like an attack warning.
+    /// </summary>
+    private void DrawOffscreenBellEcho(DuelSimulation s)
+    {
+        if (BellOffscreenAlpha <= 0.01 || s.Won || s.Lost) return;
+        var bell = s.Ghosts.FirstOrDefault(g => g.Alive && g.Kind == GhostKind.BellRinger);
+        if (bell == null) return;
+
+        const double period = 2.6;
+        const double maxRadius = 23.0;
+        const int segs = 96;
+        var outer = s.Level.OuterBoundary;
+
+        for (int k = 0; k < 2; k++)
+        {
+            double u = ((clock / period) + k * 0.5) % 1.0;
+            double radius = 1.4 + u * (maxRadius - 1.4);
+            double env = Math.Sin(u * Math.PI);
+            double alpha = env * BellOffscreenAlpha;
+            if (alpha <= 0.01) continue;
+
+            var coreCol = Fade(BellEcho, 0.34 * alpha);
+            var mistCol = Fade(BellEcho, 0.11 * alpha);
+
+            for (int i = 0; i < segs; i++)
+            {
+                double a0 = Math.PI * 2.0 * i / segs;
+                double a1 = Math.PI * 2.0 * (i + 1) / segs;
+                var p0 = bell.Position + new Vector2d(Math.Cos(a0), Math.Sin(a0)) * radius;
+                var p1 = bell.Position + new Vector2d(Math.Cos(a1), Math.Sin(a1)) * radius;
+                var mid = (p0 + p1) * 0.5;
+                if (!outer.Contains(mid)) continue;
+                var d = p1 - p0;
+                if (d.LengthSquared < 1e-8) continue;
+                var perp = d.Normalized.Perp;
+                Quad(light, p0, p1, perp * 0.18, 0.092, mistCol);
+                Quad(light, p0, p1, perp * 0.055, 0.096, coreCol);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renders each active Bell-Ringer sound ring clipped strictly against its Visibility2d SoundField so the expanding warm-brass
+    /// ring visibly stops at pillars and the central tomb, leaving crisp quiet sound-shadow wedges behind cover.
+    /// </summary>
+    private void DrawSoundRings(DuelSimulation s)
+    {
+        if (s.SoundRings.Count == 0) { soundRays.Clear(); return; }
+        foreach (var stale in soundRays.Keys.Where(k => !s.SoundRings.Contains(k)).ToList()) soundRays.Remove(stale);
+
+        foreach (var r in s.SoundRings)
+        {
+            if (!soundRays.TryGetValue(r, out var maxDist))
+            {
+                maxDist = ComputeSoundRays(r);
+                soundRays[r] = maxDist;
+            }
+            double life = Math.Clamp(1.0 - r.Age / Math.Max(r.Duration, 0.01), 0.0, 1.0);
+            double rIn = Math.Max(0.28, r.Radius - r.Width * 0.65);
+            double rOut = r.Radius + r.Width * 0.65;
+            var bandCol = Fade(Brass, 0.62 * (0.35 + 0.65 * life));
+            var wallCol = Fade(new Color(1.0f, 0.84f, 0.48f), 0.55 * (0.35 + 0.65 * life));
+
+            for (int i = 0; i < SoundRayCount; i++)
+            {
+                int j = (i + 1) % SoundRayCount;
+                double m0 = maxDist[i], m1 = maxDist[j];
+                // Skip sectors fully inside the sound shadow behind a pillar/tomb
+                if (m0 <= rIn + 0.04 || m1 <= rIn + 0.04) continue;
+                // Avoid stretching a quad across a sharp pillar-shadow discontinuity
+                if (Math.Abs(m0 - m1) > 1.35 && (m0 < rOut + 0.15 || m1 < rOut + 0.15)) continue;
+
+                double a0 = Math.PI * 2.0 * i / SoundRayCount, a1 = Math.PI * 2.0 * j / SoundRayCount;
+                Vector2d d0 = new(Math.Cos(a0), Math.Sin(a0)), d1 = new(Math.Cos(a1), Math.Sin(a1));
+                double o0 = Math.Min(rOut, m0), o1 = Math.Min(rOut, m1);
+                Vector2d p0 = r.Origin + d0 * rIn, p1 = r.Origin + d1 * rIn;
+                Vector2d q0 = r.Origin + d0 * o0, q1 = r.Origin + d1 * o1;
+
+                light.Tri(new(p0.x, p0.y, 0.125), new(q0.x, q0.y, 0.125), new(q1.x, q1.y, 0.125), new(0, 0, 1), bandCol);
+                light.Tri(new(p0.x, p0.y, 0.125), new(q1.x, q1.y, 0.125), new(p1.x, p1.y, 0.125), new(0, 0, 1), bandCol);
+                Wall(q0, q1, 0.125, 0.56, wallCol);
+            }
+        }
+    }
+
+    private static double[] ComputeSoundRays(SoundRing ring)
+    {
+        var dists = new double[SoundRayCount];
+        var poly = ring.SoundField;
+        if (poly == null || poly.VertexCount < 3)
+        {
+            Array.Fill(dists, ring.MaxRadius + 0.5);
+            return dists;
+        }
+        int vc = poly.VertexCount;
+        for (int i = 0; i < SoundRayCount; i++)
+        {
+            double a = Math.PI * 2.0 * i / SoundRayCount;
+            double dx = Math.Cos(a), dy = Math.Sin(a);
+            double best = ring.MaxRadius + 0.5;
+            for (int e = 0; e < vc; e++)
+            {
+                Vector2d p = poly[e], q = poly[(e + 1) % vc];
+                double sx = q.x - p.x, sy = q.y - p.y;
+                double denom = dx * sy - dy * sx;
+                if (Math.Abs(denom) < 1e-9) continue;
+                double rx = p.x - ring.Origin.x, ry = p.y - ring.Origin.y;
+                double t = (rx * sy - ry * sx) / denom;
+                double u = (rx * dy - ry * dx) / denom;
+                if (t > 0.02 && u >= -1e-4 && u <= 1.0001 && t < best) best = t;
+            }
+            dists[i] = best;
+        }
+        return dists;
     }
 
     private void DrawDark(DuelSimulation s)
@@ -207,11 +337,20 @@ public sealed partial class DuelEffects : Node3D
             if (u < 0.35) continue;
             double a = (u - 0.35) / 0.65 * 0.32;
             bool locked = g.Timer > g.Attack.Windup - GhostAttack.Lock;
-            var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : Cold, locked ? 0.45 : a);
+            var baseCol = g.Kind == GhostKind.BellRinger ? Brass : Cold;
+            var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : baseCol, locked ? 0.45 : a);
             if (g.Attack.Shape == AttackShape.Leap)
             {
                 var side = g.AttackDir.Perp * 0.10;
                 Quad(light, g.Position + g.AttackDir * 0.6, g.Position + g.AttackDir * 4.6, side, 0.11, c);
+                continue;
+            }
+            if (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll)
+            {
+                // Subtle warm-brass floor pulse near her feet so the raised/kneeling pose tells the attack first
+                Band(Circle(g.Position, 0.65 + 0.55 * u), 0.11, 0.03, c);
+                if (g.Attack.Shape == AttackShape.DoubleToll)
+                    Band(Circle(g.Position, 0.95 + 0.55 * u), 0.11, 0.02, Fade(c, c.A * 0.75));
                 continue;
             }
             foreach (var area in s.Swing(g, g.Attack, 1))
@@ -262,7 +401,7 @@ public sealed partial class DuelEffects : Node3D
     /// <summary>A ring closes on the hunter while a blow is coming that would hit them; it turns gold when the glare works.</summary>
     private void DrawMoment(DuelSimulation s, DuelGhost g)
     {
-        if (g.Attack!.Shape == AttackShape.Leap || !s.WouldTouch(g)) return;
+        if (g.Attack!.Shape is AttackShape.Leap or AttackShape.Toll or AttackShape.DoubleToll || !s.WouldTouch(g)) return;
         double left = g.Attack.Windup - g.Timer;
         bool now = left < DuelSimulation.GlareTime + DuelSimulation.GlareMoment - 0.03;
         Band(Circle(s.Hunter, 0.46 + 2.0 * Math.Max(0, left - 0.06)), 0.13, now ? 0.05 : 0.022, now ? new Color(1f, 0.80f, 0.30f) : Fade(Steel, Math.Clamp(1.2 - left, 0.15, 0.85)));
@@ -397,10 +536,10 @@ public sealed partial class DuelEffects : Node3D
         }
         double left = Math.Clamp(s.Seal.Life / s.Seal.FullLife, 0, 1), flicker = s.Seal.Life < 1.2 ? 0.6 + 0.4 * Math.Sin(clock * 26) : 1;
         var r = s.Seal.Ring;
-        var gold = new Color(1f, 0.82f, 0.45f);
+        var edge = s.Seal.HunterShield ? new Color(0.98f, 0.93f, 0.74f) : new Color(1f, 0.82f, 0.45f);
         for (int i = 0; i < r.VertexCount; i++)
-            Wall(r[i], r[(i + 1) % r.VertexCount], 0.09, 0.15 + 1.1 * left, Fade(gold, 0.42 * flicker));
-        Band(r.Vertices.ToList(), 0.11, 0.035, Fade(gold, 0.9 * flicker));
+            Wall(r[i], r[(i + 1) % r.VertexCount], 0.09, 0.15 + (s.Seal.HunterShield ? 0.75 : 1.1) * left, Fade(edge, 0.45 * flicker));
+        Band(r.Vertices.ToList(), 0.11, 0.035, Fade(edge, 0.9 * flicker));
     }
 
     // ---------------------------------------------------------------- shapes
