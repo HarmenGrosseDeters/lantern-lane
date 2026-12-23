@@ -170,7 +170,19 @@ public partial class VigilGameRoot : Node2D
 
         frameUi.StartNewLevelRequested += levelId =>
         {
-            if (saveStore.HasLevelSave(levelId))
+            var status = saveStore.InspectLevelSave(levelId);
+            if (status == SaveLoadStatus.NewerVersion || status == SaveLoadStatus.ReadError)
+            {
+                audio.PlayUiChime(false);
+                pendingNewGameLevelId = levelId;
+                overwriteReturnMode = frameUi.Mode;
+                var blockReason = status == SaveLoadStatus.NewerVersion
+                    ? SaveMutationStatus.BlockedByNewerVersion
+                    : SaveMutationStatus.BlockedByLockedFile;
+                frameUi.UpdateSaveBlockedContext(ResolveLevelTitle(levelId), blockReason);
+                EnterMode(GameScreenMode.ConfirmNewGame);
+            }
+            else if (status == SaveLoadStatus.Loaded)
             {
                 audio.PlayUiChime(false);
                 pendingNewGameLevelId = levelId;
@@ -188,8 +200,16 @@ public partial class VigilGameRoot : Node2D
 
         frameUi.ConfirmNewGameYes += () =>
         {
+            var deleteStatus = saveStore.DeleteLevelSave(pendingNewGameLevelId);
+            if (deleteStatus == SaveMutationStatus.BlockedByNewerVersion || deleteStatus == SaveMutationStatus.BlockedByLockedFile)
+            {
+                audio.PlayUiChime(false);
+                frameUi.UpdateSaveBlockedContext(ResolveLevelTitle(pendingNewGameLevelId), deleteStatus);
+                EnterMode(GameScreenMode.ConfirmNewGame);
+                return;
+            }
             audio.PlayUiChime(true);
-            LoadLevel(pendingNewGameLevelId, applySave: false, resetSaveFile: true);
+            LoadLevel(pendingNewGameLevelId, applySave: false, resetSaveFile: false);
             EnterMode(GameScreenMode.Playing);
         };
 
@@ -235,17 +255,34 @@ public partial class VigilGameRoot : Node2D
 
         frameUi.ConfirmRestartYes += () =>
         {
-            audio.PlayUiChime(true);
             if (pendingRestartFullReset)
             {
-                // Full reset explicitly deletes this room's save and starts fresh
-                LoadLevel(activeLevelId, applySave: false, resetSaveFile: true);
+                // Full reset explicitly deletes this room's save unless locked or from a newer version
+                var deleteStatus = activeLevelId != "combat_test_arena"
+                    ? saveStore.DeleteLevelSave(activeLevelId)
+                    : SaveMutationStatus.Succeeded;
+                if (deleteStatus == SaveMutationStatus.BlockedByNewerVersion || deleteStatus == SaveMutationStatus.BlockedByLockedFile)
+                {
+                    audio.PlayUiChime(false);
+                    overwriteReturnMode = confirmReturnMode;
+                    frameUi.UpdateSaveBlockedContext(sim.LevelTitle, deleteStatus);
+                    EnterMode(GameScreenMode.ConfirmNewGame);
+                    return;
+                }
+                audio.PlayUiChime(true);
+                LoadLevel(activeLevelId, applySave: false, resetSaveFile: false);
             }
             else
             {
+                audio.PlayUiChime(true);
                 // Plain restart reloads the last saved state of this room (or starts fresh if unsaved)
-                bool hasSave = saveStore.HasLevelSave(activeLevelId);
+                var status = saveStore.InspectLevelSave(activeLevelId);
+                bool hasSave = status == SaveLoadStatus.Loaded;
                 LoadLevel(activeLevelId, applySave: hasSave, resetSaveFile: false);
+                if (status == SaveLoadStatus.NewerVersion)
+                    sim.SetBanner("Spielstand aus neuerer Version — unverändert gelassen", 4.2);
+                else if (status == SaveLoadStatus.ReadError)
+                    sim.SetBanner("Spielstand-Datei ist gesperrt — unverändert gelassen", 4.2);
             }
             EnterMode(GameScreenMode.Playing);
         };
@@ -366,8 +403,19 @@ public partial class VigilGameRoot : Node2D
     {
         confirmReturnMode = returnMode;
         pendingRestartFullReset = fullReset;
-        bool hasSave = saveStore.HasLevelSave(activeLevelId);
-        frameUi.UpdateConfirmContext(sim.LevelTitle, fullReset, hasSave);
+        var status = saveStore.InspectLevelSave(activeLevelId);
+        if (fullReset && (status == SaveLoadStatus.NewerVersion || status == SaveLoadStatus.ReadError))
+        {
+            overwriteReturnMode = returnMode;
+            var blockReason = status == SaveLoadStatus.NewerVersion
+                ? SaveMutationStatus.BlockedByNewerVersion
+                : SaveMutationStatus.BlockedByLockedFile;
+            frameUi.UpdateSaveBlockedContext(sim.LevelTitle, blockReason);
+            EnterMode(GameScreenMode.ConfirmNewGame);
+            return;
+        }
+
+        frameUi.UpdateConfirmContext(sim.LevelTitle, fullReset, status == SaveLoadStatus.Loaded);
         EnterMode(GameScreenMode.ConfirmRestart);
     }
 
@@ -819,7 +867,10 @@ public partial class VigilGameRoot : Node2D
         sim.MergeCompletedLevels(profile.CompletedLevelIds);
 
         if (applySave && !resetSaveFile && activeLevelId != "combat_test_arena")
+        {
             TryLoadLevelSave(activeLevelId);
+            sim.MergeCompletedLevels(profile.CompletedLevelIds);
+        }
 
         endingShownForCurrentRun = sim.VictoryAchieved;
         renderer.Sim = sim;
@@ -876,8 +927,8 @@ public partial class VigilGameRoot : Node2D
                 case VigilEventKind.GameSaved:
                     if (activeLevelId != "combat_test_arena")
                     {
-                        WriteCurrentLevelSave();
-                        saveToastTimer = 2.4f;
+                        if (WriteCurrentLevelSave())
+                            saveToastTimer = 2.4f;
                     }
                     break;
                 case VigilEventKind.Victory:
@@ -886,8 +937,8 @@ public partial class VigilGameRoot : Node2D
                         endingShownForCurrentRun = true;
                         if (activeLevelId != "combat_test_arena")
                         {
-                            WriteCurrentLevelSave();
-                            saveToastTimer = 2.6f;
+                            if (WriteCurrentLevelSave())
+                                saveToastTimer = 2.6f;
                         }
                         if (livePlaytestOutDir == null)
                             pendingEndingDelay = 1.35f;
@@ -911,7 +962,7 @@ public partial class VigilGameRoot : Node2D
 
         int banished = sim.Ghosts.Count(g => !g.IsAlive);
         int totalRelics = Math.Max(sim.Player.CollectedRelics.Count, sim.Pickups.Count(p => p.GrantsRelic.HasValue));
-        bool winSaved = winSavedOverride ?? (activeLevelId != "combat_test_arena");
+        bool winSaved = winSavedOverride ?? (activeLevelId != "combat_test_arena" && lastSaveSucceeded);
 
         frameUi.UpdateEnding(new EndingSummary(
             LevelId: sim.LevelId,
@@ -929,15 +980,29 @@ public partial class VigilGameRoot : Node2D
         EnterMode(GameScreenMode.Ending);
     }
 
-    private void WriteCurrentLevelSave()
+    private bool lastSaveSucceeded = true;
+
+    private bool WriteCurrentLevelSave()
     {
         try
         {
-            saveStore.SaveLevel(activeLevelId, sim.ExportSaveJson(), sim.CompletedLevelIds);
+            if (saveStore.SaveLevel(activeLevelId, sim.ExportSaveJson(), out var status, sim.CompletedLevelIds))
+            {
+                lastSaveSucceeded = true;
+                return true;
+            }
+
+            lastSaveSucceeded = false;
+            if (status == SaveMutationStatus.BlockedByNewerVersion)
+                sim.SetBanner("Nicht gespeichert: Spielstand stammt aus neuerer Version (unverändert)", 4.2);
+            else if (status == SaveMutationStatus.BlockedByLockedFile)
+                sim.SetBanner("Nicht gespeichert: Spielstand-Datei ist gesperrt (unverändert)", 4.2);
+            return false;
         }
         catch
         {
-            // Keep game uninterrupted if filesystem blocks writes
+            lastSaveSucceeded = false;
+            return false;
         }
     }
 
@@ -945,13 +1010,22 @@ public partial class VigilGameRoot : Node2D
     {
         try
         {
-            if (saveStore.TryLoadLevelSave(levelId, out _, out string? cleanJson, out bool backedUpCorrupt)
+            var status = saveStore.LoadLevelSave(levelId, out _, out string? cleanJson);
+            if (status == SaveLoadStatus.Loaded
                 && !string.IsNullOrWhiteSpace(cleanJson)
                 && sim.ApplySaveJson(cleanJson))
             {
                 sim.SetBanner("Spielstand geladen · [R] Zum Schrein · [Esc] Menü", 3.2);
             }
-            else if (backedUpCorrupt)
+            else if (status == SaveLoadStatus.NewerVersion)
+            {
+                sim.SetBanner("Spielstand aus neuerer Version — unverändert gelassen", 4.2);
+            }
+            else if (status == SaveLoadStatus.ReadError)
+            {
+                sim.SetBanner("Spielstand-Datei ist gesperrt — unverändert gelassen", 4.2);
+            }
+            else if (status == SaveLoadStatus.CorruptBackedUp)
             {
                 sim.SetBanner("Beschädigter Spielstand als .bak gesichert · Neuer Lauf gestartet", 4.0);
             }
@@ -964,10 +1038,25 @@ public partial class VigilGameRoot : Node2D
 
     private void RefreshTitleSaveSummary()
     {
+        string? blockedNote = BuildBlockedSaveTitleNote();
         if (saveStore.TryGetContinueSave(out string lvlId, out var save, out var profile))
-            frameUi.UpdateTitleSaveSummary(lvlId, save, profile);
+            frameUi.UpdateTitleSaveSummary(lvlId, save, profile, blockedNote);
         else
-            frameUi.UpdateTitleSaveSummary(null, null, profile);
+            frameUi.UpdateTitleSaveSummary(null, null, profile, blockedNote);
+    }
+
+    private string? BuildBlockedSaveTitleNote()
+    {
+        var notes = new List<string>();
+        foreach (string id in new[] { "chapel", "crypt_trial" })
+        {
+            var st = saveStore.InspectLevelSave(id);
+            if (st == SaveLoadStatus.NewerVersion)
+                notes.Add($"{ResolveLevelTitle(id)}: Spielstand aus neuerer Version (unverändert)");
+            else if (st == SaveLoadStatus.ReadError)
+                notes.Add($"{ResolveLevelTitle(id)}: Spielstand gesperrt (unverändert)");
+        }
+        return notes.Count > 0 ? string.Join(" · ", notes) : null;
     }
 
     private static string ResolveLevelTitle(string levelId)

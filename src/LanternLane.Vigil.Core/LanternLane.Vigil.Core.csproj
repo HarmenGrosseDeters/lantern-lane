@@ -22,4 +22,10 @@
     <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>LanternLane.Vigil.Core.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

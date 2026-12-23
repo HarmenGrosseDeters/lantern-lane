@@ -3,6 +3,13 @@ using LanternLane.Vigil.Core.Combat;
 
 namespace LanternLane.Vigil.Core.World;
 
+public enum SaveParseStatus
+{
+    Ok,
+    Corrupt,
+    NewerVersion
+}
+
 /// <summary>
 /// Compact JSON-serializable per-room progression state saved automatically at Shrines,
 /// Shortcuts, and upon Victory / Level Completion.
@@ -26,6 +33,7 @@ public sealed class VigilSaveData
     public bool VictoryAchieved { get; set; }
     public List<string>? CompletedLevelIds { get; set; } = new();
     public double SimTimeSec { get; set; }
+    public long SavedAtUtcTicks { get; set; }
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -36,7 +44,7 @@ public sealed class VigilSaveData
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);
 
     public static VigilSaveData? FromJson(string json) =>
-        TryParseAndClean(json, out var cleaned, out _) ? cleaned : null;
+        TryParseAndClean(json, out var cleaned, out _, out _) ? cleaned : null;
 
     /// <summary>
     /// Parses, validates, and sanitizes a save payload completely without side effects.
@@ -44,9 +52,13 @@ public sealed class VigilSaveData
     /// missing a level id; cleans null collections and out-of-range enum entries so applying
     /// the result can never leave the game in a half-loaded or unsaveable state.
     /// </summary>
-    public static bool TryParseAndClean(string? json, out VigilSaveData? cleaned, out string error)
+    public static bool TryParseAndClean(string? json, out VigilSaveData? cleaned, out string error) =>
+        TryParseAndClean(json, out cleaned, out _, out error);
+
+    public static bool TryParseAndClean(string? json, out VigilSaveData? cleaned, out SaveParseStatus status, out string error)
     {
         cleaned = null;
+        status = SaveParseStatus.Corrupt;
         error = "";
 
         if (string.IsNullOrWhiteSpace(json))
@@ -64,6 +76,27 @@ public sealed class VigilSaveData
                 error = "Save JSON root must be an object.";
                 return false;
             }
+
+            if (TryInspectVersion(doc.RootElement, out bool hasVersion, out int parsedVersion))
+            {
+                if (hasVersion && parsedVersion > CurrentVersion)
+                {
+                    status = SaveParseStatus.NewerVersion;
+                    error = $"Save version {parsedVersion} is newer than supported version {CurrentVersion}.";
+                    return false;
+                }
+                if (hasVersion && parsedVersion < MinSupportedVersion)
+                {
+                    error = $"Unsupported save version {parsedVersion} (supported: {MinSupportedVersion}..{CurrentVersion}).";
+                    return false;
+                }
+            }
+            else
+            {
+                error = "Save JSON has a non-integer 'version' field.";
+                return false;
+            }
+
             raw = JsonSerializer.Deserialize<VigilSaveData>(json, JsonOpts);
         }
         catch (Exception ex)
@@ -78,7 +111,14 @@ public sealed class VigilSaveData
             return false;
         }
 
-        if (raw.Version < MinSupportedVersion || raw.Version > CurrentVersion)
+        if (raw.Version > CurrentVersion)
+        {
+            status = SaveParseStatus.NewerVersion;
+            error = $"Save version {raw.Version} is newer than supported version {CurrentVersion}.";
+            return false;
+        }
+
+        if (raw.Version < MinSupportedVersion)
         {
             error = $"Unsupported save version {raw.Version} (supported: {MinSupportedVersion}..{CurrentVersion}).";
             return false;
@@ -188,8 +228,30 @@ public sealed class VigilSaveData
             BossDefeated = raw.BossDefeated,
             VictoryAchieved = raw.VictoryAchieved,
             CompletedLevelIds = completedIds,
-            SimTimeSec = raw.SimTimeSec
+            SimTimeSec = raw.SimTimeSec,
+            SavedAtUtcTicks = raw.SavedAtUtcTicks > 0 ? raw.SavedAtUtcTicks : 0
         };
+        status = SaveParseStatus.Ok;
+        return true;
+    }
+
+    internal static bool TryInspectVersion(JsonElement root, out bool hasVersion, out int version)
+    {
+        hasVersion = false;
+        version = 0;
+        foreach (var prop in root.EnumerateObject())
+        {
+            if (string.Equals(prop.Name, "version", StringComparison.OrdinalIgnoreCase))
+            {
+                hasVersion = true;
+                if (prop.Value.ValueKind == JsonValueKind.Number && prop.Value.TryGetInt32(out int v))
+                {
+                    version = v;
+                    return true;
+                }
+                return false;
+            }
+        }
         return true;
     }
 }
@@ -213,9 +275,13 @@ public sealed class VigilProfileData
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOpts);
 
-    public static bool TryParseAndClean(string? json, out VigilProfileData? cleaned, out string error)
+    public static bool TryParseAndClean(string? json, out VigilProfileData? cleaned, out string error) =>
+        TryParseAndClean(json, out cleaned, out _, out error);
+
+    public static bool TryParseAndClean(string? json, out VigilProfileData? cleaned, out SaveParseStatus status, out string error)
     {
         cleaned = null;
+        status = SaveParseStatus.Corrupt;
         error = "";
 
         if (string.IsNullOrWhiteSpace(json))
@@ -233,6 +299,27 @@ public sealed class VigilProfileData
                 error = "Profile JSON root must be an object.";
                 return false;
             }
+
+            if (VigilSaveData.TryInspectVersion(doc.RootElement, out bool hasVersion, out int parsedVersion))
+            {
+                if (hasVersion && parsedVersion > CurrentVersion)
+                {
+                    status = SaveParseStatus.NewerVersion;
+                    error = $"Profile version {parsedVersion} is newer than supported version {CurrentVersion}.";
+                    return false;
+                }
+                if (hasVersion && parsedVersion < CurrentVersion)
+                {
+                    error = $"Unsupported profile version {parsedVersion}.";
+                    return false;
+                }
+            }
+            else
+            {
+                error = "Profile JSON has a non-integer 'version' field.";
+                return false;
+            }
+
             raw = JsonSerializer.Deserialize<VigilProfileData>(json, JsonOpts);
         }
         catch (Exception ex)
@@ -241,9 +328,22 @@ public sealed class VigilProfileData
             return false;
         }
 
-        if (raw == null || raw.Version != CurrentVersion)
+        if (raw == null)
         {
-            error = $"Unsupported profile version {raw?.Version}.";
+            error = "Profile JSON deserialized to null.";
+            return false;
+        }
+
+        if (raw.Version > CurrentVersion)
+        {
+            status = SaveParseStatus.NewerVersion;
+            error = $"Profile version {raw.Version} is newer than supported version {CurrentVersion}.";
+            return false;
+        }
+
+        if (raw.Version != CurrentVersion)
+        {
+            error = $"Unsupported profile version {raw.Version}.";
             return false;
         }
 
@@ -267,6 +367,7 @@ public sealed class VigilProfileData
             LastLevelId = string.IsNullOrWhiteSpace(raw.LastLevelId) ? null : raw.LastLevelId.Trim(),
             CompletedLevelIds = completed
         };
+        status = SaveParseStatus.Ok;
         return true;
     }
 }
