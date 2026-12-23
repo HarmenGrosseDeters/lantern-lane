@@ -81,7 +81,7 @@ public sealed partial class DuelSimulation
         if (!angry && dist < 2.2) { GiveUp(g); return false; }
         if (g.Fetches == null || !Stones.Contains(g.Fetches))
             g.Fetches = Stones.Where(s => (s.At - g.Position).Length < FetchFrom && Light.IsLit(s.At)).MinBy(s => (s.At - g.Position).Length);
-        var pillar = g.Fetches != null ? null : Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar).MinBy(o => (o.Center - g.Position).Length);
+        var pillar = g.Fetches != null ? null : Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar && (!IsLargeLevel || (o.Center - g.Position).Length <= 11.0)).MinBy(o => (o.Center - g.Position).Length);
         if (g.Fetches == null && pillar == null) { GiveUp(g); return false; }
         var way = (g.Fetches?.At ?? pillar!.Center) - g.Position;
         if (way.Length > (pillar != null ? 2.0 : g.Radius + 0.15))

@@ -204,7 +204,8 @@ public sealed class VillaSimulation
         var hooks = new DuelHooks(
             Level: Geometry.MovementLevel,
             ComputeLight: ComputeDuelLight,
-            OnGeometryChanged: OnDuelGeometryChanged);
+            OnGeometryChanged: OnDuelGeometryChanged,
+            LargeLevel: true);
 
         Duel = new DuelSimulation(room, seed, duelGhosts, hooks: hooks);
     }

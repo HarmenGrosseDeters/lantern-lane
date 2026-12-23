@@ -14,7 +14,7 @@ public sealed partial class DuelSimulation
     private double sinceLessons;
     private double sinceAttack = 1;
 
-    private bool IsLargeLevel => Level.OuterBoundary.Bounds.Width > 25;
+    private bool IsLargeLevel => hooks?.LargeLevel ?? false;
 
     /// <summary>Only one ghost attacks at a time, and there is a breath between two attacks.</summary>
     private bool MayAttack(DuelGhost me)
@@ -572,7 +572,6 @@ public sealed partial class DuelSimulation
             Level.Obstacles[i] = VigilLevelGeometry.CreateObstacle(o.Id, o.Name, o.Kind, b.Stays.Outer.Vertices.ToArray(), o.ExtrudeHeight, o.Integrity);
         else o.Active = false;
         Level.RebuildAll();
-        hooks?.OnGeometryChanged?.Invoke();
         LeaveBlocks(b.Bite == null ? o.Center : b.Impact, -b.Direction, b.Bite == null ? 2 : 1);
         Pause = 0.08;
         Tell(DuelEventKind.StoneShattered, b.Impact, b.Bite == null ? 1 : 0.5);
@@ -582,6 +581,7 @@ public sealed partial class DuelSimulation
             piece.Hit.Add(by.Id); // its own rubble does not hurt it, but it may hit the other one
             Pieces.Add(piece);
         }
+        hooks?.OnGeometryChanged?.Invoke();
     }
 
     // ---------------------------------------------------------------- the lurker

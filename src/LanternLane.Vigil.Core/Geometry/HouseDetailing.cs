@@ -607,6 +607,13 @@ public static partial class HouseBuilder
                         int j = (i + 1) % tile.Count;
                         if (Math.Abs(tile[i].z - k * course) < 1e-9 && Math.Abs(tile[j].z - k * course) < 1e-9)
                             Flat(h, tile[i] + lift, tile[j] + lift, proud[j], proud[i], new Vector3d(n.x, n.y, -0.5), HousePart.RoofDark);
+                        // beside a missing shingle the raised edge stands free, or one looks in under it
+                        foreach (int side in new[] { -1, 1 })
+                        {
+                            double line = start + (side < 0 ? m : m + 1) * wide;
+                            if (Math.Abs(tile[i].Dot(along) - line) < 1e-9 && Math.Abs(tile[j].Dot(along) - line) < 1e-9 && Chance(detail.Seed + group, new Vector3d(k, m + side, 0)) < missing)
+                                Flat(h, tile[i] + lift, tile[j] + lift, proud[j], proud[i], along * side, HousePart.RoofDark);
+                        }
                     }
                 }
             }
