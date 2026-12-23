@@ -7,6 +7,9 @@ const bool FLOOR = false;
 
 uniform vec3 figures[4];
 uniform bool cutaway = false;
+// how much nearer than the figure stone must be to open, and the size of the opening: free up to the first distance, closed from the second
+uniform float clear_from = 0.7;
+uniform vec2 clear_size = vec2(0.55, 1.35);
 // the whole piece as a grid, 0 to 1
 uniform float open = 0.0;
 uniform float gloss = 0.35;
@@ -20,6 +23,9 @@ uniform sampler2D paint : source_color, repeat_enable, filter_linear_mipmap_anis
 // slope across and down, height
 uniform sampler2D relief : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 mean = vec3(0.2);
+uniform float gain = 1.0;
+// 1 under a vault: the light of the lantern and the fog stays low, high up everything sinks into the dark
+uniform float vault = 0.0;
 uniform vec2 metres = vec2(2.0);
 uniform float depth = 1.0;
 uniform float dull = 0.8;
@@ -88,9 +94,9 @@ void fragment() {
 		}
 		for (int i = 0; i < 4; i++) {
 			vec3 f = (VIEW_MATRIX * vec4(figures[i], 1.0)).xyz;
-			if (figures[i].y > -50.0 && VERTEX.z > f.z + 0.7) {
+			if (figures[i].y > -50.0 && VERTEX.z > f.z + clear_from) {
 				vec2 at = VERTEX.xy * (f.z / VERTEX.z);
-				float near = 1.0 - smoothstep(0.55, 1.35, distance(at, f.xy));
+				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, distance(at, f.xy));
 				if (near * 0.94 > grid) {
 					discard;
 				}
@@ -111,7 +117,7 @@ void fragment() {
 	vec2 far = (share.y > 0.5 ? uy : share.x > 0.5 ? ux : uz) * 0.271 + 0.37;
 	// only its broad light and dark: sharp, its joints would show as ghosts over the small ones
 	float patch = dot(textureLod(paint, far, 6.0).rgb, vec3(0.333)) / dot(mean, vec3(0.333));
-	skin *= mix(1.0, patch, 0.55);
+	skin *= gain * mix(1.0, patch, 0.55);
 	// 0.6 grey on the mesh leaves the picture as it is
 	ALBEDO = mix(ALBEDO, skin * ALBEDO / 0.325, painted);
 	vec3 slope = vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * share.x + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * share.y + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * share.z;
@@ -123,13 +129,14 @@ void fragment() {
 		pool = wet * smoothstep(0.93, 0.99, straight.y) * smoothstep(0.42, 0.62, 0.65 * noise(world * vec3(0.55, 0.0, 0.55)) + 0.35 * noise(world * vec3(2.1, 0.0, 2.1)) + 0.25 * (0.5 - height));
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(straight - slope * 2.0 * depth * painted * (1.0 - 0.92 * pool)), 0.0)).xyz);
-	ALBEDO *= 1.0 - 0.45 * damp - 0.15 * pool;
+	ALBEDO *= 1.0 - 0.22 * damp - 0.25 * pool;
 	if (grime > 0.0) {
 		float foot = 1.0 - smoothstep(0.0, 3.0, world.y);
 		vec2 to = min(abs(world.xz - yard.xy), abs(world.xz - yard.zw));
 		float corner = 1.0 - smoothstep(0.0, 2.6, length(to));
 		ALBEDO *= 1.0 - grime * max(foot, corner * (1.0 - smoothstep(4.0, 9.0, world.y)));
 	}
+	ALBEDO *= mix(1.0, 0.34, vault * smoothstep(2.4, 6.5, world.y));
 #endif
 	if (rough > 0.0) {
 		const float e = 0.012;

@@ -34,11 +34,11 @@ void fog() {
 		float beside = abs(from.z - w.x), up = from.y;
 		// the arch: a circle around the opposite foot of it
 		float half_there = up > w.w ? sqrt(max(0.0, 4.0 * w.y * w.y - (up - w.w) * (up - w.w))) - w.y : w.y;
-		float soft = 0.04 + 0.05 * far;
+		float soft = 0.03 + 0.035 * far;
 		light += smoothstep(-soft, soft, half_there - beside) * smoothstep(-soft, soft, up - w.z);
 	}
-	light *= exp(-far * 2.2 / reach) * (1.0 - smoothstep(0.7, 1.0, far / reach)) * step(0.0, far);
-	light *= 0.65 + 0.7 * noise(p * 0.9 + vec3(TIME * 0.12, -TIME * 0.05, 0.0));
+	light *= exp(-far * 1.3 / reach) * (1.0 - smoothstep(0.7, 1.0, far / reach)) * step(0.0, far);
+	light *= 0.5 + 1.0 * noise(p * 0.9 + vec3(TIME * 0.12, -TIME * 0.05, 0.0));
 	DENSITY = light > 0.004 ? 0.03 : 0.0;
 	EMISSION = tint.rgb * light * strength * 6.0;
 }
