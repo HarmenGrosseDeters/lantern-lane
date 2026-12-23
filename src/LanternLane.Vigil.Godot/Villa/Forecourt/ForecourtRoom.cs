@@ -24,6 +24,7 @@ public partial class ForecourtRoom : Node3D
     public static string? ArriveAt { get; set; }
 
     private bool gone;
+    private string? at;
     private string? arrived;
     private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
     private readonly Random random = new(11);
@@ -76,20 +77,10 @@ public partial class ForecourtRoom : Node3D
         Light();
     }
 
-    /// <summary>West of the well the camera looks past it into the yard, further east at the front door.</summary>
     private QuietView View()
     {
         var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
-        return new QuietView
-        {
-            Focus = p =>
-            {
-                double t = Math.Clamp((p.x - 5) / 5, 0, 1);
-                t = t * t * (3 - 2 * t);
-                return new Vector2d(14, 11) * (1 - t) + new Vector2d(21, Forecourt.FrontY) * t;
-            },
-            Blocked = sight.Blocked
-        };
+        return new QuietView { Focus = p => Forecourt.Focus(p, arrived), Blocked = sight.Blocked };
     }
 
     // ---- building blocks ----
@@ -828,7 +819,10 @@ public partial class ForecourtRoom : Node3D
         vel = delta > 0 ? (next - pos) / delta : Vector2d.Zero;
         if (wish.Length > 0) aim = wish.Normalized;
         pos = next;
-        if (Forecourt.Door(pos) is { } door && !gone)
+        var here = Forecourt.Door(pos);
+        bool entered = here != at;
+        at = here;
+        if (here is { } door && entered && !gone)
         {
             GD.Print($"door: {door}");
             if (Through != null)
