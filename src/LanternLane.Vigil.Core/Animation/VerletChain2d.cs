@@ -165,13 +165,20 @@ public sealed class VerletChain2d
             tris[ti++] = EnsureCcw(verts, a + 1, b + 2, b + 1);
         }
 
+        // Closed CCW perimeter: right edge forward (0..n-1), left edge backward (n-1..0)
+        var outline = new Vector2d[n * 2];
+        for (int i = 0; i < n; i++)
+            outline[i] = verts[i * 3 + 2];
+        for (int i = 0; i < n; i++)
+            outline[n + i] = verts[(n - 1 - i) * 3];
+
         return new PolygonMesh2d
         {
             RestPositions = (Vector2d[])verts.Clone(),
             Positions = verts,
             Triangles = tris,
             EdgeDistance = edgeDist,
-            OuterContour = spine
+            OuterContour = outline
         };
     }
 

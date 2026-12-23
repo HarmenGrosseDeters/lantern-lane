@@ -376,9 +376,14 @@ public partial class VigilPolygonRenderer : Node2D
         {
             var img = Vfx.Afterimages[i];
             float a = img.Life / MathF.Max(0.01f, img.MaxLife);
-            var col = new Color(img.Tint.R, img.Tint.G, img.Tint.B, img.Tint.A * a);
-            for (int pi = 0; pi < img.Polygons.Count; pi++)
-                DrawColoredPolygon(img.Polygons[pi], col);
+            var inner = new Color(img.Tint.R, img.Tint.G, img.Tint.B, img.Tint.A * a);
+            var rim = new Color(
+                MathF.Min(1f, img.Tint.R + 0.24f),
+                MathF.Min(1f, img.Tint.G + 0.24f),
+                MathF.Min(1f, img.Tint.B + 0.24f),
+                MathF.Min(1f, img.Tint.A * 1.25f) * a);
+            for (int mi = 0; mi < img.Meshes.Count; mi++)
+                DrawShadedMesh(img.Meshes[mi], inner, rim);
         }
     }
 

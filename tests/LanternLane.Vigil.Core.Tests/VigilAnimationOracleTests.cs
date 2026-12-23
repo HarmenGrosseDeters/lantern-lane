@@ -119,6 +119,34 @@ public sealed class VigilAnimationOracleTests
         var ribbon = chain.BuildRibbonMesh(0.14, 0.10, subdivisions: 8);
         Assert.True(ribbon.TriangleCount > 0);
         Assert.Equal(0, ribbon.CountFlippedTriangles());
+        Assert.Equal(18, ribbon.OuterContour.Length);
+        var contourPoly = new Polygon2d(ribbon.OuterContour);
+        Assert.True(contourPoly.SignedArea > 0.05, $"Expected positive-area closed ribbon OuterContour, got {contourPoly.SignedArea}.");
+    }
+
+    [Fact]
+    public void DodgeAfterimageParts_ProduceValidClonedTriangulatedMeshes()
+    {
+        var rig = new ProceduralRig2d(new Vector2d(4.5, 7.0), new Vector2d(1, 0));
+        var pos = new Vector2d(4.5, 7.0);
+        var vel = new Vector2d(12.0, 2.0);
+        rig.TriggerDashImpulse(vel.Normalized);
+
+        for (int tick = 0; tick < 20; tick++)
+        {
+            pos += vel * (1.0 / 60.0);
+            rig.Update(1.0 / 60.0, pos, vel, new Vector2d(1, 0), RigPoseState.Dodge, tick / 20.0, comboSign: 1);
+        }
+
+        string[] afterimageIds = { "cloak_center", "torso", "hood", "silver_blade" };
+        foreach (string id in afterimageIds)
+        {
+            var part = rig.RenderParts.Single(p => p.PartId == id);
+            var snapshot = part.Mesh.Clone();
+            Assert.True(snapshot.TriangleCount > 0, $"Part {id} snapshot has no triangles.");
+            Assert.Equal(0, snapshot.CountFlippedTriangles());
+            Assert.True(snapshot.SignedArea() > 0.0, $"Part {id} snapshot has non-positive area.");
+        }
     }
 
     [Fact]
