@@ -56,22 +56,38 @@ public static class EntranceHall
         return sim;
     }
 
-    /// <summary>The room for a hunter who walks in: he is there but sleeps, or, once he is beaten, nobody.</summary>
-    public static DuelSimulation Enter(string door, uint seed, bool beaten, DuelTeacher? lessons = null)
+    /// <summary>What the helper in the hall can take: more than those of the small rooms, because the hunter has learned since.</summary>
+    public const double GuardHealth = 110;
+
+    /// <summary>The first visit: one of his helpers under the clock and a shade in the shadow of the far pier.</summary>
+    public static DuelSimulation FirstFight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
+    {
+        room ??= Room();
+        var guard = new DuelGhost
+        {
+            Id = 1, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = GuardHealth, Hp = GuardHealth, Position = room.Warden, Heading = -Math.PI / 2,
+            Armour = DuelGhost.WardenPlate(), Cooldown = 1.2, Knows = room.Hunter
+        };
+        return new DuelSimulation(room, seed, new[] { guard, DuelGhost.Lurker(new Vector2d(14.2, 7.4), room.Hunter) }, lessons);
+    }
+
+    /// <summary>The room for a hunter who walks in: who waits there sleeps, or, once beaten, nobody is there.</summary>
+    public static DuelSimulation Enter(string door, uint seed, bool beaten, DuelTeacher? lessons = null, bool first = false)
     {
         var room = Room() with { Hunter = Arrival(door)!.Value.At };
         if (beaten) return new DuelSimulation(room, seed, Array.Empty<DuelGhost>());
         // the same fight as without the way in, shadows and all
-        var sim = Fight(seed, lessons, room);
-        sim.Ghosts[0].Asleep = true;
+        var sim = first ? FirstFight(seed, lessons, room) : Fight(seed, lessons, room);
+        foreach (var g in sim.Ghosts) g.Asleep = true;
         return sim;
     }
 
-    /// <summary>Wakes him once the hunter is near. True in the step in which that happens.</summary>
+    /// <summary>Wakes whoever sleeps here once the hunter is near one of them. True in the step in which that happens.</summary>
     public static bool Wake(DuelSimulation sim)
     {
-        if (sim.Ghosts.FirstOrDefault(g => g is { Alive: true, Asleep: true } && g.Mood != GhostMood.Flee) is not { } g || g.Position.Distance(sim.Hunter) > WakesAt) return false;
-        (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
+        var sleepers = sim.Ghosts.Where(g => g is { Alive: true, Asleep: true } && g.Mood != GhostMood.Flee).ToList();
+        if (!sleepers.Any(g => g.Position.Distance(sim.Hunter) <= WakesAt)) return false;
+        foreach (var g in sleepers) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }
 
