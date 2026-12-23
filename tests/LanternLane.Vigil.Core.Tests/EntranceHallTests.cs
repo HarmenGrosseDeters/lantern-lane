@@ -166,7 +166,9 @@ public class EntranceHallTests
         {
             var told = new List<DuelEventKind>();
             var last = from;
-            double fastest = 0;
+            // the thinking figure that stands on the landing (ChoirPlace.Hall.Furniture)
+            var figure = new Vector2d(1.2, 14.5);
+            double fastest = 0, nearest = 99;
             double hp = 0;
             var s = Beaten(seed, s =>
             {
@@ -174,6 +176,7 @@ public class EntranceHallTests
                 told.AddRange(s.Events.Select(e => e.Kind));
                 fastest = Math.Max(fastest, he.Position.Distance(last) / DuelSimulation.Dt);
                 last = he.Position;
+                nearest = Math.Min(nearest, he.Position.Distance(figure));
                 hp = s.Hp;
                 if (he.FleesPast == 0)
                 {
@@ -189,6 +192,7 @@ public class EntranceHallTests
             Assert.InRange(s.Time, 4, 11);
             Assert.True(EntranceHall.Flight[^1].Distance(s.Ghosts[0].Position) < 0.2);
             Assert.Equal(1, told.Count(k => k == DuelEventKind.GrilleTorn));
+            Assert.True(nearest > 1.1, $"seed {seed}: {nearest:0.00} m from the figure on the landing");
             Assert.Equal(1, told.Count(k => k == DuelEventKind.Won));
             Assert.Equal(2, s.Ghosts.Count);
         }
