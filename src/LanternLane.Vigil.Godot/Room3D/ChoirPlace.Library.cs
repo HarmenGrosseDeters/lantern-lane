@@ -123,9 +123,11 @@ public sealed partial class ChoirPlace
         Vector2d outW = new(1, 0), outN = new(0, -1), outE = new(-1, 0);
         Func<Vector3d, Vector3d> west = On(w0, w1, outW), north = On(n0, n1, outN), eastward = On(e0, e1, outE);
 
+        // the side walls go on to the south, past the open side: the quiet camera stands out there and would see where they end
+        const double beyond = 3.8;
         // west: the bolted door, the kitchen's door, high windows over the gallery
         GeneralPolygon2d hallDoor = Pointed(Library.HallDoorY, 1.05, 0, 1.35), kitchen = Pointed(Library.KitchenDoorY, 0.95, 0, 1.25);
-        Skin(w0, w1, outW, Rect(0, -0.1, back, LibraryHigh), libraryWest.Select(Opening).Append(hallDoor).Append(kitchen).ToList(), LibraryStone, bareFrom: 0.05);
+        Skin(w0, w1, outW, Rect(-beyond, -0.1, back, LibraryHigh), libraryWest.Select(Opening).Append(hallDoor).Append(kitchen).ToList(), LibraryStone, bareFrom: 0.05);
         foreach (var w in libraryWest) Tracery(west, w, outW, 0.30);
         Leaf(west, hallDoor, Library.HallDoorY, 1.05, bolted: true);
         Leaf(west, kitchen, Library.KitchenDoorY, 0.95, bolted: false);
@@ -145,7 +147,7 @@ public sealed partial class ChoirPlace
         // east: the door from the terrace stands on the low gallery
         var terrace = Pointed(back - Library.TerraceDoorY, 1.0, Library.GalleryHeight, Library.GalleryHeight + 1.35);
         Gloom.Lancet high = new(back - 7.6, 0.62, 4.6, 6.0);
-        Skin(e0, e1, outE, Rect(0, -0.1, back, LibraryHigh), new[] { terrace, Opening(high) }, LibraryStone, bareFrom: 0.05);
+        Skin(e0, e1, outE, Rect(0, -0.1, back + beyond, LibraryHigh), new[] { terrace, Opening(high) }, LibraryStone, bareFrom: 0.05);
         Tracery(eastward, high, outE, 0.30);
         Leaf(eastward, terrace, back - Library.TerraceDoorY, 1.0, bolted: true, foot: Library.GalleryHeight);
 

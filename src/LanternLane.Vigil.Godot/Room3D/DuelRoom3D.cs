@@ -158,7 +158,7 @@ public partial class DuelRoom3D : Node3D
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--check-views=")) is { } check)
         {
             if (loft) Stage.Loft = DuelRoom.ChoirWithLoft().Loft;
-            EyeCheck.Run(int.Parse(check[14..]), cam, Middle);
+            EyeCheck.Run(int.Parse(check[14..]), cam, alone ? LanternLane.Vigil.Godot.Villa.LibraryRoom.Look : Middle, alone);
             SetProcess(false);
             GetTree().Quit();
             return;

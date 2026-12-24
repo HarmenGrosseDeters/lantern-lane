@@ -7,14 +7,14 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// Measures how well a fight can be followed from each <see cref="Eye"/>: whole fights of the practice players, without drawing them.
-/// Start: godot --headless res://Room3D/DuelRoom3D.tscn -- --check-views=20, with --loft only the fights on the stairs to the organ loft.
+/// Start: godot --headless res://Room3D/DuelRoom3D.tscn -- --check-views=20, with --loft only the fights on the stairs to the organ loft, with --library only those in the library.
 /// </summary>
 public static class EyeCheck
 {
-    public static void Run(int fights, Camera3D cam, Func<DuelSimulation, Vector2d> middle)
+    public static void Run(int fights, Camera3D cam, Func<DuelSimulation, Vector2d> middle, bool library = false)
     {
         foreach (var eye in new[] { Eye.High, Eye.Low })
-            foreach (var (name, play) in new (string, Action<uint, Action<DuelSimulation>>)[]
+            foreach (var (name, play) in library ? InTheLibrary() : new (string, Action<uint, Action<DuelSimulation>>)[]
             {
                 ("adapting", (seed, watch) => DuelBots.Play(DuelBots.Adapting, seed, 120, (s, _) => watch(s))),
                 ("salter", (seed, watch) => DuelBots.Play(DuelBots.Salter, seed, 120, (s, _) => watch(s))),
@@ -76,6 +76,11 @@ public static class EyeCheck
                 GD.Print($"view {(eye == Eye.Low ? "low " : "high")} {name,-11} of {time:0} s: outside the picture hunter {hunterOut / time:0.0%}, warden {wardenOut / time:0.0%}, lurker {lurkerOut / time:0.0%}, while winding up {strikeOut / time:0.0%}; behind stone hunter {hunterHid / time:0.0%} (longest {longest:0.0} s, of it behind stone that stays closed {closed / time:0.0%}), warden {wardenHid / time:0.0%}; hunter behind an opened shaft {opened / time:0.0%}; aim at feet or head off by {error[error.Count / 2]:0.0} degrees, one in twenty {error[(int)(error.Count * 0.95)]:0.0} (on a plane {plain[plain.Count / 2]:0.0}, {plain[(int)(plain.Count * 0.95)]:0.0})");
             }
     }
+
+    private static IEnumerable<(string, Action<uint, Action<DuelSimulation>>)> InTheLibrary() =>
+        from who in new[] { ("adapting", DuelBots.Adapting), ("always back", DuelBots.Always(Habit.DodgeBack)), ("always left", DuelBots.Always(Habit.DodgeLeft)) }
+        select ($"library {who.Item1}", (Action<uint, Action<DuelSimulation>>)((seed, watch) =>
+            DuelBots.Play(who.Item2, seed, 120, (s, _) => watch(s), n => Core.Villa.Library.Fight(n))));
 
     /// <summary>The same players at the foot of the stairs, half way up and at the top.</summary>
     private static IEnumerable<(string, Action<uint, Action<DuelSimulation>>)> OnTheStairs() =>
