@@ -6,11 +6,18 @@ namespace LanternLane.Vigil.Core.Tests;
 public class HunterFigureTests
 {
     [Fact]
-    public void The_stored_figure_is_what_the_code_makes()
+    public void The_stored_figure_is_what_the_code_makes() => Same("figure.bin", HunterBody.Build());
+
+    [Fact]
+    public void The_stored_bell_ringer_is_what_the_code_makes() => Same("bellringer.bin", BellRingerBody.Build());
+
+    [Fact]
+    public void The_stored_witch_is_what_the_code_makes() => Same("witch.bin", WitchBody.Build());
+
+    private static void Same(string name, List<HunterBody.Part> made)
     {
-        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "figure.bin"));
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, name));
         var stored = HunterBody.Read(file);
-        var made = HunterBody.Build();
 
         Assert.Equal(made.Select(p => (p.Name, p.Picture, p.Tint, p.Colour.r, p.Colour.g, p.Colour.b)), stored.Select(p => (p.Name, p.Picture, p.Tint, p.Colour.r, p.Colour.g, p.Colour.b)));
         foreach (var (a, b) in made.Zip(stored))
