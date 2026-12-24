@@ -8,6 +8,8 @@ namespace LanternLane.Vigil.Core.Exact;
 public sealed class DuelSchool
 {
     public const int Needed = 3, FirstFight = 4, Master = 5;
+    /// <summary>How near the blow must have begun for ducking under it to count.</summary>
+    private const double DuckedFrom = 1.45;
     public const double LessonPace = 1.5, FirstPace = 1.25;
     /// <summary>The blow of each lesson, in the order they are learned.</summary>
     public static readonly BlowKind[] Lessons = { BlowKind.Chop, BlowKind.Thrust, BlowKind.Low, BlowKind.High };
@@ -15,6 +17,7 @@ public sealed class DuelSchool
     private readonly uint seed;
     private DuelMind shadow = null!;
     private bool open;
+    private double swungFrom;
 
     public ExactDuel Duel { get; } = new();
     public int Stage { get; private set; }
@@ -46,14 +49,14 @@ public sealed class DuelSchool
         var (one, other) = (Duel.Fighters[0], Duel.Fighters[1]);
         foreach (var e in Duel.Events)
         {
-            if (e.Kind == ExactEventKind.Swing && e.Who == 1) open = true;
+            if (e.Kind == ExactEventKind.Swing && e.Who == 1) (open, swungFrom) = (true, Duel.Apart);
             if (e.Kind == ExactEventKind.Hit && e.Who == 0) (Met, open) = (0, false);
             if (e.Kind == ExactEventKind.Clash && e.Who == 1 && open) (Met, open) = (Met + 1, false);
         }
-        // a blow ducked under counts too; one that was only walked away from does not
+        // a blow ducked under counts too, if it goes over a ducked head and would have reached; walking away does not
         if (open && other.State == FighterState.Recovery)
         {
-            if (one.Duck > 0.5) Met++;
+            if (one.Duck > 0.5 && other.Blow is BlowKind.High or BlowKind.Thrust && swungFrom <= DuckedFrom) Met++;
             open = false;
         }
         // the next lesson begins when the shadow is at rest, so that no blow changes while it is on its way

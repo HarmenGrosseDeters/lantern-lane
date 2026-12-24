@@ -233,7 +233,8 @@ public sealed class ExactDuel
             // the blade goes in and stays there: the striker is open as long as after a whole blow
             if (f.State == FighterState.Strike)
             {
-                double left = Math.Max(0, Moves.Of(blow).Strike - f.Timer);
+                // a strike that misses ends in the step after its time is up
+                double left = Math.Max(0, Moves.Of(blow).Strike + Dt - f.Timer);
                 HoldAt(f, at.Time);
                 Enter(f, FighterState.Recovery);
                 f.Timer = -left;

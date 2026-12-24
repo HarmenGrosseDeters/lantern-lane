@@ -126,7 +126,7 @@ public sealed partial class ExactDuel3D : Node3D
         // after a first fight that was won, R goes on to the shadow as it is
         if (key.Keycode == Key.R)
         {
-            stage = duel.Over && duel.Fighters[1].State == FighterState.Down ? Math.Min(school.Stage + 1, DuelSchool.Master) : school.Stage;
+            stage = duel.Fighters[1].State == FighterState.Down && duel.Fighters[0].State != FighterState.Down ? Math.Min(school.Stage + 1, DuelSchool.Master) : school.Stage;
             seed++;
             Begin();
         }

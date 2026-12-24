@@ -35,17 +35,24 @@ public class DuelSchoolTests
         Assert.False(school.Duel.Over);
     }
 
-    // stepping back is no answer to learn: the blows that fall short do not count
-    [Fact]
-    public void Walking_away_does_not_pass_a_lesson()
+    // stepping back is no answer to learn: the blows that fall short do not count, ducked or not
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void Walking_away_does_not_pass_a_lesson(int stage, bool duck)
     {
-        var school = new DuelSchool(1);
+        var school = new DuelSchool(1, stage);
         int blows = 0;
         // close in while it rests, step away as soon as a blow shows
-        Run(school, d => new Intent(Walk: d.Fighters[1].State is FighterState.Windup or FighterState.Strike ? -1 : d.Apart > 1.5 ? 1 : 0), 60,
+        Run(school, d => new Intent(
+                Walk: d.Fighters[1].State is FighterState.Windup or FighterState.Strike ? -1 : d.Apart > 1.5 ? 1 : 0,
+                Duck: duck && d.Fighters[1].State == FighterState.Strike), 12,
             () => blows += school.Duel.Events.Count(e => e.Kind == ExactEventKind.Swing && e.Who == 1));
-        Assert.True(blows > 3);
-        Assert.Equal((0, 0), (school.Stage, school.Met));
+        // (the wall behind is not reached in this time; with the back to it one cannot walk away any more)
+        Assert.True(blows >= 3, $"{blows} blows");
+        Assert.Equal((stage, 0), (school.Stage, school.Met));
     }
 
     [Fact]
