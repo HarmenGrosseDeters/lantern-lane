@@ -89,7 +89,7 @@ public sealed partial class VillageRoom3D : Node3D
         cam = eye.Camera();
         AddChild(cam);
         cam.MakeCurrent();
-        Stage.Quality(GetViewport(), fine: shotFile == null && tourDir == null);
+        Picture.Apply(this, Picture.Choose(LanternLane.Vigil.Core.Duel.PictureLevel.High));
 
         world = new VillageWorld(lane, stone, houseMat, glowMat, withProps);
         AddChild(world);
