@@ -23,11 +23,20 @@ public static class EntranceHall
     public const double WakesAt = 6.4;
 
     /// <summary>Where the hunter stands after coming through a door, and which way they look; null for a door nobody comes through yet.</summary>
-    public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door == "front" ? (new Vector2d(2.0, 3), Vector2d.AxisX) : null;
+    public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door switch
+    {
+        "front" => (new Vector2d(2.0, 3), Vector2d.AxisX),
+        "conservatory" => (new Vector2d(16.0, 2.5), -Vector2d.AxisX),
+        _ => null
+    };
 
     /// <summary>The name of the open door the hunter is going through, or null.</summary>
-    public static string? Through(Vector2d hunter) =>
-        hunter.x <= DuelSimulation.HunterRadius + 0.05 && Math.Abs(hunter.y - Doors[0].At.y) <= DoorWidth / 2 - 0.2 ? Doors[0].Name : null;
+    public static string? Through(Vector2d hunter)
+    {
+        foreach (var (name, at) in Doors.Take(2))
+            if (Math.Abs(hunter.x - at.x) <= DuelSimulation.HunterRadius + 0.05 && Math.Abs(hunter.y - at.y) <= DoorWidth / 2 - 0.2) return name;
+        return null;
+    }
 
     /// <summary>
     /// What the quiet camera turns towards: north to the stair and the clock. Beside a wall it looks along it, or it would stand behind it.
@@ -65,7 +74,7 @@ public static class EntranceHall
         room ??= Room();
         var guard = new DuelGhost
         {
-            Id = 1, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = GuardHealth, Hp = GuardHealth, Position = room.Warden, Heading = -Math.PI / 2,
+            Id = 1, Kind = GhostKind.Warden, Helper = true, Radius = 0.60, MaxHp = GuardHealth, Hp = GuardHealth, Position = room.Warden, Heading = -Math.PI / 2,
             Armour = DuelGhost.WardenPlate(), Cooldown = 1.2, Knows = room.Hunter
         };
         return new DuelSimulation(room, seed, new[] { guard, DuelGhost.Lurker(new Vector2d(14.2, 7.4), room.Hunter) }, lessons);
@@ -82,11 +91,13 @@ public static class EntranceHall
         return sim;
     }
 
-    /// <summary>Wakes whoever sleeps here once the hunter is near one of them. True in the step in which that happens.</summary>
+    /// <summary>Wakes whoever sleeps here once the hunter is near one of them, or near the door the helper guards. True in the step in which that happens.</summary>
     public static bool Wake(DuelSimulation sim)
     {
         var sleepers = sim.Ghosts.Where(g => g is { Alive: true, Asleep: true } && g.Mood != GhostMood.Flee).ToList();
-        if (!sleepers.Any(g => g.Position.Distance(sim.Hunter) <= WakesAt)) return false;
+        // the helper guards the way to the conservatory: along the south wall one would slip past him
+        bool past = sleepers.Any(g => g.Helper) && sim.Hunter.Distance(Doors[1].At) < 3;
+        if (!past && !sleepers.Any(g => g.Position.Distance(sim.Hunter) <= WakesAt)) return false;
         foreach (var g in sleepers) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }

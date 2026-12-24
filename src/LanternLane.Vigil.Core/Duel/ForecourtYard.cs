@@ -76,7 +76,7 @@ public sealed class ForecourtYard
     /// </summary>
     public static DuelGhost WaterCarrier(Vector2d at, Vector2d knows) => new()
     {
-        Id = 1, Kind = GhostKind.Warden, Radius = 0.55, MaxHp = 140, Hp = 140, Position = at, Heading = -Math.PI / 2,
+        Id = 1, Kind = GhostKind.Warden, Helper = true, Radius = 0.55, MaxHp = 140, Hp = 140, Position = at, Heading = -Math.PI / 2,
         Armour = DuelGhost.WardenPlate(), Cooldown = 1.4, Knows = knows
     };
 
