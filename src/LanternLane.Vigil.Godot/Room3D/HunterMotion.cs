@@ -37,7 +37,13 @@ public sealed class HunterMotion
     // the body rises between two steps
     public double Bob => strode ? sway.Bob : vel.Length > 0.45 ? 0.04 * Math.Abs(Math.Sin(Gait.Phase * Math.PI * 2)) : 0;
 
-    public HunterRig Rig => new(pos, heading, strode ? Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders } : Pose, lean, sink, Bob);
+    public HunterRig Rig => strode
+        ? new(pos, heading, Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean },
+            lean, sink, Bob, sway.Aside, sway.RightArm)
+        : new(pos, heading, Pose, lean, sink, Bob);
+
+    /// <summary>How far the shoulders are turned by the stride, which the head does not follow.</summary>
+    public double Stride => strode ? sway.Shoulders : 0;
 
     public Vector3d Foot(int i)
     {
@@ -79,7 +85,9 @@ public sealed class HunterMotion
         Span<Vector2d> home = stackalloc Vector2d[2];
         HunterRig.Stance(act.State, home);
         // the feet go by where the hips are, which a blow throws forward
-        var hips = (Rig.Hip(0) + Rig.Hip(1)).xy * 0.5;
+        // without the sway of the stride: the recording's feet bring their own
+        var unswayed = Rig with { Aside = 0 };
+        var hips = (unswayed.Hip(0) + unswayed.Hip(1)).xy * 0.5;
         bool air = act.State == HunterState.Drop;
         if (fell && !air) Gait.Plant();
         fell = air;

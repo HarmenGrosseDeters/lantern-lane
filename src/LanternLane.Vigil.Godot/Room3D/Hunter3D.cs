@@ -19,7 +19,7 @@ public sealed partial class Hunter3D : Node3D
     private double hemHeading, flare, clock, shut;
     private readonly Vector2d[] hem = new Vector2d[6], hemPull = new Vector2d[6];
     private Vector2d swing, swingSpeed;
-    private Vector3d held, heldSpeed;
+    private Vector3d held, heldSpeed, belt, beltSpeed;
     private readonly SkinnedFigure body = new();
 
     /// <summary>Where the light burns. The rules look from the same point.</summary>
@@ -56,9 +56,18 @@ public sealed partial class Hunter3D : Node3D
         motion.Step(dt, position, velocity, aimDir);
         Pose();
         shut += ((Dim ? 1 : 0) - shut) * (1 - Math.Exp(-22 * dt));
+        // every step shakes the coat: the hem is thrown against the way the belt is jerked, and lifts when the body drops
+        var middle = Body(0, 0, Belt) + Up * motion.Bob;
+        var speed = dt > 0 && belt != Vector3d.Zero ? (middle - belt) / dt : Vector3d.Zero;
+        var jerk = beltSpeed == Vector3d.Zero ? Vector3d.Zero : speed - beltSpeed;
+        belt = middle;
+        beltSpeed = speed;
+        if (jerk.Length > 0.6) jerk *= 0.6 / jerk.Length;
+        flare = Math.Min(0.14, flare + Math.Abs(jerk.z) * 0.12);
         // the hem comes after the hips, like a pendulum, every strip in its own time, and turns later than they do
         for (int i = 0; i < hem.Length; i++)
         {
+            hemPull[i] -= jerk.xy * (1.6 - 0.35 * (i % 3));
             double stiff = 75 + 14 * (i % 3);
             hemPull[i] += (vel * -0.13 - hem[i]) * (stiff * dt) - hemPull[i] * (5 * dt);
             hem[i] += hemPull[i] * dt;

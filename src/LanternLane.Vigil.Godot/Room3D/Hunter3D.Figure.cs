@@ -66,7 +66,8 @@ public sealed partial class Hunter3D
         {
             var (h, t) = HunterBody.Layout[b];
             double high = Math.Clamp(((h.z + t.z) / 2 - 0.5) / 0.4, 0, 1);
-            double turn = heading + pose.Hips + (pose.Twist - pose.Hips) * high + (b == HunterBody.Head ? motion.Look : 0);
+            double turn = heading + pose.Hips + (pose.Twist - pose.Hips) * high + (b == HunterBody.Head ? motion.Look : 0)
+                - (b >= HunterBody.Neck ? motion.Stride : 0);
             body.Place(b, Body(h.x, h.y, h.z + (h.z > 1 ? bob : 0)), Body(t.x, t.y, t.z + (t.z > 1 ? bob : 0)), turn);
         }
     }

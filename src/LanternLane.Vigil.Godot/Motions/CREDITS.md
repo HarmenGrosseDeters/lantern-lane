@@ -1,7 +1,7 @@
 # Recorded motion
 
-`100style-neutral.bin` holds one stride of a walk and one of a run from the **100STYLE** dataset, style "Neutral"
-(`Neutral_FW.bvh`, `Neutral_FR.bvh`).
+`100style.bin` holds one stride of a walk and one of a run from the **100STYLE** dataset: the walk of the style "Proud"
+(`Proud_FW.bvh`) and the run of the style "SwingShoulders" (`SwingShoulders_FR.bvh`).
 
 - Authors: Ian Mason, Sebastian Starke, Taku Komura.
 - Source: <https://zenodo.org/records/8127870>, <https://www.ianxmason.com/100style/>.

@@ -158,7 +158,7 @@ public class RecordedMotionTests
 
     private static (Recorded Walk, Recorded Run) Kept()
     {
-        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style-neutral.bin"));
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"));
         return Motions.Read(file);
     }
 
