@@ -20,10 +20,17 @@ public static partial class Conservatory
         return sim;
     }
 
+    /// <summary>Whoever goes round the end of the wall towards the stair wakes them too, or one could slip past them to the terrace.</summary>
+    private static bool PastTheWall(Vector2d p) => p.x > WallWestX && p.y < TerraceMinY;
+
+    /// <summary>The door the hunter goes through: the one on the terrace leads into the library, once nobody is left here.</summary>
+    public static string? Through(DuelSimulation sim) =>
+        Door(sim.Hunter, sim.Loft) is { } door && (door != "terrace" || sim.Ghosts.All(g => !g.Alive)) ? door : null;
+
     /// <summary>True in the step in which they wake.</summary>
     public static bool Wake(DuelSimulation sim)
     {
-        if (sim.Hunter.y >= WakesSouthOf || !sim.Ghosts.Any(g => g is { Alive: true, Asleep: true })) return false;
+        if (sim.Hunter.y >= WakesSouthOf && !PastTheWall(sim.Hunter) || !sim.Ghosts.Any(g => g is { Alive: true, Asleep: true })) return false;
         foreach (var g in sim.Ghosts) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }

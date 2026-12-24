@@ -11,6 +11,8 @@ public sealed partial class DuelSimulation
     public const double BetweenAttacks = 0.42;
 
     private bool lurkerCame;
+    /// <summary>For a fight that begins with chosen ghosts: a lurker comes later, as it does after the Küster.</summary>
+    public bool LurkerFollows { init => lurkerCame = !value; }
     private double sinceLessons;
     private double sinceAttack = 1;
 
@@ -80,7 +82,7 @@ public sealed partial class DuelSimulation
     private void Summon()
     {
         lurkerCame = true;
-        var spots = DarkSpots(0.42).ToList();
+        var spots = DarkSpots(0.42).Where(p => Ledge == null || !Apart(p, Hunter)).ToList();
         var at = spots.Count > 0 ? spots.MaxBy(p => (p - Hunter).Length) : Level.ResolveCircleCollision(new Vector2d(18, 13) - Hunter, 0.5);
         Ghosts.Add(DuelGhost.Lurker(at, Hunter));
         Tell(DuelEventKind.LurkerCame, at);
@@ -700,6 +702,8 @@ public sealed partial class DuelSimulation
         }
 
         Turn(g, Angle(to), 6);
+        // the shadows of a room can lie so that no leap out of them reaches who stands below the gallery: then it gives them up
+        g.Waited = Ledge != null && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
         g.DarkTime += Dt;
         if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
@@ -768,11 +772,12 @@ public sealed partial class DuelSimulation
         var warden = Ghosts.FirstOrDefault(o => o.Alive && !o.Asleep && o.Kind == GhostKind.Warden);
         Vector2d? best = null;
         double most = double.MinValue;
-        foreach (var p in DarkSpots(g.Radius).Concat(EdgeSpots(g)))
+        foreach (var p in g.Waited > Patience ? Array.Empty<Vector2d>() : DarkSpots(g.Radius).Concat(EdgeSpots(g)))
         {
             var d = p - Hunter;
             double l = d.Length;
-            if (l < 1.5 || Loft != null && (l > 6 || Apart(p, Hunter))) continue;
+            // below a gallery there is no stair to come nearer by: a shadow it cannot leap from is no place to wait
+            if (l < 1.5 || Loft != null && (l > (Ledge != null ? 4.8 : 6) || Apart(p, Hunter))) continue;
             var u = d / l;
             double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (p - g.Position).Length;
             if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
@@ -792,6 +797,7 @@ public sealed partial class DuelSimulation
 
     /// <summary>In a room with a loft: all shadows lie beyond the wall or far away, so the lurker has to come through the light.</summary>
     private bool noCover;
+    private const double Patience = 3;
 
     private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
     {
