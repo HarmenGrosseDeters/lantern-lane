@@ -16,7 +16,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
 {
     private static readonly Vector2d[] Yard = { new(6.5, 5.2), new(10.8, 6.0), new(11.4, 10.0), new(8.0, 11.6), new(4.5, 12.6), new(7.0, 14.3), new(11.5, 14.4), new(15.4, Forecourt.FrontY) };
     private readonly HashSet<Key> down = new();
-    private int station, leg, number, floor, stopped;
+    private int station, leg, number, floor, stopped, drawn;
     private Vector2d last;
     private double time, woke, camera, settled;
     private bool blow, shown, awake, opened;
@@ -55,9 +55,24 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
         var stand = new Vector2d(13.9, Forecourt.FrontY - 0.2);
         if (sim.Hunter.Distance(stand) > 0.4 && leg == 0) { Press(stand - sim.Hunter, ahead); return; }
         leg = 1;
-        ((YardRoom)yard.Walked!).Rules.Break();
+        var rules = ((YardRoom)yard.Walked!).Rules;
+        if (!rules.DoorBroken) { Press(Vector2d.Zero, ahead); Cut(rules); return; }
         Press(door - sim.Hunter, ahead);
         if (!opened) { Picture("door open"); opened = true; }
+    }
+
+    /// <summary>One stroke across the front door with the mouse, as the screen asks for it.</summary>
+    private void Cut(ForecourtYard rules)
+    {
+        const int wait = 6, draw = 14, rest = 16;
+        int at = drawn++ % (wait + draw + rest);
+        double share = Math.Clamp((at - wait) / (double)draw, 0, 1);
+        if (at <= wait + draw) Input.WarpMouse(GetViewport().GetCamera3D().UnprojectPosition(MeshBin.ToGodot(new Vector2d(Forecourt.Width - 0.2, Forecourt.FrontY + 1.1 - 2.2 * share), 0.9)));
+        if (at == wait || at == wait + draw) Input.ParseInputEvent(new InputEventMouseButton { ButtonIndex = MouseButton.Left, Pressed = at == wait });
+        if (at == wait + draw) Picture("the stroke");
+        if (drawn < 3 * (wait + draw + rest)) return;
+        GD.PushError("tour: three strokes do not open the door");
+        rules.Break();
     }
 
     private void InHall(DuelRoom3D hall)
