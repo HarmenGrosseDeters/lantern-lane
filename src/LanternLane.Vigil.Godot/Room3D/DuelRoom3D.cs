@@ -16,6 +16,7 @@ public partial class DuelRoom3D : Node3D
     /// <summary>The same if it is the choir, a small room or the hall.</summary>
     private ChoirPlace? place;
     private BlowMarks marks = null!;
+    private FloorWaves? waves;
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
@@ -224,6 +225,8 @@ public partial class DuelRoom3D : Node3D
         DirAccess.RenameAbsolute(ProjectSettings.GlobalizePath(ProfileFile + ".new"), ProjectSettings.GlobalizePath(ProfileFile));
     }
 
+    public override void _ExitTree() => Stage.Swell = null;
+
     private void Pause(bool on)
     {
         paused = on;
@@ -291,6 +294,8 @@ public partial class DuelRoom3D : Node3D
         }
         marks = new BlowMarks(slabs, wall);
         Build();
+        waves = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger) && place != null ? new FloorWaves(slabs, place.Slabs) : null;
+        Stage.Swell = waves == null ? null : waves.Height;
         Surfaces.Everywhere("vault", walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
@@ -313,6 +318,9 @@ public partial class DuelRoom3D : Node3D
         around = Add(walked?.Build(new RoomKit(sim, rock, slabs, wall, shine, glow, eye.Deep)) ?? new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, false));
         place = around as ChoirPlace;
     }
+
+    /// <summary>From the bell-ringer to where her hammer comes down.</summary>
+    private Vector2d HammerReach(Vector2d from) => sim.Ghosts.FirstOrDefault(g => g.Kind == GhostKind.BellRinger && g.Position.Distance(from) < 0.01) is { } g ? g.Facing * 0.8 : Vector2d.Zero;
 
     private void StageCryptPose(string mode)
     {
@@ -437,11 +445,12 @@ public partial class DuelRoom3D : Node3D
             double kick = e.Kind switch
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
-                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll or DuelEventKind.Stumbled => 0.11, DuelEventKind.FloorRaised => 0.05, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
                 DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, DuelEventKind.GrilleTorn => 0.12, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);
+            if (e.Kind == DuelEventKind.SoundToll) marks.Floor(e.At + HammerReach(e.At), 0.8);
             if (e.Kind == DuelEventKind.StoneShattered) marks.Stone(e.At);
             if (e.Kind == DuelEventKind.StoneLanded) marks.Floor(e.At, 0.9 * e.Amount);
             if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
@@ -452,6 +461,7 @@ public partial class DuelRoom3D : Node3D
         hud.Step(dt);
         effects.Step(dt, sim);
         marks.Step(dt);
+        waves?.Step(dt, sim);
         sounds.Step(dt, sim);
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
@@ -529,6 +539,7 @@ public partial class DuelRoom3D : Node3D
         double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
         hunter.Position = new Vector3(0, (float)Feet, 0);
+        foreach (var (g, b) in bellRingers) b.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens) w.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, l) in lurkers) l.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens)

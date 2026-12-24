@@ -79,8 +79,45 @@ void give_way(vec2 slab, inout vec3 v, inout vec3 n) {
 	n = normalize(n + vec3(lean.x, 0.0, lean.y) * 2.5);
 }
 
+#ifdef FLOOR_SLABS
+// the bell-ringer's waves (x, z, radius, height), how far each reaches in 64 directions, and slabs that stay up (x, z, how far up, direction).
+// FloorWaves.cs does the same sum for whoever stands on the floor
+uniform int waves = 0;
+uniform vec4 wave[3];
+uniform float wave_free[192];
+uniform int risings = 0;
+uniform vec4 risen[8];
+
+void swell(vec2 slab, inout vec3 v, inout vec3 n) {
+	float up = 0.0;
+	vec2 lean = vec2(0.0);
+	for (int i = 0; i < waves; i++) {
+		vec2 d = slab - wave[i].xy;
+		float far = length(d);
+		// the game's north is minus z
+		int ray = int(round(atan(-d.y, d.x) / 6.2831853 * 64.0));
+		if (far < 0.2 || wave_free[i * 64 + ((ray % 64) + 64) % 64] < far - 0.35) {
+			continue;
+		}
+		float q = (far - wave[i].z) / 0.62;
+		float h = wave[i].w * exp(-q * q);
+		up += h;
+		lean += d / far * (-2.0 * q / 0.62 * h * 0.7);
+	}
+	for (int i = 0; i < risings; i++) {
+		if (distance(risen[i].xy, slab) < 0.05) {
+			up += 0.20 * risen[i].z;
+			lean -= vec2(cos(risen[i].w), -sin(risen[i].w)) * 0.24 * risen[i].z;
+		}
+	}
+	v.y += max(-0.02, up + dot(v.xz - slab, lean));
+	n = normalize(n - vec3(lean.x, 0.0, lean.y) * n.y + vec3(0.0, dot(n.xz, lean), 0.0));
+}
+#endif
+
 void vertex() {
 #ifdef FLOOR_SLABS
+	swell(UV, VERTEX, NORMAL);
 	give_way(UV, VERTEX, NORMAL);
 #endif
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;

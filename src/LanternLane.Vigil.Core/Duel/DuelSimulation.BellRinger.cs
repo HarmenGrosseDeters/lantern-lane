@@ -35,6 +35,7 @@ public sealed partial class DuelSimulation
         public int OtherHitsSinceBackCut;
         public bool LearnedBackCutNotified;
         public double SuspiciousTurnTimer;
+        public double SteadyUntil;
     }
 
     /// <summary>True once the Bell-Ringer has taken two cuts from behind in a row and is expecting the third.</summary>
@@ -261,7 +262,8 @@ public sealed partial class DuelSimulation
             Duration = 0.80,
             Damage = g.Attack?.Damage ?? 18,
             Push = 1.5,
-            Radius = 0.6
+            Radius = 0.6,
+            Breaks = Breaks(g.Position, 5.5)
         };
         soundRings.Add(ring);
         Tell(DuelEventKind.SoundToll, g.Position, ring.MaxRadius);
@@ -276,6 +278,7 @@ public sealed partial class DuelSimulation
             r.Age += Dt;
             double u = Math.Clamp(r.Age / r.Duration, 0.0, 1.0);
             r.Radius = r.MinRadius + (r.MaxRadius - r.MinRadius) * u;
+            RaiseStones(r);
 
             if (!r.HasHitHunter && !Lost)
             {

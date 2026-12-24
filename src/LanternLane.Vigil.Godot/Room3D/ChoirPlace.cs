@@ -109,6 +109,10 @@ public sealed partial class ChoirPlace : Node3D
 
     // ---------------------------------------------------------------- floor
 
+    /// <summary>The middle of every slab, as the shader knows it.</summary>
+    public IReadOnlyList<Vector2d> Slabs => middles;
+    private readonly List<Vector2d> middles = new();
+
     private void BuildFloor()
     {
         // the bed between the slabs stays where it is: its middle lies far away from every blow
@@ -142,8 +146,12 @@ public sealed partial class ChoirPlace : Node3D
                 {
                     bin.Middle = Centre(s);
                     if (s.Area > 0.02)
-                        StoneMason.Block(bin, s, -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.50f, 0.50f, 0.52f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
+                    {
+                        middles.Add(Centre(s));
+                        // in the crypt they are lifted, and their sides are seen
+                        StoneMason.Block(bin, s, crypt ? -0.26 : -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.50f, 0.50f, 0.52f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
                             new StoneMason.Cut { Bevel = 0.032, Relief = 0.013, Grain = 0.42, MaxArea = 0.034, Tilt = 0.03, Wear = 0.010, AllSides = true }, n);
+                    }
                 }
             }
 
