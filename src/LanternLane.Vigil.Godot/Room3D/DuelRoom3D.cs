@@ -16,6 +16,7 @@ public partial class DuelRoom3D : Node3D
     /// <summary>The same if it is the choir, a small room or the hall.</summary>
     private ChoirPlace? place;
     private BlowMarks marks = null!;
+    private FloorWaves? waves;
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
@@ -213,7 +214,7 @@ public partial class DuelRoom3D : Node3D
     {
         Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
         // light thrown back by stone is worked out once, when it is first wanted
-        if (Picture.Bounce && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
+        if (Picture.Bounce && !inCrypt && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
     }
 
     internal static DuelProfile LoadProfile()
@@ -235,6 +236,12 @@ public partial class DuelRoom3D : Node3D
             if (f == null || !f.StoreString(profile.ToJson())) return;
         }
         DirAccess.RenameAbsolute(ProjectSettings.GlobalizePath(ProfileFile + ".new"), ProjectSettings.GlobalizePath(ProfileFile));
+    }
+
+    public override void _ExitTree()
+    {
+        Stage.Swell = null;
+        waves?.Rest();
     }
 
     private void Pause(bool on)
@@ -296,17 +303,13 @@ public partial class DuelRoom3D : Node3D
         hud.Place = inCrypt ? "Die Gruft" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
-        if (walked != null)
-        {
-            (slabs, wall) = walked.Stone();
-            cam.Environment = walked.Air();
-            halo.LightColor = cone.LightColor = Gloom.Amber;
-            halo.OmniAttenuation = 1.6f;
-            foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = false;
-        }
+        Dress();
         marks = new BlowMarks(slabs, wall);
         Build();
-        Surfaces.Everywhere("vault", walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
+        waves?.Rest();
+        waves = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger) && place != null ? new FloorWaves(slabs, place.Slabs) : null;
+        Stage.Swell = waves == null ? null : waves.Height;
+        Surfaces.Everywhere("vault", inCrypt || walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
@@ -328,11 +331,30 @@ public partial class DuelRoom3D : Node3D
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place?.Triangles ?? 0} triangles");
     }
 
+    /// <summary>The look of the choir and the small rooms, put back after a visit to the crypt.</summary>
+    private (ShaderMaterial Slabs, ShaderMaterial Wall, Color Lantern, float Falls)? before;
+    /// <summary>The rooms of the villa and its crypt share stone, air and an amber lantern.</summary>
+    private bool Gloomy => walked != null || inCrypt;
+
+    private void Dress()
+    {
+        before ??= (slabs, wall, halo.LightColor, halo.OmniAttenuation);
+        var plain = before.Value;
+        (slabs, wall) = walked?.Stone() ?? (inCrypt ? ChoirPlace.CryptStone() : (plain.Slabs, plain.Wall));
+        cam.Environment = walked?.Air() ?? (inCrypt ? ChoirPlace.CryptSky() : null);
+        halo.LightColor = cone.LightColor = Gloomy ? Gloom.Amber : plain.Lantern;
+        halo.OmniAttenuation = Gloomy ? 1.6f : plain.Falls;
+        foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = !Gloomy;
+    }
+
     private void Build()
     {
         around = Add(walked?.Build(new RoomKit(sim, rock, slabs, wall, shine, glow, eye.Deep)) ?? new ChoirPlace(sim, rock, slabs, wall, shine, glow, eye.Deep, false));
         place = around as ChoirPlace;
     }
+
+    /// <summary>From the bell-ringer to where her hammer comes down.</summary>
+    private Vector2d HammerReach(Vector2d from) => sim.Ghosts.FirstOrDefault(g => g.Kind == GhostKind.BellRinger && g.Position.Distance(from) < 0.01) is { } g ? g.Facing * 0.8 : Vector2d.Zero;
 
     private void StageCryptPose(string mode)
     {
@@ -480,11 +502,12 @@ public partial class DuelRoom3D : Node3D
             double kick = e.Kind switch
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
-                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll => 0.08, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll or DuelEventKind.Stumbled => 0.11, DuelEventKind.FloorRaised => 0.05, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
                 DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, DuelEventKind.GrilleTorn => 0.12, _ => 0
             };
             shaking = Math.Max(shaking, kick);
             if (e.Kind == DuelEventKind.FloorStruck) marks.Floor(e.At, e.Amount);
+            if (e.Kind == DuelEventKind.SoundToll) marks.Floor(e.At + HammerReach(e.At), 0.8);
             if (e.Kind == DuelEventKind.StoneShattered) marks.Stone(e.At);
             if (e.Kind == DuelEventKind.StoneLanded) marks.Floor(e.At, 0.9 * e.Amount);
             if (e.Kind == DuelEventKind.LanternFlash) flash = 1;
@@ -495,6 +518,7 @@ public partial class DuelRoom3D : Node3D
         hud.Step(dt);
         effects.Step(dt, sim);
         marks.Step(dt);
+        waves?.Step(dt, sim);
         sounds.Step(dt, sim);
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
@@ -580,6 +604,7 @@ public partial class DuelRoom3D : Node3D
         double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
         hunter.Position = new Vector3(0, (float)Feet, 0);
+        foreach (var (g, b) in bellRingers) b.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens) w.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, l) in lurkers) l.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens)
@@ -638,8 +663,8 @@ public partial class DuelRoom3D : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + Feet);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + Feet), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Feet);
-        halo.LightEnergy = (float)((!villa ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
-        cone.LightEnergy = (float)((villa && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
+        halo.LightEnergy = (float)((!Gloomy ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
+        cone.LightEnergy = (float)((Gloomy && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive && !Hidden(g)).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null)
         {

@@ -34,8 +34,18 @@ public static class DuelShow
         "stairs-fight" => DuelBots.UpThere(DuelBots.Adapting),
         "stairs" or "stairs-choir" or "stairs-foot" or "stairs-top" => (sim, _, _) => new(Vector2d.Zero, sim.Ghosts[0].Position),
         "throw" or "throw-wall" or "throw-glare" => (sim, r, m) => Throw(show, sim),
+        "wave" => Wave,
         _ => DuelBots.Salter
     };
+
+    /// <summary>In the crypt (--crypt --show=wave): the first wave throws the hunter, the next are dodged or break at a pillar, and a slab they left up trips her.</summary>
+    private static DuelInput Wave(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var bell = s.Ghosts[0];
+        if (s.State == HunterState.Hurt) m["hit"] = 1;
+        if (!m.ContainsKey("hit")) return new(s.Hunter.Distance(bell.Position) > 3.4 ? (bell.Position - s.Hunter).Normalized : Vector2d.Zero, bell.Position);
+        return BellRingerBots.OnlyOverSlabs(s, r, m);
+    }
 
     /// <summary>Lifts the lantern too early, then at the right moment, then once too often; with three charges it answers with the flash.</summary>
     private static DuelInput Glare(DuelSimulation s, Random r, Dictionary<string, double> m)

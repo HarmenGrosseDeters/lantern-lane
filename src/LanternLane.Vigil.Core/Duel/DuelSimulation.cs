@@ -195,6 +195,7 @@ public sealed partial class DuelSimulation
         PickUp();
         StepStones();
         StepSoundRings();
+        StepRaised();
         if (Door is { } door)
         {
             if (DoorOpen && !Won && (Hunter - door).Length < DoorReach) { Won = true; Tell(DuelEventKind.Won, Hunter); }
@@ -346,6 +347,8 @@ public sealed partial class DuelSimulation
                 if (StateTime >= 0.30) Enter(HunterState.Free);
                 break;
         }
+        bool uneven = slabsUp.Count > 0 && RaisedUnder(Hunter) != null;
+        if (uneven) speed *= RaisedPace;
         if (State is not (HunterState.Dodge or HunterState.Hurt))
             HunterVelocity += (move * speed - HunterVelocity) * 0.42;
         var was = Hunter;
@@ -357,7 +360,7 @@ public sealed partial class DuelSimulation
         {
             stepLength = 0;
             Tell(DuelEventKind.Step, Hunter);
-            if (HunterVelocity.Length > 2.6 && !ShutterClosed) Hear(Hunter, 5.5);
+            if (uneven || HunterVelocity.Length > 2.6 && !ShutterClosed) Hear(Hunter, 5.5);
         }
     }
 

@@ -165,6 +165,11 @@ Blind. A heavy woman of wax-coloured cloth with a hand bell as large as her head
   the lantern does anything to her. A salt ring around **you** stops the sound once and breaks.
 - **Trick for the player:** a falling piece of pillar makes noise within 9. Cut one down and she goes there.
 - **Named tactic:** walk quietly, make a noise elsewhere, cut from behind.
+- **The wave goes through the floor.** The slabs under the ring rise as it passes, tip and settle. Where it meets a pillar, a slab stays up in
+  front of it (up to three for each ring, six in the room, 0.75 wide; `DuelSimulation.Floor.cs`). On such a slab the hunter walks at 60 % and is
+  heard even with the lantern closed. She cannot see them either: walking over one towards a noise she trips, lies open for 1.1 and loses 6. The slab
+  falls back, and for 9 she feels her way. Measured with 60 fights for each practice player: usual play wins as often as before, tripping her alone
+  wins none.
 - **Look:** the ring lifts dust from the slabs. Her cloth trembles in step with the bell. Warm brass, no blue.
 
 ## 4 The glazier (design)

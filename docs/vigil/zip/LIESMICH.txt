@@ -9,7 +9,9 @@ Starten
   3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
      Sie haben eigene Tasten, H zeigt sie im Spiel.
   4. Die zusammenhängende 60x40-m-Villa (Graufassung + ausgearbeitete Bibliothek als Stilmuster) startet "Villa.bat".
-  5. Die niedrige Gruft mit der Glöcknerin (Graufassung) startet "Gruft.bat".
+  5. Die niedrige Gruft mit der Glöcknerin startet "Gruft.bat". Ihr Hammer schickt eine Welle durch den Boden: ausweichen,
+     wenn sie dich erreicht, oder hinter einen Pfeiler. Vor den Pfeilern bleiben Platten schräg stehen. Du bist darauf
+     langsam und laut, und die Glöcknerin ist blind: Lock sie mit Lärm darüber, dann stolpert sie.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
