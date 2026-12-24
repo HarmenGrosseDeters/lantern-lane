@@ -70,12 +70,12 @@ public sealed partial class Warden3D : Node3D
         AddChild(plate = Mesh(plateMesh, beatenIron));
         helper = g.Helper;
         var metal = (ShaderMaterial)beatenIron;
-        metal.SetShaderParameter("lift", helper ? 0.06f : 0.18f);
+        metal.SetShaderParameter("lift", helper ? 0.06f : 0.22f);
         metal.SetShaderParameter("rim", helper ? 0.35f : 0.55f);
         if (!helper)
         {
             metal.SetShaderParameter("rusting", 0.12f);
-            metal.SetShaderParameter("moon", 1.1f);
+            metal.SetShaderParameter("moon", 1.2f);
         }
         Beat(g);
         PutOn(wait: true);
@@ -239,23 +239,20 @@ public sealed partial class Warden3D : Node3D
     {
         double up = Up;
         Within(up, solid);
-        double front = 0.3;
-        for (double x = 0.92; x > 0.3; x -= 0.04)
-            if (g.Armour?.Contains(new Vector2d(x, 0)) == true) { front = x; break; }
-        Hips(up, front);
+        Skirt(up);
         for (int i = 0; i < 2; i++) Leg(i);
         var frame = GhostFace.Frame(heading, 0.15 + pose.LeanForward * 0.4);
-        // the helm is drawn broader than a head: it has to hold its own between the shoulders
-        Func<double, double, double, Vector3d> look = (f, l, u) => frame(f * 1.2, l * 1.2, u * 0.98);
+        // the hood is drawn a little larger than a head: it has to hold its own between the shoulders
+        Func<double, double, double, Vector3d> look = (f, l, u) => frame(f * 1.1, l * 1.1, u * 1.0);
         double side = g.Expects switch { Habit.DodgeLeft => 1, Habit.DodgeRight => -1, _ => 0 };
-        Helm(look, blaze * (g.Mood == GhostMood.Stunned ? 0.5 : g.Expects != Habit.None ? 1.4 : 1), side, pose.Mouth);
+        Hooded(look, blaze * (g.Mood == GhostMood.Stunned ? 0.5 : g.Expects != Habit.None ? 1.4 : 1), side);
         foreach (double s in new[] { 1.0, -1.0 })
             if (g.Armour?.Contains(new Vector2d(0.02, 0.55 * s)) == true) Pauldron(s, WardenPlate.Height(new Vector2d(0.02, 0.55 * s)) + up);
 
         // pole and arms
         var (grip, d, butt, end) = Held(0.12 + up);
         Pole(butt, end, d);
-        if (g.Armour?.Contains(new Vector2d(0.42, 0.60)) == true) Keys(WardenPlate.Height(new Vector2d(0.42, 0.60)) + up);
+        if (g.Armour?.Contains(new Vector2d(0.42, 0.60)) == true) Keys(up);
         tip = end + d * 0.2;
         foreach (double s in new[] { 1.0, -1.0 })
         {
@@ -273,7 +270,7 @@ public sealed partial class Warden3D : Node3D
         double[] at = { 0, 0.20, 0.34, 0.52, 0.64, 0.74, 0.90 };
         double[] h = WardenPlate.Plain
             // the helper's is rounder and hangs lower
-            ? new[] { 1.84, 1.82, 1.78, 1.70, 1.60, 1.48, 1.30 } : new[] { 1.86, 1.84, 1.81, 1.76, 1.70, 1.62, 1.50 };
+            ? new[] { 1.84, 1.82, 1.78, 1.70, 1.60, 1.48, 1.30 } : new[] { 1.86, 1.84, 1.80, 1.73, 1.63, 1.52, 1.36 };
         for (int i = 1; i < at.Length; i++)
             if (r <= at[i]) return h[i - 1] + (h[i] - h[i - 1]) * (r - at[i - 1]) / (at[i] - at[i - 1]);
         return h[^1];
