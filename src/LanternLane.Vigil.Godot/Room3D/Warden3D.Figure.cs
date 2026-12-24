@@ -148,18 +148,18 @@ public sealed partial class Warden3D
     private void Hips(double up, double front)
     {
         // the belly under the great plate: two lames and mail, open above so that a cut lets the light out
-        Limb(iron, At(0, 0, 1.04 + up), At(0, 0, 1.42 + up), new[] { 0.31, 0.34, 0.33, 0.39 }, SteelDark, 16);
+        Limb(iron, At(0, 0, 1.22 + up), At(0, 0, 1.52 + up), new[] { 0.31, 0.34, 0.33, 0.39 }, SteelDark, 16);
         var mid = At(0, 0, 0);
         Vector3d Round(double a, double r, double z) => mid + Turn(Math.Cos(a) * r, Math.Sin(a) * r * 1.08, 0) + new Vector3d(0, 0, z);
-        double[] z = { 0.78, 0.92, 1.10 }, wide = { 0.36, 0.35, 0.30 };
+        double[] z = { 0.98, 1.11, 1.28 }, wide = { 0.36, 0.35, 0.30 };
         Skin(iron, 3, 20, (k, t) => Round(t * Math.PI * 2, wide[k], z[k] + up + (k == 0 ? 0.035 * Math.Abs(Math.Sin(t * Math.PI * 22)) : 0)), k => Round(0, 0, z[k] + up), Mail);
-        for (int i = 0; i < 24; i++) Hunter3D.Ring(iron, Round(i * Math.PI / 12, 0.385, 0.98 + up), Round((i + 1) * Math.PI / 12, 0.385, 0.98 + up), 0.045, 0.045, Smooth(Leather), 5);
-        Ball(iron, Round(0, 0.44, 0.98 + up), 0.070, Smooth(Gold));
+        for (int i = 0; i < 24; i++) Hunter3D.Ring(iron, Round(i * Math.PI / 12, 0.385, 1.16 + up), Round((i + 1) * Math.PI / 12, 0.385, 1.16 + up), 0.045, 0.045, Smooth(Leather), 5);
+        Ball(iron, Round(0, 0.44, 1.16 + up), 0.070, Smooth(Gold));
         foreach (double a in new[] { 1.1, -1.1, 2.2, -2.2 })
         {
             var lift = new Vector3d(swing.x, swing.y, 0) * 0.5;
-            Vector3d p = Round(a - 0.42, 0.42, 0.98 + up), q = Round(a + 0.42, 0.42, 0.98 + up);
-            Vector3d r = Round(a + 0.30, 0.50, 0.78 + up) + lift, t = Round(a - 0.30, 0.50, 0.78 + up) + lift, tip = Round(a, 0.52, 0.68 + up) + lift;
+            Vector3d p = Round(a - 0.42, 0.42, 1.16 + up), q = Round(a + 0.42, 0.42, 1.16 + up);
+            Vector3d r = Round(a + 0.30, 0.50, 0.99 + up) + lift, t = Round(a - 0.30, 0.50, 0.99 + up) + lift, tip = Round(a, 0.52, 0.91 + up) + lift;
             var o = Round(a, 1, 0) - mid;
             iron.Tri(p, q, r, o, Steel);
             iron.Tri(p, r, t, o, Steel);
@@ -173,7 +173,7 @@ public sealed partial class Warden3D
             var trail = new Vector3d(swing.x, swing.y, 0);
             // in front it hangs from the lower edge of the breast as far as that still is, behind from the belt
             Vector3d On(double left, double t) => At(way > 0 ? front - 0.03 - 0.16 * t : -(0.44 + 0.08 * t), left * 0.9 * (1 - 0.12 * t),
-                (way > 0 ? WardenPlate.Height(new Vector2d(front, 0)) - 0.02 - (WardenPlate.Height(new Vector2d(front, 0)) - 0.52) * t : 1.14 - 0.66 * t) + up) + trail * (1.6 * t * t)
+                (way > 0 ? WardenPlate.Height(new Vector2d(front, 0)) - 0.02 - (WardenPlate.Height(new Vector2d(front, 0)) - 0.76) * t : 1.30 - 0.52 * t) + up) + trail * (1.6 * t * t)
                 + o * (0.015 * Math.Sin(left * 40 + clock * 2) * t);
             var cloth = Smooth(Cloth_);
             const int rows = 6;

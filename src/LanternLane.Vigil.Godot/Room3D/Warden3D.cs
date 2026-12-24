@@ -98,7 +98,7 @@ public sealed partial class Warden3D : Node3D
     {
         double sway = Math.Sin(clock * 1.3);
         skull = helper ? At(0.10 + pose.LeanForward * 0.45, pose.LeanLeft * 0.45 + 0.02 * sway, 1.66 + pose.Rise + 0.03 * Math.Sin(clock * 2.1))
-            : At(0.12 + pose.LeanForward * 0.45 + 0.08 * motion.Pose.Nod, pose.LeanLeft * 0.45 + 0.012 * sway, 2.10 + Up + 0.015 * Math.Sin(clock * 2.1));
+            : At(0.12 + pose.LeanForward * 0.45 + 0.08 * motion.Pose.Nod, pose.LeanLeft * 0.45 + 0.012 * sway, 2.07 + Up + 0.015 * Math.Sin(clock * 2.1));
     }
 
     // how far the whole of the iron is above or below where it stands at rest
@@ -245,8 +245,8 @@ public sealed partial class Warden3D : Node3D
         Hips(up, front);
         for (int i = 0; i < 2; i++) Leg(i);
         var frame = GhostFace.Frame(heading, 0.15 + pose.LeanForward * 0.4);
-        // the helm is drawn a quarter larger than a head: it has to hold its own between the shoulders
-        Func<double, double, double, Vector3d> look = (f, l, u) => frame(f * 1.25, l * 1.25, u * 1.25);
+        // the helm is drawn broader than a head: it has to hold its own between the shoulders
+        Func<double, double, double, Vector3d> look = (f, l, u) => frame(f * 1.2, l * 1.2, u * 0.98);
         double side = g.Expects switch { Habit.DodgeLeft => 1, Habit.DodgeRight => -1, _ => 0 };
         Helm(look, blaze * (g.Mood == GhostMood.Stunned ? 0.5 : g.Expects != Habit.None ? 1.4 : 1), side, pose.Mouth);
         foreach (double s in new[] { 1.0, -1.0 })
@@ -270,7 +270,10 @@ public sealed partial class Warden3D : Node3D
     /// <summary>Height of the plate above a point at distance r from the middle: collar, shoulder, flank, rim.</summary>
     public static double PlateHeight(double r)
     {
-        double[] at = { 0, 0.20, 0.34, 0.52, 0.64, 0.74, 0.90 }, h = { 1.84, 1.82, 1.78, 1.70, 1.60, 1.48, 1.30 };
+        double[] at = { 0, 0.20, 0.34, 0.52, 0.64, 0.74, 0.90 };
+        double[] h = WardenPlate.Plain
+            // the helper's is rounder and hangs lower
+            ? new[] { 1.84, 1.82, 1.78, 1.70, 1.60, 1.48, 1.30 } : new[] { 1.86, 1.84, 1.81, 1.76, 1.70, 1.62, 1.50 };
         for (int i = 1; i < at.Length; i++)
             if (r <= at[i]) return h[i - 1] + (h[i] - h[i - 1]) * (r - at[i - 1]) / (at[i] - at[i - 1]);
         return h[^1];

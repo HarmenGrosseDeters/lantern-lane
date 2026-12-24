@@ -14,7 +14,7 @@ public readonly record struct KusterPose(double Hips, double Twist, double LeanF
 /// </summary>
 public sealed class KusterMotion
 {
-    public const double Thigh = 0.50, Shin = 0.48, HipHigh = 0.98, ChestHigh = 1.45, HeadHigh = 1.88, HipHalf = 0.20, ShoulderHalf = 0.40;
+    public const double Thigh = 0.59, Shin = 0.57, HipHigh = 1.16, ChestHigh = 1.54, HeadHigh = 1.88, HipHalf = 0.20, ShoulderHalf = 0.40;
     private const double Ankle = 0.10;
 
     private readonly SecondOrderSpring1d[] springs;
