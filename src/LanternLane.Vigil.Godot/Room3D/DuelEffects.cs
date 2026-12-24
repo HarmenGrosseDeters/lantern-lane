@@ -478,7 +478,7 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
-    /// <summary>A small flame circles the lantern for each charge; a dazzled ghost sees stars.</summary>
+    /// <summary>The light of the glare and the flash; a dazzled ghost sees stars. The charge shows in the lantern itself.</summary>
     private void DrawLantern(DuelSimulation s)
     {
         void Mote(Vector3d at, double size, Color c)
@@ -500,14 +500,6 @@ public sealed partial class DuelEffects : Node3D
                 // on the floor, and as a sheet of light at the height of the lantern
                 Fill(light, m, 0.09, Fade(White, 0.42 * glow));
                 for (int i = 0; i < 3; i++) Fill(light, m, 0.55 + 0.3 * i, Fade(White, 0.07 * glow));
-            }
-        bool full = s.Charge >= DuelSimulation.FullCharge;
-        if (!s.ShutterClosed && !s.Lost)
-            for (int i = 0; i < s.Charge; i++)
-            {
-                double a = clock * (full ? 5 : 2.4) + i * Math.PI * 2 / DuelSimulation.FullCharge;
-                var at = s.Eye + new Vector2d(Math.Cos(a), Math.Sin(a)) * 0.34;
-                Mote(new(at.x, at.y, Hunter3D.LanternHeight + 0.06 + 0.06 * Math.Sin(a * 2)), full ? 0.085 : 0.065, Fade(Glow, 0.9));
             }
         foreach (var g in s.Ghosts)
             if (g.Alive && g.Dazzled && g.Mood == GhostMood.Stunned)
