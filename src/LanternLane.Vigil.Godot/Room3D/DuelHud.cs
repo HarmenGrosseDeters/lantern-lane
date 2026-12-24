@@ -19,6 +19,8 @@ public sealed partial class DuelHud : Control
     public bool WalksOn;
     /// <summary>For a room of the villa: what is said after the victory, or nothing.</summary>
     public Func<DuelSimulation, (string Title, string Next)?>? Over;
+    /// <summary>A room's own names for its ghosts.</summary>
+    public Func<DuelGhost, string?>? Named;
     private double overAge;
     /// <summary>Where a place in the room appears on the screen, at a height in metres.</summary>
     public Func<Vector2d, double, Vector2>? OnScreen;
@@ -143,7 +145,7 @@ public sealed partial class DuelHud : Control
         {
             // in the small rooms their health decides nothing, except in the Low Crypt boss room
             if (Place != "" && !isCrypt) continue;
-            string name = g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt || g.Helper ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde";
+            string name = Named?.Invoke(g) ?? (g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde");
             float w = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 380 : 180, x = size.X / 2 - w / 2;
             Text(name, new Vector2(size.X / 2, y), 15, pale, true);
             DrawRect(new Rect2(x, y + 7, w, 5), dim);

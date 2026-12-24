@@ -44,6 +44,7 @@ public partial class DuelRoom3D
         calm = 0;
         hud.WalksOn = walks;
         hud.Over = walks ? walked!.Won : null;
+        hud.Named = walks ? walked!.Name : null;
         if (!walks) { quiet = null; return; }
         quiet = new QuietCamera(walked!.Quiet(), eye) { On = Peace };
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10, rise);

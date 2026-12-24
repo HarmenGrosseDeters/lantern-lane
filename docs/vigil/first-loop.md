@@ -7,7 +7,7 @@ Five pieces of work that can run at the same time: four rooms and the Küster. T
 Küster (sexton) puts out the lamps to free them; he is not the evil here. A hunter is hired by letter to remove him. Every boss is a dead person
 who still does their duty, and hands over the tool of it.
 
-**What the player does:** forecourt, entrance hall (first fight), conservatory, up its terrace, onto the library's gallery, drop down, fight, unbolt
+**What the player does:** forecourt (a first ghost, the locked door), entrance hall, conservatory, up its terrace, onto the library's gallery, drop down, fight, unbolt
 the library door, back in the hall. There the Küster stands. He flees up the stairs after part 1 and leaves his plate.
 
 ![The villa cut open](pictures/villa-house.png)
@@ -55,11 +55,20 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 ## 1 Forecourt
 
 - **Target:** `00-street-approach.jpg` for ground, walls and depth, `00-villa-cutaway.jpg` for the house above.
-- **Size:** 15.5 x 16 m. No fight. Safe place with a night light at (12, 4).
+- **Size:** 15.5 x 16 m. A night light at (12, 4).
+- **Weather:** the storm over the villa (`Core/Villa/Storm.cs`): rain, water off the eaves, a bolt every 7.6 s of which every third is near. A flash
+  lights only the sky, the fog and the light from all sides, and stays away while a blow is wound up. The menu has weaker flashes ("Blitze").
+- **The first fight:** as the hunter passes the well, its boards rattle and burst, and whoever fetched the water here climbs out. It cannot hurt
+  anyone while it climbs. A wide way round does not avoid it. It wears the guard's plate and teaches glare, blow and dodge; while a move is being
+  learnt nobody dies, and a move that will not come is given up after 25 s. The rules are `Core/Duel/ForecourtYard.cs`.
+- **The locked door:** the front door in the east wall is cut open with one drawn stroke across it; a tap only leaves a notch. It teaches the cut
+  that the Küster's armour asks for. It stays open afterwards.
 - **Exits:** `front` in the east wall, up two flat steps. An archway in the west wall is where the hunter comes from; it stays shut behind them.
-- **Must be there:** the well with rope and bucket at (9, 8), radius 1.2 m, covered with boards. The house wall rises along the east side. In the north a low wall with railings closes the yard; the chapel with the bell tower stands about 6 m behind it.
-- **Works in the first version:** arriving, the night light, the front door.
-- **Special:** the normal camera never shows the belfry. The level starts with one short look up the house to the bell and back, which any key skips.
+- **Must be there:** the well with rope and bucket at (9, 8), radius 1.2 m, covered with boards until the ghost bursts them. The house wall rises along
+  the east side. In the north a low wall with railings closes the yard; the chapel with the bell tower stands about 6 m behind it.
+- **Works in the first version:** arriving, the night light, the fight, the front door.
+- **Special:** the normal camera never shows the belfry. The level starts with one short look up the house to the bell and back, which moving ends.
+- **Practice players:** over 24 fights a varied player wins at least 9 in 10; standing still, mashing and glaring at everything never win.
 
 ## 2 Entrance hall
 
@@ -68,7 +77,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Exits:** `front`, `conservatory`, `library`, and to look at: `chapel`, `stairs`, `iron`, `lift`.
 - **Must be there:** two free pillars he can break, for example at (6, 5) and (12, 5); move them if the practice fights ask for it. Stair along the north
   wall with the iron door under it, clock, lift cage, portraits. The gallery above is scenery.
-- **Fights:** first visit a guard and a shade. When the hunter comes in through `library`: the Küster, part 1.
+- **Fights:** first visit a guard and a shade (the yard's ghost comes before them). When the hunter comes in through `library`: the Küster, part 1.
 - **Works in the first version:** three doors, both fights, his flight up the stairs, the plate he leaves, a night light that starts to burn afterwards.
 
 ## 3 Conservatory

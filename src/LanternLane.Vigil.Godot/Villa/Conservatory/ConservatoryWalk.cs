@@ -17,7 +17,7 @@ public sealed class ConservatoryWalk : WalkedRoom
     public bool MirrorTaken { get; init; }
     public event Action? FoundMirror;
 
-    private bool mirror, tried, atDoor;
+    private bool mirror, tried, atDoor, soft;
     private double before;
     private ConservatoryPlace place = null!;
     private ConservatoryStormAudio storm = null!;
@@ -60,6 +60,7 @@ public sealed class ConservatoryWalk : WalkedRoom
 
     public override Node3D Build(RoomKit k)
     {
+        soft = DuelRoom3D.LoadProfile().SoftFlashes;
         place = new ConservatoryPlace(k.Sim);
         place.AddChild(storm = new ConservatoryStormAudio());
         return place;
@@ -70,7 +71,7 @@ public sealed class ConservatoryWalk : WalkedRoom
         bool west = sim.Hunter.Distance(new Vector2d(0.2, Conservatory.ConservatoryDoorY)) < 1.9;
         if (west && !atDoor) storm.PlayDoorCreak();
         atDoor = west;
-        double bolt = Conservatory.LightningStrength(sim.Time);
+        double bolt = Conservatory.LightningStrength(sim.Time) * (soft ? 0.35 : 1);
         storm.UpdateAmbience(false, delta, bolt);
         place.Animate(delta, west, false, mirror, bolt);
     }

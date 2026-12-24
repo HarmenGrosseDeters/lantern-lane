@@ -49,6 +49,7 @@ public sealed partial class DuelMenu : Control
                 rows.Add(("Tasten ändern", "", () => Turn(Page.Keys)));
                 rows.Add(("Grafik", Picture.Name(Picture.Level) + (Profile.Picture == null ? ", vom Spiel vorgeschlagen" : ""), () => { Profile.Picture = Picture.Level.Next(); Changed!(); Turn(Page.Main, 4); }));
                 rows.Add(("Vollbild", FullScreen ? "an" : "aus", () => { SwitchFullScreen(); Turn(Page.Main, 5); }));
+                rows.Add(("Blitze", Profile.SoftFlashes ? "schwach" : "normal", () => { Profile.SoftFlashes = !Profile.SoftFlashes; Changed!(); Turn(Page.Main, 6); }));
                 rows.Add(("Spiel beenden", "", () => GetTree().Quit()));
                 break;
             case Page.Rooms:

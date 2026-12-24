@@ -38,6 +38,8 @@ public abstract class WalkedRoom
     public virtual bool Bright(DuelSimulation sim) => false;
     /// <summary>A ghost the room draws itself, or that is not to be seen yet.</summary>
     public virtual bool Hides(DuelSimulation sim, DuelGhost ghost) => false;
+    /// <summary>What stands over a ghost's health, if not the name of its kind.</summary>
+    public virtual string? Name(DuelGhost ghost) => null;
     /// <summary>The two lines after the victory; null: nothing covers the picture.</summary>
     public virtual (string Title, string Next)? Won(DuelSimulation sim) => null;
 
@@ -68,6 +70,7 @@ public sealed class HallRoom : WalkedRoom
     public override QuietView Quiet() => EntranceHall.Quiet();
     public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter);
     public override bool Wake(DuelSimulation sim) => EntranceHall.Wake(sim);
+    public override string? Name(DuelGhost ghost) => ghost.Helper ? "Der Wächter" : null;
     public override string Stirs => First ? "Etwas rührt sich unter der Uhr" : "Der Küster hebt den Kopf";
     public override (string, string)? Won(DuelSimulation sim) =>
         First ? ("In der Halle ist es still", "Im Osten steht der Wintergarten offen") : ("Er ist nach oben geflohen", "Die Haustür führt zurück in den Hof");

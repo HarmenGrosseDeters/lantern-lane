@@ -8,6 +8,7 @@ public sealed class VillaMemory
 {
     public enum Waits { Helper, Kuster, Nobody }
 
+    public bool YardQuiet { get; set; }
     public bool HelperGone { get; private set; }
     public bool KusterFled { get; private set; }
     public bool ConservatoryQuiet { get; set; }
