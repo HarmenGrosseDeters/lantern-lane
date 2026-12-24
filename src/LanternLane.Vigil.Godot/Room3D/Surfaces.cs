@@ -26,6 +26,7 @@ public static class Surfaces
         ["wood-dark-plain"] = new(1, 1, 0.6f, 0.62f, 0, new(0.33f, 0.265f, 0.205f), (u, v) => { double g = Grain(u, v, 9); return (g, g, null); }),
         ["cobbles"] = new(2, 2, 0.9f, 0.72f, 0, new(0.42f, 0.42f, 0.46f), (u, v) => (0.5 * Chips(u, v, 14) + 0.5 * Cloud(u, v, 30), Cloud(u, v, 6), null)),
         ["slate-roof"] = new(2, 2, 0.8f, 0.60f, 0, new(0.27f, 0.29f, 0.36f), (u, v) => { double s = Noise(u, v, 5, 60, 3); return (0.6 * s + 0.4 * Chips(u, v, 10), 0.5 * s + 0.5 * Cloud(u, v, 5), null); }),
+        ["bricks-sooty"] = new(2, 2, 1.0f, 0.90f, 0, new(0.46f, 0.38f, 0.36f), (u, v) => { double c = Chips(u, v, 9), f = Cloud(u, v, 5); return (0.60 * c + 0.40 * Cloud(u, v, 24), 0.75 * f + 0.25 * c, null); }),
         ["plaster"] = new(2, 2, 0.35f, 0.92f, 0, new(0.58f, 0.55f, 0.52f), (u, v) => { double f = Cloud(u, v, 4), crack = Math.Clamp(Math.Abs(Cloud(u, v, 7) - 0.5) * 22, 0, 1); return (0.7 * crack + 0.3 * Cloud(u, v, 30), 0.75 * f + 0.25 * crack, null); }),
         ["iron"] = new(0.5, 0.5, 0.6f, 0.55f, 0.55f, new(0.20f, 0.20f, 0.22f), (u, v) => { double r = Math.Clamp((Cloud(u, v, 6) - 0.52) * 5, 0, 1); return (0.6 * Cloud(u, v, 26) + 0.4 * Chips(u, v, 16), 0.5 + 0.3 * r, r > 0.05 ? Mix(new(0.20f, 0.20f, 0.22f), new(0.30f, 0.16f, 0.09f), r) : null); }),
         ["brass"] = new(0.5, 0.5, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),

@@ -65,7 +65,7 @@ public sealed partial class ChoirPlace
         const double bed = 0.046;
         var bin = new MeshBin { Middle = new Vector2d(0, -100) };
         var room = Room;
-        var ground = Offset(room, 0.35);
+        var ground = cellar == null ? Offset(room, 0.35) : CellarFloor();
         foreach (var part in ground)
         {
             var joints = Triangulate(part, 27, 0.4)!;
@@ -99,7 +99,7 @@ public sealed partial class ChoirPlace
                     n++;
                     if (q.Area < 0.004) continue;
                     bin.Middle = Centre(q);
-                    StoneMason.Block(bin, q, -0.03, 0.055 + 0.014 * (rng.NextDouble() - 0.5), Vary(Gloom.Slab, 0.11),
+                    StoneMason.Block(bin, q, cellar != null && Math.Abs(Centre(q).y - (HoleRoom.GapSouth + HoleRoom.GapNorth) / 2) < 1.6 ? -0.30 : -0.03, 0.055 + 0.014 * (rng.NextDouble() - 0.5), Vary(Gloom.Slab, 0.11),
                         new StoneMason.Cut { Bevel = 0.020, Relief = 0.008, Grain = 0.42, MaxArea = 0.06, Tilt = 0.016, Wear = 0.010, AllSides = true }, n);
                 }
             }

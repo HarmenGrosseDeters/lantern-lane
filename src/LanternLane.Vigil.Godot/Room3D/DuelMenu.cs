@@ -61,6 +61,7 @@ public sealed partial class DuelMenu : Control
                 rows.Add(($"{DuelRooms.All.Count + 1}  Der Küster", "", () => Choose!(DuelRooms.All.Count)));
                 rows.Add(($"{DuelRooms.All.Count + 1}  Der Küster, mit Erklärungen im Kampf", "", () => Choose!(DuelRooms.All.Count + 1)));
                 rows.Add(($"{DuelRooms.All.Count + 2}  Die Gruft — Die Glöcknerin", "", () => Choose!(DuelRooms.All.Count + 2)));
+                rows.Add(($"{DuelRooms.All.Count + 3}  Der Heizkeller — eine Wand zum Zerschneiden", "", () => Choose!(DuelRooms.All.Count + 3)));
                 rows.Add(("Die Villa Venn, vom Tor an", "", () => ToVilla!()));
                 rows.Add(("Zurück", "", () => Turn(Page.Main, 2)));
                 break;

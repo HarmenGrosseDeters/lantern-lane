@@ -39,13 +39,15 @@ public sealed partial class ChoirPlace : Node3D
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false, bool library = false, bool unbolted = false)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false, bool library = false, bool unbolted = false, HoleRoom? cellar = null)
     {
         crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
         (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow, this.villa) = (sim, stone, slabs, wall, shine, glow, villa);
         (this.library, this.unbolted) = (library, unbolted);
-        foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
+        this.cellar = cellar;
+        // the thin wall of the cellar is no pillar: it shows itself
+        if (cellar == null) foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;
         if (crypt) windows = Array.Empty<(double, double)>();
@@ -54,7 +56,12 @@ public sealed partial class ChoirPlace : Node3D
             door = (at.x - 0.85, at.x + 0.85);
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
-        if (library) BuildLibrary();
+        if (cellar != null)
+        {
+            BuildHallFloor();
+            BuildCellar();
+        }
+        else if (library) BuildLibrary();
         else if (villa)
         {
             BuildHallFloor();
@@ -491,6 +498,7 @@ public sealed partial class ChoirPlace : Node3D
     {
         // the blow holds the game for a moment anyway: the pieces are let go one picture after they are shown
         while (falling.TryDequeue(out var loose)) Fall(loose);
+        if (cellar != null) return;
         foreach (var o in sim.Level.Obstacles)
         {
             bool have = pillars.TryGetValue(o.Id, out var old);

@@ -697,8 +697,18 @@ public sealed partial class DuelSimulation
     /// <summary>Share of the damage the hunter takes in this room. The early rooms of the villa hurt less, so that it gets harder in small steps.</summary>
     public double Harm { get; init; } = 1;
 
+    /// <summary>Something in the hunter's hands may take a blow for them. Null in rooms without such things.</summary>
+    public Func<DuelSimulation, DuelGhost, bool>? Bearer { get; init; }
+
     private void Hurt(DuelGhost by, double damage)
     {
+        if (Bearer?.Invoke(this, by) == true)
+        {
+            Safe = 0.40;
+            Pause = 0.10;
+            HunterVelocity = (Hunter - by.Position).Normalized * 3.5;
+            return;
+        }
         HitsTaken++;
         damage *= (1 - ArmourShare) * Harm;
         Hp = Lessons is { Over: false } ? Math.Max(Hp - damage * DuelTeacher.Gentle, 25) : Hp - damage;
