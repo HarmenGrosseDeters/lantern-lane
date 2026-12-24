@@ -92,7 +92,7 @@ public class HunterMotionTests
         double standing = Belt(), lowest = standing;
         for (int i = 0; i < 90; i++) Step(4.5);
         for (int i = 0; i < 90; i++) { Step(0); lowest = Math.Min(lowest, Belt()); }
-        Assert.InRange(standing - lowest, 0.015, 0.12);
+        Assert.InRange(standing - lowest, 0.045, 0.12);
         Assert.InRange(Belt() - standing, -0.01, 0.01);
     }
 
@@ -115,6 +115,24 @@ public class HunterMotionTests
             lowest = Math.Min(lowest, (body.Rig.Hand + blade * HunterMoves.BladeLong).z);
         }
         Assert.True(lowest > 0.1, $"the point came down to {lowest:F2} m");
+    }
+
+    [Fact]
+    public void Stopping_after_a_run_to_the_side_the_point_stays_off_the_floor()
+    {
+        (Recorded Walk, Recorded Run) recorded;
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"))) recorded = Motions.Read(file);
+        var body = new HunterMotion(Vector2d.Zero, recorded);
+        var at = Vector2d.Zero;
+        double lowest = 10;
+        for (int i = 0; i < 240; i++)
+        {
+            double speed = i < 120 ? 4.3 : 0;
+            at += new Vector2d(0, -speed * DuelSimulation.Dt);
+            body.Step(DuelSimulation.Dt, at, new Vector2d(0, -speed), Vector2d.AxisX);
+            lowest = Math.Min(lowest, (body.Rig.Hand + body.Blade * HunterMoves.BladeLong).z);
+        }
+        Assert.True(lowest > 0.05, $"the point came down to {lowest:F2} m");
     }
 
     [Theory]

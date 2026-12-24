@@ -9,6 +9,7 @@ public sealed partial class Hunter3D
     private readonly HunterMotion motion;
     private HunterPose pose => motion.Pose;
     private bool raise;
+    private int charge;
     private double lifted;
 
     /// <summary>The shutter of the lantern is closed.</summary>
@@ -18,6 +19,7 @@ public sealed partial class Hunter3D
     {
         Dim = s.ShutterClosed;
         raise = s.Glaring;
+        charge = s.Charge;
         motion.Act(s);
     }
 }
