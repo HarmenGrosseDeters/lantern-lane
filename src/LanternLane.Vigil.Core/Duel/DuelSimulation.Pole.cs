@@ -24,6 +24,19 @@ public sealed partial class DuelSimulation
     /// <summary>So often he is caught before he minds the stone.</summary>
     public const int LearnsAfter = 2;
 
+    /// <summary>What his blow does when he has read the hunter and puts his whole weight behind the short pole.</summary>
+    public const double ReadDamage = 34;
+    /// <summary>He goes after somebody who always gives way to the same side: so much farther than the pole he reaches with that step.</summary>
+    public const double StepsIn = 1.4;
+    /// <summary>And after somebody who always backs away: he runs as far as that dodge goes, and the way takes him a moment.</summary>
+    public static readonly GhostAttack Lunge = GhostAttack.Thrust with { Windup = 0.86, Active = 0.30, Reach = GhostAttack.Thrust.Reach + 2.4, Damage = ReadDamage };
+
+    /// <summary>Blinded again and again, he fights on with one hand and holds the other before his eyes. That hand is free only while the pole is short.</summary>
+    public static bool Shields(DuelGhost g) => g is { Sticks: true, Pole: < WholePole, Expects: Habit.Glare, Mood: GhostMood.Windup or GhostMood.Attack };
+
+    /// <summary>With the short pole he goes after a dodge that he has seen coming.</summary>
+    private static bool StepsAfter(DuelGhost g) => g is { Sticks: true, Pole: < WholePole, Expects: Habit.DodgeLeft or Habit.DodgeRight or Habit.DodgeBack };
+
     /// <summary>The ends of cut poles that still stick in stone.</summary>
     public List<PoleRest> PoleRests { get; } = new();
 
@@ -139,6 +152,11 @@ public sealed partial class DuelSimulation
         AttackShape.Slam => a with { Reach = Math.Min(a.Reach, g.Pole + 0.75) },
         AttackShape.Sweep or AttackShape.LateSweep => a with { Reach = Math.Min(a.Reach, g.Pole + 0.2) },
         // the short end is quick
+        AttackShape.HookLeft or AttackShape.HookRight when StepsAfter(g) => a with
+        {
+            // the step takes longer than a dodge keeps the hunter safe
+            Active = 0.24, Reach = g.Pole + StepsIn, Arc = a.Arc + 10, Offset = a.Offset - 5 * Math.Sign(a.Offset), Damage = ReadDamage
+        },
         AttackShape.HookLeft or AttackShape.HookRight => a with { Reach = Math.Min(a.Reach, g.Pole + 0.3), Windup = 0.85 * a.Windup },
         // he puts his weight behind the short one
         AttackShape.Thrust => a with { Reach = g.Pole + 0.8 + a.Reach - GhostAttack.Thrust.Reach },
@@ -152,8 +170,8 @@ public sealed partial class DuelSimulation
             return g.Expects switch
             {
                 Habit.DodgeLeft or Habit.DodgeRight => wanted,
-                Habit.Glare => GhostAttack.Thrust with { Windup = GhostAttack.Thrust.Windup + 0.35 },
-                Habit.DodgeBack => GhostAttack.Thrust with { Reach = GhostAttack.Thrust.Reach + 0.6 },
+                Habit.Glare => GhostAttack.Thrust with { Damage = ReadDamage, Windup = GhostAttack.Thrust.Windup + 0.35 },
+                Habit.DodgeBack => Lunge,
                 _ => Roll() < 0.3 ? GhostAttack.Thrust with { Windup = GhostAttack.Thrust.Windup + 0.35 } : GhostAttack.Thrust
             };
         if (Meets(g, wanted, g.Position, to) is not { } met) return wanted;

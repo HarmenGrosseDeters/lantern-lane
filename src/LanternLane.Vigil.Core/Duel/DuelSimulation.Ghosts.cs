@@ -262,7 +262,7 @@ public sealed partial class DuelSimulation
                 g.HasHit = false;
                 g.BlowFrom = g.Position;
                 g.Heading = Angle(g.AttackDir);
-                g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
+                g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : StepsAfter(g) ? g.Expects == Habit.DodgeBack ? 9 : 6.5 : 3.0);
                 Attacks++;
                 Tell(DuelEventKind.GhostStrike, g.Position);
                 if (g.Attack.Shape == AttackShape.Throw) { g.Velocity = Vector2d.Zero; Release(g); }
@@ -274,7 +274,8 @@ public sealed partial class DuelSimulation
                 return;
 
             case GhostMood.Attack:
-                g.Velocity *= 0.90;
+                // he runs on until he is at the hunter
+                g.Velocity *= !StepsAfter(g) ? 0.90 : dist > 1.2 ? 0.96 : 0.6;
                 TryHit(g);
                 MeetStone(g);
                 if (g.Mood != GhostMood.Attack || g.Timer < g.Attack!.Active) return;

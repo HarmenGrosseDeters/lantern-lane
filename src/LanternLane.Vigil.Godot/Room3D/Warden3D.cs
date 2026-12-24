@@ -141,9 +141,11 @@ public sealed partial class Warden3D : Node3D
     /// </summary>
     private (Pose, double Rate) Want(DuelGhost g)
     {
-        covers = g.Blinded && (g.Mood is GhostMood.Stunned or GhostMood.Recover);
-        if (covers && g.Mood == GhostMood.Recover) return (new(new(0.30, -0.60, 0.80), -0.5, 0.5, 1.35, -0.15, -0.15, 0, 1.2), 14);
-        if (covers)
+        bool blinded = g.Blinded && (g.Mood is GhostMood.Stunned or GhostMood.Recover);
+        // with the short pole one hand is enough: the other is before his eyes when he waits for the glare
+        covers = blinded || DuelSimulation.Shields(g);
+        if (blinded && g.Mood == GhostMood.Recover) return (new(new(0.30, -0.60, 0.80), -0.5, 0.5, 1.35, -0.15, -0.15, 0, 1.2), 14);
+        if (blinded)
         {
             // leans back from the light, the pole drops, the free arm goes before the eyes
             double sway = 0.10 * Math.Sin(clock * 9);

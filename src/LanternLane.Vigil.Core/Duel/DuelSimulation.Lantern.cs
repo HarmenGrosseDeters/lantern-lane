@@ -84,7 +84,7 @@ public sealed partial class DuelSimulation
                 astray = true;
                 continue;
             }
-            if (hooks?.PackLurkers == true && g.Kind == GhostKind.Lurker && g.Expects == Habit.Glare)
+            if (Shields(g) || hooks?.PackLurkers == true && g.Kind == GhostKind.Lurker && g.Expects == Habit.Glare)
             {
                 answer = Habit.Glare;
                 Tell(DuelEventKind.Braced, g.Position);

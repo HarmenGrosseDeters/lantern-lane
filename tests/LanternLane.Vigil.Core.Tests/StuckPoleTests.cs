@@ -209,6 +209,128 @@ public class StuckPoleTests(ITestOutputHelper output)
         Until(s, () => g.Mood != GhostMood.Stuck, seconds: 0.1);
     }
 
+    [Fact]
+    public void TheMarkedGroundEndsBeforeTheStone()
+    {
+        var s = Beside(turn: 15);
+        var g = s.Ghosts[0];
+        s.StartAttack(g, GhostAttack.Sweep);
+        var met = s.Meets(g, g.Attack!, g.Position, g.AttackDir)!.Value;
+        double first = Math.Atan2(g.AttackDir.y, g.AttackDir.x) - g.Attack!.Arc * Math.PI / 360, step = g.Attack.Arc * Math.PI / 180 / Math.Ceiling(g.Attack.Arc / 6);
+        bool Marked(double steps) => s.Swing(g, g.Attack!, 1).Any(p => p.Contains(g.Position + new Vector2d(Math.Cos(first + steps * step), Math.Sin(first + steps * step)) * 1.2));
+        Assert.True(met.Step > 2);
+        Assert.True(Marked(met.Step - 1.5));
+        Assert.False(Marked(met.Step + 0.1)); // before the stone, but the pole does not come there any more
+    }
+
+    [Fact]
+    public void ASecondCutFartherOutTakesNothingOff()
+    {
+        var s = Stuck();
+        var g = s.Ghosts[0];
+        CutAt(s, 0.2);
+        double left = g.Pole;
+        Until(s, () => s.State == HunterState.Free && s.Pause <= 0);
+        (g.Mood, g.Timer, g.Position) = (GhostMood.Stuck, 0, Stands);
+        CutAt(s, 0.8);
+        Assert.Equal(left, g.Pole);
+        Assert.Single(s.PoleRests);
+    }
+
+    [Fact]
+    public void WithTheShortPoleHeComesCloser()
+    {
+        double Stays(double pole)
+        {
+            var s = EntranceHall.Fight(3, null, EntranceHall.Room() with { Hunter = new Vector2d(9, 2) });
+            var g = s.Ghosts[0];
+            (g.Position, g.Pole) = (new Vector2d(9, 5), pole);
+            for (int i = 0; i < 180; i++) { g.Cooldown = 99; s.Step(Still(s)); }
+            return g.Position.Distance(s.Hunter);
+        }
+        Assert.InRange(Stays(1.2), 0.9, Stays(DuelSimulation.WholePole) - 0.2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AThrustDoesNotGoThroughStone(bool stone)
+    {
+        var s = EntranceHall.Fight(3, null, EntranceHall.Room() with { Hunter = East + new Vector2d(1.15, 0) });
+        var g = s.Ghosts[0];
+        (g.Position, g.Cooldown) = (East - new Vector2d(1.5, 0), 99);
+        if (!stone)
+        {
+            s.Level.Obstacles.Single(o => o.Center.Distance(East) < 0.1).Active = false;
+            s.Level.RebuildAll();
+        }
+        s.StartAttack(g, GhostAttack.Thrust);
+        Assert.Equal(!stone, s.WouldTouch(g));
+        Until(s, () => g.Mood == GhostMood.Recover);
+        Assert.Equal(stone ? 0 : 1, s.HitsTaken);
+    }
+
+    /// <summary>He expects this answer, and his next blow is on its way. No stone near.</summary>
+    private static DuelSimulation Expecting(Habit habit, double pole)
+    {
+        var s = EntranceHall.Fight(3, null, EntranceHall.Room() with { Hunter = new Vector2d(9, 4), Pillars = Array.Empty<LevelObstacle>() });
+        var g = s.Ghosts[0];
+        for (int i = 0; i < 3; i++) s.Memory.Note(habit);
+        (g.Position, g.Heading, g.Pole, g.Cooldown) = (new Vector2d(9, 5.6), -Math.PI / 2, pole, 0);
+        Until(s, () => g.Mood == GhostMood.Windup);
+        Assert.Equal(habit, g.Expects);
+        return s;
+    }
+
+    /// <summary>The answer is given 0.1 s before the blow.</summary>
+    private static int HitsAgainst(DuelSimulation s, Habit does)
+    {
+        var g = s.Ghosts[0];
+        var away = (s.Hunter - g.Position).Normalized;
+        Vector2d left = new(-away.y, away.x), way = does switch { Habit.DodgeLeft => left, Habit.DodgeRight => -1 * left, _ => away };
+        Until(s, () => g.Timer >= g.Attack!.Windup - 0.1);
+        s.Step(new(way, g.Position, Dodge: does != Habit.Glare, Glare: does == Habit.Glare));
+        Until(s, () => g.Mood is not (GhostMood.Windup or GhostMood.Attack));
+        return s.HitsTaken;
+    }
+
+    /// <summary>What he expects no longer saves the hunter, and another answer does.</summary>
+    [Theory]
+    [InlineData(Habit.Glare, Habit.DodgeLeft)]
+    [InlineData(Habit.DodgeBack, Habit.DodgeLeft)]
+    [InlineData(Habit.DodgeBack, Habit.Glare)]
+    [InlineData(Habit.DodgeLeft, Habit.DodgeRight)]
+    [InlineData(Habit.DodgeLeft, Habit.Glare)]
+    [InlineData(Habit.DodgeRight, Habit.DodgeLeft)]
+    public void WithTheShortPoleHeAnswersARepeatedMove(Habit repeated, Habit other)
+    {
+        Assert.Equal(1, HitsAgainst(Expecting(repeated, 1.3), repeated));
+        Assert.Equal(0, HitsAgainst(Expecting(repeated, 1.3), other));
+    }
+
+    [Fact]
+    public void OnlyWithTheShortPoleAHandIsFreeForHisEyes()
+    {
+        Assert.True(DuelSimulation.Shields(Expecting(Habit.Glare, 1.3).Ghosts[0]));
+        Assert.False(DuelSimulation.Shields(Expecting(Habit.DodgeBack, 1.3).Ghosts[0]));
+        var whole = Expecting(Habit.Glare, DuelSimulation.WholePole);
+        Assert.False(DuelSimulation.Shields(whole.Ghosts[0]));
+        Assert.Equal(0, HitsAgainst(whole, Habit.Glare));
+    }
+
+    /// <summary>Goes for the pole and then does one thing only, with good timing: without the trick 0 to 32 %.</summary>
+    [Theory]
+    [InlineData(Habit.DodgeLeft)]
+    [InlineData(Habit.DodgeRight)]
+    [InlineData(Habit.DodgeBack)]
+    [InlineData(Habit.Glare)]
+    public void OneMoveAgainAndAgainDoesNotWin(Habit move)
+    {
+        double won = Enumerable.Range(1, 60).AsParallel().Count(i => DuelBots.Play(DuelBots.ForThePole(DuelBots.Always(move)), (uint)i, 120, null, s => EntranceHall.Fight(s)).Won) / 60.0;
+        output.WriteLine($"{move}: {won:0.00}");
+        Assert.InRange(won, 0, 0.5); // 31 to 36 %, the glare 2 %, over 200 fights
+    }
+
     /// <summary>The goals written down in docs/vigil/stuck-pole-trial.md before it was built.</summary>
     [Fact]
     public void SixtyFights_ItHelpsWhoeverPlaysForIt_AndDoesNotWinByItself()

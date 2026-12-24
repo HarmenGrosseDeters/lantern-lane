@@ -27,13 +27,13 @@ in a Windows build; numbers cannot.
 
 ## Result, 24 December
 
-200 fights each in the hall. The five goals are met, the fourth just so: 70 % was the most it might be.
+200 fights each in the hall. The five goals are met.
 
 | practice player | wins | gets the pole |
 |---|---|---|
 | slow, before | 20 % | |
 | slow, does not know it | 23 % | 0 % |
-| slow, plays for it | 70 % | 94 % |
+| slow, plays for it | 51 % | 94 % |
 | does only this | 0 % | 85 % |
 | varies, does not know it | 84 % | 0 % |
 | varies, plays for it | 86 % | 77 % |
@@ -42,6 +42,23 @@ in a Windows build; numbers cannot.
 - In the first version he also got stuck right beside a pillar. That happened behind his back and nobody saw it, so nearer than 1.4 m to stone he
   thrusts instead.
 - In the first version the short pole was also weaker and he rested longer: the slow player won 90 %. Now he puts his weight behind it.
-- Weak point: a player with perfect timing who always dodges to one side goes from 31 % to 92 % with it. He needs a further answer if real players
-  find it too strong; a new pole from the wall late in the fight is the next idea.
 - Not in it: coffins, which the hall does not have.
+
+## One move again and again
+
+The review found that with the short pole a single repeated move, given in time, won nearly every fight. Then the choosing, which is the point of
+the fight, was gone. So he answers what he has seen twice in the last three blows, and only that. He does not attack more often.
+
+| one move, in time | without the trick | with it, first version | now | now, 200 other fights |
+|---|---|---|---|---|
+| always dodges to the left | 32 % | 94 % | 33 % | 34 % |
+| always dodges to the right | 21 % | 84 % | 36 % | 30 % |
+| always dodges back | 30 % | 94 % | 31 % | 29 % |
+| always glares | 0 % | 100 % | 2 % | |
+
+- **The glare.** With the short pole one hand is free. He holds it before his eyes, one can see it before the blow, and the thrust comes all the same.
+- **Dodging back.** He runs after it. The marked ground is long and narrow, and a step aside or a glare is enough.
+- **Dodging to one side.** He steps after it and swings to that side. The other side and the glare are free.
+- A blow that has read the hunter takes 34 instead of 22. With 30 one move alone won up to 47 %.
+- The pillars still cover whoever stands behind them, also from these blows.
+- Weak point: these players have perfect timing and no fear. How it feels to real players is open.

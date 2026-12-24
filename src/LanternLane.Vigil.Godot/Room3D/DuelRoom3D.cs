@@ -141,7 +141,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "pole" => DuelBots.ForThePole(DuelBots.Adapting), "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "pole" => DuelBots.ForThePole(DuelBots.Adapting), "poleglare" => DuelBots.ForThePole(DuelBots.Always(Habit.Glare)), "poleback" => DuelBots.ForThePole(DuelBots.Always(Habit.DodgeBack)), "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
         if (yard && demo is { } plays)
             demo = (s, r, m) => s.Ghosts is [{ Asleep: true }] && s.Hunter.Distance(LanternLane.Vigil.Core.Villa.Forecourt.Well) > 3.4 ? new((LanternLane.Vigil.Core.Villa.Forecourt.Well - s.Hunter).Normalized, LanternLane.Vigil.Core.Villa.Forecourt.Well) : plays(s, r, m);

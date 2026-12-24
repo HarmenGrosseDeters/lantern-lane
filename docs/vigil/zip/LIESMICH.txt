@@ -42,7 +42,8 @@ Der Weg
   bevor sie da sind, dann fallen sie zu Boden und du triffst sie. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
   ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
   im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Seine Stange bleibt stecken, wenn er seitlich ausholt und einen
-  Pfeiler trifft: stell dich vor den Pfeiler, etwas zur Seite. Steckt sie, schneide quer durch den Schaft, dann reicht er nicht mehr so weit. Er flieht am Ende die Treppe hinauf
+  Pfeiler trifft: stell dich vor den Pfeiler, etwas zur Seite. Steckt sie, schneide quer durch den Schaft, dann reicht er nicht mehr so weit. Danach kennt er dich schnell:
+  Wer immer gleich ausweicht oder immer blendet, wird getroffen. Hebt er den Arm vor die Augen, weich zur Seite aus. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
