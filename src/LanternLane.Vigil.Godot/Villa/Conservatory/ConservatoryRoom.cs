@@ -19,6 +19,8 @@ public sealed partial class ConservatoryRoom : Node3D
     private DuelSimulation sim = null!;
     private ConservatoryPlace place = null!;
     private Hunter3D hunter = null!;
+    private readonly FullLantern full = new();
+    private double push;
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private readonly List<(DuelGhost Ghost, Moth3D Show)> moths = new();
     private DuelEffects effects = null!;
@@ -48,7 +50,10 @@ public sealed partial class ConservatoryRoom : Node3D
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
     private string? shot;
-    private int shotAt = 160;
+    private int shotAt = 160, looks;
+    private HunterSeen? seen;
+    /// <summary>Steps until the next look.</summary>
+    private int until;
     private bool stairShot, forceLightning, startInNave, noFighters;
 
     public override void _Ready()
@@ -58,6 +63,7 @@ public sealed partial class ConservatoryRoom : Node3D
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shot=")) shot = a[7..];
+            if (a.StartsWith("--check-hunter=")) looks = int.Parse(a[15..]);
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a == "--stair-shot") stairShot = true;
@@ -285,7 +291,7 @@ public sealed partial class ConservatoryRoom : Node3D
             Dodge: dodge,
             Glare: parry,
             SaltHeld: grip.Salt,
-            ShutterHeld: grip.Shut,
+            ShutterHeld: grip.Shut, Flash: grip.Flash,
             BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return input;
@@ -334,6 +340,7 @@ public sealed partial class ConservatoryRoom : Node3D
 
         double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Sunk ? 0.04 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
         lamp += (burns - lamp) * (1 - Math.Exp(-16 * dt));
+        push = full.Step(dt, sim, effects, sounds);
         flash *= Math.Exp(-6 * dt);
         glare = sim.Glaring ? 1 : glare * Math.Exp(-7 * dt);
 
@@ -375,7 +382,7 @@ public sealed partial class ConservatoryRoom : Node3D
         storm.UpdateAmbience(paused, delta, bolt);
         if (paused && drawn > 0) return;
 
-        if (shot == null)
+        if (shot == null && looks == 0)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
             while (accumulator >= DuelSimulation.Dt - 1e-6)
@@ -442,8 +449,8 @@ public sealed partial class ConservatoryRoom : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + hGround);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + hGround), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Stage.Ground(sim.Hunter));
-        halo.LightEnergy = (float)((StrongLight.Runs ? 5.0 : 2.8) * lamp + 9 * flash);
-        cone.LightEnergy = (float)((StrongLight.Runs ? 6.0 : 5.2) * lamp + 16 * glare);
+        halo.LightEnergy = (float)((StrongLight.Runs ? 5.0 : 2.8) * lamp * (1 + 0.45 * push) + 9 * flash);
+        cone.LightEnergy = (float)((StrongLight.Runs ? 6.0 : 5.2) * lamp * (1 + 0.30 * push) + 16 * glare);
         var nearestGhost = sim.Ghosts.Where(g => g.Alive).MinBy(g => (g.Position - sim.Hunter).Length);
         if (nearestGhost != null) ghostLight.Position = Stage.At(nearestGhost.Position, 0.8);
         ghostLight.LightEnergy = nearestGhost == null ? 0 : (forceLightning || Conservatory.LightningReveals(sim.Time)) ? 1.6f : nearestGhost.InDark ? 0.35f : 1.1f;
@@ -456,6 +463,19 @@ public sealed partial class ConservatoryRoom : Node3D
         eye.Aim(cam, look + shake, rise);
 
         drawn++;
+        if (looks > 0 && until > 0)
+        {
+            // on with the fight, one step for each picture: what falls does so by the engine's clock. At its end the next one begins
+            StepOnce();
+            if (sim.Won || sim.Lost) { seed++; Begin(); }
+            until--;
+        }
+        else if (looks > 0 && drawn >= 4)
+        {
+            seen ??= new HunterSeen(this, looks);
+            if (seen.Look(hunter, cam, Stage.At(sim.Hunter, 0), steps, lurkers.Select(l => (Node3D)l.Show).Concat(moths.Select(m => m.Show)), OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--keep="))?[7..])) { GetTree().Quit(); looks = 0; }
+            until = HunterSeen.Every;
+        }
         if (shot != null && drawn == 10)
         {
             var drawCalls = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);

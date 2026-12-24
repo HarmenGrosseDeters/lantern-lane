@@ -327,7 +327,7 @@ public static class DuelBots
     public static DuelInput Newcomer(DuelSimulation s, Random r, Dictionary<string, double> m)
     {
         var lessons = s.Lessons;
-        var shown = lessons?.Shown(s);
+        var shown = lessons?.Says(s);
         bool slow = m.Get("late") > 0;
         m["steps"] = m.Get("steps") + 1;
         if (m.Get("lesson", -1) != (int)(lessons?.Current ?? Lesson.None)) { m["lesson"] = (int)(lessons?.Current ?? Lesson.None); m["read"] = 0; }

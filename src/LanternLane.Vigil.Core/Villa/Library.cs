@@ -146,12 +146,13 @@ public static class Library
     /// The quiet camera looks north to the hearth, as the fight camera does. It keeps to its own side of the gallery's wall and out of shelves and pillars;
     /// to the south the room is open.
     /// </summary>
-    public static QuietView Quiet()
+    /// <param name="quiet">Nobody is left: on the floor it turns to the door in the west, which a look to the north shows only right beside it.</param>
+    public static QuietView Quiet(Func<bool>? quiet = null)
     {
         var things = Room().Pillars.Select(o => o.Polygon.Outer.Bounds).Select(b => { b.Expand(0.35); return b; }).ToList();
         return new QuietView
         {
-            Focus = h => new Vector2d(OnGallery(h) ? h.x - 3 : h.x + (9.75 - h.x) * 0.25, Depth + 14),
+            Focus = h => !OnGallery(h) && quiet?.Invoke() == true ? new Vector2d(-16, 9.5) : new Vector2d(OnGallery(h) ? h.x - 3 : h.x + (9.75 - h.x) * 0.25, Depth + 14),
             Allowed = p => p.x is > 0.3 and < Width - 0.3 && p.y is > -3.5 and < ShelvesNorth - 0.3 && !things.Any(b => b.Contains(p))
         };
     }

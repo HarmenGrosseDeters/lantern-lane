@@ -2,6 +2,7 @@ using Godot;
 using g3;
 using LanternLane.Vigil.Core;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Villa;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -33,7 +34,7 @@ public partial class DuelRoom3D
 
     private DuelSimulation? Arrive()
     {
-        walked = Walked ?? (inCellar ? new CellarRoom { Door = "stair", Labels = profile.Keys } : yard ? new LanternLane.Vigil.Godot.Villa.YardRoom { Door = "arch" } : alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
+        walked = Walked ?? (inCellar ? new CellarRoom { Door = "stair", Labels = profile.Keys } : yard ? new LanternLane.Vigil.Godot.Villa.YardRoom { Door = "arch" } : alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : after != null ? Quieted() : villa ? new HallRoom() : null);
         walks = walked?.Door != null;
         if (walked == null) return null;
         if (Walked == null || !heard) walked.Heard += (name, at) => sounds.Play(name, at, sim.Hunter);
@@ -43,6 +44,21 @@ public partial class DuelRoom3D
         var entered = walked.Enter(seed, again, walks ? new DuelLessons(onlyTips: true) : demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         woke = walks && entered.Ghosts.Any(g => g.Alive && !g.Asleep);
         return entered;
+    }
+
+    /// <summary>A room after its fight, for pictures: helper and kuster in the hall, shade in the conservatory, guard in the library. The hunter has just come in.</summary>
+    private WalkedRoom Quieted()
+    {
+        if (after == "shade") return new LanternLane.Vigil.Godot.Villa.ConservatoryWalk { Door = "conservatory", Beaten = true };
+        if (after == "guard") return new LanternLane.Vigil.Godot.Villa.LibraryRoom { Door = "terrace", Beaten = true };
+        var memory = new VillaMemory();
+        memory.WonInHall(VillaMemory.Waits.Helper);
+        if (after == "kuster")
+        {
+            memory.ConservatoryQuiet = memory.LibraryQuiet = true;
+            memory.WonInHall(VillaMemory.Waits.Kuster);
+        }
+        return new HallRoom { Memory = memory, Door = after == "kuster" ? "library" : "front", Beaten = true, Torn = memory.KusterFled };
     }
 
     private DuelInput Keys(DuelInput input)

@@ -206,7 +206,7 @@ public sealed partial class DuelSimulation
             Won = true;
             Tell(DuelEventKind.Won, Hunter);
         }
-        Lessons?.Step(this);
+        Lessons?.Watch(this);
     }
 
     // ---------------------------------------------------------------- hunter

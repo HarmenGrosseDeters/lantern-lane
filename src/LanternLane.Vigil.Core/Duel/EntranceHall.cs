@@ -45,16 +45,26 @@ public static class EntranceHall
     }
 
     /// <summary>
-    /// What the quiet camera turns towards: north to the stair and the clock. Beside a wall it looks along it, or it would stand behind it.
+    /// The door that leads on once nobody is left in the hall: first the conservatory, whose arch stands open, and after the Küster's flight the way out.
+    /// While the library is quiet and he waits, none.
     /// </summary>
-    public static Vector2d Focus(Vector2d hunter)
+    public static string? Next(bool fled, bool libraryQuiet) => fled ? "front" : libraryQuiet ? null : "conservatory";
+
+    /// <summary>
+    /// What the quiet camera turns towards: north to the stair and the clock. Beside a wall it looks along it, or it would stand behind it.
+    /// Once there is a way on it turns halfway towards that door: the doors are in the side walls, where a look to the north never shows them.
+    /// </summary>
+    public static Vector2d Focus(Vector2d hunter, string? next = null)
     {
+        if (next is "conservatory") return new Vector2d(34, 10);
+        if (next is "front") return new Vector2d(-16, 10);
         double free = Math.Clamp((Math.Min(hunter.x, 18 - hunter.x) - 0.5) / 2.5, 0, 1);
         return new Vector2d(hunter.x + (9 - hunter.x) * free, 24);
     }
 
     /// <summary>The walls are straight. To the south the hall is open for the camera, but too far out it would see the walls' ends.</summary>
-    public static QuietView Quiet() => new() { Focus = Focus, Allowed = p => p.x is > 0.35 and < 18 - 0.35 && p.y is > -1.2 and < 13 - 0.35 };
+    /// <param name="next">The door to be found next, asked in every picture.</param>
+    public static QuietView Quiet(Func<string?>? next = null) => new() { Focus = h => Focus(h, next?.Invoke()), Allowed = p => p.x is > 0.35 and < 18 - 0.35 && p.y is > -1.2 and < 13 - 0.35 };
 
     /// <summary>His health until he flees: with less, stepping back from every blow wins more than two fights in five. What the hunter has taken from him then stays for the next time.</summary>
     public const double FirstPart = 215;

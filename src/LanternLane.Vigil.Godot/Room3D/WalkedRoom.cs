@@ -88,22 +88,25 @@ public sealed class HallRoom : WalkedRoom
         Door != null && !again ? EntranceHall.Enter(Door, seed, Beaten, First ? new GuardTeacher() : lessons, First)
         : First ? EntranceHall.FirstFight(seed, new GuardTeacher()) : EntranceHall.Fight(seed, lessons);
 
-    public override QuietView Quiet() => EntranceHall.Quiet();
+    public override QuietView Quiet() => EntranceHall.Quiet(() => way);
+    /// <summary>The door the hunter should find next; null: none, or not yet.</summary>
+    private string? way;
     public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter, Memory.LibraryQuiet);
     public override bool Wake(DuelSimulation sim) => EntranceHall.Wake(sim);
     public override string? Step(DuelSimulation sim)
     {
+        way = Beaten && !(Torn && sim.Loot is { Taken: false }) ? EntranceHall.Next(Torn, Memory.LibraryQuiet) : null;
         bool shut = !Memory.LibraryQuiet && EntranceHall.At(sim.Hunter) == "library";
         if (shut == tried) return null;
         tried = shut;
-        return shut ? "Von der anderen Seite verriegelt" : null;
+        return shut ? "Von der anderen Seite verriegelt. Der Weg dorthin führt durch den Wintergarten" : null;
     }
 
     private bool tried;
     public override string? Name(DuelGhost ghost) => ghost.Helper ? "Der Wächter" : null;
     public override string Stirs => First ? "Etwas rührt sich unter der Uhr" : "Der Küster hebt den Kopf";
     public override (string, string)? Won(DuelSimulation sim) =>
-        First ? ("In der Halle ist es still", "Im Osten steht der Wintergarten offen") : ("Er ist nach oben geflohen", "Die Haustür führt zurück in den Hof");
+        First ? ("In der Halle ist es still", "Hinter dem offenen Bogen liegt der Wintergarten") : ("Er ist nach oben geflohen", "Weiter ist die Villa noch nicht gebaut. Die Haustür führt zurück in den Hof");
     public override Func<Vector2d, double> Ground => ChoirPlace.HallStair;
 
     public override (ShaderMaterial, ShaderMaterial) Stone()

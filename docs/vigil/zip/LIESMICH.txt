@@ -45,14 +45,16 @@ Der Weg
   (linke Maustaste halten und quer über die Tür ziehen). Dahinter liegt die Halle.
   Zu helle Blitze: Esc, Zeile "Blitze".
   In der Halle rührt sich einer in Rüstung unter der Uhr, wenn du näher kommst: blende ihn, dann ist er offen. Bis dahin steht die Kamera tief hinter dir,
-  W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: dort warten
+  W geht dorthin, wohin sie schaut. Ist es dort still, dreht sich die Kamera zum
+  offenen Bogen rechts, vor dem blaue Flammen brennen: dahinter liegt der Wintergarten. Dort warten
   einer im Schatten zwischen den Säulen, und nach ihm zwei Falter. Sie wollen in dein Licht: mach die Laterne aus (Q, bei geladener Laterne halten),
   bevor sie da sind, dann fallen sie zu Boden und du triffst sie. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
   ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
-  im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Seine Stange bleibt stecken, wenn er seitlich ausholt und einen
+  links, bei den blauen Flammen, der Riegel der Tür zur Halle, und in der Halle steht der Küster. Seine Stange bleibt stecken, wenn er seitlich ausholt und einen
   Pfeiler trifft: stell dich vor den Pfeiler, etwas zur Seite. Steckt sie, schneide quer durch den Schaft, dann reicht er nicht mehr so weit. Danach kennt er dich schnell:
   Wer immer gleich ausweicht oder immer blendet, wird getroffen. Hebt er den Arm vor die Augen, weich zur Seite aus. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
+  Weiter ist die Villa noch nicht gebaut: die Haustür führt zurück in den Hof.
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 
@@ -70,7 +72,8 @@ Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
   Q                                   Laterne schließen, noch einmal: öffnen. Geschlossen schleichst du leise,
                                       dicht bei ihm öffnen erschreckt ihn,
                                       wenn du vorher auf zwei Arten geantwortet hast
-  Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger drücken: schließen)
+  Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger als 0,4 Sekunden
+                                      drücken: schließen). Voll ist sie, wenn alle drei Flammen brennen; dann pulsiert ihr Licht
   Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
   Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Grafik, Vollbild, beenden
   F11                                 Vollbild

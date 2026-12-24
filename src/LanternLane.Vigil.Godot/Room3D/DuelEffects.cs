@@ -123,6 +123,9 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
+    /// <summary>Sparks that press out of the full lantern.</summary>
+    public void Leak(DuelSimulation s) => Burst(s.Eye, Hunter3D.LanternHeight, 9, Glow, 1.6, 0.7);
+
     /// <summary>The cone on the floor is the one the rules use, cut off by the pillars.</summary>
     private void Lift(DuelSimulation s)
     {

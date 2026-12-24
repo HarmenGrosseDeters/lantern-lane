@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using g3;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Geometry;
@@ -13,7 +12,7 @@ public sealed class BellRingerTests
 
     public BellRingerTests(ITestOutputHelper output) => this.output = output;
 
-    private static DuelRoom LoadCryptRoom()
+    internal static DuelRoom LoadCryptRoom()
     {
         var dir = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(dir, "docs", "vigil", "rooms.json")))
@@ -548,7 +547,7 @@ public sealed class BellRingerTests
     }
 
     [Fact]
-    public void BellRinger_DeterminismAndUnderHalfMillisecondRuleStep()
+    public void BellRinger_IsDeterministic()
     {
         var crypt = LoadCryptRoom();
         var r1 = DuelBots.Play(BellRingerBots.LureAndMix, seed: 13, limit: 90, fight: s => DuelSimulation.LowCrypt(crypt, s, withLurker: true));
@@ -557,29 +556,6 @@ public sealed class BellRingerTests
         Assert.Equal(r1.Hp, r2.Hp);
         Assert.Equal(r1.Time, r2.Time);
         Assert.Equal(r1.Hits, r2.Hits);
-
-        // Benchmark rule step time in Low Crypt (with Lurker active at 40% HP lost)
-        var sim = DuelSimulation.LowCrypt(crypt, seed: 21, withLurker: true);
-        var rng = new Random(99);
-        var mem = new Dictionary<string, double>();
-        // Warmup
-        for (int i = 0; i < 120; i++) sim.Step(BellRingerBots.BellAdapting(sim, rng, mem));
-
-        const int ticks = 2400;
-        var sw = new Stopwatch();
-        double totalMs = 0;
-        for (int i = 0; i < ticks; i++)
-        {
-            if (sim.Won || sim.Lost) { sim = DuelSimulation.LowCrypt(crypt, (uint)(22 + i), withLurker: true); mem.Clear(); }
-            var inp = BellRingerBots.BellAdapting(sim, rng, mem);
-            sw.Restart();
-            sim.Step(inp);
-            sw.Stop();
-            totalMs += sw.Elapsed.TotalMilliseconds;
-        }
-        double meanMs = totalMs / ticks;
-        output.WriteLine($"[Bell-Ringer Crypt Benchmark (with Lurker)] mean rule step = {meanMs:0.000} ms (limit 0.500 ms)");
-        Assert.True(meanMs < 0.5, $"Bell-Ringer rule step exceeded 0.5 ms limit: {meanMs:0.000} ms");
     }
 
     // ---------------------------------------------------------------- design-sheet 60-fight win-rate tables

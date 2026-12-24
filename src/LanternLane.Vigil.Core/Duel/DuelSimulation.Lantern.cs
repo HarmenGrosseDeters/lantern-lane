@@ -36,10 +36,11 @@ public sealed partial class DuelSimulation
         if (State != HunterState.Drop) Light = ComputeLight(!ShutterClosed && !Sunk);
         if (Glaring) Glare();
         if (ShutterClosed) ClosedFor += Dt;
-        if (!opened) return;
+        bool flash = input.Flash && !ShutterClosed && Charge >= FullCharge;
+        if (!opened && !flash) return;
         double closed = ClosedFor;
         ClosedFor = 0;
-        if (!Lost) LetOut(closed);
+        if (!Lost) LetOut(closed, flash);
     }
 
     /// <summary>A blinded ghost first throws an arm before its eyes, facing the light, and only then reels round.</summary>
@@ -117,9 +118,9 @@ public sealed partial class DuelSimulation
 
     private bool astray;
 
-    private void LetOut(double closed)
+    private void LetOut(double closed, bool asked)
     {
-        bool blink = closed <= BlinkTime;
+        bool blink = asked || closed <= BlinkTime;
         var lit = Ghosts.Where(g => g.Alive && !g.Asleep && g.Kind != GhostKind.BellRinger && (g.Position - Hunter).Length < FlashReach && Light.IsLit(g.Position)).ToList();
         var startled = lit.Where(g => closed >= HiddenTime && g.Kind == GhostKind.Warden && g.Mood == GhostMood.Search && g.Seal == null &&
                                       (g.Position - Hunter).Length < StartleReach).ToList();
