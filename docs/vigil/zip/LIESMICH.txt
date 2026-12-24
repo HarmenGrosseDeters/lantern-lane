@@ -13,6 +13,11 @@ Starten
      wenn sie dich erreicht, oder hinter einen Pfeiler. Vor den Pfeilern bleiben Platten schräg stehen. Du bist darauf
      langsam und laut, und die Glöcknerin ist blind: Lock sie mit Lärm darüber, dann stolpert sie.
 
+Duell (Versuch)
+  "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die
+  Klinge den Körper wirklich berührt. A und D gehen, S duckt, linke Maustaste schlägt auf Höhe der Maus, rechte hält
+  dort die Deckung. H zeigt die Formen, die zählen.
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
