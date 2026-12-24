@@ -112,7 +112,7 @@ public sealed class HoleRoom
             // seen from the other side left and right are swapped
             if (side < 0) shape = WallPiece.Turned(shape);
             double y = WallY + side * (Thick + shape.Outer.Bounds.Height / 2 + 0.1);
-            Pieces.Add(new WallPiece { Id = next++, Shape = shape, At = new Vector2d(middle.x, Math.Min(y, GapSouth - 0.2 - shape.Outer.Bounds.Height / 2)), Up = new Vector2d(0, side) });
+            Pieces.Add(new WallPiece { Id = next++, Shape = shape, From = middle, Side = (int)side, At = new Vector2d(middle.x, Math.Min(y, GapSouth - 0.2 - shape.Outer.Bounds.Height / 2)), Up = new Vector2d(0, side) });
         }
         News.Add(("fell", Pieces[^falls.Count].At));
         Rebuild(sim);

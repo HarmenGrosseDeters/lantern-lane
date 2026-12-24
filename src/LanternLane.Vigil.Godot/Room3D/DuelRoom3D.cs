@@ -107,6 +107,7 @@ public partial class DuelRoom3D : Node3D
             if (a == "--loft") loft = true;
             if (a == "--hall") villa = true;
             if (a == "--yard") yard = true;
+            if (a == "--wall") inCellar = chosen = true;
             if (a == "--library") villa = alone = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -149,7 +150,7 @@ public partial class DuelRoom3D : Node3D
             return;
         }
         // the hall is a place of its own: neither the saved room nor one from the menu belongs inside its walls
-        if (elsewhere is { } other) (villa, inCrypt, room, chosen) = (false, other == DuelRooms.All.Count + 2, Math.Min(other, DuelRooms.All.Count), true);
+        if (elsewhere is { } other) (villa, inCrypt, inCellar, room, chosen) = (false, other == DuelRooms.All.Count + 2, other == DuelRooms.All.Count + 3, Math.Min(other, DuelRooms.All.Count), true);
         else if (villa) (room, chosen) = (DuelRooms.All.Count, true);
         stone = Stage.Shade("stone");
         rock = Stage.Shade("stone");
@@ -196,6 +197,8 @@ public partial class DuelRoom3D : Node3D
             {
                 Pause(false);
                 if (villa) { Leave(k); return; }
+                inCellar = k == DuelRooms.All.Count + 3;
+                if (inCellar) { inCrypt = false; seed++; Begin(); hud.Black = 1; return; }
                 if (k == DuelRooms.All.Count + 2) { inCrypt = true; seed++; Begin(); hud.Black = 1; return; }
                 inCrypt = false;
                 Go(Math.Min(k, DuelRooms.All.Count), chose: true);
@@ -309,7 +312,7 @@ public partial class DuelRoom3D : Node3D
         waves?.Rest();
         waves = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger) && place != null ? new FloorWaves(slabs, place.Slabs) : null;
         Stage.Swell = waves == null ? null : waves.Height;
-        Surfaces.Everywhere("vault", inCrypt || walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
+        Surfaces.Everywhere("vault", inCrypt || walked is HallRoom or CellarRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
@@ -454,7 +457,7 @@ public partial class DuelRoom3D : Node3D
         if (paused) { menu.Handle(e); return; }
         if (DuelMenu.Pressed(e) is not { } key) return;
         if (key == "Escape") { Pause(true); return; }
-        if (key == "R" && (sim.Won && sim.Door == null && !walks || sim.Lost)) { seed++; Begin(); return; }
+        if (key == "R" && (sim.Won && sim.Door == null && !walks || sim.Lost || walked is { Done: true })) { seed++; Begin(); return; }
         switch (profile.Keys.For(key))
         {
             case DuelAction.Blade: blade = true; break;
@@ -485,7 +488,7 @@ public partial class DuelRoom3D : Node3D
         steps++;
         bool held = sim.Pause > 0;
         WalkStep(dt);
-        sim.Step(demo?.Invoke(sim, demoDice, demoNotes) ?? ReadPlayer());
+        sim.Step(Keys(demo?.Invoke(sim, demoDice, demoNotes) ?? ReadPlayer()));
         foreach (var e in sim.Events)
         {
             effects.Tell(sim, e, wardens.Count == 0 ? default : wardens.MinBy(w => (w.Ghost.Position - e.At).Length).Show.Tip);

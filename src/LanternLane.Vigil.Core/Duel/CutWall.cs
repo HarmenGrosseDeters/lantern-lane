@@ -81,6 +81,9 @@ public sealed class WallPiece
     public required int Id { get; init; }
     public required GeneralPolygon2d Shape { get; set; }
     public double Area => Shape.Area;
+    /// <summary>Where its middle was in the wall, and whether it was cut out from the south (1) or from the north (-1), which turns left and right round.</summary>
+    public Vector2d From { get; init; }
+    public int Side { get; init; } = 1;
     /// <summary>Goes up when a blow has bitten something off.</summary>
     public int Version { get; set; }
     /// <summary>Where its middle lies, and which way its upper end points.</summary>
