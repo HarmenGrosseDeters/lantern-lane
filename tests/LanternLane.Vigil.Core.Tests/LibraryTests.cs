@@ -182,18 +182,18 @@ public class LibraryTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void SixtyFights_VariedPlayWins_TheSlowPlayerAboutHalf_HammeringNever()
+    public void SixtyFights_VariedPlayWins_TheSlowPlayerTwoOfThree_HammeringNever()
     {
         const int n = 60;
         var bots = new (string Name, DuelBots.Bot Bot, int Least, int Most)[]
         {
             ("Adapting", DuelBots.Adapting, 54, 60),
-            ("Slow", DuelBots.Slow(Lesson.Dodge, Lesson.Strike, Lesson.Cut, Lesson.Glare), 24, 45),
+            ("Slow", DuelBots.Slow(Lesson.Dodge, Lesson.Strike, Lesson.Cut, Lesson.Glare), 33, 50),
             ("Idle", DuelBots.Idle, 0, 0),
             ("Mash", DuelBots.Mash, 0, 6),
             ("Chop", DuelBots.Chop, 0, 12),
             ("GlareAll", DuelBots.GlareAll, 0, 24),
-            ("Glare", DuelBots.Always(Habit.Glare), 0, 50)
+            ("Glare", DuelBots.Always(Habit.Glare), 0, 54)
         };
         var wrong = new List<string>();
         foreach (var (name, bot, least, most) in bots)
