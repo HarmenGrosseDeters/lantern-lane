@@ -143,3 +143,8 @@ The hunter walks and runs from one stride each of the 100STYLE recordings (Mason
 `../Motions/CREDITS.md`). The way covered plays the stride, a standing foot stays where it was set down, and everything with a
 hit moment (cuts, glare, hurt, fall) is still keyed to the rules. `-- --old-walk` shows the walk as it was,
 `-- --demo=stroll --close=hunter` walks, stands, sneaks and runs in front of a close camera.
+
+## The drowned water carrier
+
+`DrownedBody.cs` is the body (fields on bones, stored in `Characters/drowned/figure.bin`, remade with `--bake-drowned=`),
+`Drowned3D.cs` the poses, the loose hair, the bucket on its rope and the running water. `-- --yard --demo=newcomer --close` films it.

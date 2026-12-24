@@ -22,6 +22,7 @@
   <ItemGroup>
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterBody.cs" Link="Figure\HunterBody.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\BellRingerBody.cs" Link="Figure\BellRingerBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\DrownedBody.cs" Link="Figure\DrownedBody.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\WitchBody.cs" Link="Figure\WitchBody.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Bvh.cs" Link="Figure\Bvh.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\HumanBones.cs" Link="Figure\HumanBones.cs" />
@@ -37,6 +38,7 @@
     <None Include="..\..\src\LanternLane.Vigil.Godot\Motions\100style.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\bellringer\figure.bin" Link="bellringer.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\drowned\figure.bin" Link="drowned.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\witch\figure.bin" Link="witch.bin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
