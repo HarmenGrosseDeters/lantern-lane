@@ -63,6 +63,13 @@ public sealed class ExactHits
             double r = Math.Max(Body.Radius[p].From, Body.Radius[p].To) + Body.BladeHalfWidth;
             if (Meet(from.BladeBase, from.BladeTip, fromNext.BladeBase, fromNext.BladeTip,
                      to.Bones[p].Head, to.Bones[p].Tail, toNext.Bones[p].Head, toNext.Bones[p].Tail, r) == null) continue;
+            // a blade that starts deep inside crosses nothing: the sweep would not see it
+            var (near, onBone) = Closest(from.BladeBase, from.BladeTip, to.Bones[p].Head, to.Bones[p].Tail);
+            if ((near - onBone).Length < 0.7 * Math.Min(Body.Radius[p].From, Body.Radius[p].To))
+            {
+                if (first is not { Time: <= 0 }) first = new Contact(0, (Part)p, near);
+                continue;
+            }
             var start = Placed(to, p);
             var end = Placed(toNext, p);
             var part = parts[p];

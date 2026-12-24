@@ -48,9 +48,9 @@ public static class Moves
     {
         Guard,
         // high: the hand up before the face, the blade upright; stops the chop
-        new(V(-0.25, 0.53, 1.35), Way(0.0, 1.444)),
+        new(V(-0.02, 0.47, 1.36), Pose.Towards(-0.242, 0.199, 0.950)),
         // middle: upright on the left side; stops the cut at the neck and the thrust
-        new(V(-0.19, 0.30, 0.98), Pose.Towards(-0.336, -0.006, 0.942)),
+        new(V(-0.17, 0.32, 1.01), Pose.Towards(-0.358, -0.216, 0.908)),
         // low: the point down before the shins; stops the low cut
         new(V(-0.13, 0.31, 0.71), Pose.Towards(-0.489, 0.420, -0.765), Crouch: 0.20),
     };

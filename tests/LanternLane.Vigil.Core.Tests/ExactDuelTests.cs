@@ -39,12 +39,14 @@ public class ExactDuelTests
     public void Each_blow_is_met_by_its_answers_and_no_others(BlowKind blow, string works)
     {
         var good = works.Split(' ');
-        foreach (var apart in new[] { 1.2, 1.35, 1.5 })
+        foreach (var apart in new[] { 1.15, 1.35, 1.5, 1.7, 1.85, 2.05 })
             foreach (var answer in new[] { "nothing", "duck", "back", "high", "middle", "low" })
             {
                 var got = Play(apart, blow, Answer(answer));
                 bool saved = got is "missed" or "stopped";
-                Assert.True(saved == good.Contains(answer), $"{blow} at {apart} m answered by {answer}: {got}");
+                if (good.Contains(answer)) Assert.True(saved, $"{blow} at {apart} m answered by {answer}: {got}");
+                // beyond close range a blow may fall short by itself
+                else if (apart <= 1.5) Assert.False(saved, $"{blow} at {apart} m answered by {answer}: {got}");
             }
     }
 
@@ -58,26 +60,61 @@ public class ExactDuelTests
             Assert.Equal("missed", Play(2.4, blow, new()));
     }
 
+    private static (Body Still, Func<double, Body> Blade) Forearm()
+    {
+        var still = new Body();
+        still.Set(Moves.Guard, 0, 1);
+        var (head, tail) = still.Bones[(int)Part.ForearmL];
+        double at = (head + tail).x * 0.5, up = (head + tail).z * 0.5;
+        // a blade turned flat, from a hand beside the body, so that its outer end passes the forearm
+        Body Blade(double yaw)
+        {
+            var b = new Body();
+            b.Set(new Pose(new Vector3d(0.2, 0.3, up), Pose.Way(yaw, 0)), at - 0.9, 1);
+            return b;
+        }
+        return (still, Blade);
+    }
+
     [Fact]
     public void A_blade_passing_a_thin_part_within_one_step_is_not_lost()
     {
         var hits = new ExactHits();
-        var still = new Body();
-        still.Set(Moves.Guard, 0, 1);
+        var (still, blade) = Forearm();
+        Assert.Null(hits.Blow(blade(0.6), blade(0.6), still, still));
+        Assert.Null(hits.Blow(blade(1.5), blade(1.5), still, still));
+        Assert.Equal(Part.ForearmL, hits.Blow(blade(0.6), blade(1.5), still, still)?.Part);
+    }
+
+    [Fact]
+    public void A_blade_that_starts_deep_inside_a_part_counts()
+    {
+        var hits = new ExactHits();
+        var (still, blade) = Forearm();
         var (head, tail) = still.Bones[(int)Part.ForearmL];
-        var at = (head + tail) * 0.5;
-        // a blade along x, moved across the forearm from 30 cm before it to 30 cm behind it
-        Body Blade(double y)
-        {
-            var b = new Body();
-            b.Set(new Pose(new Vector3d(-(y - 0.04), 0.0, at.z), Pose.Way(0, 0)), at.x - 0.5, 1);
-            return b;
-        }
-        var from = Blade(at.y - 0.3);
-        var to = Blade(at.y + 0.3);
-        Assert.True(Math.Abs(from.BladeBase.y - to.BladeBase.y) > 0.2);
-        Assert.NotNull(hits.Blow(from, to, still, still));
-        Assert.Null(hits.Blow(from, from, still, still));
+        var middle = (head + tail) * 0.5;
+        // turn the blade until it lies through the middle of the forearm
+        var yaw = Enumerable.Range(60, 90).Select(i => i / 100.0).MinBy(a => Math.Sqrt(new Segment3d(blade(a).BladeBase, blade(a).BladeTip).DistanceSquared(middle)));
+        var through = blade(yaw);
+        Assert.True(Math.Sqrt(new Segment3d(through.BladeBase, through.BladeTip).DistanceSquared(middle)) < 0.02);
+        var contact = hits.Blow(through, through, still, still);
+        Assert.Equal((Part.ForearmL, 0.0), (contact?.Part, contact?.Time));
+    }
+
+    // the thrust's lunge and its blade reach their end in the last step of the blow, which must still count
+    [Fact]
+    public void A_blow_counts_up_to_its_last_step()
+    {
+        Assert.Equal("Torso", Play(2.2, BlowKind.Thrust, new()));
+    }
+
+    [Fact]
+    public void Standing_up_into_a_guard_does_not_duck_twice()
+    {
+        var d = new ExactDuel();
+        for (int i = 0; i < 30; i++) d.Step(new Intent(Duck: true), new());
+        for (int i = 0; i < 4; i++) d.Step(new Intent(Guard: GuardKind.High), new());
+        Assert.True(d.Fighters[0].Pose.Crouch < 0.9, $"crouch {d.Fighters[0].Pose.Crouch}");
     }
 
     [Fact]

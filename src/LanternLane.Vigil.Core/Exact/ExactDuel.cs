@@ -89,7 +89,7 @@ public sealed class ExactDuel
                 Enter(f, FighterState.Strike);
                 Events.Add(new(ExactEventKind.Swing, i, f.Body.BladeTip));
                 break;
-            case FighterState.Strike when f.Timer >= data!.Strike - 1e-9:
+            case FighterState.Strike when f.Timer - Dt >= data!.Strike - 1e-9:
                 Enter(f, FighterState.Recovery);
                 break;
             case FighterState.Recovery when f.Timer >= data!.Recovery * slower - 1e-9:
@@ -107,7 +107,7 @@ public sealed class ExactDuel
             Events.Add(new(ExactEventKind.Windup, i, f.Body.BladeTip));
         }
         var guard = f.State == FighterState.Ready ? want.Guard : GuardKind.None;
-        if (f.State == FighterState.Ready && guard != f.Guard) { f.Guard = guard; f.From = f.Pose; f.Timer = 0; }
+        if (f.State == FighterState.Ready && guard != f.Guard) { f.Guard = guard; f.From = Upright(f); f.Timer = 0; }
         // whoever is in the middle of a blow cannot duck
         bool duck = want.Duck && f.State is FighterState.Ready;
         f.Duck = Math.Clamp(f.Duck + (duck ? Dt : -Dt) / DuckTime, 0, 1);
@@ -117,8 +117,11 @@ public sealed class ExactDuel
     {
         f.State = state;
         f.Timer = 0;
-        f.From = f.Pose with { Crouch = Math.Max(0, f.Pose.Crouch - f.Duck) };
+        f.From = Upright(f);
     }
+
+    /// <summary>The posture without the ducking, which <see cref="PoseOf"/> adds again.</summary>
+    private static Pose Upright(Fighter f) => f.Pose with { Crouch = Math.Max(0, f.Pose.Crouch - Smooth(f.Duck)) };
 
     private void Walk(Intent[] want)
     {
