@@ -104,6 +104,23 @@ public class LibraryTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void WhereverTheHunterStandsAndLooks_TheLurkerDoesNotComeOnTheGallery()
+    {
+        var wrong = new List<string>();
+        // from the north and the west of the room the farthest shadow lies on the gallery
+        foreach (var from in new Vector2d[] { new(11.2, 17.2), new(17.5, 18), new(4.8, 15.5), new(9.7, 14), new(2, 4), new(14, 4) })
+            foreach (var aim in new Vector2d[] { new(17, 5), new(8, 9), new(2, 17), new(17.5, 13) })
+            {
+                var s = Library.Fight(1, null, Library.Room(from));
+                s.ImpactGhost(s.Ghosts[0], 9999);
+                for (int i = 0; i < 600 && s.Ghosts.Count < 2; i++) s.Step(new DuelInput(Vector2d.Zero, aim));
+                Assert.Equal(2, s.Ghosts.Count);
+                if (Library.OnGallery(s.Ghosts[1].Position)) wrong.Add($"from {from} looking at {aim}: {s.Ghosts[1].Position}");
+            }
+        Assert.True(wrong.Count == 0, string.Join("\n", wrong));
+    }
+
+    [Fact]
     public void OnceTheRoomIsQuiet_TheBoltOpens_AndTheHunterMayComeBackThroughTheHall()
     {
         var s = Fight(2);

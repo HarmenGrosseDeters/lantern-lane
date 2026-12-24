@@ -29,7 +29,6 @@ public sealed partial class ChoirPlace
     /// <summary>Where the part that the rules know ends.</summary>
     public const double Foot = 2.24;
     /// <summary>The width of the shaft as a share of the foot, and the heights at which the capital begins and ends.</summary>
-    public const double OuterArch = 2.7;
     private const double Slim = 0.74, Neck = 3.62, Spring = 3.98, ArchRadius = 2.4;
     private const double Lies = 1.4, Sinks = 0.7;
 
@@ -100,14 +99,18 @@ public sealed partial class ChoirPlace
         {
             var d = new Vector2d(Math.Cos(side * Math.PI / 2), Math.Sin(side * Math.PI / 2));
             var n = d.Perp;
+            // a stone has no back, and the villa is always looked at from the south
+            if (villa && side % 2 == 0) n = new Vector2d(0, -1);
             Vector3d Place(Vector3d p) => new(d.x * p.x + n.x * p.z, d.y * p.x + n.y * p.z, p.y);
             double inner = reach * Slim * 0.35, thick = reach * 0.42;
             if (villa)
             {
                 // here they go on: across the room to each other and to the ribs from the walls, along it up to the ribs of the vault
                 double far = side % 2 == 0 ? 3 : 2.45, high = side % 2 == 0 ? 3.05 : 4.3;
-                // in the library they meet in the middle, a rib from the wall (LibraryVault) and the higher vault
-                if (library) (far, high) = side % 2 == 1 ? (2.75, 6.35) : (d.x > 0) == (at.x < Core.Villa.Library.Width / 2) ? (4.25, 3.7) : (OuterArch, 2.9);
+                // the library's vault is too high for them: there three whole arches go across the room, from wall to pillar to pillar to wall
+                bool outer = library && (d.x > 0) != (at.x < Core.Villa.Library.Width / 2);
+                if (library && side % 2 == 1) continue;
+                if (library) (far, high) = outer ? (Math.Min(at.x, Core.Villa.Library.Width - at.x) / 2 + inner / 2, 2.9) : (Core.Villa.Library.Width / 2 - Math.Min(at.x, Core.Villa.Library.Width - at.x), 3.7);
                 int stones = library ? 12 : 9;
                 Vector2d On(double t) => new(inner + (far - inner) * (1 - Math.Cos(t)), Spring + high * Math.Sin(t));
                 Vector2d Q(double t, double r) => On(t) + (On(t + 0.01) - On(t - 0.01)).Normalized.Perp * -r;
@@ -115,6 +118,8 @@ public sealed partial class ChoirPlace
                 {
                     double t0 = k * 1.56 / stones + 0.002, t1 = (k + 1) * 1.56 / stones;
                     Lay(Poly(Q(t0, 0), Q(t0, thick), Q(t1, thick), Q(t1, 0)), -0.17, 0.17, 12 + k, Place, 0.04);
+                    // its other half comes down at the wall
+                    if (outer) Lay(Poly(Q(t0, 0), Q(t0, thick), Q(t1, thick), Q(t1, 0)), -0.17, 0.17, 24 + k, p => Place(new(2 * far - p.x, p.y, p.z)), 0.04);
                 }
                 continue;
             }
