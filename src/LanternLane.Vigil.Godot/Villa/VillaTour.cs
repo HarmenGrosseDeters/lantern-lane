@@ -52,7 +52,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
             if (!g.Asleep && sim.Time - woke > ForecourtYard.ClimbTime + 1.5) { Picture("out of the well"); ((YardRoom)yard.Walked!).Rules.Rest(sim); }
             return;
         }
-        var stand = new Vector2d(13.9, Forecourt.FrontY - 0.2);
+        var stand = new Vector2d(14.7, Forecourt.FrontY);
         if (sim.Hunter.Distance(stand) > 0.4 && leg == 0) { Press(stand - sim.Hunter, ahead); return; }
         leg = 1;
         var rules = ((YardRoom)yard.Walked!).Rules;
