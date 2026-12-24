@@ -85,7 +85,9 @@ void fragment() {
 		vec3 seen = way.y > 0.0 ? ahead : behind;
 		// the left side as drawn, where the hunter looks to the picture's left; the right side is its mirror image
 		vec3 beside = texture(flank, vec2(-rest.y, rest.z) * flank_scale + flank_offset, 1.5).rgb;
-		vec3 drawing = mix(beside, seen, smoothstep(-0.15, 0.15, abs(way.y) - abs(way.x))) * (COLOR.r / 0.6);
+		// the side view shows the arm hanging in front of the coat: painted on the coat it was a third hand, so the coat takes none of it
+		float ahead_on = cut == 1 ? 1.0 : smoothstep(-0.15, 0.15, abs(way.y) - abs(way.x));
+		vec3 drawing = mix(beside, seen, ahead_on) * (COLOR.r / 0.6);
 		// the face has a picture of its own, much finer than the drawing
 		colour = mix(drawing, colour, on_face) * lift;
 		height = 0.5 + 0.12 * (dot(colour, vec3(0.3, 0.59, 0.11)) - 0.1);
