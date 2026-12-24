@@ -199,4 +199,38 @@ public class RecordedMotionTests
         // a slide of at most a tenth of the way the body went while the foot stood
         Assert.True(slid / stood < 0.1 * speed * dt, $"a standing foot slides {slid / stood / dt:F2} m/s at {speed} m/s");
     }
+
+    [Theory]
+    [InlineData(1.6, 108)]
+    [InlineData(4.3, 108)]
+    [InlineData(4.3, -108)]
+    [InlineData(4.3, 0)]
+    public void No_foot_leaps_when_the_stride_takes_over_or_the_aim_sways(double speed, double degrees)
+    {
+        var (walk, run) = Kept();
+        var striding = new Striding(walk, run, HunterRig.Bones);
+        var gait = new Gait(Vector2d.Zero, 0, 0.13);
+        const double dt = 1.0 / 60;
+        var before = new[] { gait[0].At, gait[1].At };
+        double worst = 0, turned = 0;
+        var heading = new[] { gait[0].Heading, gait[1].Heading };
+        for (int f = 0; f < 300; f++)
+        {
+            double a = (degrees + 2 * Math.Sin(f * 0.7)) * Math.PI / 180;
+            var way = new Vector2d(Math.Cos(a), Math.Sin(a));
+            // walks straight on while the aim sways about the angle
+            var straight = new Vector2d(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+            double aim = Math.Atan2(straight.y, straight.x) - a;
+            striding.Step(dt, straight * (speed * dt * f), straight * speed, aim, gait);
+            for (int i = 0; i < 2; i++)
+            {
+                worst = Math.Max(worst, gait[i].At.Distance(before[i]));
+                turned = Math.Max(turned, Math.Abs(Math.IEEERemainder(gait[i].Heading - heading[i], Math.PI * 2)));
+                before[i] = gait[i].At;
+                heading[i] = gait[i].Heading;
+            }
+        }
+        Assert.True(worst < speed * dt + 0.18, $"a foot moves {worst:F2} m in one picture");
+        Assert.True(turned < 0.3, $"a foot turns {turned:F2} rad in one picture");
+    }
 }

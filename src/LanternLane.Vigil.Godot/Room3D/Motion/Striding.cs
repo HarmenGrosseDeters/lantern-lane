@@ -16,6 +16,7 @@ public sealed class Striding
     private readonly (Vector3d Head, Vector3d Tail)[] rest;
     private readonly double leg;
     private double phase;
+    private bool going, backwards;
     private readonly Vector2d?[] locked = new Vector2d?[2];
     private readonly Vector2d[] slip = new Vector2d[2];
 
@@ -27,15 +28,20 @@ public sealed class Striding
     }
 
     /// <summary>Forget where the feet stood; after the gait has had them.</summary>
-    public void Release() => (locked[0], locked[1], slip[0], slip[1]) = (null, null, Vector2d.Zero, Vector2d.Zero);
+    public void Release() => going = false;
 
     public Sway Step(double dt, Vector2d hips, Vector2d velocity, double heading, Gait gait)
     {
         double speed = velocity.Length;
         // the way the legs go: along the movement, or against it when stepping backwards
         double way = Math.IEEERemainder(Math.Atan2(velocity.y, velocity.x) - heading, Math.PI * 2);
-        double play = 1;
-        if (Math.Abs(way) > Math.PI * 0.6) (way, play) = (way - Math.Sign(way) * Math.PI, -1);
+        // two limits, so that a swaying aim does not change the way the legs step every few pictures
+        bool back = Math.Abs(way) > Math.PI * (going && backwards ? 0.55 : going ? 0.65 : 0.6);
+        // taking over, or turning about: the feet go on from where they are and slide into the recording
+        bool fresh = !going || back != backwards;
+        (going, backwards) = (true, back);
+        double play = back ? -1 : 1;
+        if (back) way -= Math.Sign(way) * Math.PI;
         double running = Math.Clamp((speed - 2.6) / 1.0, 0, 1);
         // how much ground two steps cover at this speed, as the gait has it, and never less than the recording's own
         double own = (walk.Length + (run.Length - walk.Length) * running) * leg;
@@ -54,20 +60,24 @@ public sealed class Striding
             var ankle = Vector3d.Lerp(a.Bones[shin].Tail, b.Bones[shin].Tail, running);
             var free = hips + right * (ankle.x * 0.9) + forward * (ankle.y * stretch);
             bool down = i == 0 ? recorded.LeftDown : recorded.RightDown;
+            if (fresh) (locked[i], slip[i]) = (null, gait[i].At - free);
             if (down)
             {
                 locked[i] ??= free + slip[i];
-                // a leg cannot be left further behind than it reaches
-                if ((locked[i]!.Value - free).Length > 0.45 * leg) locked[i] = free;
+                // a leg cannot be left further behind than it reaches: the foot is drawn after the body
+                var off = locked[i]!.Value - free;
+                if (off.Length > 0.45 * leg) locked[i] = free + off * Math.Exp(-12 * dt);
                 slip[i] = locked[i]!.Value - free;
             }
             else
             {
                 locked[i] = null;
-                slip[i] *= Math.Exp(-18 * dt);
+                slip[i] *= Math.Exp(-12 * dt);
             }
             double lift = down ? 0 : Math.Max(0, ankle.z - rest[shin].Tail.z);
-            gait.Put(i, free + slip[i], turn, lift);
+            // the toes come round, they do not flip
+            double toes = gait[i].Heading + Math.Clamp(Math.IEEERemainder(turn - gait[i].Heading, Math.PI * 2), -12 * dt, 12 * dt);
+            gait.Put(i, free + slip[i], toes, lift);
         }
 
         int hip = (int)HumanBone.Hips;

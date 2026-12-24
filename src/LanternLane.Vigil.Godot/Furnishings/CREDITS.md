@@ -17,3 +17,9 @@ The Poly Haven models are CC0 and need no credit; they are listed with thanks. T
 | `typewriter.furn` | 1930s style typewriter - w/o branding | Kuba Wójcik | [link](https://sketchfab.com/3d-models/1d6009449fe84fd79454c4081eb743bf) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | welded, fewer triangles, re-coloured with the game's painted skins, resized (via Objaverse 1.0) |
 | `gargoyle.furn` | Gargoyle  (8.5K Tris) | adamvfc | [link](https://sketchfab.com/3d-models/6ee63765c42642928c61510dac7b3df4) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | welded, fewer triangles, re-coloured with the game's painted skins, resized (via Objaverse 1.0) |
 | `thinker.furn` | Thinking Gargoyle | cbabbage | [link](https://www.thingiverse.com/thing:20634) | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | welded, fewer triangles, re-coloured with the game's painted skins, resized (mesh 64764 of Thingi10K) |
+
+## Recorded motion
+
+The hunter's walk and run are one stride each from the 100STYLE dataset by Ian Mason, Sebastian Starke and Taku Komura
+(<https://zenodo.org/records/8127870>), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), cut and carried onto the
+game's figure.
