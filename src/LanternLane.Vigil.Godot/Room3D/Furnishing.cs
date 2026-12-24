@@ -87,6 +87,7 @@ public static class Furnishing
         for (int i = 0; i < parts.Length; i++)
         {
             string skin = reader.ReadString();
+            if (path.EndsWith("armchair.furn") && skin == "plaster") skin = "chair-leather";
             var mean = Surfaces.Pictures(skin).Mean;
             int count = reader.ReadInt32() * 3;
             var verts = new Vector3[count];

@@ -15,6 +15,8 @@ public class VillaMemoryTests
         m.WonInHall(m.InHall);
         Assert.Equal(VillaMemory.Waits.Nobody, m.InHall);
         m.ConservatoryQuiet = true;
+        Assert.Equal(VillaMemory.Waits.Nobody, m.InHall);
+        m.LibraryQuiet = true;
         Assert.Equal(VillaMemory.Waits.Kuster, m.InHall);
         Assert.False(m.KusterFled);
         m.WonInHall(m.InHall);
@@ -25,6 +27,7 @@ public class VillaMemoryTests
     [Theory]
     [InlineData("front")]
     [InlineData("conservatory")]
+    [InlineData("library")]
     public void ComingThroughADoorOfTheHall_WakesNobody_AndTheSameDoorLeadsOutAgain(string door)
     {
         var (at, facing) = EntranceHall.Arrival(door)!.Value;
@@ -37,9 +40,11 @@ public class VillaMemoryTests
                 s.Step(new DuelInput(Vector2d.Zero, at + facing));
                 Assert.False(EntranceHall.Wake(s), $"first {first}");
             }
-            Assert.Null(EntranceHall.Through(s.Hunter));
-            for (int i = 0; i < 120 && EntranceHall.Through(s.Hunter) == null; i++) s.Step(new DuelInput(-facing, at + facing));
-            Assert.Equal(door, EntranceHall.Through(s.Hunter));
+            Assert.Null(EntranceHall.Through(s.Hunter, unbolted: true));
+            for (int i = 0; i < 120 && EntranceHall.Through(s.Hunter, unbolted: true) == null; i++) s.Step(new DuelInput(-facing, at + facing));
+            Assert.Equal(door, EntranceHall.Through(s.Hunter, unbolted: true));
+            // bolted, the library's door is a wall
+            Assert.Equal(door == "library" ? null : door, EntranceHall.Through(s.Hunter));
         }
     }
 
@@ -76,6 +81,29 @@ public class VillaMemoryTests
         }
         Assert.Equal(1, woke);
         Assert.True(s.HitsTaken > 0, "they do not come");
+    }
+
+    [Fact]
+    public void Conservatory_NobodySlipsPastThemUpTheStair_AndTheTerraceOpensOnceItIsQuiet()
+    {
+        var s = Conservatory.WalkIn(3, beaten: false);
+        bool woke = false;
+        // round the end of the wall, as far north as it goes
+        foreach (var to in new Vector2d[] { new(6.9, 13.2), new(10, 13.3), new(10, 18.5), new(11.8, Conservatory.TerraceDoorY) })
+            for (int i = 0; i < 400 && s.Hunter.Distance(to) > 0.15; i++)
+            {
+                s.Step(new DuelInput((to - s.Hunter).Normalized, to));
+                woke |= Conservatory.Wake(s);
+                if (s.Hunter.y > 14 && s.Hunter.x > Conservatory.WallWestX) Assert.True(woke, $"at {s.Hunter}");
+            }
+        Assert.True(woke);
+
+        var quiet = Conservatory.WalkIn(3, beaten: true);
+        quiet.Hunter = s.Hunter = new Vector2d(11.6, Conservatory.TerraceDoorY);
+        Assert.Null(Conservatory.Through(s));
+        Assert.Equal("terrace", Conservatory.Through(quiet));
+        quiet.Hunter = new(0.4, Conservatory.ConservatoryDoorY);
+        Assert.Equal("conservatory", Conservatory.Through(quiet));
     }
 
     [Fact]

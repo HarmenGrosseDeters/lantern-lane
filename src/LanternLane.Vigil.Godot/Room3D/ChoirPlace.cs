@@ -13,7 +13,9 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public sealed partial class ChoirPlace : Node3D
 {
     private readonly DuelSimulation sim;
-    private readonly bool villa;
+    private readonly bool villa, library;
+    /// <summary>The door between hall and library: open in the hall, its bolt drawn back in the library.</summary>
+    private readonly bool unbolted;
     private readonly ShaderMaterial stone, slabs, wall, shine, glow;
     private readonly Random rng = new(12);
     private readonly Dictionary<int, Pillar> pillars = new();
@@ -37,11 +39,12 @@ public sealed partial class ChoirPlace : Node3D
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false, bool library = false, bool unbolted = false)
     {
         crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
         (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow, this.villa) = (sim, stone, slabs, wall, shine, glow, villa);
+        (this.library, this.unbolted) = (library, unbolted);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;
@@ -54,7 +57,8 @@ public sealed partial class ChoirPlace : Node3D
             door = (at.x - 0.85, at.x + 0.85);
             windows = new[] { (at.x - 3.0, at.x - 1.75), (at.x + 1.75, at.x + 3.0) };
         }
-        if (villa)
+        if (library) BuildLibrary();
+        else if (villa)
         {
             BuildHallFloor();
             BuildHall();
@@ -546,6 +550,12 @@ public sealed partial class ChoirPlace : Node3D
         AddChild(node);
         var bin = new MeshBin();
         var at = VigilLevelGeometry.ComputeCentroid(whole[id].Outer);
+        if (library && sim.Level.Obstacles.First(o => o.Id == id) is { Kind: ObstacleKind.SolidWall } built)
+        {
+            // what it looks like stands in the room already; no lantern looks over any of it
+            Collide(node, shape);
+            return new Pillar { Shape = shape, Node = node, At = at, Name = "", Caster = Cast(node, shape, Math.Max(1.4, built.ExtrudeHeight)), Drums = null };
+        }
         if (crypt && sim.Level.Obstacles.FirstOrDefault(o => o.Id == id)?.Kind == ObstacleKind.SolidWall)
         {
             var tombDark = new Color(0.42f, 0.42f, 0.45f);
@@ -592,11 +602,11 @@ public sealed partial class ChoirPlace : Node3D
         return new Pillar { Shape = shape, Node = node, At = at, Name = name, Caster = Cast(node, shape), Drums = r.Rest };
     }
 
-    private MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape)
+    private MeshInstance3D? Cast(Node3D node, GeneralPolygon2d? shape, double? high = null)
     {
         if (shape == null) return null;
         var cast = new MeshBin();
-        StoneMason.ShadowCaster(cast, shape, tall ? Foot : 4);
+        StoneMason.ShadowCaster(cast, shape, high ?? (tall ? Foot : 4));
         var caster = cast.Node(new StandardMaterial3D { CullMode = BaseMaterial3D.CullModeEnum.Front });
         caster.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         node.AddChild(caster);
@@ -620,7 +630,7 @@ public sealed partial class ChoirPlace : Node3D
         var ground = new StaticBody3D { PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.9f, Bounce = 0.12f } };
         ground.AddChild(new CollisionShape3D { Shape = new WorldBoundaryShape3D { Plane = new Plane(Vector3.Up, 0) } });
         // walls for falling stone: beside the choir only the choir's own, since these planes have no end
-        var outer = sim.Loft == null ? sim.Level.OuterBoundary : DuelRoom.Choir().Outer;
+        var outer = library ? new Polygon2d(new Vector2d[] { new(0, 1), new(Core.Villa.Library.WallWest, 1), new(Core.Villa.Library.WallWest, Core.Villa.Library.BreastSouth), new(0, Core.Villa.Library.BreastSouth) }) : sim.Loft == null ? sim.Level.OuterBoundary : DuelRoom.Choir().Outer;
         var middle = outer.Bounds.Center;
         for (int i = 0; i < outer.VertexCount; i++)
         {

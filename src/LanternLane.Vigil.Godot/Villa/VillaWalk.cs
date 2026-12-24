@@ -6,7 +6,7 @@ using LanternLane.Vigil.Godot.Room3D;
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// The villa as one way: from the archway through the forecourt into the hall, on into the conservatory, and back. A room only says through
+/// The villa as one way: from the archway through the forecourt into the hall, on into the conservatory, over its terrace into the library and down there back into the hall. A room only says through
 /// which door the hunter goes (the names in docs/vigil/first-loop.md); where that leads is decided here. One room is there at a time, and between two of them the
 /// picture is black. Start: godot res://Villa/VillaWalk.tscn -- [--tour=folder]
 /// </summary>
@@ -67,7 +67,7 @@ public partial class VillaWalk : Node
             Walked = new HallRoom { Memory = memory, Door = door, Beaten = waits == VillaMemory.Waits.Nobody, First = waits == VillaMemory.Waits.Helper, Torn = memory.KusterFled }
         };
         hall.Won += () => memory.WonInHall(waits);
-        hall.Through += way => To(way == "front" ? () => Yard(way) : Glasshouse);
+        hall.Through += way => To(way switch { "front" => () => Yard(way), "library" => () => Books(way), _ => Glasshouse });
         return hall;
     }
 
@@ -77,7 +77,16 @@ public partial class VillaWalk : Node
         glass.FoundMirror += () => memory.Mirror = true;
         var room = new DuelRoom3D { Name = "Conservatory", Walked = glass };
         room.Won += () => memory.ConservatoryQuiet = true;
-        room.Through += _ => To(() => Hall("conservatory"));
+        room.Through += way => To(way == "terrace" ? () => Books(way) : () => Hall("conservatory"));
+        return room;
+    }
+
+    /// <summary>The library. Nobody gets back up to the terrace: the only way out is the door to the hall, once it is unbolted.</summary>
+    private Node Books(string door)
+    {
+        var room = new DuelRoom3D { Name = "Library", Walked = new LibraryRoom { Memory = memory, Door = door, Beaten = memory.LibraryQuiet } };
+        room.Won += () => memory.LibraryQuiet = true;
+        room.Through += _ => To(() => Hall("library"));
         return room;
     }
 

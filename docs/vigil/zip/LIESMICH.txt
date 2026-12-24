@@ -24,7 +24,9 @@ Der Weg
   Zu helle Blitze: Esc, Zeile "Blitze".
   In der Halle rührt sich etwas unter der Uhr, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
   W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: dort warten
-  zwei zwischen den Säulen. Wer von dort zurückkommt, trifft in der Halle den Küster. Er flieht am Ende die Treppe hinauf
+  zwei zwischen den Säulen. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
+  ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
+  im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.

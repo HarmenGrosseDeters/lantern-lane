@@ -108,6 +108,8 @@ public sealed partial class DuelSimulation
     private bool Apart(Vector2d a, Vector2d b)
     {
         if (Loft == null) return false;
+        // without stairs nothing joins the two floors
+        if (Ledge != null && Loft.Floor.Contains(a) != Loft.Floor.Contains(b)) return true;
         var way = new Segment2d(a, b);
         return Level.OuterBoundary.SegmentItr().Any(e => way.Intersects(e));
     }

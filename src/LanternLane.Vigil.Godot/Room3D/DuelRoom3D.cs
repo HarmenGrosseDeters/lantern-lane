@@ -101,6 +101,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
             if (a == "--loft") loft = true;
             if (a == "--hall") villa = true;
+            if (a == "--library") villa = alone = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             // for tools/vigil/outline_fit.py
@@ -157,7 +158,7 @@ public partial class DuelRoom3D : Node3D
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--check-views=")) is { } check)
         {
             if (loft) Stage.Loft = DuelRoom.ChoirWithLoft().Loft;
-            EyeCheck.Run(int.Parse(check[14..]), cam, Middle);
+            EyeCheck.Run(int.Parse(check[14..]), cam, alone ? LanternLane.Vigil.Godot.Villa.LibraryRoom.Look : Middle, alone);
             SetProcess(false);
             GetTree().Quit();
             return;
@@ -198,7 +199,7 @@ public partial class DuelRoom3D : Node3D
     {
         Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
         // light thrown back by stone is worked out once, when it is first wanted
-        if (Picture.Bounce && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
+        if (Picture.Bounce && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
     }
 
     internal static DuelProfile LoadProfile()
@@ -289,7 +290,7 @@ public partial class DuelRoom3D : Node3D
         }
         marks = new BlowMarks(slabs, wall);
         Build();
-        Surfaces.Everywhere("vault", walked is HallRoom ? 1f : 0f);
+        Surfaces.Everywhere("vault", walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
