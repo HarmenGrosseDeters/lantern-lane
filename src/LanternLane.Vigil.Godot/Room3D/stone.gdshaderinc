@@ -10,6 +10,8 @@ uniform bool cutaway = false;
 // how much nearer than the figure stone must be to open, and the size of the opening: free up to the first distance, closed from the second
 uniform float clear_from = 0.7;
 uniform vec2 clear_size = vec2(0.55, 1.35);
+// how much of the stone goes there; the rest stays as single dots
+uniform float clear_most = 0.94;
 // the whole piece as a grid, 0 to 1
 uniform float open = 0.0;
 uniform float gloss = 0.35;
@@ -42,6 +44,11 @@ uniform float grime = 0.0;
 uniform vec4 yard = vec4(0.0);
 // how far stretches of a wall lose the picture's contrast, so that the eye can rest; 0: nowhere
 uniform float calm = 0.0;
+// a piece that is carried about keeps the part of the picture it was cut out of: its middle in the wall
+uniform bool loose = false;
+uniform vec3 cut_from = vec3(0.0);
+varying vec3 spot;
+varying vec3 turned;
 #endif
 varying vec3 world;
 varying vec3 facing;
@@ -122,6 +129,10 @@ void vertex() {
 #endif
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	facing = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+#ifdef PAINTED
+	spot = loose ? VERTEX + cut_from : world;
+	turned = loose ? NORMAL : facing;
+#endif
 }
 
 void fragment() {
@@ -143,7 +154,7 @@ void fragment() {
 				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, distance(at, f.xy));
 				// right before the lens a post would fill the picture wherever the figure is
 				near = max(near, 1.0 - smoothstep(2.0, 3.6, -VERTEX.z));
-				if (near * 0.94 > grid) {
+				if (near * clear_most > grid) {
 					discard;
 				}
 			}
@@ -153,10 +164,10 @@ void fragment() {
 	ALBEDO = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
 #ifdef PAINTED
 	ALBEDO *= tone;
-	vec3 straight = normalize(facing);
+	vec3 straight = normalize(turned);
 	vec3 share = pow(abs(straight), vec3(6.0));
 	share /= share.x + share.y + share.z;
-	vec2 ux = vec2(world.z, -world.y) / metres, uy = world.xz / metres, uz = vec2(world.x, -world.y) / metres;
+	vec2 ux = vec2(spot.z, -spot.y) / metres, uy = spot.xz / metres, uz = vec2(spot.x, -spot.y) / metres;
 	vec3 skin = texture(paint, ux).rgb * share.x + texture(paint, uy).rgb * share.y + texture(paint, uz).rgb * share.z;
 	vec3 rx = texture(relief, ux).rgb, ry = texture(relief, uy).rgb, rz = texture(relief, uz).rgb;
 	if (scatter > 0.0) {
@@ -188,7 +199,8 @@ void fragment() {
 		// water stands in the hollows
 		pool = wet * smoothstep(0.93, 0.99, straight.y) * smoothstep(0.42, 0.62, 0.65 * noise(world * vec3(0.55, 0.0, 0.55)) + 0.35 * noise(world * vec3(2.1, 0.0, 2.1)) + 0.25 * (0.5 - height));
 	}
-	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(straight - slope * 2.0 * depth * painted * (1.0 - 0.92 * pool)), 0.0)).xyz);
+	vec3 bent = normalize(straight - slope * 2.0 * depth * painted * (1.0 - 0.92 * pool));
+	NORMAL = normalize((VIEW_MATRIX * vec4(loose ? mat3(MODEL_MATRIX) * bent : bent, 0.0)).xyz);
 	ALBEDO *= 1.0 - 0.22 * damp - 0.25 * pool;
 	if (grime > 0.0) {
 		float foot = 1.0 - smoothstep(0.0, 3.0, world.y);

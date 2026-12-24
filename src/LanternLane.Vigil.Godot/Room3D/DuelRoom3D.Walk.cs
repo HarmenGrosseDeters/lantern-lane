@@ -25,21 +25,31 @@ public partial class DuelRoom3D
     private bool alone;
     /// <summary>For pictures and films: the yard with its fight, without the walk around it.</summary>
     private bool yard;
+    /// <summary>The cellar with the wall one cuts shapes out of.</summary>
+    private bool inCellar;
     private double calm;
     /// <summary>Keys that were held while the camera changed go on meaning the same direction until one of them changes.</summary>
     private Vector2d pressed, forward = Vector2d.AxisY;
 
     private DuelSimulation? Arrive()
     {
-        walked = Walked ?? (yard ? new LanternLane.Vigil.Godot.Villa.YardRoom { Door = "arch" } : alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
+        walked = Walked ?? (inCellar ? new CellarRoom { Door = "stair", Labels = profile.Keys } : yard ? new LanternLane.Vigil.Godot.Villa.YardRoom { Door = "arch" } : alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
         walks = walked?.Door != null;
         if (walked == null) return null;
         if (Walked == null || !heard) walked.Heard += (name, at) => sounds.Play(name, at, sim.Hunter);
+        if (Walked == null || !heard) walked.Shook += much => shaking = Math.Max(shaking, much);
         heard = true;
         bool again = woke && !walked.Beaten;
         var entered = walked.Enter(seed, again, walks ? new DuelLessons(onlyTips: true) : demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         woke = walks && entered.Ghosts.Any(g => g.Alive && !g.Asleep);
         return entered;
+    }
+
+    private DuelInput Keys(DuelInput input)
+    {
+        if (walked == null) return input;
+        var mouse = GetViewport().GetMousePosition();
+        return walked.Keys(sim, input, profile.Keys.All(DuelAction.Salt).Any(DuelMenu.Held), cam.ProjectRayOrigin(mouse), cam.ProjectRayNormal(mouse), demo != null);
     }
 
     internal DuelSimulation Rules => sim;

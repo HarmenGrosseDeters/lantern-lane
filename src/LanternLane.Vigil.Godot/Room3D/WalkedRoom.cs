@@ -57,6 +57,16 @@ public abstract class WalkedRoom
     public abstract (ShaderMaterial Floor, ShaderMaterial Wall) Stone();
     /// <summary>Everything that stands in the room, with its own lights. It is thrown away and built again after a defeat.</summary>
     public abstract Node3D Build(RoomKit kit);
+    /// <summary>
+    /// Sees the keys before the rules do, for a room in which they may mean something else. <paramref name="grip"/>: the key for the salt is held;
+    /// <paramref name="from"/> and <paramref name="way"/>: the view through the mouse. <paramref name="shown"/>: a practice player holds the keys.
+    /// </summary>
+    public virtual DuelInput Keys(DuelSimulation sim, DuelInput input, bool grip, Vector3 from, Vector3 way, bool shown) => input;
+    /// <summary>The room is at its end, and the key for a new start begins it again.</summary>
+    public virtual bool Done => false;
+    /// <summary>Something heavy has come down: the picture shakes.</summary>
+    public event Action<double>? Shook;
+    protected void Shake(double much) => Shook?.Invoke(much);
     /// <summary>The room makes a sound of the fight's collection (DuelSounds) at a place.</summary>
     public event Action<string, Vector2d>? Heard;
     protected void Sound(string name, Vector2d at) => Heard?.Invoke(name, at);
