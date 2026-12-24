@@ -1,6 +1,13 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
+// the simple renderer shows everything much darker; stone makes up for it with strong lights, but here every light is held back
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+const float SHOWN = 7.0;
+#else
+const float SHOWN = 1.0;
+#endif
+
 // The hunter's skin. Pictures lie on the body by the place it has at rest (CUSTOM0), so they move with it and do not swim.
 // kind: 0 the colour of the mesh, 1 a picture from three sides, 2 the face from the front.
 uniform int kind = 0;
@@ -89,12 +96,12 @@ void fragment() {
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.35;
 	vec3 lies = normalize(NORMAL);
-	EMISSION = edge * edge_strength * pow(1.0 - clamp(dot(lies, VIEW), 0.0, 1.0), 3.2) * smoothstep(0.05, 0.70, dot(lies, normalize(vec3(-0.62, 0.72, -0.30))));
+	EMISSION = SHOWN * edge * edge_strength * pow(1.0 - clamp(dot(lies, VIEW), 0.0, 1.0), 3.2) * smoothstep(0.05, 0.70, dot(lies, normalize(vec3(-0.62, 0.72, -0.30))));
 }
 
 // The lantern hangs a hand's width from the chest. Each light is bent over softly before it can burn the figure out.
 void light() {
 	vec3 falls = LIGHT_COLOR / PI * ATTENUATION;
 	falls /= 1.0 + 1.1 * max(falls.r, max(falls.g, falls.b));
-	DIFFUSE_LIGHT += falls * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += SHOWN * falls * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 }
