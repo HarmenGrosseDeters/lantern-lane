@@ -16,15 +16,19 @@ public enum Region { Head, Torso, Arm, Leg }
 /// <summary>
 /// A posture as few numbers, in the fighter's own (right, forward, up): where the sword hand is and where the blade points from it,
 /// how deep the knees are bent, how far the shoulders lean forward and where the two feet stand before or behind the hips.
+/// Of the whole body: how far it has turned head over heels (forwards), how high it is off the ground and how far the legs are
+/// drawn up.
 /// </summary>
-public readonly record struct Pose(Vector3d Hand, Vector3d Blade, double Crouch = 0, double Lean = 0, double FootL = 0.18, double FootR = -0.12)
+public readonly record struct Pose(Vector3d Hand, Vector3d Blade, double Crouch = 0, double Lean = 0, double FootL = 0.18, double FootR = -0.12,
+    double Turn = 0, double Rise = 0, double Tuck = 0)
 {
     public static Pose Mix(in Pose a, in Pose b, double t)
     {
         var blade = a.Blade * (1 - t) + b.Blade * t;
         return new(Vector3d.Lerp(a.Hand, b.Hand, t), blade.Length > 1e-6 ? blade.Normalized : b.Blade,
             a.Crouch + (b.Crouch - a.Crouch) * t, a.Lean + (b.Lean - a.Lean) * t,
-            a.FootL + (b.FootL - a.FootL) * t, a.FootR + (b.FootR - a.FootR) * t);
+            a.FootL + (b.FootL - a.FootL) * t, a.FootR + (b.FootR - a.FootR) * t,
+            a.Turn + (b.Turn - a.Turn) * t, a.Rise + (b.Rise - a.Rise) * t, a.Tuck + (b.Tuck - a.Tuck) * t);
     }
 
     public static Vector3d Towards(double right, double forward, double up) => new Vector3d(right, forward, up).Normalized;
@@ -48,8 +52,8 @@ public sealed class Body
     public static readonly (double From, double To)[] Radius =
     {
         (0.150, 0.135), (0.125, 0.130), (0.140, 0.150), (0.062, 0.058), (0.092, 0.085),
-        (0.072, 0.064), (0.064, 0.048), (0.044, 0.036), (0.072, 0.064), (0.064, 0.048), (0.044, 0.036),
-        (0.100, 0.075), (0.080, 0.055), (0.060, 0.048), (0.100, 0.075), (0.080, 0.055), (0.060, 0.048),
+        (0.046, 0.043), (0.043, 0.033), (0.036, 0.030), (0.046, 0.043), (0.043, 0.033), (0.036, 0.030),
+        (0.074, 0.050), (0.056, 0.040), (0.042, 0.032), (0.074, 0.050), (0.056, 0.040), (0.042, 0.032),
     };
 
     private const double Hips = 0.79, UpperArm = 0.238, Forearm = 0.248, Hand = 0.11, Thigh = 0.342, Shin = 0.366, Ankle = 0.085;
@@ -85,7 +89,7 @@ public sealed class Body
         {
             double s = side == 0 ? -1 : 1, foot = side == 0 ? pose.FootL : pose.FootR;
             var hip = At(0.085 * s, 0, Hips - drop);
-            var ankle = At(0.14 * s, foot, Ankle);
+            var ankle = At(0.14 * s, foot, Ankle + 0.32 * pose.Tuck);
             var knee = Bend(hip, ankle, Thigh, Shin, At(0.14 * s, foot + 1, 0.5));
             int i = side == 0 ? (int)Part.ThighL : (int)Part.ThighR;
             Bones[i] = (hip, knee);
@@ -99,6 +103,43 @@ public sealed class Body
         var across = way.Cross(new Vector3d(0, 0, 1));
         if (across.Length < 0.2) across = way.Cross(Right);
         BladeSide = across.Normalized;
+        Whole(pose, x, facing);
+    }
+
+    private const double Middle = 0.55;
+    private double pivot, spin, raise, ahead = 1;
+
+    /// <summary>Turns and lifts a finished posture as a whole: a roll keeps touching the ground, a jump leaves it.</summary>
+    private void Whole(in Pose pose, double x, int facing)
+    {
+        (pivot, spin, raise, ahead) = (x, pose.Turn, 0, facing);
+        if (spin == 0 && pose.Rise == 0) return;
+        if (spin != 0)
+        {
+            double lowest = double.MaxValue;
+            for (int p = 0; p < Parts; p++)
+            {
+                lowest = Math.Min(lowest, Moved(Bones[p].Head).z - Radius[p].From);
+                lowest = Math.Min(lowest, Moved(Bones[p].Tail).z - Radius[p].To);
+            }
+            raise = -lowest;
+        }
+        raise += pose.Rise;
+        for (int p = 0; p < Parts; p++) Bones[p] = (Moved(Bones[p].Head), Moved(Bones[p].Tail));
+        (BladeBase, BladeTip) = (Moved(BladeBase), Moved(BladeTip));
+        // a blade tumbling along scrapes over the floor, not through it; it neither strikes nor stops anything just then
+        if (spin != 0) (BladeBase, BladeTip) = (OnFloor(BladeBase), OnFloor(BladeTip));
+        var side = Moved(BladeSide + new Vector3d(pivot, 0, Middle)) - new Vector3d(pivot, 0, Middle + raise);
+        BladeSide = side.Normalized;
+    }
+
+    private static Vector3d OnFloor(Vector3d p) => new(p.x, p.y, Math.Max(p.z, 0.02));
+
+    /// <summary>Where the turn and the lift of the whole body take a point.</summary>
+    private Vector3d Moved(Vector3d p)
+    {
+        double c = Math.Cos(spin), s = Math.Sin(spin), along = (p.x - pivot) * ahead, up = p.z - Middle;
+        return new(pivot + ahead * (along * c + up * s), p.y, Middle + up * c - along * s + raise);
     }
 
     private Vector3d Arm(Part upper, Vector3d shoulder, Vector3d target, Vector3d hint)

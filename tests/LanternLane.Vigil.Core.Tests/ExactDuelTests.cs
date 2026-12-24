@@ -140,7 +140,7 @@ public class ExactDuelTests
         Body Blade(double yaw)
         {
             var b = new Body();
-            b.Set(new Pose(new Vector3d(0.2, 0.3, up), Pose.Way(yaw, 0)), at - 0.9, 1);
+            b.Set(new Pose(new Vector3d(0.2, 0.3, up), Pose.Way(yaw, 0)), at - 0.95, 1);
             return b;
         }
         return (still, Blade);
@@ -242,6 +242,15 @@ public class ExactDuelTests
     {
         Assert.Equal(0, Wins(s => new DuelMind(s) { Attacks = false, Mistakes = 0 }));
         // late and not always right, as people are
-        Assert.InRange(Wins(s => new DuelMind(s) { Reaction = 20, Mistakes = 0.1 }), 0.65, 0.9);
+        // as the game counts: the player a little slimmer than drawn, the shadow a little fuller
+        int won = 0;
+        for (uint k = 0; k < 200; k++)
+        {
+            var school = new DuelSchool(k + 1000, DuelSchool.Master);
+            var me = new DuelMind(k + 1) { Reaction = 20, Mistakes = 0.1 };
+            for (int i = 0; i < 60 * 60 && !school.Duel.Over; i++) school.Step(me.Act(school.Duel, 0));
+            if (school.Duel.Fighters[0].State != FighterState.Down && school.Duel.Fighters[1].State == FighterState.Down) won++;
+        }
+        Assert.InRange(won / 200.0, 0.65, 0.9);
     }
 }
