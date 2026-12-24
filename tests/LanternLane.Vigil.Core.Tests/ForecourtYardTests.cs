@@ -34,18 +34,79 @@ public class ForecourtYardTests
         if (s.Lessons is not { Waiting: true } t) return other(s, r, m);
         var at = s.Ghosts[0].Position;
         var side = (s.Hunter - at).Normalized.Perp;
-        return t.Current == Lesson.Glare ? new(Vector2d.Zero, at, Glare: true) : new(side, at, Dodge: true);
+        return new(side, at, Dodge: true);
     };
 
+    /// <summary>
+    /// The first enemy has to be beaten at the first try by somebody slow and inexact who learns the game from the screen
+    /// (Harmen 2026-12-24: the first enemy is too hard). It must not win by itself either.
+    /// </summary>
     [Fact]
-    public void WhoFightsWithHeadWins_WhoStandsOrHammersDoesNot()
+    public void ASlowBeginnerWinsTheFirstTry_WhoeverOnlyStandsDoesNot()
     {
-        var varied = Play(DuelBots.Adapting);
-        Assert.True(varied.Count(r => r.Won) >= Fights * 0.9, $"adapting wins {varied.Count(r => r.Won)}");
+        int won = Play(DuelBots.Slow(), teach: true).Count(r => r.Won);
+        Assert.True(won >= Fights * 0.9, $"the slow beginner wins {won} of {Fights}");
+        Assert.True(Play(DuelBots.Slow(Lesson.Dodge, Lesson.Strike)).Count(r => r.Won) >= Fights * 0.9);
         Assert.DoesNotContain(Play(DuelBots.Idle), r => r.Won);
-        Assert.DoesNotContain(Play(DuelBots.Mash), r => r.Won);
-        Assert.DoesNotContain(Play(DuelBots.GlareAll), r => r.Won);
-        Assert.True(Play(DuelBots.Always(Habit.Glare)).Count(r => r.Won) <= Fights / 4);
+        // stepping aside is worth it
+        Assert.True(Play(DuelBots.Adapting).Average(r => r.Hp) > Play(DuelBots.Mash).Average(r => r.Hp) + 5);
+    }
+
+    [Fact]
+    public void TheGhostFromTheWellHasNoPlateAndNoPole_AndItsTwoBlowsAreSlow()
+    {
+        var (_, s) = Meet(5, teach: false);
+        var g = s.Ghosts[0];
+        Assert.Equal(GhostKind.Drowned, g.Kind);
+        Assert.Null(g.Armour);
+        var seen = new HashSet<AttackShape>();
+        for (uint seed = 1; seed <= 8; seed++)
+            DuelBots.Play(DuelBots.Adapting, seed, 60, (f, _) =>
+            {
+                if (f.Ghosts[0].Attack is { } a) { seen.Add(a.Shape); Assert.True(a.Windup >= 1 && a.Recovery >= 1.3 && a.Damage <= 18); }
+                if (f.Ghosts[0].Attack?.Shape == AttackShape.BucketDrop) Assert.True(f.Ghosts[0].Hp < f.Ghosts[0].MaxHp / 2);
+            }, x => Meet(x, false).Item2);
+        Assert.Equal(new HashSet<AttackShape> { AttackShape.BucketSwing, AttackShape.BucketDrop }, seen);
+    }
+
+    /// <summary>A light that is closed or a place in the dark changes nothing: the blade always finds it.</summary>
+    [Fact]
+    public void TheBladeFindsItWithTheLanternShut()
+    {
+        var (_, s) = Meet(5, teach: false);
+        var g = s.Ghosts[0];
+        double before = g.Hp;
+        for (int i = 0; i < 400 && g.Hp == before; i++)
+        {
+            var d = g.Position - s.Hunter;
+            s.Step(new DuelInput(d.Length > 1.35 ? d.Normalized : Vector2d.Zero, g.Position, Strike: d.Length < 1.6 && i % 20 == 0, ShutterHeld: true));
+        }
+        Assert.True(g.Hp < before);
+    }
+
+    [Fact]
+    public void TheYardTeachesOnlyWalkingDodgingAndStriking_OneShortLineAtATime()
+    {
+        var lines = new List<string>();
+        var yard = new ForecourtYard();
+        var r = DuelBots.Play((s, dice, m) =>
+        {
+            if (s.Lessons!.Shown(s) is { } shown && !lines.Contains(shown.Key)) { lines.Add(shown.Key); Assert.True(shown.Text.Length <= 32, shown.Text); }
+            Assert.NotEqual(Lesson.Glare, s.Lessons.Current);
+            yard.Wake(s);
+            if (s.Ghosts[0].Asleep) return new DuelInput(yard.Climbing(s) == null ? (Yard.Well - s.Hunter).Normalized : Vector2d.Zero, Yard.Well);
+            return DuelBots.Slow()(s, dice, m);
+        }, 3, 120, null, seed => yard.Enter("arch", seed, beaten: false));
+        Assert.True(r.Won);
+        Assert.Equal(new[] { "{move}", "{dodge} + Richtung", "{blade}" }, lines);
+    }
+
+    [Fact]
+    public void TheSameFightTwice_IsTheSame()
+    {
+        var a = DuelBots.Play(DuelBots.Slow(), 7, 90, null, s => Meet(s, true).Item2);
+        var b = DuelBots.Play(DuelBots.Slow(), 7, 90, null, s => Meet(s, true).Item2);
+        Assert.Equal((a.Time, a.Hp, a.Hits, a.Sim.Hunter), (b.Time, b.Hp, b.Hits, b.Sim.Hunter));
     }
 
     [Fact]
@@ -53,7 +114,7 @@ public class ForecourtYardTests
     {
         var idle = Play(DuelBots.Idle, teach: true);
         Assert.DoesNotContain(idle, r => r.Lost || r.Won);
-        var varied = Play(Reading(DuelBots.Adapting), teach: true);
+        var varied = Play(Reading(DuelBots.Slow()), teach: true);
         Assert.All(varied, r => Assert.True(r.Won && r.Sim.Lessons!.Over));
     }
 

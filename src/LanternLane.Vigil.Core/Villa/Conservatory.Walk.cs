@@ -11,11 +11,11 @@ public static partial class Conservatory
 
     /// <param name="beaten">Nobody is there any more.</param>
     /// <param name="again">They have beaten the hunter: the next try begins in the nave, not at the door.</param>
-    public static DuelSimulation WalkIn(uint seed, bool beaten, bool again = false)
+    public static DuelSimulation WalkIn(uint seed, bool beaten, bool again = false, DuelTeacher? lessons = null)
     {
         if (beaten) return new DuelSimulation(Room(Arrival), seed, Array.Empty<DuelGhost>());
-        if (again) return Enter(seed);
-        var sim = Enter(seed, Arrival);
+        if (again) return Enter(seed, lessons: lessons);
+        var sim = Enter(seed, Arrival, lessons: lessons);
         foreach (var g in sim.Ghosts) g.Asleep = true;
         return sim;
     }
@@ -30,8 +30,8 @@ public static partial class Conservatory
     /// <summary>True in the step in which they wake.</summary>
     public static bool Wake(DuelSimulation sim)
     {
-        if (sim.Hunter.y >= WakesSouthOf && !PastTheWall(sim.Hunter) || !sim.Ghosts.Any(g => g is { Alive: true, Asleep: true })) return false;
-        foreach (var g in sim.Ghosts) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
+        if (sim.Hunter.y >= WakesSouthOf && !PastTheWall(sim.Hunter) || !sim.Ghosts.Any(g => g is { Alive: true, Asleep: true, After: null })) return false;
+        foreach (var g in sim.Ghosts.Where(g => g.After == null)) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }
 

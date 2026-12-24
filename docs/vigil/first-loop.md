@@ -59,8 +59,14 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Weather:** the storm over the villa (`Core/Villa/Storm.cs`): rain, water off the eaves, a bolt every 7.6 s of which every third is near. A flash
   lights only the sky, the fog and the light from all sides, and stays away while a blow is wound up. The menu has weaker flashes ("Blitze").
 - **The first fight:** as the hunter passes the well, its boards rattle and burst, and whoever fetched the water here climbs out. It cannot hurt
-  anyone while it climbs. A wide way round does not avoid it. It wears the guard's plate and teaches glare, blow and dodge; while a move is being
-  learnt nobody dies, and a move that will not come is given up after 25 s. The rules are `Core/Duel/ForecourtYard.cs`.
+  anyone while it climbs. A wide way round does not avoid it. It is the drowned one (`GhostKind.Drowned`): no plate, light and shadow mean nothing to
+  it, and its two slow blows with the well bucket are answered by one step aside. It teaches only walking, dodging and striking; while a move is
+  being learnt nobody dies, and a move that will not come is given up after 20 s. The rules are `Core/Duel/ForecourtYard.cs` and
+  `DuelSimulation.Drowned.cs`.
+- **How hard each room is** (Harmen 2026-12-24: the first enemy was too hard): one new thing for each enemy, and small steps. The measure is
+  `DuelBots.Slow`, a slow, inexact player at the first try. It wins against the drowned one 100 %, the guard in the hall 100 % (new: plate and
+  the light that opens it), the shades in the conservatory 80 % (new: they leap out of the shadow; one after the other), in the library 62 %
+  (both kinds together) and against the Küster 20 %. The early rooms hurt less (`DuelSimulation.Harm`).
 - **The locked door:** the front door in the east wall is cut open with one drawn stroke across it; a tap only leaves a notch. It teaches the cut
   that the Küster's armour asks for. It stays open afterwards.
 - **Exits:** `front` in the east wall, up two flat steps. An archway in the west wall is where the hunter comes from; it stays shut behind them.
@@ -77,7 +83,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Exits:** `front`, `conservatory`, `library`, and to look at: `chapel`, `stairs`, `iron`, `lift`.
 - **Must be there:** two free pillars he can break, for example at (6, 5) and (12, 5); move them if the practice fights ask for it. Stair along the north
   wall with the iron door under it, clock, lift cage, portraits. The gallery above is scenery.
-- **Fights:** first visit a guard and a shade (the yard's ghost comes before them). When the hunter comes in through `library`: the Küster, part 1.
+- **Fights:** first visit one guard, alone (the yard's ghost comes before him). When the hunter comes in through `library`: the Küster, part 1.
 - **Works in the first version:** three doors, both fights, his flight up the stairs, the plate he leaves, a night light that starts to burn afterwards.
 
 ## 3 Conservatory
@@ -88,7 +94,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Must be there:** a terrace 1.5 m high in the north-east, x 8 to 12, y 16.5 to 21. Its stair climbs north, x 8.5 to 11.5, y 13.7 to 16.5. A solid
   wall at x 8 from y 13.7 to the north wall divides the two floors. Pipes in floor channels lie flat. Planters and broken panes along the walls, big
   window in the north. Two or three thin iron columns give cover.
-- **Fight:** two lurkers. Lightning shows them for a moment.
+- **Fight:** two lurkers, the second only when the first is gone. Lightning shows them for a moment.
 - **Find:** the folding mirror, at the south end. As an object to pick up; its effect comes later.
 - **Works in the first version:** both doors, the stair, the fight.
 - **Watch out:** the camera at the stair is set by hand and measured. Only one stair in the room.

@@ -37,7 +37,7 @@ public sealed class YardRoom : WalkedRoom
     public override string Stirs => "Im Brunnen rührt sich etwas";
     /// <summary>Until the hunter has gone through the door the yard begins again as it was: the door still has to be cut.</summary>
     public override void Win() { }
-    public override string Name(DuelGhost ghost) => "Der Geist aus dem Brunnen";
+    public override string Name(DuelGhost ghost) => "Der Ertrunkene";
     public override bool Hides(DuelSimulation sim, DuelGhost ghost) => ghost.Asleep;
     public override global::Godot.Environment Air() => air = ForecourtSet.Air();
 
@@ -57,7 +57,7 @@ public sealed class YardRoom : WalkedRoom
         set?.Cutaway(sim.Ghosts.Where(g => g.Alive && !g.Asleep).Select(g => MeshBin.ToGodot(g.Position, 1.1))
             .Prepend(MeshBin.ToGodot(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray());
         if (looked >= LookUp) return;
-        looked = sim.HunterVelocity.Length > 0.2 ? LookUp : looked + delta;
+        looked = sim.HunterVelocity.Length > 0.2 || sim.Ghosts.Any(g => !g.Asleep) ? LookUp : looked + delta;
         // up the house to the bell and back: the camera stands still and tips up
         double up = Math.Min(1, Math.Sin(Math.Clamp(looked / LookUp, 0, 1) * Math.PI) * 1.4);
         up = up * up * (3 - 2 * up);

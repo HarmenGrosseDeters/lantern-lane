@@ -25,7 +25,7 @@ public sealed class ConservatoryWalk : WalkedRoom
     public override DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons)
     {
         (mirror, before) = (mirror || MirrorTaken, 0);
-        return Conservatory.WalkIn(seed, Beaten, again);
+        return Conservatory.WalkIn(seed, Beaten, again, new ShadeTeacher());
     }
 
     public override QuietView Quiet() => Conservatory.Quiet();

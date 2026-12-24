@@ -516,8 +516,8 @@ public sealed partial class DuelSimulation
         else if (StateTime >= StrikeWindup + StrikeActive && wish is Wish.Dodge or Wish.Glare) Begin(move, false, aim);
     }
 
-    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded. The blind bell-ringer ignores light and shadow.</summary>
-    public bool IsSolid(DuelGhost g) => g.Kind == GhostKind.BellRinger || g.Seal != null || !g.Faded && Light.IsLit(g.Position);
+    /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded. The blind bell-ringer and the drowned one ignore light and shadow.</summary>
+    public bool IsSolid(DuelGhost g) => g.Kind is GhostKind.BellRinger or GhostKind.Drowned || g.Seal != null || !g.Faded && Light.IsLit(g.Position);
 
     private void LandCut()
     {
@@ -691,10 +691,13 @@ public sealed partial class DuelSimulation
 
     internal void Learnt(Lesson lesson) => Tell(DuelEventKind.Learned, Hunter, (int)lesson);
 
+    /// <summary>Share of the damage the hunter takes in this room. The early rooms of the villa hurt less, so that it gets harder in small steps.</summary>
+    public double Harm { get; init; } = 1;
+
     private void Hurt(DuelGhost by, double damage)
     {
         HitsTaken++;
-        damage *= 1 - ArmourShare;
+        damage *= (1 - ArmourShare) * Harm;
         Hp = Lessons is { Over: false } ? Math.Max(Hp - damage * DuelTeacher.Gentle, 25) : Hp - damage;
         Safe = 0.75;
         Pause = 0.10;
