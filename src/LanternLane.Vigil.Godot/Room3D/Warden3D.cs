@@ -245,7 +245,7 @@ public sealed partial class Warden3D : Node3D
         // the hood is drawn a little larger than a head: it has to hold its own between the shoulders
         Func<double, double, double, Vector3d> look = (f, l, u) => frame(f * 1.1, l * 1.1, u * 1.0);
         double side = g.Expects switch { Habit.DodgeLeft => 1, Habit.DodgeRight => -1, _ => 0 };
-        Hooded(look, blaze * (g.Mood == GhostMood.Stunned ? 0.5 : g.Expects != Habit.None ? 1.4 : 1), side);
+        Hooded(look, blaze * (g.Mood == GhostMood.Stunned ? 0.5 : g.Expects != Habit.None ? 1.4 : 1), side, pose.Mouth);
         foreach (double s in new[] { 1.0, -1.0 })
             if (g.Armour?.Contains(new Vector2d(0.02, 0.55 * s)) == true) Pauldron(s, WardenPlate.Height(new Vector2d(0.02, 0.55 * s)) + up);
 
