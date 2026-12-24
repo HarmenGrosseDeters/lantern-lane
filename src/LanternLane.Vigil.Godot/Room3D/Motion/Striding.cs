@@ -46,6 +46,9 @@ public sealed class Striding
     /// <summary>Forget where the feet stood; after the gait has had them.</summary>
     public void Release() => going = false;
 
+    /// <summary>The way the legs went in the last step, as an angle from the heading; stepping backwards it is the way they came from.</summary>
+    public double Way { get; private set; }
+
     public Sway Step(double dt, Vector2d hips, Vector2d velocity, double heading, Gait gait)
     {
         double speed = velocity.Length;
@@ -58,6 +61,7 @@ public sealed class Striding
         (going, backwards) = (true, back);
         double play = back ? -1 : 1;
         if (back) way -= Math.Sign(way) * Math.PI;
+        Way = way;
         double running = Math.Clamp((speed - 2.6) / 1.0, 0, 1);
         // how much ground two steps cover at this speed, as the gait has it, and never less than the recording's own
         double own = (walk.Length + (run.Length - walk.Length) * running) * leg;
