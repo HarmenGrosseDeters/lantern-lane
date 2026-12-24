@@ -732,8 +732,7 @@ public sealed partial class DuelSimulation
 
         Turn(g, Angle(to), 6);
         // the shadows of a room can lie so that no leap out of them reaches the hunter, below a gallery or behind a column: then it gives them up
-        g.Waited = Loft != null && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
-        g.Lurks = g.Cooldown <= 0 ? g.Lurks + Dt : 0;
+        g.Waited = (Ledge != null || darkWays && Loft != null) && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
         g.DarkTime += Dt;
         if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
@@ -812,7 +811,7 @@ public sealed partial class DuelSimulation
             // below a gallery there is no stair to come nearer by: a shadow it cannot leap from is no place to wait
             if (l < 1.5 || Loft != null && (l > (Ledge != null ? 4.8 : 6) || Apart(p, Hunter))) continue;
             var u = d / l;
-            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (ways && g.Lurks < LurksAtMost ? WayTo(p) : (p - g.Position).Length);
+            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (ways ? WayTo(p) : (p - g.Position).Length);
             if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
             if (g.Cooldown <= 0.3 && (Light.NearestBorder(p)?.Distance ?? 9) < 0.5) score += 0.8;
             if (score > most) { most = score; best = p; }
@@ -821,7 +820,7 @@ public sealed partial class DuelSimulation
         if (best != null) return best.Value;
         // no shadow left anywhere: keep away, on the far side
         // (and the other way round, when it has come to stand in a corner from which it cannot leap either)
-        double turn = Loft != null && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
+        double turn = (Ledge != null || darkWays) && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
         var away = Hunter + Rotate((g.Position - Hunter).Normalized, turn) * 4.4;
         away = Level.ResolveCircleCollision(away, 0.6);
         if (!Apart(away, Hunter)) return away;
@@ -833,8 +832,6 @@ public sealed partial class DuelSimulation
     /// <summary>In a room with a loft: all shadows lie beyond the wall or far away, so the lurker has to come through the light.</summary>
     private bool noCover;
     private const double Patience = 3;
-    /// <summary>So long it waits for a dark way to the hunter; then it comes through the light.</summary>
-    public const double LurksAtMost = 2.5;
 
     private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
     {

@@ -88,8 +88,6 @@ public sealed class DuelGhost
     public double DarkTime { get; set; }
     /// <summary>How long a lurker has been ready to leap without finding a place to leap from.</summary>
     internal double Waited;
-    /// <summary>How long it has been ready to leap.</summary>
-    internal double Lurks;
     /// <summary>While above zero it forces its way through borders.</summary>
     public double Forces { get; set; }
     /// <summary>For how long it has not come forward in the light.</summary>

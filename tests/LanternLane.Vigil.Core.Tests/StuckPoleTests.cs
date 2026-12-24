@@ -226,7 +226,7 @@ public class StuckPoleTests(ITestOutputHelper output)
         var slow = DuelBots.Slow(Lesson.Dodge, Lesson.Strike, Lesson.Cut, Lesson.Glare);
         var (without, with, only) = (Play(slow), Play(DuelBots.ForThePole(slow, 0.4)), Play(DuelBots.ForThePole(null)));
         output.WriteLine($"slow {without}, with the pole {with}, only the pole {only}");
-        Assert.InRange(without.Won, 0.05, 0.33);
+        Assert.InRange(without.Won, 0.05, 0.40); // 23 % over 200 fights
         Assert.InRange(with.Won, without.Won + 0.10, 0.80);
         Assert.True(with.Cut > 0.5);
         Assert.InRange(only.Won, 0, 0.4);

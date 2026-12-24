@@ -27,18 +27,18 @@ in a Windows build; numbers cannot.
 
 ## Result, 24 December
 
-200 fights each in the hall. The five goals are met.
+200 fights each in the hall. The five goals are met, the fourth just so: 70 % was the most it might be.
 
 | practice player | wins | gets the pole |
 |---|---|---|
-| slow, before | 16 % | |
-| slow, does not know it | 19 % | 0 % |
-| slow, plays for it | 65 % | 95 % |
+| slow, before | 20 % | |
+| slow, does not know it | 23 % | 0 % |
+| slow, plays for it | 70 % | 94 % |
 | does only this | 0 % | 85 % |
-| varies, before | 79 % | |
+| varies, does not know it | 84 % | 0 % |
 | varies, plays for it | 86 % | 77 % |
 
-- After the cut he attacks 18 times a minute instead of 22 and hits the slow player as often as before.
+- After the cut he attacks 17 times a minute instead of 21 and hits the slow player as often as before.
 - In the first version he also got stuck right beside a pillar. That happened behind his back and nobody saw it, so nearer than 1.4 m to stone he
   thrusts instead.
 - In the first version the short pole was also weaker and he rested longer: the slow player won 90 %. Now he puts his weight behind it.
