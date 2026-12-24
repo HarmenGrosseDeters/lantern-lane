@@ -169,6 +169,8 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
             Picture(wakes);
             return false;
         }
+        // a lesson would wait for its key, and while something is taught nobody dies
+        (sim.Lessons as VillaTeacher)?.Stop();
         Press(Vector2d.Zero, ahead);
         if (blow && camera > 0) return true;
         if (camera == 0 && room.Quiet!.Share <= 0) { camera = sim.Time - woke; Picture("fight camera"); }

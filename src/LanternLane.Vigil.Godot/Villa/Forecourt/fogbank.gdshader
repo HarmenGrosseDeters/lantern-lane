@@ -28,5 +28,6 @@ void fragment() {
 	float thick = 0.55 * noise(p) + 0.30 * noise(p * 2.3 + 4.0) + 0.15 * noise(p * 5.1 + 9.0);
 	vec3 c = pow(max(COLOR.rgb, vec3(0.0)), vec3(2.2));
 	ALBEDO = mix(c * (0.72 + 0.55 * thick), vec3(0.40, 0.46, 0.60), flash * 0.5);
-	ALPHA = clamp(COLOR.a * smoothstep(0.22, 0.78, thick) * 1.9, 0.0, 0.92);
+	// right before the lens a sheet would show its edges
+	ALPHA = clamp(COLOR.a * smoothstep(0.22, 0.78, thick) * 1.9, 0.0, 0.92) * smoothstep(2.5, 8.0, -VERTEX.z);
 }
