@@ -15,6 +15,8 @@ public sealed class VillaMemory
     /// <summary>The library's fight is won and its door to the hall unbolted, for good.</summary>
     public bool LibraryQuiet { get; set; }
     public bool Mirror { get; set; }
+    /// <summary>Whether the hunter has found out how the full lantern flashes.</summary>
+    public Duel.FlashHint Flash { get; } = new();
     /// <summary>The part of every blow that the hunter's best piece of plate takes (<see cref="Duel.DuelSimulation.ArmourShare"/>).</summary>
     public double Armour { get; private set; }
 
@@ -22,6 +24,7 @@ public sealed class VillaMemory
     public Duel.DuelSimulation Dress(Duel.DuelSimulation sim)
     {
         sim.ArmourShare = Math.Max(sim.ArmourShare, Armour);
+        if (sim.Lessons != null) sim.Lessons.Flash = Flash;
         return sim;
     }
 

@@ -177,13 +177,14 @@ public sealed partial class DuelHud : Control
                 Text(text, OnScreen(at, 2.3) - new Vector2(0, (float)age * 26 + 24 * newer), 20, new Color(1f, 0.93f, 0.78f, (float)Math.Clamp((1.3 - age) * 3, 0, 1)), true);
             }
         // what was switched on with one press and goes on by itself
-        if (!Paused && !Sim.Won && !Sim.Lost && !Profile.Keys.Hold && !Quiet)
+        // also after a fight in the villa: in the dark nobody finds the way out
+        if (!Paused && (!Sim.Won || WalksOn) && !Sim.Lost && !Profile.Keys.Hold && !Quiet)
         {
             string on = Sim.Strewing ? Profile.Keys.Fill("Salz läuft, {salt}: aus", DuelMenu.Name) : Sim.ClosedFor > 0.6 ? Profile.Keys.Fill("Laterne zu, {lantern}: auf", DuelMenu.Name) : "";
             if (on != "") Text(on, new Vector2(420, size.Y - 24), 21, new Color(0.85f, 0.92f, 1f, 0.88f + 0.12f * MathF.Sin((float)clock * 5)), false);
         }
         // in the villa a lesson can go on after the ghost: a locked door
-        if (!Quiet && !Paused && (!Sim.Won || WalksOn && Sim.Lessons?.Shown(Sim) != null) && !Sim.Lost) { DrawExample(); DrawLesson(size); }
+        if (!Quiet && !Paused && (!Sim.Won || WalksOn && Sim.Lessons?.Says(Sim) != null) && !Sim.Lost) { DrawExample(); DrawLesson(size); }
         if (Black > 0) DrawRect(new Rect2(Vector2.Zero, size), new Color(0, 0, 0.01f, (float)Math.Min(1, Black)));
         var over = Over?.Invoke(Sim);
         if (!Paused && (Sim.Lost || Sim.Won && (Place == "" || isCrypt) && !(WalksOn && (over == null || overAge > 5))))
@@ -242,9 +243,9 @@ public sealed partial class DuelHud : Control
     /// <summary>One thing at a time: the key in a frame and what to do with it. While the fight waits, the frame beats.</summary>
     private void DrawLesson(Vector2 size)
     {
-        float y = size.Y * 0.94f;
+        float y = size.Y * 0.905f; // clear of the three flames
         if (praiseAge < 1.6) Text(praise, new Vector2(size.X / 2, y - 46), 22, new Color(1f, 0.82f, 0.42f, (float)Math.Clamp((1.6 - praiseAge) * 3, 0, 1)), true);
-        var shown = Sim.Lessons?.Shown(Sim);
+        var shown = Sim.Lessons?.Says(Sim);
         if (shown == null)
         {
             string k = "Esc: Tasten und Pause";

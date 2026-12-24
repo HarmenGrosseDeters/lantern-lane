@@ -95,9 +95,22 @@ Look at a new room in all three: `--picture=low`, `medium`, `high`. The shadow's
 
 ## Does the room hide the hunter?
 
-`-- --check-hunter=40 --hall --demo=pole` looks at the finished picture at every 45th step of whole fights, with a flat figure in the hunter's place and
-without their enemies, and counts how much of it is to be seen. `--keep=<folder>` keeps the pictures. It needs a picture, so not `--headless`.
+`--fixed-fps 60 res://Room3D/DuelRoom3D.tscn -- --check-hunter=40 --hall --demo=pole` looks at the finished picture at every 45th step of whole fights,
+with a flat figure in the hunter's place and without their enemies, and counts how much of it is to be seen. `--keep=<folder>` keeps the pictures. It
+needs a picture, so not `--headless`, and `--fixed-fps 60`, because what falls does so by the engine's clock.
 
-24 December, 40 looks each: hall, library, crypt, conservatory (two fights), choir, courtyard and the cellar's cut-out wall show 98 to 100 % on average and never
-less than half. With the dissolving of stone switched off the crypt hides more than half of the hunter in 11 of 40 looks and the hall in 5, so the check notices it.
+24 December, first with 45 steps for each picture, 40 looks each: library, crypt, conservatory (two fights), choir, courtyard and the cellar's cut-out wall show
+98 to 100 % on average and never less than half. With the dissolving of stone switched off the crypt hides more than half of the hunter in 11 of 40 looks and the hall in
+5, so the check notices it. In the hall the review found what that run had missed: a pillar that falls hid the hunter completely for up to a second. Its pieces now open like
+a wall. At the game's own pace, over the same fight with two falling pillars: 83 % on average, 45 and 48 % at the two worst looks of 14 (the legs behind the heap).
 Not in it: an enemy who stands before the hunter. In the first runs that hid them in 6 of 144 looks.
+
+## Can one see where it goes on?
+
+A player won the first fight in the hall and found no way out, although the door stood open: the quiet camera looked north, the door is in the east. Since then:
+
+- Once a room is won its quiet camera turns to the door that leads on (`EntranceHall.Focus`, `Library.Quiet`), and blue flames burn beside that door, none beside a bolted one.
+  `VillaWayTests` checks both the way and that the door is inside the picture. A new room needs a line there.
+- Nothing may hang in front of the camera as a frame: two dark piers did, and looked as if the pillars walked along with the hunter.
+- A room open to the south needs a wall there for this camera only (`ChoirPlace.South`).
+- To look at a room after its fight: `--after=helper`, `kuster`, `shade` or `guard`, with `--demo=round`.

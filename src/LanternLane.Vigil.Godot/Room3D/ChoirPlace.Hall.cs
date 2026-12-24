@@ -34,14 +34,16 @@ public sealed partial class ChoirPlace
         // cold flames beside the clock and by the piers: from the floor the far wall is the darkest part of the room
         Candles(new(10.4, FlightFace - 0.22, 0.05), 3, 1.3f, 3.0f);
         Candles(new(7.1, FlightFace - 0.22, 0.05), 3, 1.1f, 2.6f);
-        Candles(new(17.4, 9.0, 0.05), 3, 1.2f, 3.0f);
+        // in the east they stand where the way goes on: at the open arch, and at the library's door only once it is unbolted
+        if (unbolted) Candles(new(17.4, 9.0, 0.05), 3, 1.2f, 3.0f);
+        foreach (double y in new[] { 1.1, 3.95 }) Candles(new(17.45, y, 0.05), 3, 1.1f, 2.6f);
         foreach (var (skin, bin) in hall)
             Put(bin, skin switch
             {
                 "plain" => stone, "glow" => glow, "outside" => Gloom.Outside(), "rib" => Surfaces.Of("wall-stone-plain", 0, cutaway: true),
                 "step" => Surfaces.Of("floor-slabs-plain", 0.5f), "wall-stone" or "wall-stone-plain" => Surfaces.Of(skin, 0.12f), _ => Surfaces.Of(skin)
             });
-        HallForeground();
+        South(-0.45, east, HallHigh, Gloom.Stone, new[] { 0.3, 6, 12, east - 0.3 });
         HallAir();
         HallFurniture();
         HallStains();
@@ -651,8 +653,8 @@ public sealed partial class ChoirPlace
         double U(double y) => BackWall - y;
         GeneralPolygon2d garden = Pointed(U(2.5), 1.1, 0, 1.55), library = Pointed(U(9.5), 0.95, 0, 1.25), balcony = Pointed(U(6.1), 0.75, 2.9, 4.0);
         Skin(a, b, o, Rect(0, -0.1, BackWall, HallHigh), new[] { garden, library, balcony }, Gloom.Stone);
-        // through the arch the conservatory, dim
-        Pane(place, Rect(U(5.2), -0.3, U(-0.2), 3.6), -3.0, o, 0.38f);
+        // through the arch the conservatory
+        Pane(place, Rect(U(5.2), -0.3, U(-0.2), 3.6), -3.0, o, 0.95f);
         StoneMason.Block(Of("step"), Rect(east + 0.02, 1.4, east + 2.6, 3.6), -0.1, 0.05, Shade(Gloom.Slab, 0.8), Carved(0.1, 0.03, 0.006), mark++);
         Pane(place, balcony, -0.5, o, 0.10f);
         Rail(new(east - 0.12, 5.2, 2.88), new(east - 0.12, 7.0, 2.88), 0.62);
@@ -804,23 +806,34 @@ public sealed partial class ChoirPlace
         Pipe(brass, 0.085, new(east + 0.3, -0.24, 0.40), new(12.6, -0.24, 0.40), new(12.6, -0.24, -0.6));
     }
 
-    /// <summary>Dark piers with the start of an arch at both edges of the picture, as in the choir, and a pipe on the left one.</summary>
-    private void HallForeground()
+    private Node3D? south;
+    private float southAt;
+
+    /// <summary>
+    /// The fight is seen from the south, so there is no wall there. The quiet camera that turns towards a door would look past the end of the room into
+    /// nothing: only for it this wall stands, and it is gone as soon as the camera is outside (<see cref="Seen"/>).
+    /// </summary>
+    private void South(double at, double wide, double high, Color colour, double[] piers, bool sides = true)
     {
-        var bin = new MeshBin();
-        var dark = new Color(0.50f, 0.46f, 0.54f);
-        foreach (int side in new[] { -1, 1 })
-        {
-            Pier(bin, new(side * 4.15, 0), 0.30, 0, 4.2, dark);
-            for (int k = 0; k < 10; k++)
-            {
-                Vector2d P(double t, double r) => new(side * (4.15 + r) * Math.Cos(t), 4.2 + (2.2 + r) * Math.Sin(t));
-                double t0 = k * 0.13, t1 = t0 + 0.127;
-                StoneMason.Block(bin, Poly(P(t0, -0.22), P(t1, -0.22), P(t1, 0.2), P(t0, 0.2)), -0.25, 0.25, Vary(dark, 0.10), Carved(0.1, 0.04, 0.01, p => new Vector3d(p.x, -p.z, p.y)), mark++);
-            }
-        }
-        AddChild(before = new Node3D());
-        Put(bin, wall, before);
+        var others = new Dictionary<string, MeshBin>(hall);
+        hall.Clear();
+        Skin(new(wide, at), new(0, at), new(0, 1), Rect(-0.4, -0.1, wide + 0.4, high), Array.Empty<GeneralPolygon2d>(), colour);
+        // the side walls end at the kerb
+        if (sides) Skin(new(wide + 0.02, 0), new(wide + 0.02, at - 0.05), new(-1, 0), Rect(0, -0.1, 0.05 - at, high), Array.Empty<GeneralPolygon2d>(), colour);
+        if (sides) Skin(new(-0.02, at - 0.05), new(-0.02, 0), new(1, 0), Rect(0, -0.1, 0.05 - at, high), Array.Empty<GeneralPolygon2d>(), colour);
+        foreach (double x in piers) WallPier(new(x, at), new(0, 1), 0, 2.62, 0.30);
+        southAt = (float)at;
+        AddChild(south = new Node3D { Visible = false });
+        foreach (var (skin, bin) in hall) Put(bin, Surfaces.Of(skin, 0.12f), south);
+        hall.Clear();
+        foreach (var (skin, bin) in others) hall[skin] = bin;
+    }
+
+    /// <summary>Before every picture, with the place of the camera.</summary>
+    public void Seen(Vector3 camera)
+    {
+        if (south != null) south.Visible = -camera.Z > southAt + 0.15f;
+        loose.SetShaderParameter("figures", wall.GetShaderParameter("figures"));
     }
 
     /// <summary>Where the beams meet the ground the windows lie on it, the more blurred the farther they were thrown. A shader asks for every place whether the way back goes through the glass.</summary>
@@ -851,7 +864,12 @@ public sealed partial class ChoirPlace
         // the stair is what the eye goes to first
         AddChild(Gloom.Seep(new(1.7, 11.6, 2.6), 1.5f, 3.4f));
         AddChild(Gloom.Seep(new(8.0, 12.85, 0.35), 1.2f, 1.9f));
-        AddChild(Gloom.Seep(new(17.6, 2.5, 1.2), 0.7f, 3.0f));
+        AddChild(Gloom.Seep(new(17.6, 2.5, 1.2), 1.4f, 4.2f));
+        // the glass house lights the floor in front of its arch, so that one sees from across the hall that it stands open
+        var out1 = MeshBin.ToGodot(new Vector3d(east + 2.6, 2.5, 2.9));
+        var gleam = new SpotLight3D { LightColor = Gloom.FogBright, LightEnergy = StrongLight.Runs ? 9 : 4, SpotRange = 11, SpotAngle = 34, SpotAttenuation = 0.8f, LightVolumetricFogEnergy = 1.2f, ShadowEnabled = false };
+        AddChild(gleam);
+        gleam.LookAtFromPosition(out1, MeshBin.ToGodot(new Vector3d(east - 3.2, 3.1, 0)), Vector3.Up);
         // dust
         AddChild(Picture.Dust(new CpuParticles3D
         {

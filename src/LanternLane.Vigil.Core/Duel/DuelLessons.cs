@@ -20,6 +20,14 @@ public abstract class DuelTeacher
 
     /// <summary>What the screen shows now: the key and what to do with it, or null.</summary>
     public abstract (string Key, string Text)? Shown(DuelSimulation s);
+    /// <summary>What the screen shows: the lesson, else how the full lantern is let out.</summary>
+    public (string Key, string Text)? Says(DuelSimulation s) => Shown(s) ?? (s.Won ? null : Flash.Shown);
+    public FlashHint Flash { get; set; } = new();
+    internal void Watch(DuelSimulation s)
+    {
+        Step(s);
+        Flash.Step(s, Shown(s) == null);
+    }
     /// <summary>A stroke drawn as an example, over and over, until the hunter has done it: from here to there.</summary>
     public virtual (Vector2d From, Vector2d To)? Example(DuelSimulation s) => null;
     /// <summary>Across a ghost, as the hunter sees it.</summary>
@@ -83,7 +91,7 @@ public sealed class DuelLessons : DuelTeacher
 
     private bool almostCut, emptyRing, dodged, hurt;
     private double tipAge = 99, tipRest = 6;
-    private bool tipLearnt, flashLearnt;
+    private bool tipLearnt;
 
     /// <param name="onlyTips">For whoever has been through the lessons already.</param>
     public DuelLessons(bool onlyTips = false)
@@ -111,7 +119,6 @@ public sealed class DuelLessons : DuelTeacher
             case Lesson.Salt:
                 return ("{salt}{hold} und laufen", emptyRing ? "Er muss im Ring stehen: lauf noch einmal um ihn herum" : "Lauf eng um ihn herum, zurück zum Anfang der Linie");
         }
-        if (!flashLearnt && s.Charge >= DuelSimulation.FullCharge) return ("{lantern} antippen", "Die Laterne ist geladen: ihr Blitz blendet alle, die im Licht stehen");
         return tipAge < 5 ? ("Tipp", "Schneide den Pfeiler neben ihm: das Stück trifft ihn, trotz Platte") : null;
     }
 
@@ -140,7 +147,6 @@ public sealed class DuelLessons : DuelTeacher
     internal override void Step(DuelSimulation s)
     {
         Age += DuelSimulation.Dt;
-        flashLearnt |= s.Events.Any(e => e.Kind == DuelEventKind.LanternFlash);
         var g = s.Ghosts[0];
         if (Over) { StepTip(s, g); return; }
         bool done = false;

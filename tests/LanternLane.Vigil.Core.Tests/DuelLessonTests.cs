@@ -186,12 +186,12 @@ public class DuelLessonTests
             var (dice, notes) = (new Random((int)seed), new Dictionary<string, double>());
             for (int i = 0; i < 5400 && !s.Won && !s.Lost; i++)
             {
-                before = s.Lessons!.Shown(s) != null;
+                before = s.Lessons!.Says(s) != null;
                 s.Step(DuelBots.Adapting(s, dice, notes));
             }
             if (!s.Won) continue;
             if (before) told++;
-            Assert.Null(s.Lessons!.Shown(s));
+            Assert.Null(s.Lessons!.Says(s));
         }
         Assert.True(told > 0, "no fight ended with a tip on the screen");
     }

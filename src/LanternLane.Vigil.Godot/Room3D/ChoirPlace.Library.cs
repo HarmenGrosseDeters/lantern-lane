@@ -32,6 +32,9 @@ public sealed partial class ChoirPlace
         LowGallery();
         WindingStair();
         LibraryThings();
+        // beside the way on, as in the hall
+        foreach (double y in new[] { Library.HallDoorY - 1.45, Library.HallDoorY + 1.45 }) Candles(new(0.55, y, 0.05), 3, 1.1f, 2.6f);
+        AddChild(cold);
         foreach (var (skin, bin) in hall)
         {
             bool cut = skin.StartsWith("cut:");
@@ -42,7 +45,7 @@ public sealed partial class ChoirPlace
                 "wall-stone" or "wall-stone-plain" => Surfaces.Of(name, 0.06f, cut), "parquet" => Surfaces.Of(name, 0.12f, cut), _ => Surfaces.Of(name, 0, cut)
             });
         }
-        HallForeground();
+        South(-0.5, Library.Width, LibraryHigh, LibraryStone, new[] { 0.3, 5.5, 14, Library.Width - 0.3 }, sides: false);
         LibraryAir();
         LibraryFurniture();
     }

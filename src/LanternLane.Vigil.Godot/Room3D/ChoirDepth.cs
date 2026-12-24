@@ -27,7 +27,6 @@ public sealed partial class ChoirPlace
         Put(near, stone);
         Put(far, stone);
         Put(light, glow);
-        Foreground();
         Distance();
         Haze();
     }
@@ -280,57 +279,6 @@ public sealed partial class ChoirPlace
             Balustrade(bin, line[i] + n, line[i + 1] + n, -0.02, 0.5, Dusk);
         }
     }
-
-    private Node3D? before;
-    private ShaderMaterial? dissolves;
-    private const double Nearness = 4.5;
-
-    /// <summary>
-    /// Two dark piers with the start of an arch, and chains with lamps that have gone out, close to the camera. They follow it most of
-    /// the way, so that they always frame the picture, and drift past a little when it moves. Origin: the spot below the middle of the picture.
-    /// </summary>
-    private void Foreground()
-    {
-        var bin = new MeshBin();
-        var dark = new Color(0.17f, 0.18f, 0.24f);
-        foreach (int side in new[] { -1, 1 })
-        {
-            Pier(bin, new(side * 3.25, 0), 0.30, 0, 4.4, dark);
-            for (int k = 0; k < 9; k++)
-            {
-                Vector2d P(double t, double r) => new(side * (3.25 + r) * Math.Cos(t), 4.4 + (2.1 + r) * Math.Sin(t));
-                double t0 = k * 0.13, t1 = t0 + 0.125;
-                StoneMason.Block(bin, Poly(P(t0, -0.2), P(t1, -0.2), P(t1, 0.2), P(t0, 0.2)), -0.25, 0.25, Vary(dark, 0.10), Carved(0.1, 0.03, 0.01, p => new Vector3d(p.x, -p.z, p.y)), mark++);
-            }
-        }
-        foreach (var (x, y, low) in new[] { (-2.05, 0.3, 4.25), (-1.72, 0.9, 4.55), (2.2, 0.6, 4.45) })
-        {
-            Chain(bin, new(x, y, 6), new(x, y, low), 0, new Color(0.10f, 0.10f, 0.12f));
-            StoneMason.Block(bin, Disc(new(x, y), 0.09, 8), low - 0.16, low, new Color(0.16f, 0.14f, 0.12f), Carved(1, 0.03, 0), mark++);
-        }
-        AddChild(before = new Node3D());
-        // the shader opens these where they would hide a figure
-        if (sim.Loft == null) { Put(bin, wall, before); return; }
-        dissolves = (ShaderMaterial)wall.Duplicate();
-        Put(bin, dissolves, before);
-    }
-
-    /// <summary>Tells the shapes in front where the camera stands.</summary>
-    public void Seen(Vector3 camera)
-    {
-        if (dissolves != null)
-        {
-            // inside the stair its own walls frame the picture
-            float gone = Mathf.Clamp((camera.X - 15.2f) / 1.6f, 0, 1);
-            dissolves.SetShaderParameter("open", gone * 1.2f);
-            dissolves.SetShaderParameter("figures", wall.GetShaderParameter("figures"));
-            before!.Visible = gone < 1;
-        }
-        if (before != null) before.Position = new Vector3(9 + (camera.X - 9) * 0.88f, 0, camera.Z - (float)Nearness);
-    }
-
-    /// <summary>For pictures from another place: without the dark piers in front.</summary>
-    public void Bare() { if (before != null) before.Visible = false; }
 
     /// <summary>What lies about: flat, or close to the walls where nobody walks.</summary>
     private void SmallThings(MeshBin bin, MeshBin light)

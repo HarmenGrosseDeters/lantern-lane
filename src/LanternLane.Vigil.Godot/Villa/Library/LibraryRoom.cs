@@ -21,12 +21,12 @@ public sealed class LibraryRoom : WalkedRoom
         return Door == null ? Library.Fight(seed, lessons) : Library.Enter(Door, seed, Beaten, again, lessons);
     }
 
-    public override QuietView Quiet() => Library.Quiet();
+    public override QuietView Quiet() => Library.Quiet(() => Beaten);
     public override string? Through(DuelSimulation sim) => Library.Through(sim);
     public override bool Wake(DuelSimulation sim) => Library.Wake(sim);
     public override string? Name(DuelGhost ghost) => ghost.Helper ? "Der Wächter" : null;
     public override string Stirs => "Zwischen den Regalen rührt sich etwas";
-    public override (string, string)? Won(DuelSimulation sim) => ("In der Bibliothek ist es still", "Im Westen führt eine Tür zurück in die Halle");
+    public override (string, string)? Won(DuelSimulation sim) => ("In der Bibliothek ist es still", "Links, am Ende der Regale, führt eine Tür zurück in die Halle");
     public override Vector2d? Middle(DuelSimulation sim) => Look(sim);
 
     /// <summary>

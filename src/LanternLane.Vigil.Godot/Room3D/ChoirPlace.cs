@@ -36,6 +36,8 @@ public sealed partial class ChoirPlace : Node3D
     /// <summary>For the flat camera, which sees more than five metres up the far wall.</summary>
     private readonly bool tall;
     private const double Tall = 6.4;
+    /// <summary>The stone of falling pieces. Like a wall it opens before the figures, or a falling pillar hides the hunter in the middle of the fight.</summary>
+    private readonly ShaderMaterial loose;
 
     public int Triangles { get; private set; }
 
@@ -45,6 +47,11 @@ public sealed partial class ChoirPlace : Node3D
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
         (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow, this.villa) = (sim, stone, slabs, wall, shine, glow, villa);
         (this.library, this.unbolted) = (library, unbolted);
+        loose = (ShaderMaterial)stone.Duplicate();
+        loose.SetShaderParameter("cutaway", true);
+        // they come down right beside the hunter, much nearer than any wall stands
+        loose.SetShaderParameter("clear_from", 0.05f);
+        loose.SetShaderParameter("clear_size", new Vector2(0.85f, 1.5f));
         this.cellar = cellar;
         // the thin wall of the cellar is no pillar: it shows itself
         if (cellar == null) foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
@@ -488,7 +495,7 @@ public sealed partial class ChoirPlace : Node3D
             PhysicsMaterialOverride = new PhysicsMaterial { Friction = 0.85f, Bounce = 0.10f }
         };
         body.AddChild(new CollisionShape3D { Shape = new ConvexPolygonShape3D { Points = p.Hull } });
-        Put(p.Mesh, stone, body);
+        Put(p.Mesh, loose, body);
         AddChild(body);
         job.Bodies.Add((p, body));
     }
@@ -707,7 +714,7 @@ public sealed partial class ChoirPlace : Node3D
                 {
                     Bevel = 0.03, Relief = 0.012, MaxArea = 0.03, AllSides = true, Place = q => new Vector3d(q.x - c.x, q.y - c.y, q.z)
                 }, 8000 + p.Id * 7 + i);
-                var node = bin.Node(stone);
+                var node = bin.Node(loose);
                 AddChild(node);
                 // the drums slide off one after the other; what lies on the floor has sunk in and broken up to a low heap
                 parts.Add((node, 0.25 + i * 1.9 / layers, 0.02 + 0.07 * i, Axis(), (float)(0.3 + 0.9 * dice.NextDouble()), 0.03 * i, 1 + 0.16 * i));

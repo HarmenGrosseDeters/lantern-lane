@@ -84,7 +84,7 @@ public sealed class DuelPupil
     {
         tick++;
         var teaches = s.Lessons!.Current;
-        var shown = reads ? s.Lessons.Shown(s) : null;
+        var shown = reads ? s.Lessons.Says(s) : null;
         if (shown != null)
         {
             if (shown.Value.Text != card) (card, reading) = (shown.Value.Text, 0);

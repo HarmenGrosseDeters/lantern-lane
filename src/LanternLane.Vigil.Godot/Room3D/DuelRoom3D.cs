@@ -18,6 +18,8 @@ public partial class DuelRoom3D : Node3D
     private BlowMarks marks = null!;
     private FloorWaves? waves;
     private Hunter3D hunter = null!;
+    private readonly FullLantern full = new();
+    private double push;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private readonly List<(DuelGhost Ghost, Moth3D Show)> moths = new();
@@ -69,11 +71,13 @@ public partial class DuelRoom3D : Node3D
     private DuelBots.Bot? demo;
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
-    private string? shot, show, smoke, poseMode;
+    private string? shot, show, smoke, poseMode, after;
     private const long Nursery = 8 << 20;
     private long cleaned;
     private int from, shotAt = 60, looks;
     private HunterSeen? seen;
+    /// <summary>Steps until the next look.</summary>
+    private int until;
 
     public override void _Ready()
     {
@@ -140,6 +144,9 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--bake-motion=")) { Motions.Bake(a[14..], ProjectSettings.GlobalizePath("res://Motions/100style.bin")); GD.Print("motion stored"); }
             // walks, stands, sneaks and runs: to look at the feet
             if (a == "--demo=stroll") { demo = Stroll; continue; }
+            // the quiet camera in a room whose fight is over: --after=helper, kuster, shade or guard, with --demo=round
+            if (a.StartsWith("--after=")) (villa, after) = (true, a[8..]);
+            if (a == "--demo=round") { demo = Round; continue; }
             if (a == "--no-hunter") hidden = true;
             if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
             if (a.StartsWith("--check-hunter=")) looks = int.Parse(a[15..]);
@@ -445,6 +452,24 @@ public partial class DuelRoom3D : Node3D
 
     private int strolled;
 
+    private Vector2d[] AllRound => after switch
+    {
+        "shade" => new Vector2d[] { new(6, 8), new(3, 4), new(6, 4), new(9.9, 12), new(9.9, 18), new(10.5, 19), new(11.2, 19) },
+        "guard" => new Vector2d[] { new(17.4, 5), new(17.2, 7), new(13, 7), new(9.5, 9), new(10.4, 14.5), new(4, 9), new(2, 4.2) },
+        _ => HallRound
+    };
+    private static readonly Vector2d[] HallRound = { new(9, 8), new(4, 8), new(3.5, 3), new(9, 2.6), new(14, 3), new(14.5, 9), new(16.2, 9.4), new(15, 5), new(16.8, 2.5) };
+
+    /// <summary>Once round the room, past its pillars and doors: whether anything in the picture jumps or stands in the way.</summary>
+    private DuelInput Round(DuelSimulation s, Random dice, Dictionary<string, double> notes)
+    {
+        var stops = AllRound;
+        int at = (int)notes.GetValueOrDefault("at");
+        if (at < stops.Length - 1 && s.Hunter.Distance(stops[at]) < 0.4) notes["at"] = ++at;
+        var way = stops[at] - s.Hunter;
+        return new DuelInput(way.Length > 0.2 ? way.Normalized : Vector2d.Zero, s.Hunter + way);
+    }
+
     private DuelInput Stroll(DuelSimulation s, Random dice, Dictionary<string, double> notes)
     {
         double t = strolled++ * DuelSimulation.Dt;
@@ -499,7 +524,7 @@ public partial class DuelRoom3D : Node3D
         double Way(DuelAction plus, DuelAction minus) => (Down(plus) ? 1 : 0) - (Down(minus) ? 1 : 0);
         grip.Step(Down(DuelAction.Salt), Down(DuelAction.Lantern), profile.Keys.Hold, sim);
         var i = new DuelInput(Heading(new Vector2d(Way(DuelAction.Right, DuelAction.Left), Way(DuelAction.Up, DuelAction.Down))), Eye.Mouse(cam.ProjectRayOrigin(GetViewport().GetMousePosition()), Level(cam.ProjectRayNormal(GetViewport().GetMousePosition())), sim),
-            Dodge: dodge, Glare: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, BladeHeld: blade || Down(DuelAction.Blade));
+            Dodge: dodge, Glare: parry, SaltHeld: grip.Salt, ShutterHeld: grip.Shut, Flash: grip.Flash, BladeHeld: blade || Down(DuelAction.Blade));
         blade = dodge = parry = false;
         return i;
     }
@@ -552,6 +577,7 @@ public partial class DuelRoom3D : Node3D
         // each charge makes the lantern brighter; after the flash it burns low and recovers in the last second
         double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Sunk ? 0.04 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
         lamp += (burns - lamp) * (1 - Math.Exp(-16 * dt));
+        push = full.Step(dt, sim, effects, sounds);
         flash *= Math.Exp(-6 * dt);
         glare = sim.Glaring ? 1 : glare * Math.Exp(-7 * dt);
         // when something lands, the figures stand still for a moment
@@ -685,7 +711,6 @@ public partial class DuelRoom3D : Node3D
             cam.LookAt(MeshBin.ToGodot(new Vector3d(st[3], st[4], st[5])), Vector3.Up);
             cam.Fov = (float)st[6];
             hud.Visible = false;
-            place?.Bare();
             foreach (var (_, w) in wardens) w.Visible = false;
             foreach (var (_, b) in bellRingers) b.Visible = false;
         }
@@ -698,8 +723,8 @@ public partial class DuelRoom3D : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + Feet);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + Feet), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Feet);
-        halo.LightEnergy = (float)((!Gloomy ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
-        cone.LightEnergy = (float)((Gloomy && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
+        halo.LightEnergy = (float)((!Gloomy ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp * (1 + 0.45 * push) + 9 * flash);
+        cone.LightEnergy = (float)((Gloomy && !StrongLight.Runs ? 2.2 : 6) * lamp * (1 + 0.30 * push) + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive && !Hidden(g)).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null)
         {
@@ -742,14 +767,18 @@ public partial class DuelRoom3D : Node3D
             System.IO.File.WriteAllText(smoke, (sounds.Missing() is { Length: > 0 } silent ? $"SMOKE_FAILED no sound for {silent};" : "SMOKE_OK") + $" duel won={f.Won} lost={f.Lost} time={f.Time:0} attacks={f.Attacks} triangles={triangles} pieces={f.Pieces.Count} rooms={passed}/{DuelRooms.All.Count}\n");
             GetTree().Quit();
         }
-        if (looks > 0 && drawn >= 4)
+        if (looks > 0 && until > 0)
         {
-            // one look, then on with the fight; at its end the next one begins
-            seen ??= new HunterSeen(this, looks);
-            if (seen.Look(hunter, cam, Stage.At(sim.Hunter, 0), steps, wardens.Select(w => (Node3D)w.Show).Concat(lurkers.Select(l => l.Show)).Concat(moths.Select(m => m.Show)).Concat(bellRingers.Select(b => b.Show)).Concat(drowned.Select(d => d.Show)), OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--keep="))?[7..])) { GetTree().Quit(); looks = 0; }
-            for (int i = 0; i < 45 && !sim.Won && !sim.Lost; i++) StepOnce();
+            // on with the fight, one step for each picture: what falls does so by the engine's clock. At its end the next one begins
+            StepOnce();
             if (sim.Won || sim.Lost) { seed++; Begin(); }
-            drawn = 1;
+            until--;
+        }
+        else if (looks > 0 && drawn >= 4)
+        {
+            seen ??= new HunterSeen(this, looks);
+            if (seen.Look(hunter, cam, Stage.At(sim.Hunter, 0) + Vector3.Up * (float)(sim.Aloft ?? 0), steps, wardens.Select(w => (Node3D)w.Show).Concat(lurkers.Select(l => l.Show)).Concat(moths.Select(m => m.Show)).Concat(bellRingers.Select(b => b.Show)).Concat(drowned.Select(d => d.Show)), OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--keep="))?[7..])) { GetTree().Quit(); looks = 0; }
+            until = HunterSeen.Every;
         }
         if (shot != null && drawn == 6)
         {

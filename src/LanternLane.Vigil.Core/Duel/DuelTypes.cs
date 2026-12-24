@@ -6,7 +6,8 @@ namespace LanternLane.Vigil.Core.Duel;
 /// <summary>
 /// One step of input. <see cref="Aim"/> is a point in the room, not a direction: holding <see cref="CutHeld"/> and moving it draws
 /// the stroke. Strike, Dodge and Glare are presses, the others are held. <see cref="BladeHeld"/> is one button for both blows: let go at
-/// once it strikes, kept down or drawn along it becomes the cut, and the stroke begins where the button went down.
+/// once it strikes, kept down or drawn along it becomes the cut, and the stroke begins where the button went down. <see cref="Flash"/>
+/// says that the open lantern is to let its charge out now, however long it had been closed.
 /// </summary>
 public readonly record struct DuelInput(
     Vector2d Move,
@@ -17,7 +18,8 @@ public readonly record struct DuelInput(
     bool Glare = false,
     bool SaltHeld = false,
     bool ShutterHeld = false,
-    bool BladeHeld = false);
+    bool BladeHeld = false,
+    bool Flash = false);
 
 public enum HunterState { Free, Dodge, Glare, Strike, DrawCut, Cut, Hurt, Down, Drop }
 

@@ -5,13 +5,16 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// <summary>
 /// Measures how much of the hunter the finished picture shows, with everything in it: a flat figure of their size takes their place, once in the
 /// room and once alone. Who fights the hunter is left out, so what still hides them is the room. Start: --check-hunter=40 with a room and a --demo;
-/// it looks at every 45th step.
+/// it looks at every 45th step. With --fixed-fps 60, or stone falls at the wrong pace.
 /// </summary>
 public sealed class HunterSeen
 {
+    /// <summary>Steps of the rules from one look to the next.</summary>
+    public const int Every = 45;
     private const uint Layer = 1u << 19;
     private readonly MeshInstance3D figure;
     private readonly int looks;
+    private int outside;
     private readonly List<(double Share, int Step, Vector3 At)> seen = new();
 
     public HunterSeen(Node3D root, int looks)
@@ -54,10 +57,10 @@ public sealed class HunterSeen
         }
         int alone = Count(Layer, null), there = Count(uint.MaxValue, keep == null ? null : $"{keep}/{step}.png");
         foreach (var n in away) n.Visible = true;
-        if (alone > 0) seen.Add(((double)there / alone, step, feet));
-        if (seen.Count < looks) return false;
+        if (alone > 0) seen.Add(((double)there / alone, step, feet)); else outside++;
+        if (seen.Count + outside < looks || seen.Count == 0) return false;
         var bad = seen.Where(s => s.Share < 0.5).ToList();
-        GD.Print($"hunter seen: {seen.Average(s => s.Share):0%} on average, below half in {bad.Count} of {seen.Count}");
+        GD.Print($"hunter seen: {seen.Average(s => s.Share):0%} on average, below half in {bad.Count} of {seen.Count}, outside the picture in {outside} more");
         foreach (var (share, at, p) in bad.OrderBy(s => s.Share).Take(12)) GD.Print($"  {share:0%} at step {at}, x {p.X:0.0} y {-p.Z:0.0}");
         return true;
     }
