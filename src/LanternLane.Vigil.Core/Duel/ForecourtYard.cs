@@ -22,6 +22,7 @@ public sealed class ForecourtYard
 
     /// <summary>A stroke across the locked door has to cover so much of its width to split it.</summary>
     public const double DoorCut = 0.9;
+    private const double SeenFrom = 4;
 
     private double? since;
 
@@ -128,33 +129,29 @@ public sealed class ForecourtYard
         double low = Yard.FrontY - Yard.DoorWidth / 2, high = Math.Min(Yard.Depth, Yard.FrontY + Yard.DoorWidth / 2);
         if (sim.State == HunterState.Cut && Math.Abs(sim.StateTime - DuelSimulation.CutWindup) <= DuelSimulation.Dt * 0.6)
         {
-            Vector2d a = sim.Hunter + sim.CutFrom, b = sim.Hunter + sim.CutTo;
-            if (AtDoor(a, b) is not { } span) return;
-            if (Math.Min(high, span.High) - Math.Max(low, span.Low) >= DoorCut) (DoorBroken, Stroke) = (true, (a, b));
-            else if (span.High > low && span.Low < high) Notches++;
+            if (OnDoor(sim.Hunter, sim.Hunter + sim.CutFrom, sim.Hunter + sim.CutTo) is not var (a, b)) return;
+            double from = Math.Min(a.y, b.y), to = Math.Max(a.y, b.y);
+            if (Math.Min(high, to) - Math.Max(low, from) >= DoorCut) (DoorBroken, Stroke) = (true, (a, b));
+            else if (to > low && from < high) Notches++;
         }
         else if (sim.Events.Any(e => e.Kind == DuelEventKind.Swing) && Yard.Width - sim.Hunter.x < DuelSimulation.StrikeReach &&
                  sim.Aim.x > 0.3 && sim.Hunter.y > low - 0.3 && sim.Hunter.y < high + 0.3)
             Notches++;
     }
 
-    /// <summary>The stretch of the door wall that a stroke sweeps: its part within a metre of the wall, seen along the wall.</summary>
-    private static (double Low, double High)? AtDoor(Vector2d a, Vector2d b)
+    /// <summary>
+    /// The stroke as it lies on the door. The door stands upright but the rules aim on a level plane, so a mouse that rests on the wood
+    /// means a place far behind it: each end is laid onto the wall along the line from where one looks, some way behind the hunter. From
+    /// the hunter's own place the door would shrink to nothing for somebody standing right at it. Each end keeps its own distance in x,
+    /// which leans the split. Null if the stroke does not come within a metre of the wall.
+    /// </summary>
+    private static (Vector2d From, Vector2d To)? OnDoor(Vector2d hunter, Vector2d a, Vector2d b)
     {
-        const double near = Yard.Width - 1.0, far = Yard.Width + 1.0;
-        double from = 0, to = 1, dx = b.x - a.x;
-        if (Math.Abs(dx) < 1e-9)
-        {
-            if (a.x < near || a.x > far) return null;
-        }
-        else
-        {
-            double s = (near - a.x) / dx, t = (far - a.x) / dx;
-            (from, to) = (Math.Max(from, Math.Min(s, t)), Math.Min(to, Math.Max(s, t)));
-            if (from > to) return null;
-        }
-        double y0 = a.y + (b.y - a.y) * from, y1 = a.y + (b.y - a.y) * to;
-        return (Math.Min(y0, y1), Math.Max(y0, y1));
+        if (Math.Max(a.x, b.x) < Yard.Width - 1.0) return null;
+        // a blade reaches less far back than the eye stands, so both ends lie in front of it
+        double eye = hunter.x - SeenFrom;
+        Vector2d Lay(Vector2d p) => new(p.x, hunter.y + (p.y - hunter.y) * (Yard.Width - eye) / (p.x - eye));
+        return (Lay(a), Lay(b));
     }
 
     private static Vector2d OnRim(Vector2d towards)

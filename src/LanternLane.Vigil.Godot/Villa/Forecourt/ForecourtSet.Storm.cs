@@ -17,13 +17,14 @@ public partial class ForecourtSet
     private StormSound sound = null!;
     private double night, shown;
     private bool soft;
+    private long bolt;
 
     /// <summary>The sky and fog that the camera sees, so that lightning can light them.</summary>
     public void Under(global::Godot.Environment e) => (air, ambient) = (e, e.AmbientLightEnergy);
 
     private void BuildStorm()
     {
-        soft = OS.GetCmdlineUserArgs().Contains("--soft-flashes") || DuelRoom3D.LoadProfile().SoftFlashes;
+        ReadChoice();
         AddChild(sound = new StormSound());
         // off the eaves and the canopy: where roof water comes down
         var eaves = new List<Vector3>();
@@ -41,11 +42,20 @@ public partial class ForecourtSet
         }));
     }
 
+    /// <summary>The menu may have changed it: asked again before every bolt.</summary>
+    private void ReadChoice()
+    {
+        soft = OS.GetCmdlineUserArgs().Contains("--soft-flashes") || DuelRoom3D.LoadProfile().SoftFlashes;
+    }
+
     private void Weather(double delta)
     {
         double before = night;
         night = sim?.Time ?? night + delta;
         if (Storm.Thunder(before, night) is { } close) sound.Clap(close);
+        long next = (long)Math.Floor((night - Storm.First) / Storm.Period);
+        if (next != bolt) ReadChoice();
+        bolt = next;
         double flash = Storm.Flash(night, soft);
         // no flash while a blow is wound up: it must be seen as it always is
         if (sim != null && sim.Ghosts.Any(g => g is { Alive: true, Mood: GhostMood.Windup or GhostMood.Attack })) flash = 0;
