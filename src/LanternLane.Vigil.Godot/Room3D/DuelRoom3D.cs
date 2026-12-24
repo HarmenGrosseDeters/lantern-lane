@@ -199,7 +199,7 @@ public partial class DuelRoom3D : Node3D
     {
         Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
         // light thrown back by stone is worked out once, when it is first wanted
-        if (Picture.Bounce && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
+        if (Picture.Bounce && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
     }
 
     internal static DuelProfile LoadProfile()

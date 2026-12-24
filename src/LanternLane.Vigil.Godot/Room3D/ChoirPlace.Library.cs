@@ -271,7 +271,7 @@ public sealed partial class ChoirPlace
     private void LibraryVault()
     {
         var bin = Of("rib");
-        var dark = Shade(new Color(0.55f, 0.51f, 0.59f), 0.86);
+        var dark = Shade(new Color(0.60f, 0.54f, 0.55f), 0.86);
         const double spring = 5.2, rise = 5.6, east = Library.Width, back = Library.Depth, until = 11.5;
         double[] bays = { 1.4, 4.95, 11.25, 16.9, back };
         foreach (double y in bays[1..^1]) Rib(bin, new(0.12, y), new(east - 0.12, y), spring, rise, 0.36, 0.42, dark, until);
@@ -646,6 +646,7 @@ public sealed partial class ChoirPlace
     private void LibraryThings()
     {
         var plain = Of("plain");
+        var prints = new Prints();
         Color paper = new(0.62f, 0.57f, 0.45f);
         // loose pages: on the floor, more of them near the desk and the shelves
         void Page(Vector2d p, double z, double t, double s, Color c)
@@ -653,6 +654,11 @@ public sealed partial class ChoirPlace
             Vector2d u = new Vector2d(Math.Cos(t), Math.Sin(t)) * s, v = u.Perp * 0.70;
             Vector3d P(Vector2d q, double up) => new(q.x, q.y, z + up);
             double curl = 0.004 + 0.022 * rng.NextDouble();
+            if (Prints.There)
+            {
+                prints.Sheet(rng.Next(16), P(p + u + v, curl * 0.6), P(p + u - v, 0), P(p - u - v, curl), P(p - u + v, 0), new(0, 0, 1), Shade(c, 1.45));
+                return;
+            }
             plain.Tri(P(p - u - v, curl), P(p + u - v, 0), P(p + u + v, curl * 0.6), new(0, 0, 1), c);
             plain.Tri(P(p - u - v, curl), P(p + u + v, curl * 0.6), P(p - u + v, 0), new(0, 0, 1), c);
             // lines of ink
@@ -671,7 +677,7 @@ public sealed partial class ChoirPlace
         {
             var p = i % 3 == 0 ? Library.Desk.Center + new Vector2d(5 * (rng.NextDouble() - 0.5), 4.5 * (rng.NextDouble() - 0.6)) : new Vector2d(19 * rng.NextDouble(), 1.4 + 17.6 * rng.NextDouble());
             if (!Floor(p) || Free(p) > 2.3) continue;
-            Page(p, 0.078, rng.NextDouble() * 7, 0.11 + 0.03 * rng.NextDouble(), Vary(paper, 0.16));
+            Page(p, 0.078, rng.NextDouble() * 7, 0.14 + 0.04 * rng.NextDouble(), Vary(paper, 0.16));
         }
         // piles of books along the shelves and walls, where nobody can stand
         void Pile(Vector2d at, int many)
@@ -737,10 +743,15 @@ public sealed partial class ChoirPlace
             Vector3d P(double a, double b, double z) => place(new(x + a * Math.Cos(t) - b * Math.Sin(t), y + a * Math.Sin(t) + b * Math.Cos(t), 0.055 + z));
             var to = place(new(0, 0, 1)) - place(Vector3d.Zero);
             var c = Vary(paper, 0.16);
+            Hunter3D.Ring(Of("brass"), P(0, h * 0.86, 0), P(0, h * 0.86, 0.02), 0.012, 0.012, Clean, 5);
+            if (Prints.There)
+            {
+                prints.Sheet(rng.Next(16), P(-w, h, 0), P(w, h, 0), P(w, -h, 0.03), P(-w, -h, 0.012), to, Shade(c, 1.45));
+                return;
+            }
             plain.Tri(P(-w, h, 0), P(w, h, 0), P(w, -h, 0.03), to, c);
             plain.Tri(P(-w, h, 0), P(w, -h, 0.03), P(-w, -h, 0.012), to, c);
             for (int i = 0; i < 5; i++) Bar(plain, P(-w * 0.7, h * (0.6 - i * 0.28), 0.012 + i * 0.004), P(w * (0.3 + 0.4 * rng.NextDouble()), h * (0.6 - i * 0.28), 0.012 + i * 0.005), 0.003, new Color(0.25f, 0.19f, 0.15f));
-            Hunter3D.Ring(Of("brass"), P(0, h * 0.86, 0), P(0, h * 0.86, 0.02), 0.012, 0.012, Clean, 5);
         }
         var west = On(new(0, 0), new(0, Library.Depth), new(1, 0));
         foreach (var (y, z, s) in new[] { (11.55, 1.7, 1.2), (11.95, 1.95, 1.0), (12.1, 1.5, 1.1), (12.45, 1.8, 1.3), (12.75, 1.45, 0.9), (2.1, 1.6, 1.2), (2.45, 1.85, 1.0), (1.8, 1.95, 0.9) }) Pinned(west, y, z, s);
@@ -766,7 +777,31 @@ public sealed partial class ChoirPlace
         Put(trail, glow);
         Put(pools, shine);
         // the tall mirror under its sheet, on the east wall north of the gallery
+        if (prints.Mesh() is { } sheets) AddChild(sheets);
+        LibraryStains();
         TallMirror(On(new(Library.Width, 15.3), new(Library.Width, 14.1), new(-1, 0)));
+    }
+
+    /// <summary>What damp, smoke and time have done to the stone, sparingly.</summary>
+    private void LibraryStains()
+    {
+        Vector3d up = new(0, 0, 1), south = new(0, -1, 0), east = new(1, 0, 0), west = new(-1, 0, 0);
+        const double mid = (Library.BreastWest + Library.BreastEast) / 2, front = Library.BreastSouth, back = Library.Depth, wide = Library.Width;
+        // soot over the hearth and up the chimney
+        Stains.Lay(this, "soot-torch", new(mid, front - 0.1, 2.35), south, up, 2.6, 2.2, 0.85, 0.30);
+        Stains.Lay(this, "soot-torch", new(mid + 0.3, front, 5.6), south, up, -2.2, 3.2, 0.55);
+        // rain has come in at the windows
+        Stains.Lay(this, "lime-streaks", new(6.9, back, 6.3), south, up, 1.8, 2.8, 0.32);
+        Stains.Lay(this, "lime-streaks", new(0, 10.0, 6.4), east, up, 2.0, 3.0, 0.32);
+        Stains.Lay(this, "lime-streaks", new(wide, 11.6, 5.4), west, up, 2.0, 3.0, 0.32);
+        Stains.Lay(this, "lime-streaks", new(Library.WallWest, 4.6, 1.0), west, up, 1.1, 1.2, 0.32);
+        // moss where wall and floor meet
+        Stains.Lay(this, "moss-corner", new(wide, 13.3, 0.75), west, up, 1.9, 1.6, 0.8);
+        Stains.Lay(this, "moss-corner", new(0, 11.9, 0.70), east, up, 1.7, 1.5, 0.8);
+        Stains.Lay(this, "moss-corner", new(Library.WallWest, 9.3, 0.60), west, up, 1.5, 1.2, 0.85);
+        // the wall has settled
+        Stains.Lay(this, "cracks-stone", new(Library.WallWest, 7.0, 0.85), west, up, 1.7, 1.5, 0.8);
+        Stains.Lay(this, "cracks-stone", new(0, 3.2, 5.6), east, up, 2.6, 2.6, 0.7);
     }
 
     /// <summary>A tall glass in a carved frame, half hidden by a dust sheet.</summary>

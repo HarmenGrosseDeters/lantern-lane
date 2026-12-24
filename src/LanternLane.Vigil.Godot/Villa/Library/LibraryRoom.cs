@@ -54,11 +54,12 @@ public sealed class LibraryRoom : WalkedRoom
         return word;
     }
 
+    public override bool Bounced => false;
     public override global::Godot.Environment Air()
     {
         // a wide room: more of it is to be seen away from the lantern
         var air = Gloom.Air();
-        float more = StrongLight.Runs ? 1.6f : 1.3f;
+        float more = StrongLight.Runs ? 1.15f : 1.3f;
         (air.AmbientLightColor, air.AmbientLightEnergy) = (new Color(0.56f, 0.49f, 0.54f), air.AmbientLightEnergy * more);
         if (air.HasMeta("ambient")) air.SetMeta("ambient", (float)air.GetMeta("ambient") * more);
         return air;

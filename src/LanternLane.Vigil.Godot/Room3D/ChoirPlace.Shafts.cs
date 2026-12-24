@@ -107,7 +107,7 @@ public sealed partial class ChoirPlace
                 // here they go on: across the room to each other and to the ribs from the walls, along it up to the ribs of the vault
                 double far = side % 2 == 0 ? 3 : 2.45, high = side % 2 == 0 ? 3.05 : 4.3;
                 // in the library they meet in the middle, a rib from the wall (LibraryVault) and the higher vault
-                if (library) (far, high) = side % 2 == 1 ? (2.6, 5.85) : (d.x > 0) == (at.x < Core.Villa.Library.Width / 2) ? (4.25, 3.7) : (OuterArch, 2.9);
+                if (library) (far, high) = side % 2 == 1 ? (2.75, 6.35) : (d.x > 0) == (at.x < Core.Villa.Library.Width / 2) ? (4.25, 3.7) : (OuterArch, 2.9);
                 int stones = library ? 12 : 9;
                 Vector2d On(double t) => new(inner + (far - inner) * (1 - Math.Cos(t)), Spring + high * Math.Sin(t));
                 Vector2d Q(double t, double r) => On(t) + (On(t + 0.01) - On(t - 0.01)).Normalized.Perp * -r;

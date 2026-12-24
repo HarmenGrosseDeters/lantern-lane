@@ -51,6 +51,8 @@ public abstract class WalkedRoom
     /// <summary>How high the floor lies at a place, where it is not level.</summary>
     public virtual Func<Vector2d, double>? Ground => null;
     public virtual global::Godot.Environment Air() => Gloom.Air();
+    /// <summary>Is the light thrown back by the stone prepared? Its box holds a room of 16 metres and replaces the even light inside: in a larger room its edge is seen as a line.</summary>
+    public virtual bool Bounced => true;
     /// <summary>Floor and walls. Marks of heavy blows appear on these two.</summary>
     public abstract (ShaderMaterial Floor, ShaderMaterial Wall) Stone();
     /// <summary>Everything that stands in the room, with its own lights. It is thrown away and built again after a defeat.</summary>
