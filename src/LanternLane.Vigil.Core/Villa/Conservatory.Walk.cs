@@ -6,7 +6,7 @@ namespace LanternLane.Vigil.Core.Villa;
 /// <summary>The conservatory for a hunter who walks in through its door instead of standing in the middle of the fight.</summary>
 public static partial class Conservatory
 {
-    /// <summary>South of this line the nave begins and the two lurkers wake. Up to there the hunter may look round, or leave again.</summary>
+    /// <summary>South of this line the nave begins and the lurker wakes. Up to there the hunter may look round, or leave again.</summary>
     public const double WakesSouthOf = 12.6;
 
     /// <param name="beaten">Nobody is there any more.</param>

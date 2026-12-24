@@ -86,7 +86,9 @@ public enum DuelEventKind
     /// <summary>That slab has fallen back.</summary>
     FloorSettled,
     /// <summary>The bell-ringer has tripped over one; the amount is how long she reels.</summary>
-    Stumbled
+    Stumbled,
+    /// <summary>The lantern was closed before a moth that was about to dive, and it has dropped to the floor.</summary>
+    MothFell
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);

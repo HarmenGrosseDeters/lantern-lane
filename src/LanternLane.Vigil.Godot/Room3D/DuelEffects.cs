@@ -103,9 +103,10 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.GhostGone when s.Ghosts.Any(g => g.FleesTo != null && g.FleesPast > 0 && g.Position.Distance(e.At) < 0.01): break;
             case DuelEventKind.GhostGone:
                 Burst(e.At, 1.0, 40, Cold, 4, 1.3);
-                motes.Dissolve(e.At, s.Ghosts.Where(g => g.Kind == GhostKind.Lurker).Any(g => g.Position.Distance(e.At) < 0.01) ? 0.9 : 1.8);
+                motes.Dissolve(e.At, s.Ghosts.Where(g => g.Kind is GhostKind.Lurker or GhostKind.Moth).Any(g => g.Position.Distance(e.At) < 0.01) ? 0.9 : 1.8);
                 for (int i = 0; i < 40; i++) sparks.Add((new(e.At.x, e.At.y, 0.3 + 1.4 * rng.NextDouble()), new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5, 1.5 + 2 * rng.NextDouble()), 0, 1.6, Cold, 0.035));
                 break;
+            case DuelEventKind.MothFell: motes.Struck(e.At, 0.05, 0.7, splinters: false); break;
             case DuelEventKind.GhostStrike: if (poleTip.z < 0.6) motes.Struck(new(poleTip.x, poleTip.y), 0.05, 0.4); break;
         }
     }
@@ -140,7 +141,7 @@ public sealed partial class DuelEffects : Node3D
             // each step adds what the blade has swept so far; together they fade like one stroke
             if (s.Swept is { } swept && Triangulate(new GeneralPolygon2d(new Polygon2d(swept.Polygon))) is { } m) trails.Add((m, 0, 0.16, Steel, 0.80));
             foreach (var g in s.Ghosts)
-                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Throw or AttackShape.Toll or AttackShape.DoubleToll))
+                if (g.Mood == GhostMood.Attack && g.Attack!.Shape is not (AttackShape.Leap or AttackShape.Dive or AttackShape.Throw or AttackShape.Toll or AttackShape.DoubleToll))
                     foreach (var part in s.Swing(g, g.Attack, g.Timer / g.Attack.Active))
                         if (Triangulate(part) is { } gm) trails.Add((gm, 0, 0.20, g.Kind == GhostKind.BellRinger ? Brass : Cold, 0.55));
             for (int i = 0; i < trails.Count; i++) trails[i] = trails[i] with { Age = trails[i].Age + dt };
@@ -366,6 +367,15 @@ public sealed partial class DuelEffects : Node3D
             bool locked = g.Timer > g.Attack.Windup - GhostAttack.Lock;
             var baseCol = g.Kind == GhostKind.BellRinger ? Brass : Cold;
             var c = Fade(locked ? new Color(1f, 0.45f, 0.30f) : baseCol, locked ? 0.45 : a);
+            if (g.Attack.Shape == AttackShape.Dive)
+            {
+                // the ring closes on the lantern, which is what it wants: no gold, because the glare does not stop it
+                var dust = new Color(0.92f, 0.86f, 0.74f);
+                double left = g.Attack.Windup - g.Timer;
+                Quad(light, g.Position + g.AttackDir * 0.4, g.Position + g.AttackDir * (g.Position.Distance(s.Light.Eye) + 0.3), g.AttackDir.Perp * 0.05, 0.11, Fade(dust, a));
+                Band(Circle(s.Light.Eye, 0.30 + 1.5 * left), 0.13, 0.025, Fade(dust, 0.35 + 0.6 * u));
+                continue;
+            }
             if (g.Attack.Shape == AttackShape.Leap)
             {
                 var side = g.AttackDir.Perp * 0.10;
@@ -428,7 +438,7 @@ public sealed partial class DuelEffects : Node3D
     /// <summary>A ring closes on the hunter while a blow is coming that would hit them; it turns gold when the glare works.</summary>
     private void DrawMoment(DuelSimulation s, DuelGhost g)
     {
-        if (g.Attack!.Shape is AttackShape.Leap or AttackShape.Toll or AttackShape.DoubleToll || !s.WouldTouch(g)) return;
+        if (g.Attack!.Shape is AttackShape.Leap or AttackShape.Dive or AttackShape.Toll or AttackShape.DoubleToll || !s.WouldTouch(g)) return;
         double left = g.Attack.Windup - g.Timer;
         bool now = left < DuelSimulation.GlareTime + DuelSimulation.GlareMoment - 0.03;
         Band(Circle(s.Hunter, 0.46 + 2.0 * Math.Max(0, left - 0.06)), 0.13, now ? 0.05 : 0.022, now ? new Color(1f, 0.80f, 0.30f) : Fade(Steel, Math.Clamp(1.2 - left, 0.15, 0.85)));

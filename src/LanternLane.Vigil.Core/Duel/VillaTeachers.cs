@@ -98,4 +98,20 @@ public sealed class ShadeTeacher : VillaTeacher
     public ShadeTeacher() : base(
         new(Lesson.Dodge, "{dodge} + Richtung", "Er springt aus dem Schatten", "Jetzt, zur Seite!", DuelEventKind.Evaded),
         new(Lesson.Strike, "{blade}", "Im Licht triffst du ihn", "", DuelEventKind.Wound)) { }
+
+    private bool fell, struck;
+
+    /// <summary>When the shade is gone the moths come. They want the flame, and what stops them is new: one line, until it has worked once.</summary>
+    public override (string Key, string Text)? Shown(DuelSimulation s)
+    {
+        if (s.Won || struck || !s.Ghosts.Any(g => g is { Alive: true, Asleep: false, Kind: GhostKind.Moth })) return base.Shown(s);
+        return fell ? ("{blade}", "Er liegt am Boden: Licht auf, schlag zu") : ("{lantern}{hold}", "Er will in dein Licht: mach es aus, bevor er da ist");
+    }
+
+    internal override void Step(DuelSimulation s)
+    {
+        base.Step(s);
+        if (fell && s.Events.Any(e => e.Kind == DuelEventKind.Wound)) struck = true;
+        fell |= s.Events.Any(e => e.Kind == DuelEventKind.MothFell);
+    }
 }

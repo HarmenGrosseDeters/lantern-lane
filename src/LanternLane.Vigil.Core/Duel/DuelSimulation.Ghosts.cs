@@ -69,6 +69,7 @@ public sealed partial class DuelSimulation
             if (g.Kind == GhostKind.Warden) StepWarden(g);
             else if (g.Kind == GhostKind.BellRinger) StepBellRinger(g);
             else if (g.Kind == GhostKind.Drowned) StepDrowned(g);
+            else if (g.Kind == GhostKind.Moth) StepMoth(g);
             else StepLurker(g);
             if (!g.Alive) continue;
 
@@ -200,7 +201,8 @@ public sealed partial class DuelSimulation
             {
                 g.GoalAge = 0;
                 g.Path.Clear();
-                var r = Level.FindNavPath(g.Position, goal);
+                // whoever stands close to a wall is outside the ground for walking; the nearest part of it may lie behind that wall
+                var r = Level.FindNavPath(Level.ResolveCircleCollision(g.Position, OffWalls), Level.ResolveCircleCollision(goal, OffWalls));
                 if (r.Ok) g.Path.AddRange(r.Path);
             }
             while (g.Path.Count > 0 && (g.Path[0] - g.Position).Length < 0.25) g.Path.RemoveAt(0);
@@ -209,6 +211,9 @@ public sealed partial class DuelSimulation
         else g.Path.Clear();
         if (to.Length > 1e-6) g.Velocity += (to.Normalized * speed - g.Velocity) * 0.16;
     }
+
+    /// <summary>A little more than what the ground for walking keeps from walls.</summary>
+    private const double OffWalls = 0.42;
 
     /// <summary>Would the body, not only its middle, touch stone on the straight way?</summary>
     private bool Blocked(Vector2d a, Vector2d b)
@@ -513,7 +518,7 @@ public sealed partial class DuelSimulation
     /// <summary>Would the blow it is winding up for hit the hunter where they stand now?</summary>
     public bool WouldTouch(DuelGhost g) => Flying.FirstOrDefault(f => f.By == g) is { } fly ? fly.Into == null && (Hunter - fly.To).Length < ThrowRadius + HunterRadius * 0.85 : g.Attack != null && !Apart(g.Position, Hunter) && (g.Attack.Shape is AttackShape.Toll or AttackShape.DoubleToll
         ? WouldRingTouch(g)
-        : g.Attack.Shape == AttackShape.Leap
+        : g.Attack.Shape is AttackShape.Leap or AttackShape.Dive
             ? new Segment2d(g.Position, g.Position + g.AttackDir * 5).DistanceSquared(Hunter) < 0.8 * 0.8
             : Covers(Swing(g, g.Attack, 1), Hunter, HunterRadius * 0.85));
 
@@ -530,7 +535,7 @@ public sealed partial class DuelSimulation
     private void TryHit(DuelGhost g)
     {
         var a = g.Attack!;
-        bool touches = a.Shape == AttackShape.Leap
+        bool touches = a.Shape is AttackShape.Leap or AttackShape.Dive
             ? (Hunter - g.Position).Length < a.Reach
             : Covers(Swing(g, a, g.Timer / a.Active), Hunter, HunterRadius * 0.85);
         NoteAnswer(g);
@@ -704,15 +709,19 @@ public sealed partial class DuelSimulation
         }
 
         Turn(g, Angle(to), 6);
-        // the shadows of a room can lie so that no leap out of them reaches who stands below the gallery: then it gives them up
-        g.Waited = Ledge != null && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
+        // the shadows of a room can lie so that no leap out of them reaches the hunter, below a gallery or behind a column: then it gives them up
+        g.Waited = Loft != null && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
+        g.Lurks = g.Cooldown <= 0 ? g.Lurks + Dt : 0;
         g.DarkTime += Dt;
         if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
             g.DarkTime = 0;
-            g.Goal = IsLargeLevel && dist > 12 ? g.Knows : ChooseSpot(g);
+            bool ways = LookForWays(g.Position, g.Radius * 0.85);
+            g.Goal = IsLargeLevel && dist > 12 ? g.Knows : ChooseSpot(g, ways);
+            g.Over = ways ? DarkStep(g.Position, g.Goal) : null;
         }
-        Walk(g, g.Goal, lit ? (pack ? 4.6 : 3.3) : (pack ? 4.8 : 4.4));
+        if (g.Over is { } next && next.Distance(g.Position) < 0.25) g.Over = null;
+        Walk(g, g.Over ?? g.Goal, lit ? (pack ? 4.6 : 3.3) : (pack ? 4.8 : 4.4));
 
         if (IsLargeLevel && dist > 12) return;
         if (g.Cooldown > 0 || !MayStrike(g) || dist > (pack ? 5.4 : 5.0) || dist < 0.8) return;
@@ -764,7 +773,7 @@ public sealed partial class DuelSimulation
     /// <summary>
     /// Where to wait: in the dark, behind the hunter's back, on the other side from the warden, near enough to jump.
     /// </summary>
-    private Vector2d ChooseSpot(DuelGhost g)
+    private Vector2d ChooseSpot(DuelGhost g, bool ways)
     {
         if (!Light.Open)
         {
@@ -781,7 +790,7 @@ public sealed partial class DuelSimulation
             // below a gallery there is no stair to come nearer by: a shadow it cannot leap from is no place to wait
             if (l < 1.5 || Loft != null && (l > (Ledge != null ? 4.8 : 6) || Apart(p, Hunter))) continue;
             var u = d / l;
-            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (p - g.Position).Length;
+            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (ways && g.Lurks < LurksAtMost ? WayTo(p) : (p - g.Position).Length);
             if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
             if (g.Cooldown <= 0.3 && (Light.NearestBorder(p)?.Distance ?? 9) < 0.5) score += 0.8;
             if (score > most) { most = score; best = p; }
@@ -790,7 +799,7 @@ public sealed partial class DuelSimulation
         if (best != null) return best.Value;
         // no shadow left anywhere: keep away, on the far side
         // (and the other way round, when it has come to stand in a corner from which it cannot leap either)
-        double turn = Ledge != null && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
+        double turn = Loft != null && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
         var away = Hunter + Rotate((g.Position - Hunter).Normalized, turn) * 4.4;
         away = Level.ResolveCircleCollision(away, 0.6);
         if (!Apart(away, Hunter)) return away;
@@ -802,6 +811,8 @@ public sealed partial class DuelSimulation
     /// <summary>In a room with a loft: all shadows lie beyond the wall or far away, so the lurker has to come through the light.</summary>
     private bool noCover;
     private const double Patience = 3;
+    /// <summary>So long it waits for a dark way to the hunter; then it comes through the light.</summary>
+    public const double LurksAtMost = 2.5;
 
     private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
     {
