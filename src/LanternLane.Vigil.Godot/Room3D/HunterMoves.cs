@@ -330,6 +330,16 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
 
     public static double Ankle => HunterBody.Height(0.075);
 
+    /// <summary>The bones of <see cref="HunterBody"/> by the names recordings move.</summary>
+    public static (Vector3d Head, Vector3d Tail)[] Bones => bones ??= new[]
+    {
+        HunterBody.Pelvis, HunterBody.Belly, HunterBody.Chest, HunterBody.Neck, HunterBody.Head,
+        HunterBody.ArmL, HunterBody.ArmL + 1, HunterBody.ArmL + 2, HunterBody.LegL, HunterBody.LegL + 1, HunterBody.LegL + 2,
+        HunterBody.ArmR, HunterBody.ArmR + 1, HunterBody.ArmR + 2, HunterBody.LegR, HunterBody.LegR + 1, HunterBody.LegR + 2,
+    }.Select(i => HunterBody.Rest[i]).ToArray();
+
+    private static (Vector3d Head, Vector3d Tail)[]? bones;
+
     /// <summary>Where each foot belongs, as (right, forward): a blow steps out with the sword's foot.</summary>
     public static void Stance(HunterState state, Span<Vector2d> home)
     {

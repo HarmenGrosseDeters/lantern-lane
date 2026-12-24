@@ -27,13 +27,16 @@ public sealed partial class Hunter3D : Node3D
     public Vector3d Lantern { get; private set; }
     public double Weight { get; set; } = 1;
 
+    /// <summary>Walk as before the recordings, to compare.</summary>
+    public static bool OldWalk;
+
     public Hunter3D(Material stone, Material glow, Vector2d at)
     {
         AddChild(new MeshInstance3D { Mesh = bodyMesh, MaterialOverride = stone, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(new MeshInstance3D { Mesh = fireMesh, MaterialOverride = glow, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(body);
         pos = at;
-        motion = new HunterMotion(at);
+        motion = new HunterMotion(at, OldWalk ? null : Motions.Strides);
         for (int i = 0; i < 90; i++) Step(1 / 60.0, at, Vector2d.Zero, aim);
     }
 

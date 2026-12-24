@@ -136,3 +136,10 @@ made by hand. For motion capture, [100STYLE](https://www.ianxmason.com/100style/
 - A way to give a polygon thickness with bevelled edges, quality triangles on top and sides, and shared edge points. Here top, bevel
   and sides are meshed separately and only meet along straight lines.
 - `QualityMesh2` reports which points are on the border only through the edges; a flag per vertex would save a pass.
+
+## Recorded motion
+
+The hunter walks and runs from one stride each of the 100STYLE recordings (Mason, Starke, Komura, CC BY 4.0;
+`../Motions/CREDITS.md`). The way covered plays the stride, a standing foot stays where it was set down, and everything with a
+hit moment (cuts, glare, hurt, fall) is still keyed to the rules. `-- --old-walk` shows the walk as it was,
+`-- --demo=stroll --close=hunter` walks, stands, sneaks and runs in front of a close camera.
