@@ -130,6 +130,7 @@ public sealed partial class DuelEffects : Node3D
     {
         clock += dt;
         flashAge += dt;
+        minds += ((Counts(s) ? 1 : 0) - minds) * (1 - Math.Exp(-3 * dt));
         motes.Step(dt);
         specks.Position = Stage.At(s.Hunter, 1.1);
         glareAge += dt;
@@ -316,11 +317,18 @@ public sealed partial class DuelEffects : Node3D
         return dists;
     }
 
+    /// <summary>
+    /// The shadows of the rules show only while somebody is there for whom they count. In a quiet room, and before the drowned one, who does
+    /// not care about them, the lantern's own soft shadows are enough. 0 to 1, so that they come and go gently.
+    /// </summary>
+    private double minds;
+    private static bool Counts(DuelSimulation s) => s.Ghosts.Any(g => g is { Alive: true, Asleep: false, Kind: GhostKind.Warden or GhostKind.Lurker });
+
     private void DrawDark(DuelSimulation s)
     {
-        if (!s.Light.Open) return;
+        if (!s.Light.Open || minds < 0.01) return;
         foreach (var d in s.Light.Dark)
-            if (Triangulate(d) is { } m) Fill(shade, m, 0.092, StrongLight.Runs ? new Color(0.004f, 0.006f, 0.016f, StrongLight.Dark) : new Color(0.004f, 0.006f, 0.030f, 0.50f));
+            if (Triangulate(d) is { } m) Fill(shade, m, 0.092, StrongLight.Runs ? new Color(0.004f, 0.006f, 0.016f, StrongLight.Dark * (float)minds) : new Color(0.004f, 0.006f, 0.030f, 0.50f * (float)minds));
         var w = s.Ghosts.FirstOrDefault(g => g.Kind == GhostKind.Warden && g.Alive);
         foreach (var b in s.Light.Borders)
         {
@@ -331,9 +339,9 @@ public sealed partial class DuelEffects : Node3D
                 Vector2d p = a + step * i, q = a + step * (i + 1);
                 // the edge lights up where the warden runs into it
                 double near = w == null ? 0 : Math.Clamp(1.4 - ((p + q) / 2 - w.Position).Length, 0, 1);
-                var c = Fade(new Color(0.42f, 0.55f, 1f), 0.07 + 0.93 * near);
+                var c = Fade(new Color(0.42f, 0.55f, 1f), (0.07 + 0.93 * near) * minds);
                 // calm it is a soft band without an edge of its own
-                foreach (double wide in new[] { 6.0, 3.0 }) Quad(light, p, q, side * wide, 0.099, Fade(new Color(0.42f, 0.55f, 1f), 0.03 * (1 - near)));
+                foreach (double wide in new[] { 6.0, 3.0 }) Quad(light, p, q, side * wide, 0.099, Fade(new Color(0.42f, 0.55f, 1f), 0.03 * (1 - near) * minds));
                 Quad(light, p, q, side * (1 + 1.5 * near), 0.10, c);
                 if (near > 0.05) Wall(p, q, 0.10, 0.10 + 0.9 * near, Fade(new Color(0.35f, 0.5f, 1f), 0.35 * near));
             }
@@ -496,7 +504,7 @@ public sealed partial class DuelEffects : Node3D
                 for (int i = 0; i < 5; i++)
                 {
                     double a = clock * 4 + i * Math.PI * 2 / 5;
-                    Mote(new(g.Position.x + 0.42 * Math.Cos(a), g.Position.y + 0.42 * Math.Sin(a), g.Kind == GhostKind.Warden ? 2.15 : 1.15), 0.05, Fade(Glow, 0.9 * Math.Min(1, -g.Timer * 3)));
+                    Mote(new(g.Position.x + 0.42 * Math.Cos(a), g.Position.y + 0.42 * Math.Sin(a), g.Kind is GhostKind.Warden or GhostKind.Drowned ? 2.0 : 1.15), 0.05, Fade(Glow, 0.9 * Math.Min(1, -g.Timer * 3)));
                 }
     }
 

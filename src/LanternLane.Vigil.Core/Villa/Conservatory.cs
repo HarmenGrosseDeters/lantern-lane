@@ -91,21 +91,23 @@ public static partial class Conservatory
     public static DuelRoom Room(Vector2d? start = null) =>
         new(OuterBoundary(), BuildColumns(), start ?? FightStart, LurkerStarts[0], Door: null, Loft: CreateLoft());
 
-    /// <summary>Starts the conservatory fight through the shared <see cref="DuelSimulation"/> with two lurkers.</summary>
-    public static DuelSimulation Enter(uint seed = 1, Vector2d? start = null, DuelHooks? hooks = null)
+    /// <summary>Share of the damage they do here, see <see cref="DuelSimulation.Harm"/>.</summary>
+    public const double Harm = 0.55;
+
+    /// <summary>Starts the conservatory fight through the shared <see cref="DuelSimulation"/>: two lurkers, the second only when the first is gone.</summary>
+    public static DuelSimulation Enter(uint seed = 1, Vector2d? start = null, DuelHooks? hooks = null, DuelTeacher? lessons = null)
     {
         var room = Room(start);
-        var ghosts = new[]
-        {
-            Lurker(LurkerStarts[0], room.Hunter, id: 1, cooldown: 0.9),
-            Lurker(LurkerStarts[1], room.Hunter, id: 2, cooldown: 1.6)
-        };
+        var first = Lurker(LurkerStarts[0], room.Hunter, id: 1, cooldown: 0.9);
+        var ghosts = new[] { first, Lurker(LurkerStarts[1], room.Hunter, id: 2, cooldown: 1.6, after: first) };
         var activeHooks = (hooks ?? new DuelHooks()) with { PackLurkers = true };
-        return new DuelSimulation(room, seed, ghosts, hooks: activeHooks);
+        return new DuelSimulation(room, seed, ghosts, lessons, activeHooks) { Harm = Harm };
     }
 
-    private static DuelGhost Lurker(Vector2d at, Vector2d knows, int id, double cooldown) => new()
+    private static DuelGhost Lurker(Vector2d at, Vector2d knows, int id, double cooldown, DuelGhost? after = null) => new()
     {
+        After = after,
+        Asleep = after != null,
         Id = id,
         Kind = GhostKind.Lurker,
         Radius = 0.42,

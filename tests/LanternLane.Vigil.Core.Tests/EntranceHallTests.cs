@@ -218,17 +218,19 @@ public class EntranceHallTests
     }
 
     [Fact]
-    public void TheFirstVisit_AHelperAndAShade_IsWonByWhoeverHasLearned_AndNotByMashing()
+    public void TheFirstVisit_OneHelperInPlate_IsWonByASlowPlayerWhoReads_AndNotByMashing()
     {
         const int n = 24;
-        int Won(DuelBots.Bot bot) => Enumerable.Range(1, n).AsParallel().Count(i => DuelBots.Play(bot, (uint)i, 150, null, s => EntranceHall.FirstFight(s)).Won);
-        Assert.InRange(Won(DuelBots.Adapting), (int)(n * 0.65), n);
+        int Won(DuelBots.Bot bot, bool teach = false) => Enumerable.Range(1, n).AsParallel().Count(i =>
+            DuelBots.Play(bot, (uint)i, 150, null, s => EntranceHall.FirstFight(s, teach ? new GuardTeacher() : null)).Won);
+        // blinding is the new thing here: this player does not know it yet
+        Assert.InRange(Won(DuelBots.Slow(Lesson.Dodge, Lesson.Strike, Lesson.Cut), teach: true), (int)(n * 0.8), n);
+        Assert.InRange(Won(DuelBots.Adapting), (int)(n * 0.8), n);
         Assert.InRange(Won(DuelBots.Mash), 0, 2);
-        Assert.InRange(Won(DuelBots.Always(Habit.Glare)), 0, n / 4);
 
-        // both sleep, both wake at once, and nobody else comes
+        // he sleeps, wakes when somebody comes near, and nobody else comes
         var s = EntranceHall.Enter("front", 2, beaten: false, first: true);
-        Assert.Equal(new[] { GhostKind.Warden, GhostKind.Lurker }, s.Ghosts.Select(g => g.Kind));
+        Assert.Equal(new[] { GhostKind.Warden }, s.Ghosts.Select(g => g.Kind));
         foreach (var g in s.Ghosts)
         {
             Assert.True(g.Asleep);
@@ -239,7 +241,8 @@ public class EntranceHallTests
         Assert.Equal(DuelSimulation.FullHp, s.Hp);
         for (int i = 0; i < 900 && !EntranceHall.Wake(s); i++) s.Step(new DuelInput((s.Ghosts[0].Position - s.Hunter).Normalized, s.Ghosts[0].Position));
         Assert.All(s.Ghosts, g => Assert.False(g.Asleep));
-        Assert.Equal(2, s.Ghosts.Count);
+        for (int i = 0; i < 1500; i++) s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[0].Position));
+        Assert.Single(s.Ghosts);
     }
 
     [Fact]

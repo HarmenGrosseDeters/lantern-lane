@@ -63,6 +63,7 @@ public partial class ForecourtSet
         shown = flash;
         float f = (float)flash;
         ((ShaderMaterial)air.Sky.SkyMaterial).SetShaderParameter("flash", f);
+        fog.SetShaderParameter("flash", f);
         air.FogLightColor = ForecourtLook.Fog.Lerp(ForecourtLook.Lightning, f * 0.8f);
         air.AmbientLightEnergy = ambient * (1 + 1.6f * f);
         air.AmbientLightColor = ForecourtLook.Ambient.Lerp(ForecourtLook.Lightning, f * 0.7f);

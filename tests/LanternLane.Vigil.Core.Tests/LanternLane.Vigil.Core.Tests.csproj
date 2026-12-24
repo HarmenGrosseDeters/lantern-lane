@@ -21,13 +21,23 @@
   <!-- the hunter's figure and how it moves hold no Godot types, so they are tested here; the game reads the stored copy -->
   <ItemGroup>
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterBody.cs" Link="Figure\HunterBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\BellRingerBody.cs" Link="Figure\BellRingerBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\WitchBody.cs" Link="Figure\WitchBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Bvh.cs" Link="Figure\Bvh.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\HumanBones.cs" Link="Figure\HumanBones.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Recorded.cs" Link="Figure\Recorded.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Striding.cs" Link="Figure\Striding.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Motions.cs" Link="Figure\Motions.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Skinning.cs" Link="Figure\Skinning.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMoves.cs" Link="Figure\HunterMoves.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMotion.cs" Link="Figure\HunterMotion.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\KusterMotion.cs" Link="Figure\KusterMotion.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Gait.cs" Link="Figure\Gait.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Track.cs" Link="Figure\Track.cs" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Motions\100style-neutral.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\bellringer\figure.bin" Link="bellringer.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\witch\figure.bin" Link="witch.bin" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

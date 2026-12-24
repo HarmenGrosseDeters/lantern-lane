@@ -38,6 +38,10 @@ public sealed class Gait
     private static Vector2d Forward(double heading) => new(Math.Cos(heading), Math.Sin(heading));
     private static Vector2d Side(double heading) => new(Math.Sin(heading), -Math.Cos(heading));
 
+    /// <summary>Set a foot from outside, as a recording does; when the gait steps again it goes on from here.</summary>
+    public void Put(int i, Vector2d at, double heading, double lift) =>
+        (feet[i].At, feet[i].From, feet[i].Heading, feet[i].FromHeading, feet[i].Swing, feet[i].Lift) = (at, at, heading, heading, 1, lift);
+
     /// <summary>
     /// <paramref name="home"/> is where each foot belongs, as (right, forward) of the body: a lunge puts one forward and one back.
     /// <paramref name="high"/> is how high a walking foot is lifted.

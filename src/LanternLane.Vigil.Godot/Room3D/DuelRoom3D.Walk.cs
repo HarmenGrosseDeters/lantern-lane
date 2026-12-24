@@ -23,13 +23,15 @@ public partial class DuelRoom3D
     private bool woke, gone, walks;
     /// <summary>The library by itself, for pictures and checks.</summary>
     private bool alone;
+    /// <summary>For pictures and films: the yard with its fight, without the walk around it.</summary>
+    private bool yard;
     private double calm;
     /// <summary>Keys that were held while the camera changed go on meaning the same direction until one of them changes.</summary>
     private Vector2d pressed, forward = Vector2d.AxisY;
 
     private DuelSimulation? Arrive()
     {
-        walked = Walked ?? (alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
+        walked = Walked ?? (yard ? new LanternLane.Vigil.Godot.Villa.YardRoom { Door = "arch" } : alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
         walks = walked?.Door != null;
         if (walked == null) return null;
         if (Walked == null || !heard) walked.Heard += (name, at) => sounds.Play(name, at, sim.Hunter);

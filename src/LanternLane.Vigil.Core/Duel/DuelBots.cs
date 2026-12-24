@@ -32,7 +32,7 @@ public static class DuelBots
     private static double Get(this Dictionary<string, double> m, string k, double d = 0) => m.TryGetValue(k, out var v) ? v : d;
     private static Vector2d Left(Vector2d v) => new(-v.y, v.x);
 
-    private static DuelGhost? Target(DuelSimulation s) => s.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - s.Hunter).Length + (s.IsSolid(g) ? 0 : 3)).FirstOrDefault();
+    private static DuelGhost? Target(DuelSimulation s) => s.Ghosts.Where(g => g.Alive && !g.Asleep).OrderBy(g => (g.Position - s.Hunter).Length + (s.IsSolid(g) ? 0 : 3)).FirstOrDefault();
 
     /// <summary>
     /// The attack that will land within reach soon, once the bot has had time to see it. By heart: it goes by the usual time of a sweep
@@ -283,6 +283,7 @@ public static class DuelBots
     {
         var lessons = s.Lessons;
         var shown = lessons?.Shown(s);
+        bool slow = m.Get("late") > 0;
         m["steps"] = m.Get("steps") + 1;
         if (m.Get("lesson", -1) != (int)(lessons?.Current ?? Lesson.None)) { m["lesson"] = (int)(lessons?.Current ?? Lesson.None); m["read"] = 0; }
         if (shown != null)
@@ -310,14 +311,14 @@ public static class DuelBots
 
         foreach (var o in s.Ghosts)
         {
-            if (!o.Alive || o.Mood != GhostMood.Windup || o.Timer < 0.25 || !(s.WouldTouch(o) || o.Kind == GhostKind.Lurker)) continue;
+            if (!o.Alive || o.Mood != GhostMood.Windup || o.Timer < (slow ? 0.40 : 0.25) || !(s.WouldTouch(o) || o.Kind == GhostKind.Lurker)) continue;
             if (m.Get("blow" + o.Id) != s.Attacks + 1)
             {
                 m["blow" + o.Id] = s.Attacks + 1;
-                m["miss"] = (r.NextDouble() - 0.5) * 0.18;
+                m["miss"] = (r.NextDouble() - 0.5) * (slow ? 0.34 : 0.18);
                 bool glare = Knows(Lesson.Glare), dodge = Knows(Lesson.Dodge);
                 // hooks and the blow down invite a step aside, the rest either answer
-                m["reply"] = r.NextDouble() < 1 / 7.0 || !glare && !dodge ? 0 : glare && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
+                m["reply"] = r.NextDouble() < (slow ? 1 / 4.0 : 1 / 7.0) || !glare && !dodge ? 0 : glare && (!dodge || r.NextDouble() < 0.5) ? 1 : r.NextDouble() < 0.5 ? 2 : 3;
             }
             double left = o.Attack!.Shape == AttackShape.Throw ? Landing(s, o)!.Value : o.Attack!.Windup + (o.Kind == GhostKind.Lurker ? Math.Max(0, (o.Position - s.Hunter).Length - 0.9) / 12 : 0.02) - o.Timer;
             int reply = (int)m["reply"];
@@ -365,6 +366,20 @@ public static class DuelBots
         }
         // whoever has learnt that plate throws a blow back waits for the arc to face them
         bool strikes = dist < 2.0 && (openHere || !Knows(Lesson.Strike) || r.NextDouble() < 0.05);
-        return new(near, g.Position, BladeHeld: strikes && m["steps"] % 16 < 5);
+        return new(near, g.Position, BladeHeld: strikes && m["steps"] % (slow ? 34 : 16) < 5);
     }
+
+    /// <summary>
+    /// The same person on a tired evening, and the measure for how hard an enemy may be: reacts after 0.40 s, misses the moment by up to
+    /// 0.17 s, overlooks one blow in four and strikes half as often. Knows from earlier rooms what is given here, and learns the rest from the screen.
+    /// </summary>
+    public static Bot Slow(params Lesson[] knows) => (s, r, m) =>
+    {
+        if (!m.ContainsKey("late"))
+        {
+            m["late"] = 1;
+            foreach (var l in knows) m["knows" + (int)l] = 1;
+        }
+        return Newcomer(s, r, m);
+    };
 }

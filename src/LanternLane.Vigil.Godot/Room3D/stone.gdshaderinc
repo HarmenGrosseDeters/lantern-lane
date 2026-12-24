@@ -182,7 +182,7 @@ void fragment() {
 	ALBEDO = mix(ALBEDO, skin * ALBEDO / 0.325, painted);
 	vec3 slope = vec3(0.0, -(rx.g - 0.5), rx.r - 0.5) * share.x + vec3(ry.r - 0.5, 0.0, ry.g - 0.5) * share.y + vec3(rz.r - 0.5, -(rz.g - 0.5), 0.0) * share.z;
 	slope -= straight * dot(straight, slope);
-	float damp = 0.0, pool = 0.0;
+	float damp = 0.0, pool = 0.0, runs = 0.0;
 	if (wet > 0.0) {
 		damp = wet * mix(0.35, 1.0, smoothstep(0.3, 0.9, straight.y));
 		// water stands in the hollows
@@ -195,6 +195,16 @@ void fragment() {
 		vec2 to = min(abs(world.xz - yard.xy), abs(world.xz - yard.zw));
 		float corner = 1.0 - smoothstep(0.0, 2.6, length(to));
 		ALBEDO *= 1.0 - grime * max(foot, corner * (1.0 - smoothstep(4.0, 9.0, world.y)));
+		// what the weather does to a wall: water runs down in dark, shining tracks, moss sits where it stays wet
+		float upright = 1.0 - smoothstep(0.35, 0.75, abs(straight.y));
+		float across = dot(world.xz, vec2(1.0));
+		float track = smoothstep(0.52, 0.74, 0.62 * noise(vec3(across * 1.9, world.y * 0.13, 2.0)) + 0.38 * noise(vec3(across * 7.0, world.y * 0.35, 8.0))) * upright;
+		runs = track;
+		float broad = noise(world * vec3(0.55, 0.40, 0.55) + 3.0);
+		ALBEDO *= mix(0.88, 1.42, smoothstep(0.30, 0.70, broad)) * (1.0 - 0.42 * track);
+		float moss = smoothstep(0.50, 0.72, 0.55 * noise(world * 1.3 + 11.0) + 0.45 * noise(world * 7.0)
+			+ 0.20 * (1.0 - smoothstep(0.0, 2.2, world.y)) + 0.16 * smoothstep(0.5, 0.9, straight.y) + 0.08 * track - 0.06) * (0.55 + 0.45 * (1.0 - height));
+		ALBEDO = mix(ALBEDO, vec3(0.045, 0.062, 0.018) * (0.6 + 0.9 * noise(world * 23.0)), 0.75 * moss);
 	}
 	ALBEDO *= mix(1.0, 0.34, vault * smoothstep(2.4, 6.5, world.y));
 #endif
@@ -241,7 +251,7 @@ void fragment() {
 	}
 #ifdef PAINTED
 	ROUGHNESS = mix(mix(1.0 - gloss, mix(min(1.0, dull + 0.12), dull - 0.12, height), painted), 0.34, damp * 0.8);
-	ROUGHNESS = mix(ROUGHNESS, 0.05, pool);
+	ROUGHNESS = mix(mix(ROUGHNESS, 0.05, pool), 0.30, runs * 0.8);
 	SPECULAR = mix(0.35, 0.6, damp);
 	METALLIC = metal;
 #else

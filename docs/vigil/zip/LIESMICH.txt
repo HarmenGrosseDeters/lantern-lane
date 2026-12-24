@@ -20,13 +20,13 @@ Windows warnt vor einem unbekannten Programm?
 Der Weg
   Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
   Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
-  Sind die acht Räume geschafft, beginnt das Spiel am Tor der Villa Venn, in Regen und Gewitter. Im Hof steigt ein Geist
-  aus dem Brunnen, wenn du vorbeigehst. Ist er fort: Die Haustür hinten rechts ist verschlossen, schneide sie auf
+  Sind die acht Räume geschafft, beginnt das Spiel am Tor der Villa Venn, in Regen und Gewitter. Im Hof steigt ein Ertrunkener
+  aus dem Brunnen, wenn du vorbeigehst. Er ist langsam: geh aus seiner Fläche, dann schlag zu. Ist er fort: Die Haustür hinten rechts ist verschlossen, schneide sie auf
   (linke Maustaste halten und quer über die Tür ziehen). Dahinter liegt die Halle.
   Zu helle Blitze: Esc, Zeile "Blitze".
-  In der Halle rührt sich etwas unter der Uhr, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
+  In der Halle rührt sich einer in Rüstung unter der Uhr, wenn du näher kommst: blende ihn, dann ist er offen. Bis dahin steht die Kamera tief hinter dir,
   W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: dort warten
-  zwei zwischen den Säulen. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
+  zwei zwischen den Säulen, einer nach dem anderen. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
   ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
   im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
