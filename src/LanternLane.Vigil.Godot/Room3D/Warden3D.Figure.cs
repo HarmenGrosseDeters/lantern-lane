@@ -52,7 +52,7 @@ public sealed partial class Warden3D
     }
 
     /// <summary>A pointed hood with nothing in it but a pale light, and the riveted gorget under it.</summary>
-    private void Hooded(Func<double, double, double, Vector3d> look, double blazes, double side)
+    private void Hooded(Func<double, double, double, Vector3d> look, double blazes, double side, double mouth)
     {
         // rings from the chin to the peak, which leans back; each is open towards the front as far as the face
         double[] z = { -0.24, -0.14, -0.02, 0.09, 0.18, 0.25, 0.30, 0.36 };
@@ -72,7 +72,8 @@ public sealed partial class Warden3D
         Hunter3D.Ring(iron, On(4, 0), On(4, 1), 0.016, 0.016, Smooth(Cowl * 1.25f), 5);
         // the hollow inside, dark above and blue at the chin
         var black = new Color(0.008f, 0.012f, 0.025f);
-        var blue = new Color(0.07f, 0.24f, 0.30f);
+        // the light wells up in it when he winds up and strikes
+        var blue = mouth > 1.2 ? new Color(0.28f, 0.70f, 0.85f) : new Color(0.07f, 0.24f, 0.30f);
         for (int i = 0; i < 10; i++)
         {
             double a = -1.2 + 0.24 * i, b = a + 0.24;
