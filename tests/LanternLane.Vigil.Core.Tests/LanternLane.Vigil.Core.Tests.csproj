@@ -23,6 +23,9 @@
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterBody.cs" Link="Figure\HunterBody.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\BellRingerBody.cs" Link="Figure\BellRingerBody.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\WitchBody.cs" Link="Figure\WitchBody.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Bvh.cs" Link="Figure\Bvh.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\HumanBones.cs" Link="Figure\HumanBones.cs" />
+    <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Recorded.cs" Link="Figure\Recorded.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Skinning.cs" Link="Figure\Skinning.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMoves.cs" Link="Figure\HunterMoves.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\HunterMotion.cs" Link="Figure\HunterMotion.cs" />

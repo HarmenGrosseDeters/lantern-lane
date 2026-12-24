@@ -1,0 +1,158 @@
+using System.Globalization;
+using System.Text;
+using g3;
+using Xunit;
+using LanternLane.Vigil.Godot.Room3D;
+
+namespace LanternLane.Vigil.Core.Tests;
+
+public class RecordedMotionTests
+{
+    /// <summary>
+    /// A made walk: legs swing about the hips, the body goes forward (+Z) so that a foot near its lowest hardly moves, channel order as
+    /// BVH files have it. No recording is needed for it.
+    /// </summary>
+    private static Bvh Walk(double unit, int frames = 181)
+    {
+        var text = new StringBuilder("HIERARCHY\n");
+        void Open(string kind, string name, double x, double y, double z)
+        {
+            text.Append(CultureInfo.InvariantCulture, $"{kind} {name}\n{{\nOFFSET {x * unit} {y * unit} {z * unit}\n");
+            if (kind == "ROOT") text.Append("CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation\n");
+            else if (kind == "JOINT") text.Append("CHANNELS 3 Zrotation Yrotation Xrotation\n");
+        }
+        void End(double x, double y, double z) => text.Append(CultureInfo.InvariantCulture, $"End Site\n{{\nOFFSET {x * unit} {y * unit} {z * unit}\n}}\n");
+        void Close(int n) { for (int i = 0; i < n; i++) text.Append("}\n"); }
+        Open("ROOT", "Hips", 0, 0, 0);
+        Open("JOINT", "Chest2", 0, 0.2, 0);
+        Open("JOINT", "Chest4", 0, 0.2, 0);
+        Open("JOINT", "Neck", 0, 0.2, 0);
+        Open("JOINT", "Head", 0, 0.1, 0);
+        End(0, 0.2, 0);
+        Close(2);
+        foreach (var (side, x) in new[] { ("Left", 1.0), ("Right", -1.0) })
+        {
+            Open("JOINT", side + "Shoulder", 0.2 * x, 0, 0);
+            Open("JOINT", side + "Elbow", 0, -0.3, 0);
+            Open("JOINT", side + "Wrist", 0, -0.28, 0);
+            End(0, -0.1, 0);
+            Close(3);
+        }
+        Close(2);
+        foreach (var (side, x) in new[] { ("Left", 1.0), ("Right", -1.0) })
+        {
+            Open("JOINT", side + "Hip", 0.1 * x, 0, 0);
+            Open("JOINT", side + "Knee", 0, -0.45, 0);
+            Open("JOINT", side + "Ankle", 0, -0.45, 0);
+            Open("JOINT", side + "Toe", 0, -0.05, 0.15);
+            End(0, 0, 0.05);
+            Close(4);
+        }
+        Close(1);
+        text.Append(CultureInfo.InvariantCulture, $"MOTION\nFrames: {frames}\nFrame Time: {1 / 60.0}\n");
+        int joints = text.ToString().Split("JOINT ").Length - 1;
+        double travelled = 0, stride = 1.25;
+        for (int f = 0; f < frames; f++)
+        {
+            // one stride a second
+            double phase = f / 60.0;
+            // forward at the speed of the foot that stands
+            travelled += stride / 60.0;
+            var row = new List<double> { 0, 0.98 * unit, travelled * unit, 0, 0, 0 };
+            var angles = new double[joints * 3];
+            // joints in the order of the file: Chest2 Chest4 Neck Head, two arms of three, two legs of four
+            for (int leg = 0; leg < 2; leg++)
+            {
+                double p = (phase + 0.5 * leg) % 1;
+                // back while it stands (six tenths), forward through the air
+                double swing = p < 0.6 ? 26 - p / 0.6 * 52 : -26 + (p - 0.6) / 0.4 * 52;
+                double bend = p < 0.6 ? 2 : 2 + 60 * Math.Sin(Math.PI * (p - 0.6) / 0.4);
+                int first = 10 + 4 * leg;
+                angles[first * 3 + 2] = -swing;
+                angles[(first + 1) * 3 + 2] = bend;
+                angles[(first + 2) * 3 + 2] = swing - bend;
+            }
+            row.AddRange(angles);
+            text.AppendLine(string.Join(' ', row.Select(v => v.ToString(CultureInfo.InvariantCulture))));
+        }
+        return Bvh.Parse(new StringReader(text.ToString()));
+    }
+
+    /// <summary>A figure of other proportions: short legs, long body.</summary>
+    private static (Vector3d, Vector3d)[] Figure()
+    {
+        var b = new (Vector3d, Vector3d)[Recorded.Count];
+        void Set(HumanBone bone, Vector3d head, Vector3d tail) => b[(int)bone] = (head, tail);
+        Set(HumanBone.Hips, new(0, 0, 0.62), new(0, 0, 0.80));
+        Set(HumanBone.Spine, new(0, 0, 0.80), new(0, 0, 0.98));
+        Set(HumanBone.Chest, new(0, 0, 0.98), new(0, 0, 1.20));
+        Set(HumanBone.Neck, new(0, 0, 1.20), new(0, 0, 1.28));
+        Set(HumanBone.Head, new(0, 0, 1.28), new(0, 0, 1.50));
+        foreach (var (upper, thigh, s) in new[] { (HumanBone.LeftUpperArm, HumanBone.LeftThigh, -1.0), (HumanBone.RightUpperArm, HumanBone.RightThigh, 1.0) })
+        {
+            Set(upper, new(0.19 * s, 0, 1.14), new(0.19 * s, 0, 0.88));
+            Set(upper + 1, new(0.19 * s, 0, 0.88), new(0.19 * s, 0, 0.65));
+            Set(upper + 2, new(0.19 * s, 0, 0.65), new(0.19 * s, 0, 0.55));
+            Set(thigh, new(0.09 * s, 0, 0.62), new(0.09 * s, 0, 0.35));
+            Set(thigh + 1, new(0.09 * s, 0, 0.35), new(0.09 * s, 0, 0.08));
+            Set(thigh + 2, new(0.09 * s, 0, 0.08), new(0.09 * s, 0.12, 0.03));
+        }
+        return b;
+    }
+
+    [Fact]
+    public void A_recording_is_read_with_the_left_on_the_left_and_up_up()
+    {
+        var bvh = Walk(100);
+        var p = bvh.Positions(0);
+        Assert.True(p[bvh.Index("LeftHip")].x < 0 && p[bvh.Index("RightHip")].x > 0);
+        Assert.True(p[bvh.Index("Head")].z > p[bvh.Index("Hips")].z);
+        Assert.True(p[bvh.Index("LeftToe")].y > p[bvh.Index("LeftAnkle")].y);
+    }
+
+    [Fact]
+    public void Bones_keep_the_figures_lengths_and_the_units_of_the_file_do_not_matter()
+    {
+        var rest = Figure();
+        var small = Recorded.Stride(Walk(1));
+        var large = Recorded.Stride(Walk(100));
+        for (double t = 0; t < 1; t += 0.13)
+        {
+            var a = small.Sample(t, rest).Bones;
+            var b = large.Sample(t, rest).Bones;
+            for (int i = 0; i < Recorded.Count; i++)
+            {
+                Assert.Equal(rest[i].Item1.Distance(rest[i].Item2), a[i].Head.Distance(a[i].Tail), 9);
+                Assert.True(a[i].Head.Distance(b[i].Head) < 1e-6 && a[i].Tail.Distance(b[i].Tail) < 1e-6, $"{(HumanBone)i} at {t}");
+            }
+        }
+    }
+
+    [Fact]
+    public void A_stride_runs_from_one_left_step_to_the_next_and_closes()
+    {
+        var stride = Recorded.Stride(Walk(1));
+        Assert.InRange(stride.Seconds, 0.9, 1.1);
+        Assert.InRange(stride.Length, 1.25 / 0.9 - 0.1, 1.25 / 0.9 + 0.1);
+        var rest = Figure();
+        var first = stride.Sample(0, rest).Bones;
+        var last = stride.Sample(0.9999, rest).Bones;
+        for (int i = 0; i < Recorded.Count; i++) Assert.True(first[i].Tail.Distance(last[i].Tail) < 0.01, $"{(HumanBone)i} jumps {first[i].Tail.Distance(last[i].Tail)} m");
+    }
+
+    [Fact]
+    public void Each_foot_stands_about_half_of_a_stride_and_near_the_floor()
+    {
+        var stride = Recorded.Stride(Walk(1));
+        var rest = Figure();
+        int left = 0, right = 0, n = 100;
+        for (int i = 0; i < n; i++)
+        {
+            var pose = stride.Sample(i / (double)n, rest);
+            if (pose.LeftDown) { left++; Assert.InRange(pose.Bones[(int)HumanBone.LeftShin].Tail.z, 0.0, 0.17); }
+            if (pose.RightDown) { right++; Assert.InRange(pose.Bones[(int)HumanBone.RightShin].Tail.z, 0.0, 0.17); }
+        }
+        Assert.InRange(left, 30, 75);
+        Assert.InRange(right, 30, 75);
+    }
+}
