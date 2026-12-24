@@ -72,7 +72,7 @@ public sealed class HunterMoves
     private static (double, double[]) Key(double at, params double[] v) => (at, v);
 
     // the sword is carried low and ahead, a little out to its side, ready to come up
-    private static readonly double[] Standing = { -1.487, 0.241, 0.58, -0.50, -0.55, 0, 0, 0, 0, 0, 0 };
+    private static readonly double[] Standing = { -0.90, 0.29, 0.70, -0.25, -0.45, 0, 0, 0, 0, 0, 0 };
 
     private const double Windup = DuelSimulation.StrikeWindup, Active = DuelSimulation.StrikeActive, Over = Windup + Active;
 
@@ -326,6 +326,9 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
             return HunterMoves.Towards(hand, At, way, height);
         }
         var d = (Local(Pose.Blade.x, Pose.Blade.y, Pose.Blade.z) - Local(0, 0, 0)).Normalized;
+        // carried low, the point stays off the floor when the knees give
+        double lowest = (0.08 - hand.z) / HunterMoves.BladeLong;
+        if (d.z < lowest && lowest < 0) d = new Vector3d(d.x, d.y, 0).Normalized * Math.Sqrt(1 - lowest * lowest) + new Vector3d(0, 0, lowest);
         return Math.Abs(d.z) > 0.985 ? (d + new Vector3d(0.12, 0.05, 0)).Normalized : d;
     }
 

@@ -1,5 +1,6 @@
 using Godot;
 using g3;
+using LanternLane.Vigil.Core.Duel;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -9,7 +10,7 @@ namespace LanternLane.Vigil.Godot.Room3D;
 public sealed partial class Hunter3D
 {
     private static readonly Color Boot = new(0.42f, 0.27f, 0.18f), Band = new(0.24f, 0.15f, 0.11f),
-        Steel = new(0.86f, 0.90f, 0.98f), Brass = new(0.86f, 0.64f, 0.28f), DarkBrass = new(0.52f, 0.37f, 0.17f), Buckle = new(0.72f, 0.72f, 0.70f);
+        Steel = new(0.60f, 0.68f, 0.82f), Edge = new(0.80f, 0.86f, 0.96f), Spine = new(0.24f, 0.27f, 0.35f), Brass = new(0.86f, 0.64f, 0.28f), DarkBrass = new(0.52f, 0.37f, 0.17f), Buckle = new(0.72f, 0.72f, 0.70f);
 
     private static readonly Vector3d Up = new(0, 0, 1);
 
@@ -53,6 +54,7 @@ public sealed partial class Hunter3D
 
         Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
+        Buckles();
         DrawLantern(top);
         Sabre(hand, motion.Blade, right);
         bin.Commit(bodyMesh);
@@ -152,6 +154,13 @@ public sealed partial class Hunter3D
             }
     }
 
+    /// <summary>The buckle of the belt and two of the strap across the breast, big enough to show from the camera.</summary>
+    private void Buckles()
+    {
+        foreach (var (s, ahead, z, size) in new[] { (0.0, 0.118, Belt, 0.034), (-0.045, 0.128, 0.90, 0.019), (0.050, 0.122, 0.775, 0.019) })
+            Tube(Body(s, ahead, z), Body(s, ahead + 0.022, z), size, size * 0.8, Brass, 4);
+    }
+
     /// <summary>The empty scabbard on the left; belt and bags are part of the body.</summary>
     private void Scabbard()
     {
@@ -170,11 +179,7 @@ public sealed partial class Hunter3D
         var c = Lantern + Carried + new Vector3d(swing.x, swing.y, 0) * 0.225;
         var f = new Vector3d(aim.x, aim.y, 0).Normalized;
         var r = new Vector3d(f.y, -f.x, 0);
-        if (shut < 0.9)
-        {
-            Ring(fire, c - Up * 0.085, c, 0.040, 0.066, new Color(1f, 0.72f, 0.30f), 6);
-            Ring(fire, c, c + Up * 0.080, 0.066, 0.034, new Color(1f, 0.86f, 0.50f), 6);
-        }
+        if (shut < 0.9) Panes(c);
         else Ring(bin, c - Up * 0.085, c + Up * 0.08, 0.055, 0.055, new Color(0.10f, 0.07f, 0.05f), 6);
         // foot and roof in steps, the chimney, the bow
         Ring(bin, c - Up * 0.150, c - Up * 0.120, 0.098, 0.098, Brass, 8);
@@ -215,6 +220,33 @@ public sealed partial class Hunter3D
         }
     }
 
+    /// <summary>
+    /// The charge is read off the lantern itself: three panes above one another, one more lit for each, so that the light stands higher;
+    /// with all three the whole lantern burns white. Height and brightness tell it, not colour alone.
+    /// </summary>
+    private void Panes(Vector3d c)
+    {
+        bool full = charge >= DuelSimulation.FullCharge;
+        const double low = -0.085, high = 0.080, each = (high - low) / DuelSimulation.FullCharge;
+        for (int i = 0; i < DuelSimulation.FullCharge; i++)
+        {
+            var from = c + Up * (low + i * each);
+            var colour = full ? new Color(1.25f, 1.20f, 1.05f)
+                : i < charge ? new Color(0.75f, 0.45f, 0.13f)
+                : new Color(0.035f, 0.016f, 0.006f);
+            double wide = i == 1 ? 0.070 : 0.060;
+            if (i > 0 || charge > 0) Ring(fire, from + Up * 0.006, from + Up * (each - 0.006), wide, wide, colour, 6);
+            if (i > 0) Ring(bin, from - Up * 0.006, from + Up * 0.006, 0.074, 0.074, DarkBrass, 6);
+        }
+        // with no charge a small flame still burns in the open bottom, or the lantern that lights the room would look put out
+        if (charge == 0)
+        {
+            var wick = c + Up * (low + 0.012);
+            Ring(fire, wick, wick + Up * 0.014, 0.016, 0.030, new Color(0.75f, 0.40f, 0.10f), 6);
+            Ring(fire, wick + Up * 0.014, wick + Up * 0.048, 0.030, 0.002, new Color(0.85f, 0.55f, 0.18f), 6);
+        }
+    }
+
     /// <summary>A slim sabre: a slightly bent blade, a brass bow around the fingers. The point is as far out as the rules strike.</summary>
     private void Sabre(Vector3d hand, Vector3d along, Vector3d right)
     {
@@ -241,8 +273,10 @@ public sealed partial class Hunter3D
                 {
                     var o = flat * f + edge * e * 0.4;
                     Vector3d r0 = Mid(i) + flat * (0.009 * f), r1 = Mid(i + 1) + flat * (i + 1 == parts ? 0 : 0.008 * f), e0 = Mid(i) + edge * (Wide(i) * e), e1 = Mid(i + 1) + edge * (Wide(i + 1) * e);
-                    bin.Tri(r0, e0, e1, o, Steel);
-                    bin.Tri(r0, e1, r1, o, Steel);
+                    // a bright edge and a dark back: the blade keeps its shape also where the lantern lights it fully
+                    var shade = e < 0 ? Edge : f > 0 ? Steel : Spine;
+                    bin.Tri(r0, e0, e1, o, shade);
+                    bin.Tri(r0, e1, r1, o, shade);
                 }
     }
 
