@@ -106,7 +106,7 @@ public sealed partial class ChoirPlace
             }
     }
 
-    private static readonly Color Bright = new(0.78f, 0.78f, 0.78f);
+    private static readonly Color Bright = new(0.57f, 0.70f, 0.78f);
     /// <summary>The size of the carpet, 4 to 3 as its picture.</summary>
     public const double CarpetWide = 6.5, CarpetHigh = 4.875;
 
@@ -114,7 +114,7 @@ public sealed partial class ChoirPlace
 
     private static readonly Gloom.Lancet[] libraryWest = { new(6.2, 0.62, 5.0, 6.5), new(9.6, 0.62, 5.0, 6.5), new(12.9, 0.62, 5.0, 6.5) };
     private static readonly Gloom.Lancet[] libraryNorthLow = { new(6.75, 0.62, 0.85, 2.15), new(15.35, 0.62, 0.85, 2.15) }, libraryNorthHigh = { new(6.3, 0.72, 4.75, 6.4), new(13.2, 0.72, 4.75, 6.4) };
-    private static readonly Color LibraryStone = new(0.56f, 0.50f, 0.52f);
+    private static readonly Color LibraryStone = new(0.45f, 0.40f, 0.44f);
 
     private void LibraryWalls()
     {
@@ -301,12 +301,6 @@ public sealed partial class ChoirPlace
             for (int i = 0; i + 1 < bays.Length; i++) Rib(bin, new(x, bays[i]), new(x, bays[i + 1]), spring, 2.7, 0.18, 0.26, dark, until);
         foreach (var (y0, y1) in new[] { (4.95, 11.25), (11.25, 4.95), (11.25, 16.9), (16.9, 11.25) })
             foreach (int s in new[] { 0, 1 }) Rib(bin, new(s == 0 ? 0.15 : east - 0.15, y0), new(east / 2, y1), spring, rise, 0.22, 0.26, dark, until, half: true);
-        // from the walls towards the pillars
-        foreach (var p in Library.Pillars)
-        {
-            double wallAt = p.x < east / 2 ? 0.12 : east - 0.12, meet = p.x + (p.x < east / 2 ? -1 : 1) * (OuterArch + 0.15);
-            Rib(bin, new(wallAt, p.y), new(2 * meet - wallAt, p.y), 4.9, 2.15, 0.26, 0.30, dark, until, half: true);
-        }
         // the cells between the ribs: a pointed barrel along the room, crossed by a smaller one in every bay
         const int along = 14, up = 16;
         const double top = 1.30;
