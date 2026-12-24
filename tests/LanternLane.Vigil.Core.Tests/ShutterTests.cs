@@ -41,6 +41,17 @@ public class ShutterTests
     }
 
     [Fact]
+    public void TheBeatenGhostsClockRunsOnSoThatItCanFade()
+    {
+        var f = Bare();
+        var bot = new ShutterBot(ShutterHabit.NoShadow, 1);
+        while (!f.Over && f.Time < 120) f.Step(bot.Act(f));
+        Assert.True(f.Won);
+        Run(f, Idle, 2);
+        Assert.InRange(f.StateTime, 1.9, 2.1);
+    }
+
+    [Fact]
     public void TheSlitBurnsWhereItWasDrawnThoughTheHunterWalksOn()
     {
         var f = Bare();

@@ -25,7 +25,7 @@ public sealed class ShutterFight
     public const double HunterRadius = 0.28, HunterSpeed = 3.4, ShadowSlow = 0.6;
     public const int Lives = 3;
     public const double SlitWidth = 0.16, SlitReach = 9, SlitCharge = 0.28, SlitRest = 0.8;
-    public const double RingRadius = 1.5, RingBand = 0.28, RingLife = 3.6, RingThrow = 4.5, RingOil = 0.55, OilPerSecond = 0.12;
+    public const double RingRadius = 1.5, RingBand = 0.28, RingLife = 3.6, RingThrow = 4.5, RingOil = 0.7, OilPerSecond = 0.12;
     public const double ShadowHalfAngle = 40 * Math.PI / 180, ShadowReach = 9;
     public const double GhostRadius = 0.85, LastShare = 0.15, Kept = 0.3, WaryShare = 0.55, HealPerSecond = 0.018;
     public const double GatherTime = 0.85, LungeSpeed = 12, LungeLength = 6, ReelTime = 1.5, InhaleTime = 1.1, WailReach = 7;
@@ -162,6 +162,13 @@ public sealed class ShutterFight
         return false;
     }
 
+    private double Clearance(Vector2d p)
+    {
+        double least = Math.Min(HalfWidth - Math.Abs(p.x), HalfHeight - Math.Abs(p.y));
+        foreach (var pillar in Pillars) least = Math.Min(least, Math.Sqrt(pillar.DistanceSquared(p)));
+        return least;
+    }
+
     private Vector2d Walked(Vector2d from, Vector2d step, double margin)
     {
         if (!Stone(from + step, margin)) return from + step;
@@ -247,7 +254,8 @@ public sealed class ShutterFight
     private bool MoveGhost(Vector2d step)
     {
         var to = Ghost + step;
-        if (Stone(to, 0.25)) return false;
+        // a cut can leave its middle closer to stone than it walks: from there any step into the open will do
+        if (Stone(to, 0.25) && !(Stone(Ghost, 0.25) && !Stone(to, 0) && Clearance(to) > Clearance(Ghost))) return false;
         if (Cage != null) { if (!Cage.Contains(to)) return false; }
         else if (InRingLight(to)) return false;
         Ghost = to;
@@ -263,7 +271,12 @@ public sealed class ShutterFight
     public void Step(in ShutterInput input)
     {
         Events.Clear();
-        if (Over) return;
+        if (Over)
+        {
+            // the fight is over, the beaten ghost still fades
+            if (Won) StateTime += Dt;
+            return;
+        }
         Time += Dt;
         StateTime += Dt;
         hurtRest -= Dt;

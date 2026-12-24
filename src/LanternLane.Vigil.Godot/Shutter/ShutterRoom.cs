@@ -315,21 +315,9 @@ public sealed partial class ShutterRoom : Node2D
             if (gone <= 0) return;
         }
         var way = (f.Hunter - f.Ghost).Normalized;
-        double swell = state == ShutterGhostState.Inhale ? 1 + 0.35 * t / ShutterFight.InhaleTime : 1;
         double gather = state == ShutterGhostState.Gather ? t / ShutterFight.GatherTime : 0;
-        var body = f.Body.Vertices.Select((v, i) =>
-        {
-            // it breathes and frays; gathering, it draws itself back and out into a point towards the hunter
-            double ripple = 1 + 0.04 * Math.Sin(clock * 7 + i * 1.7);
-            var p = v * ripple * swell;
-            if (gather > 0 && p.Length > 0.01)
-            {
-                double facing = p.Normalized.Dot(way);
-                p += way * (gather * (0.5 * Math.Pow(Math.Max(0, facing), 6) - 0.25));
-            }
-            if (state == ShutterGhostState.Reel) p += new Vector2d(Math.Sin(clock * 23 + i), Math.Cos(clock * 19 + i)) * 0.06;
-            return At(f.Ghost + p);
-        }).ToArray();
+        // the outline is exactly the one the slit cuts; what the ghost is about to do shows around it and in its face
+        var body = At(f.WorldBody());
         var colour = f.Wary ? new Color(0.62f, 0.45f, 0.95f) : new Color(0.55f, 0.82f, 0.95f);
         if (gather > 0) colour = colour.Lerp(new Color(1.0f, 0.35f, 0.3f), (float)gather);
         float alpha = state == ShutterGhostState.Dead ? (float)Math.Max(0, 1 - t) : f.Shaded(f.Ghost) ? 0.35f : 0.8f;
@@ -337,11 +325,13 @@ public sealed partial class ShutterRoom : Node2D
         if (state == ShutterGhostState.Lunge)
             for (int k = 1; k <= 3; k++)
                 things.DrawCircle(At(f.Ghost - f.LungeWay * 0.35 * k), (float)f.Reach * Scale_ * (1 - 0.2f * k), new Color(colour, 0.25f / k));
-        things.DrawCircle(at, (float)f.Reach * Scale_ * 1.5f, new Color(colour, 0.09f * alpha));
+        things.DrawCircle(at, (float)f.Reach * Scale_ * (1.5f + 0.5f * (float)gather), new Color(colour, (0.09f + 0.12f * (float)gather) * alpha));
         if (Geometry2D.TriangulatePolygon(body).Length > 0) things.DrawColoredPolygon(body, new Color(colour * 0.75f, alpha));
         things.DrawPolyline(body.Append(body[0]).ToArray(), new Color(colour.Lerp(Colors.White, 0.6f), alpha), 2.5f, true);
         if (state == ShutterGhostState.Dead) return;
         var eyes = At(way * (f.Reach * 0.4));
+        // cut open against its own dark, its eyes swim
+        if (state == ShutterGhostState.Reel) eyes += new Vector2((float)Math.Sin(clock * 23), (float)Math.Cos(clock * 19)) * 5;
         var beside = At(way.Perp * (f.Reach * 0.22));
         var eye = state is ShutterGhostState.Gather or ShutterGhostState.Lunge ? new Color(1.0f, 0.85f, 0.3f) : new Color(0.03f, 0.02f, 0.08f);
         float wide = state == ShutterGhostState.Reel ? 2 : (float)Math.Max(3, f.Reach * 9);
