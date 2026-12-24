@@ -88,9 +88,10 @@ public sealed class Recorded
     }
 
     /// <summary>One stride out of a longer walk or run: from a setting down of the left foot to the next, the one of middle length.</summary>
-    public static Recorded Stride(Bvh bvh, (string From, string To)[]? names = null)
+    public static Recorded Stride(Bvh bvh, (string From, string To)[]? names = null, (int First, int Last)? range = null)
     {
-        var all = From(bvh, 0, bvh.Frames.Count - 1, names);
+        var (first, last) = range ?? (0, bvh.Frames.Count - 1);
+        var all = From(bvh, first, last, names);
         var sets = new List<int>();
         for (int f = 1; f < all.Frames; f++)
             // a flicker of contact is no new step
@@ -98,7 +99,47 @@ public sealed class Recorded
         if (sets.Count < 2) throw new InvalidDataException("no stride in the recording: the left foot is set down less than twice");
         var spans = Enumerable.Range(0, sets.Count - 1).Select(i => (From: sets[i], To: sets[i + 1])).OrderBy(s => s.To - s.From).ToArray();
         var (from, to) = spans[spans.Length / 2];
-        return From(bvh, from, to, names);
+        return From(bvh, first + from, first + to, names);
+    }
+
+    /// <summary>A stride as the game keeps it: the directions and no more.</summary>
+    public void Write(BinaryWriter w)
+    {
+        w.Write(Frames);
+        w.Write(FrameTime);
+        void Point(Vector3d v) { w.Write((float)v.x); w.Write((float)v.y); w.Write((float)v.z); }
+        for (int f = 0; f < Frames; f++)
+        {
+            foreach (var d in directions[f]) Point(d);
+            Point(acrossHips[f]);
+            Point(acrossShoulders[f]);
+            w.Write((float)height[f]);
+            w.Write((float)travelled[f]);
+            w.Write(down[f][0]);
+            w.Write(down[f][1]);
+        }
+    }
+
+    public static Recorded Read(BinaryReader r)
+    {
+        int n = r.ReadInt32();
+        double time = r.ReadDouble();
+        Vector3d Point() => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
+        var directions = new Vector3d[n][];
+        var (hips, shoulders) = (new Vector3d[n], new Vector3d[n]);
+        var (height, travelled) = (new double[n], new double[n]);
+        var down = new bool[n][];
+        for (int f = 0; f < n; f++)
+        {
+            directions[f] = new Vector3d[Count];
+            for (int i = 0; i < Count; i++) directions[f][i] = Point();
+            hips[f] = Point();
+            shoulders[f] = Point();
+            height[f] = r.ReadSingle();
+            travelled[f] = r.ReadSingle();
+            down[f] = new[] { r.ReadBoolean(), r.ReadBoolean() };
+        }
+        return new Recorded(directions, height, travelled, hips, shoulders, down, time);
     }
 
     /// <summary>

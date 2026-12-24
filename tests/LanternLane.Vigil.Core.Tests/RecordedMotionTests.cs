@@ -79,7 +79,7 @@ public class RecordedMotionTests
     }
 
     /// <summary>A figure of other proportions: short legs, long body.</summary>
-    private static (Vector3d, Vector3d)[] Figure()
+    internal static (Vector3d, Vector3d)[] Figure()
     {
         var b = new (Vector3d, Vector3d)[Recorded.Count];
         void Set(HumanBone bone, Vector3d head, Vector3d tail) => b[(int)bone] = (head, tail);
@@ -154,5 +154,49 @@ public class RecordedMotionTests
         }
         Assert.InRange(left, 30, 75);
         Assert.InRange(right, 30, 75);
+    }
+
+    private static (Recorded Walk, Recorded Run) Kept()
+    {
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style-neutral.bin"));
+        return Motions.Read(file);
+    }
+
+    [Theory]
+    [InlineData(1.6, 0)]
+    [InlineData(2.4, 0)]
+    [InlineData(4.3, 0)]
+    [InlineData(2.4, 180)]
+    [InlineData(4.3, 90)]
+    public void A_foot_that_stands_stays_where_it_is_whatever_the_speed(double speed, double degrees)
+    {
+        var (walk, run) = Kept();
+        var striding = new Striding(walk, run, HunterRig.Bones);
+        var gait = new Gait(Vector2d.Zero, 0, 0.13);
+        var way = new Vector2d(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
+        const double dt = 1.0 / 60;
+        var before = new (Vector2d At, double Lift)[2];
+        int stood = 0, lifted = 0;
+        double slid = 0;
+        for (int f = 0; f < 600; f++)
+        {
+            var at = way * (speed * dt * f);
+            striding.Step(dt, at, way * speed, 0, gait);
+            for (int i = 0; i < 2; i++)
+            {
+                if (gait[i].Lift > 0.05) lifted++;
+                if (f > 60 && gait[i].Lift == 0 && before[i].Lift == 0)
+                {
+                    stood++;
+                    slid += gait[i].At.Distance(before[i].At);
+                }
+                Assert.True(gait[i].At.Distance(at) < 0.9, $"a foot {gait[i].At.Distance(at):F2} m from the hips");
+                before[i] = (gait[i].At, gait[i].Lift);
+            }
+        }
+        Assert.True(stood > 150, $"the feet stood in {stood} pictures only");
+        Assert.True(lifted > 100, $"the feet were in the air in {lifted} pictures only");
+        // a slide of at most a tenth of the way the body went while the foot stood
+        Assert.True(slid / stood < 0.1 * speed * dt, $"a standing foot slides {slid / stood / dt:F2} m/s at {speed} m/s");
     }
 }
