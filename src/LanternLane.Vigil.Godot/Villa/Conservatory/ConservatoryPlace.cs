@@ -70,6 +70,7 @@ public sealed partial class ConservatoryPlace : Node3D
         BuildShadowCasters();
         Commit();
         BuildAtmosphereAndLights();
+        LayStains();
     }
 
     public IEnumerable<(Vector3 A, Vector3 B, Vector3 C)> SolidTriangles()
@@ -163,6 +164,17 @@ public sealed partial class ConservatoryPlace : Node3D
     }
 
     // ---- 1. Wet weathered flagstone floor, mirror puddles, and flat recessed brass heating pipes ----
+
+    /// <summary>Rain comes through the broken panes: moss, lime, rust and cracks, sparingly.</summary>
+    private void LayStains()
+    {
+        Vector3d up = new(0, 0, 1), north = new(0, 1, 0), south = new(0, -1, 0), west = new(-1, 0, 0);
+        Stains.Lay(this, "moss-corner", new(6.6, 5.0, 0.02), up, north, 1.6, 1.4, 0.7, 0.08);
+        Stains.Lay(this, "moss-corner", new(Conservatory.WallWestX, 16.0, 0.65), west, up, 1.6, 1.4, 0.85);
+        Stains.Lay(this, "lime-streaks", new(Conservatory.WallWestX, 18.3, 0.9), west, up, 1.2, 1.4, 0.4);
+        Stains.Lay(this, "rust-bolt", new(Conservatory.WallWestX, 14.6, 1.0), west, up, 1.3, 1.3, 0.9);
+        Stains.Lay(this, "cracks-stone", new(8.25, Conservatory.TerraceMinY, 0.8), south, up, 1.2, 1.2, 0.7);
+    }
 
     private void BuildFloorAndPipes()
     {

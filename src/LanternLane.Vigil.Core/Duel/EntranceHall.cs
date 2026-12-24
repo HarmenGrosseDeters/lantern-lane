@@ -27,13 +27,19 @@ public static class EntranceHall
     {
         "front" => (new Vector2d(2.0, 3), Vector2d.AxisX),
         "conservatory" => (new Vector2d(16.0, 2.5), -Vector2d.AxisX),
+        "library" => (new Vector2d(16.0, 9.5), -Vector2d.AxisX),
         _ => null
     };
 
     /// <summary>The name of the open door the hunter is going through, or null.</summary>
-    public static string? Through(Vector2d hunter)
+    /// <param name="unbolted">The library's door has been opened from the other side.</param>
+    public static string? Through(Vector2d hunter, bool unbolted = false) =>
+        At(hunter) is { } name && (name != "library" || unbolted) ? name : null;
+
+    /// <summary>The door the hunter stands at, open or bolted.</summary>
+    public static string? At(Vector2d hunter)
     {
-        foreach (var (name, at) in Doors.Take(2))
+        foreach (var (name, at) in Doors.Take(3))
             if (Math.Abs(hunter.x - at.x) <= DuelSimulation.HunterRadius + 0.05 && Math.Abs(hunter.y - at.y) <= DoorWidth / 2 - 0.2) return name;
         return null;
     }
