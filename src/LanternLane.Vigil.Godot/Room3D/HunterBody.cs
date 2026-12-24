@@ -12,7 +12,7 @@ public static class HunterBody
     public const double Belt = 0.68, CoatLong = 0.46;
     // the skirt: half as wide as deep times these, at the belt and how much more at the hem
     public const double SkirtWaist = 0.165, SkirtFlare = 0.060, SkirtWide = 1.10, SkirtDeep = 0.76;
-    private const double Cell = 0.009;
+    internal const double Cell = 0.009;
 
     // the bones
     public const int Pelvis = 0, Belly = 1, Chest = 2, Neck = 3, Head = 4, ArmL = 5, ArmR = 8, LegL = 11, LegR = 14, CoatUpper = 17, CoatLower = 23, BoneCount = 29;
@@ -102,14 +102,14 @@ public static class HunterBody
     /// Union with a fillet of about <paramref name="k"/> metres. ImplicitSmoothUnion3d of the library cannot do this: its zero surface is
     /// that of the plain union, so the crease stays.
     /// </summary>
-    private static double Join(double a, double b, double k)
+    internal static double Join(double a, double b, double k)
     {
         double h = Math.Max(k - Math.Abs(a - b), 0) / k;
         return Math.Min(a, b) - h * h * k * 0.25;
     }
 
     /// <summary>A rod with round ends that gets thinner; the library has no such shape. <paramref name="deep"/> flattens it front to back.</summary>
-    private static double Rod(Vector3d p, Vector3d a, Vector3d b, double ra, double rb, double deep = 1)
+    internal static double Rod(Vector3d p, Vector3d a, Vector3d b, double ra, double rb, double deep = 1)
     {
         p.y /= deep;
         a.y /= deep;
@@ -119,7 +119,7 @@ public static class HunterBody
         return (p - a - d * t).Length - (ra + (rb - ra) * t);
     }
 
-    private static double Egg(Vector3d p, Vector3d c, double rx, double ry, double rz)
+    internal static double Egg(Vector3d p, Vector3d c, double rx, double ry, double rz)
     {
         var q = p - c;
         double k = Math.Sqrt(q.x * q.x / (rx * rx) + q.y * q.y / (ry * ry) + q.z * q.z / (rz * rz));
@@ -292,7 +292,7 @@ public static class HunterBody
 
     // ---------------------------------------------------------------- meshing
 
-    private static DMesh3 Facets(Func<Vector3d, double> f, Vector3d low, Vector3d high, int triangles)
+    internal static DMesh3 Facets(Func<Vector3d, double> f, Vector3d low, Vector3d high, int triangles)
     {
         var box = new AxisAlignedBox3d(low - 0.02 * Vector3d.One, high + 0.02 * Vector3d.One);
         var cubes = new MarchingCubes { Implicit = new Field(f, box), Bounds = box, CubeSize = Cell, RootMode = MarchingCubes.RootfindingModes.LerpSteps, ParallelCompute = false };
