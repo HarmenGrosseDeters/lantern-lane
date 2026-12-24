@@ -93,7 +93,10 @@ public sealed partial class DuelEffects : Node3D
             case DuelEventKind.SealClosed: rings.Add((e.At, 0, 3.2, new Color(1f, 0.85f, 0.5f))); break;
             case DuelEventKind.SaltScattered: Burst(e.At, 0.1, 18, Steel, 2.5, 0.4); break;
             case DuelEventKind.LurkerCame: rings.Add((e.At, 0, 2.0, new Color(0.45f, 0.3f, 1f))); break;
-            case DuelEventKind.SoundToll: motes.Struck(e.At, 0.05, 0.9, splinters: false); break;
+            case DuelEventKind.SoundToll: motes.Struck(e.At, 0.05, 1.3); break;
+            case DuelEventKind.FloorRaised: motes.Struck(e.At, 0.1, 1.0); break;
+            case DuelEventKind.FloorSettled: motes.Struck(e.At, 0.05, 0.8, splinters: false); break;
+            case DuelEventKind.Stumbled: rings.Add((e.At, 0, 1.9, Brass)); motes.Struck(e.At, 0.1, 1.2); break;
             case DuelEventKind.SoundBlocked: rings.Add((e.At, 0, 2.4, Glow)); Burst(e.At, 0.4, 34, Glow, 4.5, 0.55); break;
             case DuelEventKind.BackstabStun: rings.Add((e.At, 0, 2.2, Brass)); Burst(e.At, 1.1, 36, Brass, 5.0, 0.55); break;
             // who has fled is not beaten: he only goes out of sight
@@ -251,7 +254,7 @@ public sealed partial class DuelEffects : Node3D
         {
             if (!soundRays.TryGetValue(r, out var maxDist))
             {
-                maxDist = ComputeSoundRays(r);
+                maxDist = SoundReach(r);
                 soundRays[r] = maxDist;
             }
             double life = Math.Clamp(1.0 - r.Age / Math.Max(r.Duration, 0.01), 0.0, 1.0);
@@ -282,9 +285,10 @@ public sealed partial class DuelEffects : Node3D
         }
     }
 
-    private static double[] ComputeSoundRays(SoundRing ring)
+    /// <summary>How far a ring gets in each of these directions, counted from east to north, before stone stops it.</summary>
+    internal static double[] SoundReach(SoundRing ring, int rays = SoundRayCount)
     {
-        var dists = new double[SoundRayCount];
+        var dists = new double[rays];
         var poly = ring.SoundField;
         if (poly == null || poly.VertexCount < 3)
         {
@@ -292,9 +296,9 @@ public sealed partial class DuelEffects : Node3D
             return dists;
         }
         int vc = poly.VertexCount;
-        for (int i = 0; i < SoundRayCount; i++)
+        for (int i = 0; i < rays; i++)
         {
-            double a = Math.PI * 2.0 * i / SoundRayCount;
+            double a = Math.PI * 2.0 * i / rays;
             double dx = Math.Cos(a), dy = Math.Sin(a);
             double best = ring.MaxRadius + 0.5;
             for (int e = 0; e < vc; e++)

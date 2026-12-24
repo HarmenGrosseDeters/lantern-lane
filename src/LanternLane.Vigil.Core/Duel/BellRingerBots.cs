@@ -386,6 +386,28 @@ public static class BellRingerBots
     public static DuelInput LureAndBackCut(DuelSimulation s, Random r, Dictionary<string, double> m) => LureAndMix(s, r, m);
 
     /// <summary>
+    /// Knows one trick only: stands so that a raised slab lies between them, is loud, and strikes when she has tripped. Rings and blows it
+    /// answers with a dodge.
+    /// </summary>
+    public static DuelInput OnlyOverSlabs(DuelSimulation s, Random r, Dictionary<string, double> m)
+    {
+        var g = BellTarget(s);
+        if (g == null) return DuelBots.Idle(s, r, m);
+        var away = (s.Hunter - g.Position).Length > 1e-4 ? (s.Hunter - g.Position).Normalized : new Vector2d(-1, 0);
+        double dist = (s.Hunter - g.Position).Length;
+        if (IncomingRing(s, r, m, leadTime: 0.10) is { } ring && ring.SoundField?.Contains(s.Hunter) != false) return new DuelInput(-away, g.Position, Dodge: true);
+        if (g.Mood == GhostMood.Windup && g.Attack?.Shape is AttackShape.BellSwing or AttackShape.BellBackSwing && dist < 2.4 && g.Timer > 0.2)
+            return new DuelInput(away, g.Position, Dodge: g.Attack!.Windup - g.Timer <= 0.14 + Jitter(s, r, m, g));
+        if (g.Mood == GhostMood.Stunned) return dist < 1.85 ? new DuelInput(Vector2d.Zero, g.Position, Strike: true) : new DuelInput(NavDir(s, g.Position), g.Position);
+        if (s.Raised.OrderBy(q => q.At.Distance(s.Hunter)).FirstOrDefault() is not { } slab)
+            return new DuelInput(dist > 4.2 ? NavDir(s, g.Position) : dist < 3.2 ? away : Vector2d.Zero, g.Position);
+        var way = (slab.At - g.Position).Length > 0.3 ? (slab.At - g.Position).Normalized : away;
+        var behind = s.Level.ResolveCircleCollision(slab.At + way * 1.7, DuelSimulation.HunterRadius + 0.1);
+        bool there = behind.Distance(s.Hunter) < 0.5;
+        return new DuelInput(there ? Vector2d.Zero : NavDir(s, behind), g.Position, Strike: there && s.State == HunterState.Free && s.Time % 1.2 < DuelSimulation.Dt * 1.5);
+    }
+
+    /// <summary>
     /// Human-like player with late, inexact reactions (0.35 s base reaction delay + uneven timing scatter and
     /// slightly crooked movement/aim). Mixes pillar cover, dodges, flank strikes, and occasional back-cuts.
     /// </summary>

@@ -80,7 +80,13 @@ public enum DuelEventKind
     /// <summary>The hunter steps off a ledge; the amount is how deep it goes.</summary>
     Dropped,
     /// <summary>They have landed, and everybody near has heard it.</summary>
-    Landed
+    Landed,
+    /// <summary>A wave in the floor has broken at a pillar and left a slab standing up.</summary>
+    FloorRaised,
+    /// <summary>That slab has fallen back.</summary>
+    FloorSettled,
+    /// <summary>The bell-ringer has tripped over one; the amount is how long she reels.</summary>
+    Stumbled
 }
 
 public sealed record DuelEvent(DuelEventKind Kind, Vector2d At, double Amount = 0);
@@ -100,6 +106,9 @@ public sealed class SoundRing
     public double Age { get; set; }
     public double Radius { get; set; } = 0.6;
     public bool HasHitHunter { get; set; }
+    /// <summary>Where stone will stop its wave in the floor, and how far it has to run there.</summary>
+    internal IReadOnlyList<(double Far, Vector2d At)> Breaks { get; init; } = Array.Empty<(double, Vector2d)>();
+    internal double RaisedTo { get; set; }
 }
 
 /// <summary>A piece the blade has cut off. It slides off, hits what is in its way once, and stays as rubble.</summary>
