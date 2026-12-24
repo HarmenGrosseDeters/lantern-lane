@@ -235,8 +235,15 @@ public sealed partial class Hunter3D
                 : i < charge ? new Color(0.75f, 0.45f, 0.13f)
                 : new Color(0.035f, 0.016f, 0.006f);
             double wide = i == 1 ? 0.070 : 0.060;
-            Ring(fire, from + Up * 0.006, from + Up * (each - 0.006), wide, wide, colour, 6);
+            if (i > 0 || charge > 0) Ring(fire, from + Up * 0.006, from + Up * (each - 0.006), wide, wide, colour, 6);
             if (i > 0) Ring(bin, from - Up * 0.006, from + Up * 0.006, 0.074, 0.074, DarkBrass, 6);
+        }
+        // with no charge a small flame still burns in the open bottom, or the lantern that lights the room would look put out
+        if (charge == 0)
+        {
+            var wick = c + Up * (low + 0.012);
+            Ring(fire, wick, wick + Up * 0.014, 0.016, 0.030, new Color(0.75f, 0.40f, 0.10f), 6);
+            Ring(fire, wick + Up * 0.014, wick + Up * 0.048, 0.030, 0.002, new Color(0.85f, 0.55f, 0.18f), 6);
         }
     }
 
