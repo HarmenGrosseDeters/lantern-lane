@@ -73,10 +73,16 @@ public static class WardenPlate
 
     private static Color Iron(Vector2d p, double bright)
     {
-        double r = p.Length, k = bright * (1 + 0.20 * StoneMason.Noise(p.x * 9, p.y * 9, 4)) * (1.12 - 0.35 * Math.Clamp((r - 0.4) / 0.4, 0, 1));
-        // rust has eaten in below, where the damp of the floor reaches it
-        double rust = Math.Clamp(1.6 * StoneMason.Noise(p.x * 5 + 9, p.y * 5, 2) + 2.4 * (r - 0.66), 0, 0.75);
-        return new Color((float)(k * (0.40 + 0.06 * rust)), (float)(k * (0.42 - 0.12 * rust)), (float)(k * (0.47 - 0.24 * rust)), bright > 1 ? 0 : 1);
+        double r = p.Length, k = bright * (1 + 0.14 * StoneMason.Noise(p.x * 9, p.y * 9, 4)) * (1.10 - 0.22 * Math.Clamp((r - 0.4) / 0.4, 0, 1));
+        // the tabard lies over the breast with its cross; painted on the iron, so a cut goes through both
+        if (p.x > 0.16 && Math.Abs(p.y) < 0.23)
+        {
+            bool gold = Math.Abs(p.y) < 0.045 && p.x > 0.30 && p.x < 0.84 || Math.Abs(p.x - 0.48) < 0.045 && Math.Abs(p.y) < 0.17 || Math.Abs(p.y) > 0.195;
+            return gold ? new Color(0.82f, 0.62f, 0.24f, 0) : new Color((float)(0.27 * k), (float)(0.36 * k), (float)(0.54 * k), 0);
+        }
+        // a little rust low down, where the damp of the floor reaches it
+        double rust = Math.Clamp(1.2 * StoneMason.Noise(p.x * 5 + 9, p.y * 5, 2) + 1.6 * (r - 0.72), 0, 0.45);
+        return new Color((float)(k * (0.66 + 0.02 * rust)), (float)(k * (0.70 - 0.14 * rust)), (float)(k * (0.79 - 0.30 * rust)), bright > 1 ? 0 : 1);
     }
 
     public static void Build(MeshBin bin, GeneralPolygon2d armour, GeneralPolygon2d whole)
@@ -102,7 +108,7 @@ public static class WardenPlate
         var low = new Vector3d[n];
         for (int i = 0; i < n; i++) (top[i], low[i]) = (Lift(m.Positions[i], over), Lift(m.Positions[i], over - thick));
         bool body = over == 0;
-        var inside = new Color(0.12f, 0.12f, 0.14f);
+        var inside = new Color(0.10f, 0.16f, 0.26f);
         foreach (var t in m.Triangles)
         {
             var mid = (m.Positions[t.a] + m.Positions[t.b] + m.Positions[t.c]) / 3;
