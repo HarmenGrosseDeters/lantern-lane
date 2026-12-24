@@ -12,6 +12,8 @@ public static class ForecourtLook
 {
     public static readonly Color Ambient = new(0.52f, 0.44f, 0.58f);
     public static readonly Color SkyLow = Gloom.FogBright, SkyHigh = new(0.24f, 0.28f, 0.22f), Fog = Gloom.FogMid;
+    /// <summary>The cold white of lightning.</summary>
+    public static readonly Color Lightning = new(0.66f, 0.72f, 0.86f);
 
     public const float FogBegin = 14, FogEnd = 110, FogCurve = 0.85f, SkylightEnergy = 0.35f, AmbientEnergy = 0.95f;
 

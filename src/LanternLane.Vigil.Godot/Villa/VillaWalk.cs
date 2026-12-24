@@ -22,8 +22,6 @@ public partial class VillaWalk : Node
     private double black = 1;
     private int waited;
     private ColorRect veil = null!;
-    private DuelMenu menu = null!;
-    private DuelProfile profile = null!;
 
     /// <summary>From anywhere to the gate, and the game goes on there the next time.</summary>
     public static void Start(SceneTree tree, DuelProfile profile)
@@ -35,19 +33,10 @@ public partial class VillaWalk : Node
 
     public override void _Ready()
     {
-        profile = DuelRoom3D.LoadProfile();
         var above = new CanvasLayer { Layer = 20 };
         AddChild(above);
         above.AddChild(veil = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore });
         veil.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        var layer = new CanvasLayer { Layer = 10 };
-        AddChild(layer);
-        layer.AddChild(new FrameTimes());
-        layer.AddChild(menu = new DuelMenu
-        {
-            Profile = profile, Resume = () => Pause(false), Restart = () => { Pause(false); To(() => Yard(null)); }, ToVilla = () => { Pause(false); To(() => Yard(null)); },
-            Changed = () => { DuelRoom3D.Save(profile); ShowPicture(); }, Choose = k => DuelRoom3D.Enter(GetTree(), profile, k)
-        });
         next = () => Yard(null);
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--tour=")) is { } tour) AddChild(new VillaTour(this, tour[7..]));
     }
@@ -57,11 +46,14 @@ public partial class VillaWalk : Node
 
     private Node Yard(string? door)
     {
-        ForecourtRoom.ArriveAt = door;
         if (door == null) quiet.Clear();
-        var yard = new ForecourtRoom { Name = "ForecourtRoom" };
-        yard.Through += _ => To(Hall);
-        yard.AddChild(new Drizzle());
+        var yard = new DuelRoom3D { Name = "ForecourtRoom", Walked = new YardRoom { Door = door ?? "arch", Beaten = quiet.Contains("yard") } };
+        yard.Through += _ =>
+        {
+            // whoever has got out of the yard has laid its ghost to rest and cut the door
+            quiet.Add("yard");
+            To(Hall);
+        };
         return yard;
     }
 
@@ -74,27 +66,6 @@ public partial class VillaWalk : Node
     }
 
     private void To(Func<Node> there) => (next, waited) = (there, 0);
-
-    private void ShowPicture()
-    {
-        if (room is ForecourtRoom) Picture.Apply(room, Picture.Choose(profile.Picture));
-    }
-
-    /// <summary>The hall has a pause of its own, because its fight has to stand still with it.</summary>
-    private void Pause(bool on)
-    {
-        if (room is not ForecourtRoom) return;
-        room.ProcessMode = on ? ProcessModeEnum.Disabled : ProcessModeEnum.Inherit;
-        if (on) menu.Open(); else menu.Visible = false;
-    }
-
-    public override void _UnhandledInput(InputEvent e)
-    {
-        if (room is not ForecourtRoom || next != null) return;
-        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F11 }) { DuelMenu.SwitchFullScreen(); return; }
-        if (menu.Visible) menu.Handle(e);
-        else if (DuelMenu.Pressed(e) == "Escape") Pause(true);
-    }
 
     public override void _Process(double delta)
     {
@@ -110,10 +81,7 @@ public partial class VillaWalk : Node
         var there = next;
         next = null;
         // the hall may have changed the settings
-        menu.Profile = profile = DuelRoom3D.LoadProfile();
         AddChild(room = there());
-        // light of the hall's vault does not belong in the yard
-        if (room is ForecourtRoom) { Surfaces.Everywhere("vault", 0f); ShowPicture(); }
         GD.Print($"villa: {room.Name}");
     }
 }

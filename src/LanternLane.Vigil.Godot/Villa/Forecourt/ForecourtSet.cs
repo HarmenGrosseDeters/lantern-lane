@@ -1,6 +1,6 @@
 using Godot;
 using g3;
-using LanternLane.Vigil.Core;
+using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Geometry;
 using LanternLane.Vigil.Core.Villa;
 using LanternLane.Vigil.Godot.Room3D;
@@ -8,83 +8,96 @@ using LanternLane.Vigil.Godot.Room3D;
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// The forecourt of the villa, the first room (part 1 of the briefs): walk with WASD or the arrows from the shut archway past the covered
-/// well to the front door. No fight. It starts with one short look up to the belfry, which any key skips. The look follows the concept
-/// picture of the street; fog, light and hunter are to come from the game's shared pieces.
-/// The camera is the quiet one, low behind the hunter; C changes softly to the fight camera and back.
-/// godot res://Villa/Forecourt/ForecourtRoom.tscn -- [--view=concept] [--look-up] [--fight-camera] [--walk] [--shot=file.png] [--check-views]
-/// With --walk the hunter goes from the archway past the well to the door by itself, then the room closes (film it with --write-movie).
+/// What one sees of the forecourt: ground, walls, houses, sky, fog and lights, without the hunter, the camera and the keys, so that the
+/// fight screen can use it too.
 /// </summary>
-public partial class ForecourtRoom : Node3D
+public partial class ForecourtSet : Node3D
 {
-    /// <summary>Raised once, with the door's name, when the hunter walks into an open door; from then on they take no more input.</summary>
-    public event Action<string>? Through;
-
-    /// <summary>The door to arrive by, read and cleared when the room starts; null: the archway.</summary>
-    public static string? ArriveAt { get; set; }
-
-    internal Vector2d At => pos;
-    /// <summary>Forward for the keys.</summary>
-    internal Vector2d Ahead => quiet.Share > 0.5 ? quiet.View.Heading : Vector2d.AxisY;
-
-    private bool gone;
-    private string? at;
-    private string? arrived;
+    private readonly MeshBin lidWood = new(), lidMetal = new();
     private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
     private readonly Random random = new(11);
-    private string? shot;
-    private bool concept, lookUp, checkViews, fightCamera, walking;
-    private QuietCamera quiet = null!;
-    private ShaderMaterial walls = null!;
-    private int leg;
-    private static readonly Vector2d[] Way = { new(6.5, 5.2), new(10.8, 6.0), new(11.4, 10.0), new(8.0, 11.6), new(4.5, 12.6), new(7.0, 14.3), new(11.5, 14.4), new(15.2, Forecourt.FrontY) };
-    private int frame;
-    private Hunter3D hunter = null!;
-    private OmniLight3D halo = null!, rim = null!;
-    private SpotLight3D cone = null!;
-    private Camera3D cam = null!;
-    private Label says = null!;
-    private Vector2d pos, vel, aim;
-    /// <summary>Seconds of the look up to the belfry still to come.</summary>
-    private double intro;
-    private const double Intro = 5;
+    private readonly ShaderMaterial walls;
 
-    public override void _Ready()
+    /// <summary>A visit of the yard to show: the boards of the well, what climbs out of it and the door follow it.</summary>
+    public void Show(ForecourtYard visit, DuelSimulation sim) => (this.visit, this.sim) = (visit, sim);
+
+    public ForecourtSet() : this(Wall())
     {
-        (arrived, ArriveAt) = (ArriveAt, null);
-        (pos, aim) = Forecourt.Entry(arrived);
-        Gloom.Without(OS.GetCmdlineUserArgs());
-        foreach (var a in OS.GetCmdlineUserArgs())
-        {
-            if (a.StartsWith("--shot=")) shot = a[7..];
-            if (a == "--view=concept") concept = true;
-            if (a == "--look-up") lookUp = true;
-            if (a == "--check-views") checkViews = true;
-            if (a == "--fight-camera") fightCamera = true;
-            if (a == "--walk") walking = true;
-            // for pictures of one place: --arrive=front --at=15,7.1
-            if (a.StartsWith("--arrive=")) (arrived, (pos, aim)) = (a[9..], Forecourt.Entry(a[9..]));
-            if (a.StartsWith("--at=") && a[5..].Split(',') is [var x, var y]) pos = Forecourt.Resolve(new Vector2d(double.Parse(x, System.Globalization.CultureInfo.InvariantCulture), double.Parse(y, System.Globalization.CultureInfo.InvariantCulture)));
-        }
+    }
+
+    public ForecourtSet(ShaderMaterial walls)
+    {
+        this.walls = walls;
         Ground();
         Walls();
         Yard();
         Skyline();
         Clutter();
-        if (checkViews)
-        {
-            CheckViews();
-            SetProcess(false);
-            GetTree().Quit();
-            return;
-        }
-        Picture.Apply(this, walking ? Picture.Choose(null) : LanternLane.Vigil.Core.Duel.PictureLevel.High);
         Commit();
-        Figures();
-        Light();
+        Lamps();
+        AddChild(new Drizzle(strength: 2.2f));
+        BuildStorm();
     }
 
-    private QuietView View() => new() { Focus = p => Forecourt.Focus(p, arrived), Blocked = Forecourt.Sight.Blocked };
+    /// <summary>The yard's own copy of the wall: darker towards the ground and in the corners.</summary>
+    public static ShaderMaterial Wall()
+    {
+        var walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
+        walls.SetShaderParameter("grime", 0.4f);
+        walls.SetShaderParameter("calm", 0.75f);
+        walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
+        return walls;
+    }
+
+    /// <summary>Where the figures are, for the walls that have to become see-through in front of them.</summary>
+    public void Cutaway(Vector3[] figures)
+    {
+        Surfaces.Everywhere("figures", figures);
+        walls.SetShaderParameter("figures", figures);
+    }
+
+    public static global::Godot.Environment Air()
+    {
+        var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/gloom.gdshader") };
+        sky.SetShaderParameter("low", ForecourtLook.SkyLow);
+        sky.SetShaderParameter("high", ForecourtLook.SkyHigh);
+        var env = Gloom.Air();
+        // a yard lies open: the shared air, with the fog's sky over it and the far town fading into it
+        env.BackgroundMode = global::Godot.Environment.BGMode.Sky;
+        env.AmbientLightEnergy = ForecourtLook.AmbientEnergy;
+        // the yard is calmer than the rooms inside: muted, and the darkest wall stays readable
+        env.AmbientLightColor = ForecourtLook.Ambient;
+        env.AdjustmentSaturation = 0.84f;
+        env.AdjustmentContrast = 1.0f;
+        env.Sky = new Sky { SkyMaterial = sky };
+        env.ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled;
+        env.FogEnabled = true;
+        env.FogMode = global::Godot.Environment.FogModeEnum.Depth;
+        env.FogLightColor = ForecourtLook.Fog;
+        env.FogDensity = 1;
+        env.FogDepthBegin = ForecourtLook.FogBegin;
+        env.FogDepthEnd = ForecourtLook.FogEnd;
+        env.FogDepthCurve = ForecourtLook.FogCurve;
+        env.FogSkyAffect = 0;
+        return env;
+    }
+
+    private void Lamps()
+    {
+        // the glow of the sky stands behind the house: it edges roofs and ledges
+        AddChild(new DirectionalLight3D
+        {
+            RotationDegrees = new Vector3(-28, 162, 0), LightColor = ForecourtLook.Fog, LightEnergy = ForecourtLook.SkylightEnergy, LightSpecular = 0.15f,
+            ShadowEnabled = true, ShadowOpacity = 0.55f, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 90
+        });
+        AddChild(Gloom.Dusk(new Vector3d(-8, -10, 12)));
+        // the front door and the arch: green light and fog that rolls in low
+        var front = new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 1.4);
+        AddChild(Gloom.Seep(front, 1.2f, 3.5f));
+        AddChild(Gloom.Roll(new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 0.2), 2.6, 0.7, 0.8f));
+        // the night light burns and glows on the ground around it
+        AddChild(new OmniLight3D { Position = MeshBin.ToGodot(Forecourt.NightLight, 1.45), LightColor = Gloom.Amber, LightEnergy = 1.6f, OmniRange = 4.5f, OmniAttenuation = 1.2f });
+    }
 
     // ---- building blocks ----
 
@@ -238,17 +251,22 @@ public partial class ForecourtRoom : Node3D
             // the front wall of the east wing around the door
             Box(f, east, east + 0.35, 12.6, Forecourt.FrontY - 1.5, 0, 7.6);
             Box(f, east, east + 0.35, Forecourt.FrontY - 1.5, north, 4.4, 7.6);
-            // and behind the door, or the sky shows through
-            Box(f, east + 0.3, east + 0.5, Forecourt.FrontY - 1.6, north + 0.2, 0, 4.6);
+            // the jambs and the wall over the door, and far behind it the end of the passage, or the sky shows through
+            Box(f, east, east + 0.35, Forecourt.FrontY - 1.5, Forecourt.FrontY - 1.0, 0, 4.4);
+            Box(f, east, east + 0.35, Forecourt.FrontY + 1.0, north, 0, 4.4);
+            Box(f, east, east + 0.35, Forecourt.FrontY - 1.0, Forecourt.FrontY + 1.0, 2.2, 4.4);
+            Box(f, east + 2.6, east + 2.8, Forecourt.FrontY - 1.6, north + 0.2, 0, 4.6);
         });
         NorthSide(north, back);
         // the grille that has come down in the arch
         Railing(new Vector2d(-0.45, Forecourt.ArchY - 1.1), new Vector2d(-0.45, Forecourt.ArchY + 1.1), 0, 2.7);
-        // the front door: a deep pointed frame, dark wood, green light in the gap, two flat steps
+        // the front door: a deep pointed frame, dark wood behind it, two flat steps. The leaf is its own piece, because it breaks
         var door = new Vector2d(east - 0.02, Forecourt.FrontY);
-        Add(Doorway(door, new Vector2d(0, 1), new Vector2d(-1, 0), Forecourt.DoorWidth, 3.0), 1.15f);
-        Solid(wood, ForecourtLook.Wood, f => Box(f, east - 0.05, east, door.y - 1.0, door.y + 1.0, 0.02, 2.2));
-        Solid(lit, ForecourtLook.LitPane, f => Box(f, east - 0.07, east - 0.05, door.y - 0.03, door.y + 0.03, 0.05, 2.15));
+        var frame = Doorway(door, new Vector2d(0, 1), new Vector2d(-1, 0), Forecourt.DoorWidth, 3.0);
+        frame.RemoveAll(f => f.Part == HousePart.DarkGlass && Math.Max(f.A.z, Math.Max(f.B.z, f.C.z)) <= 2.25);
+        Add(frame, 1.15f);
+        // green light at the end of the passage
+        Solid(lit, ForecourtLook.LitPane, f => Box(f, east + 2.55, east + 2.6, door.y - 0.7, door.y + 0.7, 0.05, 2.4));
         Solid(stone, ForecourtLook.Stone * 1.25f, f =>
         {
             Box(f, east - 1.5, east, door.y - 1.4, door.y + 1.1, 0, 0.02);
@@ -407,19 +425,24 @@ public partial class ForecourtRoom : Node3D
                     Slab(f, new[] { P(a0, r0), P(a0, r1), P(a1, r1), P(a1, r0) }, c * 0.24, c * 0.24 + 0.22, (float)Between(0.9, 1.15));
                 }
         });
-        Solid(wood, ForecourtLook.Wood, f =>
+        // down the shaft it is black
+        Solid(dark, new Color(0.01f, 0.012f, 0.012f), f => Slab(f, Enumerable.Range(0, 14).Select(i => mid + new Vector2d(Math.Cos(i * Math.PI / 7), Math.Sin(i * Math.PI / 7)) * 0.82).ToArray(), 0.0, 0.03, 1));
+        Solid(lidWood, ForecourtLook.Wood, f =>
         {
             for (int i = -3; i <= 3; i++)
             {
                 double half = Math.Sqrt(1 - Math.Pow(i / 3.6, 2)) * 1.05;
                 Box(f, mid.x + i * 0.3 - 0.13, mid.x + i * 0.3 + 0.13, mid.y - half, mid.y + half, 0.72, 0.77 + (i % 2) * 0.015);
             }
+        });
+        Solid(wood, ForecourtLook.Wood, f =>
+        {
             foreach (double s in new[] { -1.05, 1.05 }) Box(f, mid.x + s - 0.08, mid.x + s + 0.08, mid.y - 0.08, mid.y + 0.08, 0.7, 2.3);
             Box(f, mid.x - 1.22, mid.x + 1.22, mid.y - 0.09, mid.y + 0.09, 2.3, 2.46);
-            // the bucket stands on the boards
-            Gothic.Cone(f, mid + new Vector2d(0.45, -0.2), 0.77, 0.2, 0.05, 8, HousePart.Stone);
         });
-        Solid(wood, ForecourtLook.Wood * 1.2f, f =>
+        // the bucket stands on the boards
+        Solid(lidWood, ForecourtLook.Wood, f => Gothic.Cone(f, mid + new Vector2d(0.45, -0.2), 0.77, 0.2, 0.05, 8, HousePart.Stone));
+        Solid(lidWood, ForecourtLook.Wood * 1.2f, f =>
         {
             for (int i = 0; i < 10; i++)
             {
@@ -428,7 +451,7 @@ public partial class ForecourtRoom : Node3D
                 Slab(f, new[] { at, at + new Vector2d(Math.Cos(a0), Math.Sin(a0)) * 0.19, at + new Vector2d(Math.Cos(a1), Math.Sin(a1)) * 0.19 }, 0.78, 1.08, i % 2 == 0 ? 1.1f : 0.85f);
             }
         });
-        Solid(metal, ForecourtLook.Iron, f => Pipe(f, new(mid.x + 0.45, mid.y - 0.2, 1.08), new(mid.x, mid.y, 2.3), 0.015));
+        Solid(lidMetal, ForecourtLook.Iron, f => Pipe(f, new(mid.x + 0.45, mid.y - 0.2, 1.08), new(mid.x, mid.y, 2.3), 0.015));
 
         // the night light: the only amber besides the hunter's lantern
         var night = Forecourt.NightLight;
@@ -621,11 +644,6 @@ public partial class ForecourtRoom : Node3D
 
     private void Commit()
     {
-        // the yard's own copy of the wall: darker towards the ground and in the corners
-        walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
-        walls.SetShaderParameter("grime", 0.4f);
-        walls.SetShaderParameter("calm", 0.75f);
-        walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
         AddChild(stone.Node(walls, true));
         AddChild(loose.Node(walls));
         AddChild(far.Node(Surfaces.Of("wall-stone", cutaway: true)));
@@ -647,6 +665,7 @@ public partial class ForecourtRoom : Node3D
         var glow = Fading(new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true });
         AddChild(lit.Node(glow));
         AddChild(amber.Node(glow));
+        BuildMoving();
         int triangles = stone.TriangleCount + far.TriangleCount + roof.TriangleCount + wet.TriangleCount + metal.TriangleCount + dark.TriangleCount + lit.TriangleCount + amber.TriangleCount + wood.TriangleCount + brass.TriangleCount + loose.TriangleCount + rails.TriangleCount + haze.TriangleCount;
         GD.Print($"forecourt: {triangles} triangles");
     }
@@ -656,193 +675,5 @@ public partial class ForecourtRoom : Node3D
         m.DistanceFadeMode = BaseMaterial3D.DistanceFadeModeEnum.PixelDither;
         (m.DistanceFadeMinDistance, m.DistanceFadeMaxDistance) = (2.0f, 3.0f);
         return m;
-    }
-
-    private void Light()
-    {
-        var sky = new ShaderMaterial { Shader = GD.Load<Shader>("res://Villa/Forecourt/gloom.gdshader") };
-        sky.SetShaderParameter("low", ForecourtLook.SkyLow);
-        sky.SetShaderParameter("high", ForecourtLook.SkyHigh);
-        var env = Gloom.Air();
-        // a yard lies open: the shared air, with the fog's sky over it and the far town fading into it
-        env.BackgroundMode = global::Godot.Environment.BGMode.Sky;
-        env.AmbientLightEnergy = ForecourtLook.AmbientEnergy;
-        // the yard is calmer than the rooms inside: muted, and the darkest wall stays readable
-        env.AmbientLightColor = ForecourtLook.Ambient;
-        env.AdjustmentSaturation = 0.84f;
-        env.AdjustmentContrast = 1.0f;
-        env.Sky = new Sky { SkyMaterial = sky };
-        env.ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled;
-        env.FogEnabled = true;
-        env.FogMode = global::Godot.Environment.FogModeEnum.Depth;
-        env.FogLightColor = ForecourtLook.Fog;
-        env.FogDensity = 1;
-        env.FogDepthBegin = ForecourtLook.FogBegin;
-        env.FogDepthEnd = ForecourtLook.FogEnd;
-        env.FogDepthCurve = ForecourtLook.FogCurve;
-        env.FogSkyAffect = 0;
-        cam.Environment = env;
-        // the glow of the sky stands behind the house: it edges roofs and ledges
-        AddChild(new DirectionalLight3D
-        {
-            RotationDegrees = new Vector3(-28, 162, 0), LightColor = ForecourtLook.Fog, LightEnergy = ForecourtLook.SkylightEnergy, LightSpecular = 0.15f,
-            ShadowEnabled = true, ShadowOpacity = 0.55f, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 90
-        });
-        AddChild(Gloom.Dusk(new Vector3d(-8, -10, 12)));
-        // the front door and the arch: green light and fog that rolls in low
-        var front = new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 1.4);
-        AddChild(Gloom.Seep(front, 1.2f, 3.5f));
-        AddChild(Gloom.Roll(new Vector3d(Forecourt.Width - 0.5, Forecourt.FrontY, 0.2), 2.6, 0.7, 0.8f));
-    }
-
-    private void Figures()
-    {
-        // the night light burns and glows on the ground around it
-        var night = Forecourt.NightLight;
-        AddChild(new OmniLight3D { Position = MeshBin.ToGodot(night, 1.45), LightColor = Gloom.Amber, LightEnergy = 1.6f, OmniRange = 4.5f, OmniAttenuation = 1.2f });
-        if (concept) pos = new Vector2d(6.4, 3.2);
-        if (concept) aim = new Vector2d(0.95, 0.5).Normalized;
-        hunter = new Hunter3D(Stage.Shade("stone"), new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true }, pos);
-        AddChild(hunter);
-        // the hunter's lantern, as in the fight rooms
-        (halo, cone, var ghostLight) = Stage.Lights(this);
-        ghostLight.Visible = false;
-        foreach (var node in GetTree().GetNodesInGroup("moon")) ((Node3D)node).Visible = false;
-        halo.OmniRange = 8;
-        // paler than in the fight rooms: the orange light turns the coat orange
-        halo.LightColor = new Color(1f, 0.78f, 0.56f);
-        AddChild(rim = new OmniLight3D { LightColor = new Color(0.95f, 0.92f, 0.94f), LightEnergy = 1.1f, OmniRange = 1.9f, OmniAttenuation = 0.7f, LightVolumetricFogEnergy = 0 });
-
-        cam = concept ? new Camera3D { Fov = 50, Position = MeshBin.ToGodot(new Vector3d(6.6, -3.1, 2.75)), RotationDegrees = new Vector3(1.5f, -9, 0) } : Eye.Low.Camera();
-        AddChild(cam);
-        cam.Far = 400;
-        cam.Current = true;
-        quiet = new QuietCamera(View(), Eye.Low) { On = !fightCamera };
-        if (!concept)
-        {
-            // settle at once, so that the first picture is the right one
-            quiet.Aim(cam, pos, Middle(pos), fightCamera ? 10 : 0);
-        }
-        var layer = new CanvasLayer();
-        AddChild(layer);
-        layer.AddChild(says = new Label { Position = new Vector2(24, 20) });
-        intro = lookUp || shot == null && !concept && !walking && arrived == null ? Intro : 0;
-        if (lookUp) intro = Intro / 2;
-        Show(0);
-    }
-
-    private void Show(double delta)
-    {
-        hunter.Step(delta > 0 ? delta : 1.0 / 60, pos, vel, aim);
-        hunter.Draw();
-        var lantern = new Vector2d(hunter.Lantern.x, hunter.Lantern.y);
-        halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z);
-        cone.LookAt(MeshBin.ToGodot(lantern + aim * 5, 0.55), Vector3.Up);
-        halo.LightEnergy = 0.9f;
-        cone.LightEnergy = 3.5f;
-        rim.Position = MeshBin.ToGodot(pos - aim * 0.5 + new Vector2d(0, -0.5), 1.7);
-        // what stands between the camera and the hunter becomes a fine grid one sees through
-        var none = new Vector3(0, -100, 0);
-        var figures = new[] { MeshBin.ToGodot(pos, 1.0), none, none, none };
-        Surfaces.Everywhere("figures", figures);
-        walls.SetShaderParameter("figures", figures);
-        if (concept) return;
-        quiet.Aim(cam, pos, Middle(pos), delta);
-        if (intro <= 0) return;
-        // up the house to the bell and back: the camera stands still and tips up
-        double t = 1 - intro / Intro, up = Math.Sin(Math.Clamp(t, 0, 1) * Math.PI);
-        up = Math.Min(1, up * 1.4);
-        up = up * up * (3 - 2 * up);
-        var toBell = MeshBin.ToGodot(new Vector3d(13.6, 25.9, 14)) - cam.Position;
-        float pitch = Mathf.RadToDeg(Mathf.Atan2(toBell.Y, new Vector2(toBell.X, toBell.Z).Length())), yaw = Mathf.RadToDeg(Mathf.Atan2(-toBell.X, -toBell.Z));
-        var now = cam.RotationDegrees;
-        cam.RotationDegrees = new Vector3(Mathf.Lerp(now.X, pitch - 4, (float)up), Mathf.RadToDeg(Mathf.LerpAngle(Mathf.DegToRad(now.Y), Mathf.DegToRad(yaw), (float)up)), 0);
-    }
-
-    /// <summary>The camera follows the hunter but keeps the room in the picture: it shows about 14 m and never turns.</summary>
-    private static Vector2d Middle(Vector2d hunter) => new(Math.Clamp(hunter.x, 6.0, Forecourt.Width - 6.0), Math.Clamp(hunter.y + 0.6, 2.5, Forecourt.Depth - 3));
-
-    public override void _UnhandledInput(InputEvent e)
-    {
-        if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.C }) quiet.On = !quiet.On;
-        if (intro > 0 && e is InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true }) intro = 0;
-    }
-
-    /// <summary>
-    /// How often stone stands between the game's camera and the hunter, over every place to stand on a grid of 0.5 m (the chest, 1.1 m up).
-    /// </summary>
-    private void CheckViews()
-    {
-        var sight = new Sightline(stone, loose, roof, metal, rails, dark, wood, brass);
-        var eyeCam = Eye.Low.Camera();
-        AddChild(eyeCam);
-        int places = 0, hidden = 0, behind = 0;
-        var where = new List<string>();
-        for (double x = 0.25; x < Forecourt.Width; x += 0.5)
-            for (double y = 0.25; y < Forecourt.Depth; y += 0.5)
-            {
-                var p = new Vector2d(x, y);
-                if (Forecourt.Resolve(p).Distance(p) > 1e-9) continue;
-                places++;
-                Eye.Low.Aim(eyeCam, Middle(p));
-                Vector3 from = eyeCam.Position, to = MeshBin.ToGodot(p, 1.1), dir = to - from;
-                bool hit = sight.Blocked(new Vector3d(from.X, -from.Z, from.Y), new Vector3d(p.x, p.y, 1.1));
-                var near = View();
-                var (eye, _) = near.Follow(p, 0);
-                if (sight.Blocked(eye, new Vector3d(p.x, p.y, 1.1))) behind++;
-                if (!hit) continue;
-                hidden++;
-                where.Add($"({x:0.00},{y:0.00})");
-            }
-        GD.Print($"check-views: hunter behind stone at {hidden} of {places} places ({100.0 * hidden / places:0.0} %) {string.Join(" ", where.Take(40))}; with the quiet camera at {behind}");
-    }
-
-    public override void _Process(double delta)
-    {
-        frame++;
-        if (shot != null)
-        {
-            if (frame < 12) return;
-            GetViewport().GetTexture().GetImage().SavePng(shot);
-            GD.Print($"forecourt shot: {Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame)} draw calls, {Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame)} primitives");
-            GetTree().Quit();
-            return;
-        }
-        var wish = Vector2d.Zero;
-        if (intro > 0) intro -= delta;
-        else if (!gone)
-        {
-            if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) wish.x -= 1;
-            if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) wish.x += 1;
-            if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) wish.y += 1;
-            if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) wish.y -= 1;
-        }
-        // with the quiet camera forward is where it looks, with the fight camera north
-        if (quiet.Share > 0.5) wish = quiet.View.Wish(wish);
-        if (walking)
-        {
-            if (leg < Way.Length && pos.Distance(Way[leg]) < 0.35) leg++;
-            wish = leg < Way.Length ? Way[leg] - pos : Vector2d.Zero;
-            if (leg >= Way.Length || Forecourt.Door(pos) != null) GetTree().Quit();
-        }
-        // filmed at a stroll
-        var next = Forecourt.Walk(pos, wish, walking ? delta * 0.6 : delta);
-        vel = delta > 0 ? (next - pos) / delta : Vector2d.Zero;
-        if (wish.Length > 0) aim = wish.Normalized;
-        pos = next;
-        var here = Forecourt.Door(pos);
-        bool entered = here != at;
-        at = here;
-        if (here is { } door && entered && !gone)
-        {
-            GD.Print($"door: {door}");
-            if (Through != null)
-            {
-                gone = true;
-                Through(door);
-            }
-        }
-        says.Text = Through == null && Forecourt.Door(pos) is { } d ? $"door: {d}" : "";
-        Show(delta);
     }
 }
