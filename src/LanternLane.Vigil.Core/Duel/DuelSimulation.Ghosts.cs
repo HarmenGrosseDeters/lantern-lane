@@ -240,6 +240,10 @@ public sealed partial class DuelSimulation
                 if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); g.ThrownTo = null; }
                 return;
 
+            case GhostMood.Stuck:
+                StepStuck(g);
+                return;
+
             case GhostMood.Windup:
                 if (g.Timer > 0.2) NoteAnswer(g);
                 if (g.Attack!.Shape == AttackShape.Throw) AimThrow(g);
@@ -258,7 +262,7 @@ public sealed partial class DuelSimulation
                 g.HasHit = false;
                 g.BlowFrom = g.Position;
                 g.Heading = Angle(g.AttackDir);
-                g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : 3.0);
+                g.Velocity = g.AttackDir * (g.Attack.Shape == AttackShape.Slam ? 3.5 : StepsAfter(g) ? g.Expects == Habit.DodgeBack ? 9 : 6.5 : 3.0);
                 Attacks++;
                 Tell(DuelEventKind.GhostStrike, g.Position);
                 if (g.Attack.Shape == AttackShape.Throw) { g.Velocity = Vector2d.Zero; Release(g); }
@@ -270,10 +274,13 @@ public sealed partial class DuelSimulation
                 return;
 
             case GhostMood.Attack:
-                g.Velocity *= 0.90;
+                // he runs on until he is at the hunter
+                g.Velocity *= !StepsAfter(g) ? 0.90 : dist > 1.2 ? 0.96 : 0.6;
                 TryHit(g);
+                MeetStone(g);
                 if (g.Mood != GhostMood.Attack || g.Timer < g.Attack!.Active) return;
                 EndAttack(g);
+                MeetStone(g);
                 return;
 
             case GhostMood.Recover:
@@ -378,13 +385,13 @@ public sealed partial class DuelSimulation
 
         // while the other one attacks it keeps its distance and shows its plate
         bool mine = Ghosts.All(o => o == g || o.Asleep || !o.Busy);
-        double keep = mine ? 1.7 : 3.4;
+        double keep = !mine ? 3.4 : g.Pole < WholePole ? Math.Min(1.7, g.Pole + 0.1) : 1.7;
         if (dist > keep) { Held(g); Walk(g, Hunter, dist > 5 ? 3.3 : 2.7); }
         else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
         else g.Velocity *= 0.85;
         Turn(g, Angle(to) + Guard(g), g.TurnRate);
 
-        if (g.Cooldown > 0 || !MayStrike(g) || dist > 3.0) return;
+        if (g.Cooldown > 0 || !MayStrike(g) || dist > (g.Pole < WholePole ? g.Pole + 0.75 : 3.0)) return;
         if (Lessons?.Choose(g, dist) is (var wanted, true))
         {
             if (wanted != null) Begin(g, wanted, to);
@@ -400,7 +407,7 @@ public sealed partial class DuelSimulation
             _ => dist > 2.2 || Roll() < 0.35 ? GhostAttack.Slam : Roll() < 0.25 ? GhostAttack.LateSweep : GhostAttack.Sweep
         };
         if (g.Expects != Habit.None) Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
-        Begin(g, attack, to);
+        Begin(g, g.Sticks ? ByPole(g, attack, to) : attack, to);
     }
 
     /// <summary>The share of its recovery that is left when the hunter has done what it expected.</summary>
@@ -452,7 +459,8 @@ public sealed partial class DuelSimulation
 
     private void Begin(DuelGhost g, GhostAttack attack, Vector2d dir)
     {
-        g.Attack = attack;
+        g.Attack = WithPole(g, attack);
+        g.Bit = null;
         g.AttackDir = dir.Length > 1e-6 ? dir.Normalized : g.Facing;
         g.Mood = GhostMood.Windup;
         g.Timer = 0;
@@ -502,17 +510,26 @@ public sealed partial class DuelSimulation
         var from = g.Mood == GhostMood.Attack ? g.BlowFrom : g.Position;
         if (a.Shape is AttackShape.Slam or AttackShape.BucketDrop)
             return new[] { new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.SlamHalfWidth, 1).Polygon)) };
+        if (a.Shape == AttackShape.Thrust)
+            return Seen(new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.ThrustHalfWidth, 1).Polygon)), from, a.Reach);
         // always the same corners, so that no part of a blow leaves the marked area
         double first = Angle(g.AttackDir) + (a.Offset - a.Arc / 2) * Math.PI / 180;
-        int all = (int)Math.Ceiling(a.Arc / 6), n = (int)Math.Ceiling(all * Math.Clamp(t * 1.2, 0.2, 1));
+        int all = (int)Math.Ceiling(a.Arc / 6), n = Steps(a, t);
+        if (Meets(g, a, from, g.AttackDir) is { } met) n = Math.Min(n, met.Step - 1);
+        if (n < 1) return Array.Empty<GeneralPolygon2d>();
         var fan = new Polygon2d(new[] { from });
         for (int i = 0; i <= n; i++)
         {
             double angle = first + a.Arc * Math.PI / 180 * i / all;
             fan.AppendVertex(from + new Vector2d(Math.Cos(angle), Math.Sin(angle)) * a.Reach);
         }
-        var whole = new[] { new GeneralPolygon2d(fan) };
-        if (!Level.WallSegments.Any(w => new Segment2d(w.A, w.B).DistanceSquared(from) < a.Reach * a.Reach)) return whole;
+        return Seen(new GeneralPolygon2d(fan), from, a.Reach);
+    }
+
+    private IReadOnlyList<GeneralPolygon2d> Seen(GeneralPolygon2d area, Vector2d from, double reach)
+    {
+        var whole = new[] { area };
+        if (!Level.WallSegments.Any(w => new Segment2d(w.A, w.B).DistanceSquared(from) < reach * reach)) return whole;
         var seen = Level.VisibilitySolver.Compute(from);
         return seen.Ok && seen.Polygon.VertexCount > 2 ? Clipper2Polygons.Intersection(whole, new[] { new GeneralPolygon2d(seen.Polygon) }).Polygons : whole;
     }
@@ -577,7 +594,11 @@ public sealed partial class DuelSimulation
 
     private void BreakPillars(DuelGhost g)
     {
-        foreach (var b in Breaks(g)) BreakPillar(b, g);
+        foreach (var b in Breaks(g))
+        {
+            BreakPillar(b, g);
+            if (g.Sticks && Level.Obstacles.Any(o => o.Id == b.ObstacleId && o.Active)) g.Bit = (b.Impact, b.ObstacleId);
+        }
     }
 
     private void BreakPillar(StoneBreak b, DuelGhost by)
@@ -712,8 +733,7 @@ public sealed partial class DuelSimulation
 
         Turn(g, Angle(to), 6);
         // the shadows of a room can lie so that no leap out of them reaches the hunter, below a gallery or behind a column: then it gives them up
-        g.Waited = Loft != null && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
-        g.Lurks = g.Cooldown <= 0 ? g.Lurks + Dt : 0;
+        g.Waited = (Ledge != null || darkWays && Loft != null) && g.Cooldown <= 0 && MayAttack(g) ? g.Waited + Dt : 0;
         g.DarkTime += Dt;
         if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
@@ -792,7 +812,7 @@ public sealed partial class DuelSimulation
             // below a gallery there is no stair to come nearer by: a shadow it cannot leap from is no place to wait
             if (l < 1.5 || Loft != null && (l > (Ledge != null ? 4.8 : 6) || Apart(p, Hunter))) continue;
             var u = d / l;
-            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (ways && g.Lurks < LurksAtMost ? WayTo(p) : (p - g.Position).Length);
+            double score = -0.9 * u.Dot(Aim) - 0.35 * Math.Abs(l - 3.6) - 0.22 * (ways ? WayTo(p) : (p - g.Position).Length);
             if (warden != null) score -= 0.6 * u.Dot((warden.Position - Hunter).Normalized);
             if (g.Cooldown <= 0.3 && (Light.NearestBorder(p)?.Distance ?? 9) < 0.5) score += 0.8;
             if (score > most) { most = score; best = p; }
@@ -801,7 +821,7 @@ public sealed partial class DuelSimulation
         if (best != null) return best.Value;
         // no shadow left anywhere: keep away, on the far side
         // (and the other way round, when it has come to stand in a corner from which it cannot leap either)
-        double turn = Loft != null && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
+        double turn = (Ledge != null || darkWays) && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
         var away = Hunter + Rotate((g.Position - Hunter).Normalized, turn) * 4.4;
         away = Level.ResolveCircleCollision(away, 0.6);
         if (!Apart(away, Hunter)) return away;
@@ -813,8 +833,6 @@ public sealed partial class DuelSimulation
     /// <summary>In a room with a loft: all shadows lie beyond the wall or far away, so the lurker has to come through the light.</summary>
     private bool noCover;
     private const double Patience = 3;
-    /// <summary>So long it waits for a dark way to the hunter; then it comes through the light.</summary>
-    public const double LurksAtMost = 2.5;
 
     private IEnumerable<Vector2d> EdgeSpots(DuelGhost g)
     {

@@ -141,6 +141,26 @@ public class MothTests(ITestOutputHelper output)
         Assert.InRange(share, 0.1, 0.49); // 56 % when it went straight
     }
 
+    /// <summary>The older arenas were measured without all this, also the one with a loft.</summary>
+    [Fact]
+    public void InTheOldChoirALurkerWaitsAsItAlwaysDid()
+    {
+        for (uint seed = 1; seed <= 6; seed++)
+        {
+            bool lurked = false;
+            DuelBots.Play(DuelBots.Adapting, seed, 60, (s, _) =>
+            {
+                foreach (var g in s.Ghosts.Where(g => g.Kind == GhostKind.Lurker))
+                {
+                    lurked = true;
+                    Assert.Equal(0, g.Waited);
+                    Assert.Null(g.Over);
+                }
+            }, s => new DuelSimulation(DuelRoom.ChoirWithLoft(), s));
+            Assert.True(lurked);
+        }
+    }
+
     [Fact]
     public void TheHintNamesTheLantern_UntilItHasWorkedOnce()
     {

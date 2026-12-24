@@ -1,5 +1,6 @@
 using Godot;
 using g3;
+using LanternLane.Vigil.Core.Duel;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -237,6 +238,13 @@ public sealed partial class Warden3D
     private void Pole(Vector3d butt, Vector3d end, Vector3d d)
     {
         double length = (end - butt).Length;
+        if (broken)
+        {
+            Hunter3D.Ring(iron, butt - d * 0.09, butt + d * 0.04, 0.038, 0.062, Smooth(Gold), 10);
+            Shaft(butt, end, d, 0.28 * WholeLength < length - 0.1 ? 0.28 * WholeLength : -1);
+            Splinters(end, d);
+            return;
+        }
         Hunter3D.Ring(iron, butt, end - d * 0.12, 0.042, 0.042, Smooth(Leather * 0.8f), 8);
         Hunter3D.Ring(iron, butt - d * 0.09, butt + d * 0.04, 0.038, 0.062, Smooth(Gold), 10);
         foreach (double k in new[] { 0.28, 0.62 }) Hunter3D.Ring(iron, butt + d * (length * k), butt + d * (length * k + 0.07), 0.052, 0.052, Smooth(SteelDark), 8);
@@ -250,6 +258,45 @@ public sealed partial class Warden3D
             for (int i = 0; i < 16; i++) Hunter3D.Ring(iron, Round(k, i / 16.0), Round(k, (i + 1) / 16.0), 0.018, 0.018, Smooth(BrassWorn * 0.85f), 5);
         // the soot of a thousand candles deep in its mouth
         for (int i = 0; i < 16; i++) dark.Tri(end + d * 0.12, Round(7, i / 16.0), Round(7, (i + 1) / 16.0), d, new Color(0.03f, 0.02f, 0.02f));
+    }
+
+    /// <summary>From the foot to the bell, for a pole that nobody has cut.</summary>
+    private const double WholeLength = 2.5;
+
+    private void Shaft(Vector3d a, Vector3d b, Vector3d d, double band)
+    {
+        Hunter3D.Ring(iron, a, b, 0.042, 0.042, Smooth(Leather * 0.8f), 8);
+        if (band > 0) Hunter3D.Ring(iron, a + d * band, a + d * (band + 0.07), 0.052, 0.052, Smooth(SteelDark), 8);
+    }
+
+    /// <summary>The slanting face of the cut and the light wood under the dark bark.</summary>
+    private void Splinters(Vector3d end, Vector3d d)
+    {
+        var u = d.Cross(Math.Abs(d.z) > 0.8 ? new Vector3d(1, 0, 0) : new Vector3d(0, 0, 1)).Normalized;
+        var v = d.Cross(u);
+        Vector3d Edge(int i) => end + (u * Math.Cos(i * Math.PI / 4) + v * Math.Sin(i * Math.PI / 4)) * 0.043 + d * (0.05 + 0.055 * Math.Cos(i * Math.PI / 4));
+        var wood = Smooth(new Color(0.78f, 0.60f, 0.36f));
+        for (int i = 0; i < 8; i++)
+        {
+            Vector3d a = Edge(i), b = Edge(i + 1);
+            iron.Tri(end + d * 0.05, a, b, d, wood);
+            var outward = (a + b) * 0.5 - end;
+            Vector3d a0 = a - d * d.Dot(a - end), b0 = b - d * d.Dot(b - end);
+            iron.Tri(a0, a, b, outward, wood);
+            iron.Tri(a0, b, b0, outward, wood);
+        }
+    }
+
+    /// <summary>The cut end with the bell in it: it hangs in the pillar, and lies on the floor once that has fallen.</summary>
+    private void Rest((PoleRest Pole, bool Holds) r)
+    {
+        double high = r.Holds ? 1.0 : 0.10;
+        Vector3d a = new(r.Pole.Cut.x, r.Pole.Cut.y, r.Holds ? high - 0.14 : high), b = new(r.Pole.In.x, r.Pole.In.y, high);
+        var d = (b - a).Normalized;
+        double length = (b - a).Length;
+        Shaft(a, b, d, -1);
+        Splinters(a, -1 * d);
+        if (length > 0.45) foreach (double k in new[] { 0.36, 0.27, 0.17 }) Hunter3D.Ring(iron, b - d * k, b - d * (k - 0.035), 0.066, 0.066, Smooth(Gold), 10);
     }
 
     /// <summary>Puffs that rise from the bell.</summary>

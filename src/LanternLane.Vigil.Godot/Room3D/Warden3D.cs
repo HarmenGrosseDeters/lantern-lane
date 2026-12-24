@@ -87,6 +87,11 @@ public sealed partial class Warden3D : Node3D
         for (int i = 0; i < 160; i++) Step(1 / 60.0, g, g.Position + g.Facing * 4);
     }
 
+    private bool broken;
+
+    /// <summary>What of cut poles sticks in stone, and whether that stone still stands.</summary>
+    public IReadOnlyList<(PoleRest Pole, bool Holds)> Rests { get; set; } = Array.Empty<(PoleRest, bool)>();
+
     private static MeshInstance3D Mesh(ArrayMesh m, Material mat) => new() { Mesh = m, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
 
     private Vector3d Turn(double forward, double left, double up) =>
@@ -112,6 +117,9 @@ public sealed partial class Warden3D : Node3D
         pos = g.Position;
         heading = g.Heading;
         var (want, rate) = Want(g);
+        // no hand's width longer than what the hunter has left him
+        broken = g.Pole < DuelSimulation.WholePole;
+        if (broken) want = want with { Ahead = Math.Min(want.Ahead, g.Pole - 0.35) };
         pose = Pose.Blend(pose, want, 1 - Math.Exp(-rate * dt));
         seen += ((g.InDark ? 0.42 : 1) - seen) * (1 - Math.Exp(-6 * dt));
         cover += ((covers ? 1 : 0) - cover) * (1 - Math.Exp(-34 * dt));
@@ -133,9 +141,11 @@ public sealed partial class Warden3D : Node3D
     /// </summary>
     private (Pose, double Rate) Want(DuelGhost g)
     {
-        covers = g.Blinded && (g.Mood is GhostMood.Stunned or GhostMood.Recover);
-        if (covers && g.Mood == GhostMood.Recover) return (new(new(0.30, -0.60, 0.80), -0.5, 0.5, 1.35, -0.15, -0.15, 0, 1.2), 14);
-        if (covers)
+        bool blinded = g.Blinded && (g.Mood is GhostMood.Stunned or GhostMood.Recover);
+        // with the short pole one hand is enough: the other is before his eyes when he waits for the glare
+        covers = blinded || DuelSimulation.Shields(g);
+        if (blinded && g.Mood == GhostMood.Recover) return (new(new(0.30, -0.60, 0.80), -0.5, 0.5, 1.35, -0.15, -0.15, 0, 1.2), 14);
+        if (blinded)
         {
             // leans back from the light, the pole drops, the free arm goes before the eyes
             double sway = 0.10 * Math.Sin(clock * 9);
@@ -146,6 +156,12 @@ public sealed partial class Warden3D : Node3D
             double shake = 0.05 * Math.Sin(clock * 21);
             return (new(new(0.35, -0.55, 0.62), -0.7, -0.38, 1.3, 0.75, 0.20 + shake, -0.20, 1.9), 9);
         }
+        if (g.Mood == GhostMood.Stuck)
+        {
+            var to = g.StuckAt - g.Position;
+            double at = Math.IEEERemainder(Math.Atan2(to.y, to.x) - g.Heading, Math.PI * 2), pull = 0.05 * Math.Max(0, Math.Sin(g.Timer * 11));
+            return (new(new(0.45 * Math.Cos(at), 0.45 * Math.Sin(at), 0.95 + pull), at, 0.05, to.Length - 0.45, -0.30, 0, -0.06, 1.8), 60);
+        }
         if (g.Attack == null) return (Pose.Rest with { LeanForward = Math.Min(0.35, vel.Length * 0.09), Mouth = g.RunsForGap ? 2.0 : 1 }, 7);
         var a = g.Attack;
         double mid = a.Offset * Math.PI / 180, half = a.Arc * Math.PI / 360, from = mid - half;
@@ -154,6 +170,9 @@ public sealed partial class Warden3D : Node3D
         {
             case GhostMood.Windup:
                 double u = g.Timer / a.Windup;
+                // level at the hip, the end pointing at the hunter: drawn back the whole time
+                if (a.Shape == AttackShape.Thrust)
+                    return (new(new(-0.15 - 0.30 * u, -0.45, 0.95), turned, 0.06, 1.75, -0.15, -0.10, -0.08, 1.4), 9);
                 if (a.Shape == AttackShape.Throw)
                     return g.Timer < 0.32 ? (new(new(-0.30, -0.62, 0.80), -0.4, 1.40, 1.35, 0.95, 0, -0.30, 1.4), 12) : (new(new(-0.30, -0.62, 0.95), -0.4, 1.45, 1.35, -0.40, 0, 0.20, 2.0), 11);
                 if (a.Shape == AttackShape.Slam)
@@ -171,10 +190,14 @@ public sealed partial class Warden3D : Node3D
                     double down = Math.Clamp(t * 1.6, 0, 1);
                     return (new(new(0.55, -0.12, 1.55 - 1.05 * down), turned, 1.9 * (1 - down) - 0.12 * down, a.Reach - 0.55, 0.85 * down, 0, -0.12, 2.2), 90);
                 }
+                if (a.Shape == AttackShape.Thrust)
+                    return (new(new(0.75 * Math.Cos(turned), 0.75 * Math.Sin(turned) - 0.05, 0.95), turned, -0.04, a.Reach - 0.75, 0.70, 0, -0.12, 2.2), 90);
                 double yaw = from + 2 * half * Math.Clamp(t * 1.2, 0.2, 1);
                 return (new(new(0.45 * Math.Cos(yaw), 0.45 * Math.Sin(yaw), 0.90), yaw, -0.16, a.Reach - 0.45, 0.35, 0.5 * Math.Sin(yaw), -0.05, 2.0), 90);
             default:
                 if (a.Shape == AttackShape.Throw) return (new(new(0.10, -0.68, 0.90), -0.3, 1.25, 1.35, 0.45, 0, -0.08, 1), 7);
+                if (a.Shape == AttackShape.Thrust)
+                    return (new(new(0.45, -0.30, 0.80), turned, -0.25, 1.6, 0.40, 0, -0.10, 0.8), 6);
                 double end = a.Shape == AttackShape.Slam ? turned : mid + half;
                 return (new(new(0.45 * Math.Cos(end), 0.45 * Math.Sin(end), 0.74), end + 0.15, -0.34, 1.6, 0.55, 0.25 * Math.Sin(end), -0.14, 0.6), 7);
         }
@@ -253,7 +276,8 @@ public sealed partial class Warden3D : Node3D
         var (grip, d, butt, end) = Held(0.12 + up);
         Pole(butt, end, d);
         if (g.Armour?.Contains(new Vector2d(0.42, 0.60)) == true) Keys(up);
-        tip = end + d * 0.2;
+        foreach (var r in Rests) Rest(r);
+        tip = end + d * (broken ? 0 : 0.2);
         foreach (double s in new[] { 1.0, -1.0 })
         {
             var shoulder = At(0.04 + pose.LeanForward * 0.25, 0.58 * s, 1.50 + up);
