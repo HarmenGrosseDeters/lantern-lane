@@ -2,7 +2,7 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum GhostKind { Warden, Lurker, BellRinger }
+public enum GhostKind { Warden, Lurker, BellRinger, Drowned }
 
 public enum GhostMood
 {
@@ -20,7 +20,7 @@ public enum GhostMood
     Flee
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing, BucketSwing, BucketDrop }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -37,6 +37,10 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack BellSwing = new(AttackShape.BellSwing, 0.55, 0.14, 0.55, 1.75, 150, 0, 22);
     public static readonly GhostAttack DoubleToll = new(AttackShape.DoubleToll, 0.85, 1.05, 0.72, 5.5, 360, 0, 24);
     public static readonly GhostAttack BellBackSwing = new(AttackShape.BellBackSwing, 0.68, 0.20, 0.58, 2.25, 220, 180, 26);
+
+    /// <summary>The well bucket at the end of its rope: once round in front, or over the head and down. Long to see coming, long to get over.</summary>
+    public static readonly GhostAttack BucketSwing = new(AttackShape.BucketSwing, 1.05, 0.16, 1.40, 2.3, 120, 0, 14);
+    public static readonly GhostAttack BucketDrop = new(AttackShape.BucketDrop, 1.20, 0.12, 1.60, 3.2, 0, 0, 18);
 
     /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
     public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
@@ -123,6 +127,8 @@ public sealed class DuelGhost
     public bool Helper { get; init; }
     /// <summary>Ghosts in other rooms of a larger level sleep until the hunter enters their room.</summary>
     public bool Asleep { get; set; }
+    /// <summary>Comes into the fight only when that one is gone.</summary>
+    public DuelGhost? After { get; init; }
     /// <summary>
     /// Where it runs when its health is gone instead of leaving for good: first a place in the room, then places beyond what bars the way.
     /// </summary>
@@ -179,6 +185,12 @@ public sealed class DuelGhost
     {
         Id = id, Kind = GhostKind.BellRinger, Radius = 0.55, MaxHp = 185, Hp = 185, Position = at, Heading = Math.PI,
         Cooldown = 1.0, Knows = knows, TurnRate = 3.5
+    };
+
+    /// <summary>The first enemy of the game: slow, without plate, and as solid in the dark as in the light.</summary>
+    public static DuelGhost Drowned(Vector2d at, Vector2d knows, int id = 1) => new()
+    {
+        Id = id, Kind = GhostKind.Drowned, Radius = 0.55, MaxHp = 84, Hp = 84, Position = at, Heading = -Math.PI / 2, Cooldown = 1.2, Knows = knows
     };
 
     public bool Alive => Mood != GhostMood.Gone;

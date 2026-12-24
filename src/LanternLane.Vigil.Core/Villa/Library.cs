@@ -105,6 +105,9 @@ public static class Library
             Enumerable.Range(0, 8).Select(k => c + new Vector2d(Math.Cos(Math.PI / 8 + k * Math.PI / 4), Math.Sin(Math.PI / 8 + k * Math.PI / 4)) * r).ToArray();
     }
 
+    /// <summary>Share of the damage they do here, see <see cref="DuelSimulation.Harm"/>.</summary>
+    public const double Harm = 0.6;
+
     /// <summary>The fight from the first moment on the floor.</summary>
     public static DuelSimulation Fight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
     {
@@ -114,7 +117,7 @@ public static class Library
             Id = 1, Kind = GhostKind.Warden, Helper = true, Radius = 0.60, MaxHp = GuardHealth, Hp = GuardHealth, Position = GuardAt, Heading = 0,
             Armour = DuelGhost.WardenPlate(), Cooldown = 1.2, Knows = room.Hunter
         };
-        return new DuelSimulation(room, seed, new[] { guard }, lessons) { LurkerFollows = true };
+        return new DuelSimulation(room, seed, new[] { guard }, lessons) { LurkerFollows = true, Harm = Harm };
     }
 
     /// <summary>The room for a hunter who comes through a door.</summary>
