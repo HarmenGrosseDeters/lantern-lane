@@ -128,6 +128,60 @@ public class ForecourtYardTests
         Assert.False(yard.DoorBroken);
     }
 
+    /// <summary>
+    /// Where the game aims when the mouse rests on a point of the upright door: the ray of the quiet camera, held a little below the
+    /// horizon, cut with the level plane at chest height (DuelRoom3D.Level and Stage.MouseAt).
+    /// </summary>
+    private static Vector2d Mouse(Vector2d hunter, Vector3d on)
+    {
+        var (eye, _) = ForecourtYard.Quiet("arch").Follow(hunter, 0);
+        var way = (on - eye).Normalized;
+        if (way.z > -0.12) way = new Vector3d(way.x, way.y, -0.12).Normalized;
+        double along = way.z < -0.02 ? (eye.z - 0.9) / -way.z : 100;
+        return new Vector2d(eye.x + way.x * along, eye.y + way.y * along);
+    }
+
+    private static bool Opens(Vector2d hunter, Vector3d from, Vector3d to)
+    {
+        var yard = new ForecourtYard();
+        var s = yard.Enter("arch", 2, beaten: false, teach: false);
+        yard.Rest(s);
+        s.Hunter = hunter;
+        // the short stop after the last blow at the ghost is over
+        for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, Mouse(hunter, from)));
+        for (int i = 0; i < 90; i++)
+        {
+            var on = i < 6 ? from : i < 14 ? from + (to - from) * ((i - 5) / 8.0) : to;
+            s.Step(new DuelInput(Vector2d.Zero, Mouse(s.Hunter, on), CutHeld: i < 16));
+            yard.Wake(s);
+        }
+        return yard.DoorBroken;
+    }
+
+    [Theory]
+    [InlineData(13.2, 15.0)]
+    [InlineData(13.9, 14.8)]
+    [InlineData(14.3, 15.0)]
+    [InlineData(14.8, 15.0)]
+    [InlineData(15.1, 14.8)]
+    [InlineData(14.3, 14.2)]
+    public void AStrokeDrawnWithTheMouseAcrossTheUprightDoorOpensIt(double x, double y)
+    {
+        var h = new Vector2d(x, y);
+        Vector3d Door(double side, double up) => new(Yard.Width, Yard.FrontY + side, up);
+        foreach (var (from, to) in new[] { (Door(-0.95, 1.1), Door(0.95, 1.1)), (Door(-0.95, 0.15), Door(0.95, 2.1)), (Door(-0.95, 2.1), Door(0.95, 0.15)), (Door(0.95, 1.6), Door(-0.95, 0.6)) })
+            Assert.True(Opens(h, from, to), $"from {h}: {from} to {to}");
+    }
+
+    [Fact]
+    public void AShortStrokeOrOneBesideTheDoorDoesNotOpenIt()
+    {
+        var h = new Vector2d(14.0, 15.0);
+        Vector3d Door(double side, double up) => new(Yard.Width, Yard.FrontY + side, up);
+        Assert.False(Opens(h, Door(-0.15, 1.1), Door(0.15, 1.1)));
+        Assert.False(Opens(h, Door(-3.0, 1.1), Door(-1.5, 1.1)));
+    }
+
     [Fact]
     public void ABeatenYardStaysQuietAndOpen()
     {
