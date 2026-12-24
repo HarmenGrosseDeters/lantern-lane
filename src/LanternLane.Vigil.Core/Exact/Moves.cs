@@ -15,8 +15,8 @@ public static class Moves
     private static g3.Vector3d V(double right, double forward, double up) => new(right, forward, up);
     private static g3.Vector3d Way(double yaw, double pitch) => Pose.Way(yaw, pitch);
 
-    /// <summary>At ease the blade hangs low beside the hip, out of every line: it only stops a blow when it is held there.</summary>
-    public static readonly Pose Guard = new(V(0.34, 0.06, 0.82), Way(-2.6, -0.75));
+    /// <summary>At ease the sword arm hangs by the body and the blade points low ahead: in the way of no blow that would reach.</summary>
+    public static readonly Pose Guard = new(V(0.30, 0.05, 0.80), Pose.Towards(0.15, 0.72, -0.66));
 
     /// <summary>Rolled up, the blade along the back.</summary>
     public static readonly Pose Curled = new(V(0.30, 0.10, 0.86), Way(Math.PI, 0.3), Crouch: 1, Lean: 0.42, FootL: 0.22, FootR: -0.02, Tuck: 0.35);
@@ -27,8 +27,8 @@ public static class Moves
     // each wind-up is its own outline from the side: level behind the neck, down behind the legs, drawn back, up behind the head
     public static readonly BlowData High = new(0.60, 0.20, 0.55, 30,
         new Pose(V(0.30, -0.10, 1.38), Way(Math.PI, 0.20)),
-        new Pose(V(0.20, 0.45, 1.36), Way(0.0, 0.0), Lean: 0.10, FootL: 0.34),
-        new Pose(V(-0.10, 0.36, 1.32), Way(1.8, -0.05), Lean: 0.08, FootL: 0.34));
+        new Pose(V(0.20, 0.45, 1.25), Way(0.0, 0.0), Lean: 0.10, FootL: 0.34),
+        new Pose(V(-0.10, 0.36, 1.23), Way(1.8, -0.05), Lean: 0.08, FootL: 0.34));
 
     public static readonly BlowData Low = new(0.60, 0.20, 0.55, 30,
         new Pose(V(0.36, -0.08, 0.80), Way(Math.PI, -0.50), Crouch: 0.30),
@@ -59,7 +59,7 @@ public static class Moves
         // middle: upright on the left side; stops the thrust and the cut at the neck
         new(V(-0.17, 0.32, 1.01), Pose.Towards(-0.358, -0.216, 0.908)),
         // low: the point down before the shins; stops the low cut
-        new(V(-0.13, 0.31, 0.71), Pose.Towards(-0.489, 0.420, -0.765), Crouch: 0.20),
+        new(V(-0.13, 0.31, 0.86), Pose.Towards(-0.489, 0.420, -0.765), Crouch: 0.20),
     };
 
     public static Pose Of(GuardKind kind) => Guards[(int)kind];

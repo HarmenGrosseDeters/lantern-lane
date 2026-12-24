@@ -22,7 +22,7 @@ public sealed partial class ExactDuel3D : Node3D
     private Label help = null!, line = null!, news = null!, lesson = null!;
     private readonly ColorRect[] life = new ColorRect[2];
     private readonly List<(Vector3d At, double Age, Color Colour)> sparks = new();
-    private bool demo, showShapes, pressed, rolled, jumped;
+    private bool demo, showShapes, pressed, rolled, jumped, kindled, close;
     private double slow;
     private readonly List<(int Who, LanternLane.Vigil.Core.Exact.Part Part, double Age)> wounds = new();
     private uint seed = 1;
@@ -37,6 +37,7 @@ public sealed partial class ExactDuel3D : Node3D
         {
             if (a == "--demo") demo = true;
             if (a == "--shapes") showShapes = true;
+            if (a == "--close") close = true;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
@@ -97,7 +98,7 @@ public sealed partial class ExactDuel3D : Node3D
             return l;
         }
         help = Text(new Vector2(24, 662), 17,
-            "A / D Schritt    S ducken    Leertaste Sprung    Umschalt Rolle    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung\n" +
+            "A / D Schritt    S ducken    Leertaste Sprung    Umschalt Rolle    E Licht    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung\n" +
             "über dem Kopf: Schlag von oben   Brust: Halshieb   Bauch: Stich   Knie: Beinhieb      R neu    Tab Übungen überspringen    H zeigt, was zählt    Esc Ende");
         line = Text(new Vector2(0, 0), 18, "");
         news = Text(new Vector2(440, 96), 30, "");
@@ -138,15 +139,17 @@ public sealed partial class ExactDuel3D : Node3D
         if (key.Keycode == Key.H) showShapes = !showShapes;
         if (key.Keycode == Key.Space) jumped = true;
         if (key.Keycode == Key.Shift) rolled = true;
+        if (key.Keycode == Key.E) kindled = true;
         if (key.Keycode == Key.Escape) GetTree().Quit();
     }
 
     private Intent Mine()
     {
-        if (demo) return player.Act(duel, 0);
+        // the demonstration takes the lantern's light now and then, to show it
+        if (demo) return player.Act(duel, 0) with { Kindle = duel.Time % 6 < 0.02 };
         double walk = (Input.IsKeyPressed(Key.D) ? 1 : 0) - (Input.IsKeyPressed(Key.A) ? 1 : 0);
         var guard = Input.IsMouseButtonPressed(MouseButton.Right) ? GuardAt(Aimed()) : GuardKind.None;
-        return new Intent(walk, Input.IsKeyPressed(Key.S), guard, pressed ? BlowAt(Aimed()) : BlowKind.None, rolled, jumped);
+        return new Intent(walk, Input.IsKeyPressed(Key.S), guard, pressed ? BlowAt(Aimed()) : BlowKind.None, rolled, jumped, kindled);
     }
 
     public override void _Process(double delta)
@@ -159,7 +162,7 @@ public sealed partial class ExactDuel3D : Node3D
         {
             pending -= ExactDuel.Dt;
             school.Step(Mine());
-            pressed = rolled = jumped = false;
+            pressed = rolled = jumped = kindled = false;
             foreach (var e in duel.Events) Heard(e);
             for (int i = 0; i < sparks.Count; i++) sparks[i] = sparks[i] with { Age = sparks[i].Age + ExactDuel.Dt };
             sparks.RemoveAll(s => s.Age > 0.5);
@@ -217,6 +220,7 @@ public sealed partial class ExactDuel3D : Node3D
             life[i].Size = new Vector2((float)(400 * Math.Max(0, f.Hp) / ExactDuel.FullHp), 14);
             if (showShapes) Shapes(f);
         }
+        foreach (var f in duel.Fighters) Marks(f);
         // the part a blow went into glows red, so that one sees where
         foreach (var w in wounds) Shape(duel.Fighters[w.Who], w.Part, new Color(1.0f, 0.15f, 0.1f, 0.75f * (float)(1 - w.Age / 0.7)));
         foreach (var s in sparks)
@@ -228,6 +232,8 @@ public sealed partial class ExactDuel3D : Node3D
                 Hunter3D.Ring(markBin, s.At + way * size + new Vector3d(0, -0.15, 0), s.At + way * (size + 0.07 * (1 - 2 * s.Age)) + new Vector3d(0, -0.15, 0), 0.010, 0.001, s.Colour, 4);
             }
         }
+        // near the two, to see hands and blades
+        if (close) cam.Position = new Vector3((float)(duel.Fighters[0].X + duel.Fighters[1].X) / 2, 1.05f, 2.2f);
         bin.Commit(swords);
         markBin.Commit(marks);
         bodyBin.Commit(bodies);
@@ -249,15 +255,17 @@ public sealed partial class ExactDuel3D : Node3D
     private void Sword(Fighter f, int who)
     {
         var body = f.Body;
-        var way = (body.BladeTip - body.BladeBase).Normalized;
-        var fist = body.BladeBase - way * Body.BladeFrom;
+        var way = (body.Blade(0.1) - body.BladeBase).Normalized;
+        var fist = body.BladeBase - way * Body.BladeFrom; // the middle of the fist
         // while a blow shows itself its blade burns warmer
         // gold while a near miss has left a quick blow to give
         var steel = f.Quick > 0 ? new Color(1.0f, 0.82f, 0.25f) : f.State == FighterState.Windup ? new Color(1.0f, 0.55f, 0.35f) : f.State == FighterState.Strike ? new Color(1.0f, 0.95f, 0.85f) : new Color(0.62f, 0.68f, 0.78f);
         var edge = f.State == FighterState.Windup && who == 1 ? markBin : bin;
-        Hunter3D.Ring(bin, fist - way * 0.10, fist + way * 0.06, 0.020, 0.022, new Color(0.14f, 0.09f, 0.07f), 6);
-        Hunter3D.Ring(bin, fist + way * 0.055, fist + way * 0.075, 0.048, 0.048, new Color(0.62f, 0.48f, 0.22f), 8);
-        Hunter3D.Ring(edge, body.BladeBase, body.BladeTip, Body.BladeHalfWidth * 0.8, 0.004, steel, 4);
+        SabreDraw.Hilt(bin, fist, way);
+        SabreDraw.Blade(edge, body.Blade, body.BladeSide, way, body.Shape.HalfWidth, steel);
+        // the lantern's light on the edge, while blows are left that carry it
+        if (f.Lit > 0 || (f.Bright && f.State is FighterState.Windup or FighterState.Strike))
+            SabreDraw.Edge(markBin, body.Blade, body.BladeSide, body.Shape.HalfWidth, new Color(1.0f, 0.85f, 0.35f));
     }
 
     /// <summary>The bones of the drawn hunter, put where the rules have the parts. The parts are named in the same order.</summary>
@@ -267,7 +275,10 @@ public sealed partial class ExactDuel3D : Node3D
         var body = f.Body;
         var rest = HunterBody.Rest;
         for (int p = 0; p < Body.Parts; p++)
-            if (p != HunterBody.Head) figure.Place(p, body.Bones[p].Head, body.Bones[p].Tail, heading, true);
+            if (p != HunterBody.Head && p != (int)LanternLane.Vigil.Core.Exact.Part.HandR)
+                figure.Place(p, body.Bones[p].Head, body.Bones[p].Tail, heading, true);
+        var sword = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.HandR];
+        figure.PlaceHand((int)LanternLane.Vigil.Core.Exact.Part.HandR, sword.Head, sword.Tail, heading, body.BladeTip - body.BladeBase);
         // the head keeps its own size: the shape the rules hit is shorter than the drawn bone
         var crown = body.Bones[HunterBody.Head];
         var neck = crown.Head - new Vector3d(0, 0, 0.02);
@@ -286,6 +297,47 @@ public sealed partial class ExactDuel3D : Node3D
         var head = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.Head];
         Vector3d Hat(Vector3d r) => head.Head + Turned(r.y, r.x, r.z - rest[HunterBody.Head].Head.z - 0.02);
         figure.Place(HunterBody.Hat, Hat(rest[HunterBody.Hat].Head), Hat(rest[HunterBody.Hat].Tail), heading);
+    }
+
+    /// <summary>
+    /// What blades have left: a line of light on the shadow, a line of shadow on the hunter, where the steel went in, moving with
+    /// the body and fading. Only what is on the side towards the camera shows.
+    /// </summary>
+    private void Marks(Fighter f)
+    {
+        bool hunter = f == duel.Fighters[0];
+        var camera = new Vector3d(cam.Position.X, -cam.Position.Z, cam.Position.Y);
+        foreach (var cut in f.Cuts)
+        {
+            float left = (float)Math.Clamp(1 - cut.Age / Cut.Lasts, 0, 1);
+            var (head, tail) = f.Body.Bones[(int)cut.Part];
+            var along = (tail - head).Normalized;
+            var line = cut.On(f.Body).Select(p =>
+            {
+                var axis = head + along * (p - head).Dot(along);
+                var out_ = (p - axis).Normalized;
+                // the drawn figure is a little fuller than what is hit, so the line lies a little further out
+                return (At: p + out_ * 0.012, Seen: out_.Dot((camera - p).Normalized) > -0.25);
+            }).ToArray();
+            var core = hunter ? new Color(0.03f, 0.0f, 0.08f, 0.95f * left) : new Color(1.0f, cut.Bright ? 0.97f : 0.8f, cut.Bright ? 0.75f : 0.5f, (cut.Bright ? 1.0f : 0.7f) * left);
+            var halo = hunter ? new Color(0.22f, 0.05f, 0.4f, 0.45f * left) : new Color(1.0f, 0.7f, 0.25f, (cut.Bright ? 0.45f : 0.2f) * left);
+            double width = cut.Bright ? 0.011 : 0.008;
+            for (int i = 0; i < line.Length; i++)
+            {
+                if (!line[i].Seen) continue;
+                if (i > 0 && line[i - 1].Seen) { Ribbon(line[i - 1].At, line[i].At, width, core, camera); Ribbon(line[i - 1].At, line[i].At, width * 2.6, halo, camera); }
+                // a thrust leaves a point rather than a line
+                else if (line.Length == 1) { var up = new Vector3d(0, 0, 0.018); Ribbon(line[i].At - up, line[i].At + up, width, core, camera); Ribbon(line[i].At - up, line[i].At + up, width * 2.6, halo, camera); }
+            }
+        }
+    }
+
+    private void Ribbon(Vector3d a, Vector3d b, double width, Color colour, Vector3d camera)
+    {
+        var across = (b - a).Cross(camera - a).Normalized * (width / 2);
+        var facing = camera - a;
+        bodyBin.Tri(a - across, b - across, b + across, facing, colour);
+        bodyBin.Tri(a - across, b + across, a + across, facing, colour);
     }
 
     private void Shapes(Fighter f)

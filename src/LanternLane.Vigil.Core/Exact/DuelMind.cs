@@ -20,7 +20,7 @@ public sealed class DuelMind
     /// <summary>The one answer it knows; none for the right one.</summary>
     public GuardKind OnlyGuard { get; init; }
     public bool Defends { get; init; } = true;
-    /// <summary>Whether it sees through the same blow coming again: it makes no mistake about that one.</summary>
+    /// <summary>Whether it learns habits: a blow that follows the last one as it did before (again, or in turns) fools it not.</summary>
     public bool Learns { get; init; }
     /// <summary>Practice players of the roll: rolls whenever it can, or answers every blow by rolling.</summary>
     public bool Tumbles { get; init; }
@@ -30,6 +30,7 @@ public sealed class DuelMind
     private uint state;
     private int wait, seen, answerAt, lot, tumble;
     private BlowKind answering, last;
+    private readonly BlowKind[] after = new BlowKind[5];
     private bool gives;
 
     /// <summary>The other one in the duel: slow to answer and often wrong.</summary>
@@ -63,7 +64,8 @@ public sealed class DuelMind
                 answering = other.Blow;
                 seen = 0;
                 answerAt = Reaction + (int)((Next() - 0.5) * 2 * Scatter);
-                gives = Next() < Mistakes && !(Learns && other.Blow == last);
+                gives = Next() < Mistakes && !(Learns && (other.Blow == last || other.Blow == after[(int)last]));
+                after[(int)last] = other.Blow;
                 last = other.Blow;
                 lot = (int)(Next() * 4);
             }
@@ -100,7 +102,8 @@ public sealed class DuelMind
         if (OnlyGuard != GuardKind.None) return new Intent(Guard: OnlyGuard);
         return blow switch
         {
-            BlowKind.High => new Intent(Duck: true),
+            // the high guard is up sooner than knees are bent
+            BlowKind.High => new Intent(Guard: GuardKind.High),
             BlowKind.Low => new Intent(Guard: GuardKind.Low),
             BlowKind.Thrust => new Intent(Guard: GuardKind.Middle),
             _ => new Intent(Guard: GuardKind.High)

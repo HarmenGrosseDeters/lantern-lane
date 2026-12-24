@@ -24,6 +24,8 @@ Duell (Versuch)
   die steht, bevor seine Klinge hell wird, hält immer.
   Leertaste springt, Umschalt rollt (mit A/D die Richtung). Nichts schützt dich dabei, außer dass du woanders bist. Geht ein
   Hieb nur knapp vorbei, kommt dein nächster doppelt so schnell. "Rolle.bat" startet ohne Übungen direkt im Kampf.
+  E legt für drei Hiebe das Laternenlicht auf die Schneide. Wo eine Klinge traf, bleibt eine Zeit lang eine Linie:
+  Licht an deinem Schatten, Schatten an dir.
 
 Lichtmagie (Versuch)
   "Lichtmagie.bat" (oder LanternLaneVigil.exe -- --magic): ein Kesselraum, ein Geist, und als Waffe die Form des Lichts.

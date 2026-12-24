@@ -14,6 +14,16 @@ public enum Part
 public enum Region { Head, Torso, Arm, Leg }
 
 /// <summary>
+/// The shape of a blade, from the grip: how long it is, how far its point is bent off the straight line (up, when it points
+/// ahead) and half its width. What is hit and what is drawn both follow it.
+/// </summary>
+public sealed record BladeShape(double Long, double Curve, double HalfWidth)
+{
+    /// <summary>A hunting sabre: slightly curved, one edge.</summary>
+    public static readonly BladeShape Sabre = new(Body.BladeLong, 0.09, Body.BladeHalfWidth);
+}
+
+/// <summary>
 /// A posture as few numbers, in the fighter's own (right, forward, up): where the sword hand is and where the blade points from it,
 /// how deep the knees are bent, how far the shoulders lean forward and where the two feet stand before or behind the hips.
 /// Of the whole body: how far it has turned head over heels (forwards), how high it is off the ground and how far the legs are
@@ -47,6 +57,8 @@ public sealed class Body
     /// <summary>The blade, from just above the fist to the point.</summary>
     public const double BladeFrom = 0.07, BladeLong = 1.02, BladeHalfWidth = 0.022;
     public const int BladePieces = 8;
+    /// <summary>How far from the wrist the middle of the fist is, where the grip passes.</summary>
+    public const double GripIn = 0.06;
 
     /// <summary>Radius of each part at its near and far end, from the drawn hunter.</summary>
     public static readonly (double From, double To)[] Radius =
@@ -62,6 +74,13 @@ public sealed class Body
     public readonly (Vector3d Head, Vector3d Tail)[] Bones = new (Vector3d, Vector3d)[Parts];
     public Vector3d BladeBase { get; private set; }
     public Vector3d BladeTip { get; private set; }
+    /// <summary>How the blade is shaped.</summary>
+    public BladeShape Shape { get; init; } = BladeShape.Sabre;
+    private Vector3d bend;
+
+    /// <summary>A point of the blade: 0 where it leaves the guard, 1 its point.</summary>
+    public Vector3d Blade(double u) => Vector3d.Lerp(BladeBase, BladeTip, u) - bend * (u - u * u);
+
     /// <summary>Across the blade, to give it width.</summary>
     public Vector3d BladeSide { get; private set; }
     public Vector3d Right { get; private set; }
@@ -81,7 +100,7 @@ public sealed class Body
 
         var hand = At(pose.Hand.x, pose.Hand.y, pose.Hand.z - drop);
         var shoulderR = Torso(0.19, 1.23);
-        var wrist = Arm(Part.UpperArmR, shoulderR, hand, Right * 0.6 - new Vector3d(0, 0, 1));
+        var wrist = Arm(Part.UpperArmR, shoulderR, hand, Right * 0.6 - new Vector3d(facing * 0.9, 0, 1));
         var shoulderL = Torso(-0.19, 1.23);
         Arm(Part.UpperArmL, shoulderL, At(-0.30, 0.12, 0.82 - drop), -Right - new Vector3d(facing, 0, 0));
 
@@ -98,11 +117,20 @@ public sealed class Body
         }
 
         var way = (At(pose.Blade.x, pose.Blade.y, pose.Blade.z) - At(0, 0, 0)).Normalized;
-        BladeBase = wrist + way * BladeFrom;
-        BladeTip = wrist + way * BladeLong;
-        var across = way.Cross(new Vector3d(0, 0, 1));
-        if (across.Length < 0.2) across = way.Cross(Right);
-        BladeSide = across.Normalized;
+        // the hand turns across the grip as far as a wrist lets it, and the grip runs through the middle of the fist
+        var arm = (wrist - Bones[(int)Part.ForearmR].Head).Normalized;
+        var across0 = arm - way * (0.7 * arm.Dot(way));
+        var knuckles = across0.Length > 0.1 ? across0.Normalized : arm;
+        Bones[(int)Part.HandR] = (wrist, wrist + knuckles * Hand * 0.6);
+        var grip = wrist + knuckles * GripIn;
+        // the curve lies in the plane the fighters are seen in, at right angles to the blade
+        double forward = way.x * facing;
+        bend = new Vector3d(-way.z * facing, 0, forward) * Shape.Curve;
+        BladeBase = grip + way * BladeFrom;
+        BladeTip = grip + way * Shape.Long + bend * 0.5;
+        var width = bend.Length > 0.3 * Shape.Curve && Shape.Curve > 0 ? bend : way.Cross(new Vector3d(0, 0, 1));
+        if (width.Length < 0.2 * Math.Max(Shape.Curve, 0.02)) width = way.Cross(Right);
+        BladeSide = width.Normalized;
         Whole(pose, x, facing);
     }
 
@@ -129,9 +157,11 @@ public sealed class Body
         (BladeBase, BladeTip) = (Moved(BladeBase), Moved(BladeTip));
         // a blade tumbling along scrapes over the floor, not through it; it neither strikes nor stops anything just then
         if (spin != 0) (BladeBase, BladeTip) = (OnFloor(BladeBase), OnFloor(BladeTip));
-        var side = Moved(BladeSide + new Vector3d(pivot, 0, Middle)) - new Vector3d(pivot, 0, Middle + raise);
-        BladeSide = side.Normalized;
+        BladeSide = Turned(BladeSide).Normalized;
+        bend = Turned(bend);
     }
+
+    private Vector3d Turned(Vector3d way) => Moved(way + new Vector3d(pivot, 0, Middle)) - new Vector3d(pivot, 0, Middle + raise);
 
     private static Vector3d OnFloor(Vector3d p) => new(p.x, p.y, Math.Max(p.z, 0.02));
 
@@ -174,9 +204,11 @@ public sealed class Body
     {
         for (int i = 0; i <= BladePieces; i++)
         {
-            var p = Vector3d.Lerp(BladeBase, BladeTip, (double)i / BladePieces);
-            into[2 * i] = p - BladeSide * BladeHalfWidth;
-            into[2 * i + 1] = p + BladeSide * BladeHalfWidth;
+            var p = Blade((double)i / BladePieces);
+            // the point of the blade is pointed
+            double half = i == BladePieces ? Shape.HalfWidth * 0.25 : Shape.HalfWidth;
+            into[2 * i] = p - BladeSide * half;
+            into[2 * i + 1] = p + BladeSide * half;
         }
     }
 

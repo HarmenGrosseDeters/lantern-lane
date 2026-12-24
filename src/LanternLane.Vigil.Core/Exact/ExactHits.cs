@@ -41,14 +41,20 @@ public sealed class ExactHits
         return mesh;
     }
 
-    private Vector3d[] Placed(Body body, int p, double girth)
+    /// <summary>A part's own axes where the body has it: from its near end, x and y across it, z along it.</summary>
+    internal static (Vector3d Head, Vector3d X, Vector3d Y, Vector3d Z, double Length) Frame(Body body, int p)
     {
         var (head, tail) = body.Bones[p];
         var z = (tail - head).Normalized;
         var x = body.Right - z * body.Right.Dot(z);
         if (x.Length < 0.2) x = new Vector3d(1, 0, 0) - z * z.x;
         x.Normalize();
-        var y = z.Cross(x);
+        return (head, x, z.Cross(x), z, (tail - head).Length);
+    }
+
+    private Vector3d[] Placed(Body body, int p, double girth)
+    {
+        var (head, x, y, z, _) = Frame(body, p);
         return local[p].Select(v => head + x * (v.x * girth) + y * (v.y * girth) + z * v.z).ToArray();
     }
 
@@ -63,7 +69,8 @@ public sealed class ExactHits
         Contact? first = null;
         for (int p = 0; p < Body.Parts; p++)
         {
-            double r = girth * Math.Max(Body.Radius[p].From, Body.Radius[p].To) + Body.BladeHalfWidth;
+            // the curve stands off the chord from guard to point by at most a quarter of its bend
+            double r = girth * Math.Max(Body.Radius[p].From, Body.Radius[p].To) + from.Shape.HalfWidth + from.Shape.Curve / 4;
             if (Meet(from.BladeBase, from.BladeTip, fromNext.BladeBase, fromNext.BladeTip,
                      to.Bones[p].Head, to.Bones[p].Tail, toNext.Bones[p].Head, toNext.Bones[p].Tail, r) == null) continue;
             // a blade that starts deep inside crosses nothing: the sweep would not see it
@@ -92,6 +99,9 @@ public sealed class ExactHits
         return first;
     }
 
+    /// <summary>The straight pieces that stand for a curved blade where two blades or a near miss are measured.</summary>
+    private const int Chords = 3;
+
     /// <summary>The room between the blade and the nearest part, over a step; below zero it is inside.</summary>
     public static double Clearance(Body from, Body fromNext, Body to, Body toNext, double girth)
     {
@@ -99,25 +109,37 @@ public sealed class ExactHits
         for (int i = 1; i <= 4; i++)
         {
             double t = i / 4.0;
-            var (a, b) = (Vector3d.Lerp(from.BladeBase, fromNext.BladeBase, t), Vector3d.Lerp(from.BladeTip, fromNext.BladeTip, t));
-            for (int p = 0; p < Body.Parts; p++)
+            for (int k = 0; k < Chords; k++)
             {
-                var on = Closest(a, b, Vector3d.Lerp(to.Bones[p].Head, toNext.Bones[p].Head, t), Vector3d.Lerp(to.Bones[p].Tail, toNext.Bones[p].Tail, t));
-                double radius = girth * (Body.Radius[p].From + Body.Radius[p].To) / 2;
-                least = Math.Min(least, (on.On0 - on.On1).Length - radius - Body.BladeHalfWidth);
+                var a = Vector3d.Lerp(from.Blade((double)k / Chords), fromNext.Blade((double)k / Chords), t);
+                var b = Vector3d.Lerp(from.Blade((k + 1.0) / Chords), fromNext.Blade((k + 1.0) / Chords), t);
+                for (int p = 0; p < Body.Parts; p++)
+                {
+                    var on = Closest(a, b, Vector3d.Lerp(to.Bones[p].Head, toNext.Bones[p].Head, t), Vector3d.Lerp(to.Bones[p].Tail, toNext.Bones[p].Tail, t));
+                    double radius = girth * (Body.Radius[p].From + Body.Radius[p].To) / 2;
+                    least = Math.Min(least, (on.On0 - on.On1).Length - radius - from.Shape.HalfWidth);
+                }
             }
         }
         return least;
     }
 
-    /// <summary>Do the two blades cross within the step? Blades are thin and straight, so two rounded lines are their shape.</summary>
+    /// <summary>Do the two blades cross within the step? Blades are thin, so rounded lines along their curve are their shape.</summary>
     public static (double Time, Vector3d Point)? Clash(Body a, Body aNext, Body b, Body bNext)
     {
-        const double both = 2 * Body.BladeHalfWidth;
-        if (Meet(a.BladeBase, a.BladeTip, aNext.BladeBase, aNext.BladeTip, b.BladeBase, b.BladeTip, bNext.BladeBase, bNext.BladeTip, both) is not { } t) return null;
-        var on = Closest(Vector3d.Lerp(a.BladeBase, aNext.BladeBase, t), Vector3d.Lerp(a.BladeTip, aNext.BladeTip, t),
-                         Vector3d.Lerp(b.BladeBase, bNext.BladeBase, t), Vector3d.Lerp(b.BladeTip, bNext.BladeTip, t));
-        return (t, (on.On0 + on.On1) * 0.5);
+        double both = a.Shape.HalfWidth + b.Shape.HalfWidth;
+        (double Time, Vector3d Point)? first = null;
+        for (int i = 0; i < Chords; i++)
+            for (int j = 0; j < Chords; j++)
+            {
+                double i0 = (double)i / Chords, i1 = (i + 1.0) / Chords, j0 = (double)j / Chords, j1 = (j + 1.0) / Chords;
+                if (Meet(a.Blade(i0), a.Blade(i1), aNext.Blade(i0), aNext.Blade(i1), b.Blade(j0), b.Blade(j1), bNext.Blade(j0), bNext.Blade(j1), both) is not { } t) continue;
+                if (first is { } f && f.Time <= t) continue;
+                var on = Closest(Vector3d.Lerp(a.Blade(i0), aNext.Blade(i0), t), Vector3d.Lerp(a.Blade(i1), aNext.Blade(i1), t),
+                                 Vector3d.Lerp(b.Blade(j0), bNext.Blade(j0), t), Vector3d.Lerp(b.Blade(j1), bNext.Blade(j1), t));
+                first = (t, (on.On0 + on.On1) * 0.5);
+            }
+        return first;
     }
 
     /// <summary>The first time two moving lines come within <paramref name="radius"/>, by stepping as far as they are sure to be apart.</summary>
@@ -137,7 +159,7 @@ public sealed class ExactHits
         return t; // still creeping closer: let the exact stage decide
     }
 
-    private static (Vector3d On0, Vector3d On1) Closest(Vector3d p0, Vector3d p1, Vector3d q0, Vector3d q1)
+    internal static (Vector3d On0, Vector3d On1) Closest(Vector3d p0, Vector3d p1, Vector3d q0, Vector3d q1)
     {
         var d1 = p1 - p0;
         var d2 = q1 - q0;
