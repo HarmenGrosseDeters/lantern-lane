@@ -85,7 +85,7 @@ public sealed partial class Hunter3D : Node3D
     /// <summary>The lantern on its bow swings after the hunter.</summary>
     private void Trail(double dt)
     {
-        var top = Lantern + Carried;
+        var top = Drawn;
         var speed = dt > 0 && held != Vector3d.Zero ? (top - held) / dt : Vector3d.Zero;
         var push = (speed - heldSpeed).xy;
         held = top;
@@ -103,10 +103,13 @@ public sealed partial class Hunter3D : Node3D
     {
         get
         {
-            double swung = 0.22 * Math.Sin(motion.LanternArm);
+            double swung = 0.09 * Math.Sin(motion.LanternArm);
             return new Vector3d(Math.Cos(heading) * swung, Math.Sin(heading) * swung, 0.8 * motion.Bob);
         }
     }
+
+    /// <summary>Where the lantern is drawn: carried at the left side. The light and the rules stay at <see cref="Lantern"/>.</summary>
+    private Vector3d Drawn => HunterArm.Lantern(Rig, Lantern, lifted) + Carried;
 
     // the hat follows the head late: its tip lags as a damped pendulum does
     private Vector3d hatAt, hatSpeed;
@@ -142,16 +145,6 @@ public sealed partial class Hunter3D : Node3D
     }
 
     /// <summary>Two bones in space: the joint bends towards <paramref name="hint"/>.</summary>
-    public static Vector3d Bend(Vector3d root, Vector3d end, double l1, double l2, Vector3d hint)
-    {
-        var d = end - root;
-        double len = Math.Clamp(d.Length, 0.05, (l1 + l2) * 0.999);
-        d.Normalize();
-        double c = Math.Clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1);
-        var h = hint - root;
-        h -= d * h.Dot(d);
-        if (h.Length < 1e-6) h = new Vector3d(0, 0, -1);
-        h.Normalize();
-        return root + d * (c * l1) + h * (Math.Sqrt(1 - c * c) * l1);
-    }
+
+    public static Vector3d Bend(Vector3d root, Vector3d end, double l1, double l2, Vector3d hint) => Limb.Bend(root, end, l1, l2, hint);
 }

@@ -112,7 +112,7 @@ public class HunterMotionTests
             body.Step(DuelSimulation.Dt, at, new Vector2d(speed, 0), Vector2d.AxisX);
             var blade = body.Blade;
             Assert.True(blade.x > 0.4 && blade.z < -0.2, $"the blade points ({blade.x:F2}, {blade.y:F2}, {blade.z:F2}) after {i} pictures");
-            lowest = Math.Min(lowest, (body.Rig.Hand + blade * HunterMoves.BladeLong).z);
+            lowest = Math.Min(lowest, (body.Rig.Hand + blade * body.Rig.BladeLength).z);
         }
         Assert.True(lowest > 0.1, $"the point came down to {lowest:F2} m");
     }
@@ -130,9 +130,44 @@ public class HunterMotionTests
             double speed = i < 120 ? 4.3 : 0;
             at += new Vector2d(0, -speed * DuelSimulation.Dt);
             body.Step(DuelSimulation.Dt, at, new Vector2d(0, -speed), Vector2d.AxisX);
-            lowest = Math.Min(lowest, (body.Rig.Hand + body.Blade * HunterMoves.BladeLong).z);
+            lowest = Math.Min(lowest, (body.Rig.Hand + body.Blade * body.Rig.BladeLength).z);
         }
         Assert.True(lowest > 0.05, $"the point came down to {lowest:F2} m");
+    }
+
+    [Fact]
+    public void At_ease_standing_walking_running_and_turning_the_arms_stay_in_a_natural_range()
+    {
+        (Recorded Walk, Recorded Run) recorded;
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"))) recorded = Motions.Read(file);
+        var body = new HunterMotion(Vector2d.Zero, recorded);
+        var at = Vector2d.Zero;
+        var aim = Vector2d.AxisX;
+        for (int i = 0; i < 600; i++)
+        {
+            // stands, walks ahead, runs to the side, walks back, stands and turns round
+            var velocity = i is > 90 and <= 180 ? new Vector2d(1.5, 0) : i is > 180 and <= 270 ? new Vector2d(0, -4.3) : i is > 270 and <= 360 ? new Vector2d(-1.5, 0) : Vector2d.Zero;
+            if (i > 420) aim = Point((i - 420) * 2.0);
+            at += velocity * DuelSimulation.Dt;
+            body.Step(DuelSimulation.Dt, at, velocity, aim);
+            var rig = body.Rig;
+            Vector3d right = rig.Local(1, 0, 0) - rig.Local(0, 0, 0), ahead = rig.Local(0, 1, 0) - rig.Local(0, 0, 0);
+            var sword = HunterArm.Right(rig, body.Bob, rig.Hand, body.Blade);
+            var upper = (sword.Elbow - sword.Shoulder).Normalized;
+            double outwards = Math.Asin(Math.Clamp(upper.Dot(right), -1, 1)) * 180 / Math.PI;
+            Assert.True(outwards < 25, $"the upper arm stands {outwards:F0} degrees out after {i} pictures");
+            // along the trunk, which leans into a run
+            var down = (rig.Body(0, 0, 0.65) - rig.Body(0, 0, 1.10)).Normalized;
+            Assert.True(upper.Dot(down) > 0.5, $"the upper arm does not hang after {i} pictures: {upper.Dot(down):F2}");
+            var forearm = (sword.Wrist - sword.Elbow).Normalized;
+            double wrist = Math.Acos(Math.Clamp(forearm.Dot((sword.Fist - sword.Wrist).Normalized), -1, 1)) * 180 / Math.PI;
+            Assert.True(wrist < 35, $"the wrist is bent {wrist:F0} degrees after {i} pictures");
+            Assert.True(body.Blade.z < -0.3, $"the point is not down after {i} pictures: {body.Blade.z:F2}");
+            // the lantern hangs outside the body, on the left, not above the hip
+            var lantern = HunterArm.Lantern(rig, rig.Local(0, 0.45, 0.95), 0);
+            double beside = -(lantern - rig.Local(0, 0, lantern.z)).Dot(right);
+            Assert.True(beside > 0.25 && lantern.z < 0.75, $"the lantern is {beside:F2} to the left at height {lantern.z:F2} after {i} pictures");
+        }
     }
 
     [Theory]

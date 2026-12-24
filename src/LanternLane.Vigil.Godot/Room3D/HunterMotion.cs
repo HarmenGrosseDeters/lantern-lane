@@ -15,6 +15,8 @@ public sealed class HunterMotion
     private HunterAct act = new(HunterState.Free, 0, 1, 0, 0, 0, 0);
     private Vector2d? aimed;
     private bool fell, strode;
+    // 1 while nothing is under way: the arms hang and the weight rests on one leg
+    private double relax = 1;
 
     private Striding? striding;
     private Striding.Sway sway;
@@ -41,8 +43,8 @@ public sealed class HunterMotion
 
     public HunterRig Rig => strode
         ? new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + sway.Hips + travel, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean }),
-            lean, sink + dip, Bob, sway.Aside, sway.RightArm)
-        : new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + travel }), lean, sink + dip, Bob);
+            lean, sink + dip, Bob, sway.Aside, sway.RightArm, relax)
+        : new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + travel }), lean, sink + dip, Bob, 0.035 * relax * (1 - Math.Min(1, vel.Length)), 0, relax);
 
     /// <summary>How far the shoulders are turned by the stride, which the head does not follow.</summary>
     public double Stride => strode ? sway.Shoulders : 0;
@@ -106,11 +108,12 @@ public sealed class HunterMotion
         vel = velocity;
         Lean(dt);
         moves.Step(dt, act, tired);
+        relax += ((act.State == HunterState.Free ? 1 : 0) - relax) * (1 - Math.Exp(-12 * dt));
         // a blow is committed to its aim, so the body is there at once
         bool striking = act.State is HunterState.Strike or HunterState.Cut;
         double turn = Math.IEEERemainder(Math.Atan2(aim.y, aim.x) - heading, Math.PI * 2);
         heading += turn * (1 - Math.Exp(-(striking ? 45 : 14) * dt));
-        lean += (Math.Min(0.22, vel.Length * 0.045) - lean) * (1 - Math.Exp(-8 * dt));
+        lean += (Math.Min(0.10, vel.Length * 0.022) - lean) * (1 - Math.Exp(-8 * dt));
 
         Span<Vector2d> home = stackalloc Vector2d[2];
         HunterRig.Stance(act.State, home);

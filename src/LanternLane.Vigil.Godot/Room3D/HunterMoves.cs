@@ -71,8 +71,9 @@ public sealed class HunterMoves
     private const int Channels = 11;
     private static (double, double[]) Key(double at, params double[] v) => (at, v);
 
-    // the sword is carried low and ahead, a little out to its side, ready to come up
-    private static readonly double[] Standing = { -0.90, 0.29, 0.70, -0.25, -0.45, 0, 0, 0, 0, 0, 0 };
+    // at ease: the sword arm hangs almost straight beside the leg, the blade points down and ahead, the hips and shoulders are turned a
+    // little against each other and the knees are not locked
+    private static readonly double[] Standing = { -1.166, 0.152, 0.575, -0.19, -0.78, -0.14, 0.10, 0.02, -0.025, 0.02, 0 };
 
     private const double Windup = DuelSimulation.StrikeWindup, Active = DuelSimulation.StrikeActive, Over = Windup + Active;
 
@@ -285,8 +286,11 @@ public sealed class HunterMoves
 }
 
 /// <summary>Where the parts of the posed hunter are in the game: x east, y north, z up.</summary>
-public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose Pose, double Lean, double Sink, double Bob, double Aside = 0, double Swing = 0)
+public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose Pose, double Lean, double Sink, double Bob, double Aside = 0, double Swing = 0, double Relax = 0)
 {
+    /// <summary>A blade carried at ease is drawn shorter than in a blow, or a hanging arm could not point it down.</summary>
+    public double BladeLength => HunterMoves.BladeLong - 0.17 * Relax;
+
     private static Vector2d Forward(double a) => new(Math.Cos(a), Math.Sin(a));
     private static Vector2d Side(double a) => new(Math.Sin(a), -Math.Cos(a));
 
@@ -314,7 +318,19 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
     }
 
     // the sword hand swings with its arm while the other holds the lantern still
-    public Vector3d Hand => Body(Pose.Hand.x, Pose.Hand.y + 0.4 * Math.Sin(Swing), Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0) + 0.4 * (1 - Math.Cos(Swing)));
+    // at ease the arm hangs from the shoulder and turns with the chest; the hips turned into a run would drag the hand away from it
+    public Vector3d Hand
+    {
+        get
+        {
+            var held = Body(Pose.Hand.x, Pose.Hand.y + 0.28 * Math.Sin(Math.Clamp(Swing, -0.45, 0.45)), Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0) + 0.28 * (1 - Math.Cos(Math.Clamp(Swing, -0.45, 0.45))));
+            if (Relax <= 0) return held;
+            var shoulder = Body(0.19, 0, 1.10);
+            double chest = Heading + Pose.Twist, out_ = Pose.Hand.x - 0.19, on = Pose.Hand.y + 0.28 * Math.Sin(Math.Clamp(Swing, -0.45, 0.45));
+            var at = shoulder.xy + Side(chest) * out_ + Forward(chest) * on;
+            return Vector3d.Lerp(held, new Vector3d(at.x, at.y, held.z), Relax);
+        }
+    }
 
     /// <summary>The direction of the blade; <paramref name="aimed"/> from <see cref="HunterMoves.Aimed"/> pins it to the rules' blow.</summary>
     public Vector3d Blade(Vector2d? aimed)
@@ -327,7 +343,7 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
         }
         var d = (Local(Pose.Blade.x, Pose.Blade.y, Pose.Blade.z) - Local(0, 0, 0)).Normalized;
         // carried low, the point stays off the floor when the knees give
-        double lowest = (0.08 - hand.z) / HunterMoves.BladeLong;
+        double lowest = (0.13 - hand.z) / BladeLength;
         if (d.z < lowest && lowest < 0) d = new Vector3d(d.x, d.y, 0).Normalized * Math.Sqrt(1 - lowest * lowest) + new Vector3d(0, 0, lowest);
         return Math.Abs(d.z) > 0.985 ? (d + new Vector3d(0.12, 0.05, 0)).Normalized : d;
     }
@@ -366,10 +382,77 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
             HunterState.DrawCut => (new Vector2d(-0.16, 0.14), new Vector2d(0.18, -0.14)),
             HunterState.Drop => (new Vector2d(-0.14, 0.14), new Vector2d(0.15, -0.08)),
             HunterState.Glare => (new Vector2d(-0.14, 0.18), new Vector2d(0.17, -0.18)),
+            HunterState.Free => (new Vector2d(-0.14, 0.09), new Vector2d(0.12, -0.04)),
             HunterState.Hurt or HunterState.Down => (new Vector2d(-0.20, 0.08), new Vector2d(0.18, -0.24)),
             _ => (new Vector2d(-0.13, 0), new Vector2d(0.13, 0))
         };
         home[0] = left;
         home[1] = right;
+    }
+}
+
+/// <summary>The joints of the two arms: shoulder, elbow, wrist and the closed fist. It holds no Godot types, so the tests can limit them.</summary>
+public readonly record struct HunterArm(Vector3d Shoulder, Vector3d Elbow, Vector3d Wrist, Vector3d Fist)
+{
+    /// <summary>The length of upper arm and forearm as the arm is posed.</summary>
+    public const double Part = 0.31;
+    private const double Grip = HunterBody.ArmHalf - 0.22;
+
+    /// <summary>Where the lantern hangs: beside the left hip, clear of the coat, and at <paramref name="eye"/> when it is raised.</summary>
+    public static Vector3d Lantern(in HunterRig rig, Vector3d eye, double raised)
+    {
+        var side = rig.Body(-0.44, 0.13, 0.90); // it turns with the chest, not with the hips turned into a run
+        return Vector3d.Lerp(new Vector3d(side.x, side.y, 0.62), eye, raised);
+    }
+
+    /// <summary>The arm that holds the lantern by its bow at <paramref name="top"/>.</summary>
+    public static HunterArm Left(in HunterRig rig, double bob, Vector3d top)
+    {
+        Vector3d right = rig.Local(1, 0, 0) - rig.Local(0, 0, 0), ahead = rig.Local(0, 1, 0) - rig.Local(0, 0, 0);
+        var shoulder = rig.Body(-0.19, 0, 1.10 + bob);
+        var elbow = Limb.Bend(shoulder, top, Part, Part, shoulder - right * 0.15 - ahead * 0.5 - Vector3d.AxisZ * 0.6);
+        return new(shoulder, elbow, top - (top - elbow).Normalized * Grip, top);
+    }
+
+    /// <summary>
+    /// The sword arm. At ease the elbow points back and stays by the body, and the wrist gives way towards the grip, so that the fist
+    /// lies round a blade that points down and ahead.
+    /// </summary>
+    public static HunterArm Right(in HunterRig rig, double bob, Vector3d fist, Vector3d blade)
+    {
+        Vector3d right = rig.Local(1, 0, 0) - rig.Local(0, 0, 0), ahead = rig.Local(0, 1, 0) - rig.Local(0, 0, 0);
+        var shoulder = rig.Body(0.19, 0, 1.10 + bob);
+        var hint = Vector3d.Lerp(right * 0.5 - ahead * 0.7, right * 0.12 - ahead * 0.8 - Vector3d.AxisZ * 0.3, rig.Relax);
+        var elbow = Limb.Bend(shoulder, fist, Part, Part, shoulder + hint);
+        var way = (fist - elbow).Normalized;
+        var across = way - blade * way.Dot(blade);
+        if (across.Length > 1e-6)
+        {
+            across.Normalize();
+            double angle = Math.Acos(Math.Clamp(way.Dot(across), -1, 1));
+            if (angle > 1e-6)
+            {
+                double u = Math.Min(angle, 0.45) * rig.Relax / angle;
+                way = (way * (1 - u) + across * u).Normalized;
+            }
+        }
+        return new(shoulder, elbow, fist - way * Grip, fist);
+    }
+}
+
+/// <summary>Where the middle joint of a limb of two lengths lies, bent towards a hint.</summary>
+public static class Limb
+{
+    public static Vector3d Bend(Vector3d root, Vector3d end, double l1, double l2, Vector3d hint)
+    {
+        var d = end - root;
+        double len = Math.Clamp(d.Length, 0.05, (l1 + l2) * 0.999);
+        d.Normalize();
+        double c = Math.Clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1);
+        var h = hint - root;
+        h -= d * h.Dot(d);
+        if (h.Length < 1e-6) h = new Vector3d(0, 0, -1);
+        h.Normalize();
+        return root + d * (c * l1) + h * (Math.Sqrt(1 - c * c) * l1);
     }
 }

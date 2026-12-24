@@ -43,20 +43,17 @@ public sealed partial class Hunter3D
         for (int i = 0; i < 2; i++) LegBones(i);
         SkirtBones();
 
-        var top = Lantern + Carried + Up * 0.225;
-        var shoulder = Body(-0.19, 0, 1.10 + bob);
-        var elbow = Bend(shoulder, top, ArmPose, ArmPose, shoulder - right * 0.3 - fwd * 0.2 - Up * 0.9);
-        var shoulder2 = Body(0.19, 0, 1.10 + bob);
-        var hand = Hand;
-        var elbow2 = Bend(shoulder2, hand, ArmPose, ArmPose, shoulder2 + right * 0.5 - fwd * 0.7);
-        Arm(HunterBody.ArmL, shoulder, elbow, top, turned);
-        Arm(HunterBody.ArmR, shoulder2, elbow2, hand, turned);
+        var top = Drawn + Up * 0.225;
+        var left = HunterArm.Left(Rig, bob, top);
+        var sword = HunterArm.Right(Rig, bob, Hand, motion.Blade);
+        Arm(HunterBody.ArmL, left, turned);
+        Arm(HunterBody.ArmR, sword, turned);
 
         Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
         Buckles();
         DrawLantern(top);
-        Sabre(hand, motion.Blade, right);
+        Sabre(Hand, motion.Blade, right);
         bin.Commit(bodyMesh);
         fire.Commit(fireMesh);
     }
@@ -131,16 +128,12 @@ public sealed partial class Hunter3D
     }
 
     // a little longer than the arm as made, so that the hand reaches where the poses want it; the bones stretch to it
-    private const double ArmPose = 0.31;
-
-    private void Arm(int first, Vector3d shoulder, Vector3d elbow, Vector3d end, double turned)
+    private void Arm(int first, in HunterArm arm, double turned)
     {
-        var way = (end - elbow).Normalized;
-        // the fist closes round what it holds, however far that is from the elbow
-        var wrist = end - way * (HunterBody.ArmHalf - 0.22);
-        body.Place(first, shoulder, elbow, turned, true);
-        body.Place(first + 1, elbow, wrist, turned, true);
-        body.Place(first + 2, wrist, wrist + way * 0.09, turned);
+        var way = (arm.Fist - arm.Wrist).Normalized;
+        body.Place(first, arm.Shoulder, arm.Elbow, turned, true);
+        body.Place(first + 1, arm.Elbow, arm.Wrist, turned, true);
+        body.Place(first + 2, arm.Wrist, arm.Wrist + way * 0.09, turned);
     }
 
     /// <summary>Two rows of brass buttons on the breast.</summary>
@@ -176,7 +169,7 @@ public sealed partial class Hunter3D
     private void DrawLantern(Vector3d hand)
     {
         // the flame stays where the rules look from; the lantern swings a little about it
-        var c = Lantern + Carried + new Vector3d(swing.x, swing.y, 0) * 0.225;
+        var c = Drawn + new Vector3d(swing.x, swing.y, 0) * 0.225;
         var f = new Vector3d(aim.x, aim.y, 0).Normalized;
         var r = new Vector3d(f.y, -f.x, 0);
         if (shut < 0.9) Panes(c);
@@ -264,7 +257,7 @@ public sealed partial class Hunter3D
         }
         Tube(hand + along * 0.065 - edge * 0.03, hand + along * 0.080 - edge * 0.085, 0.012, 0.014, Brass, 5);
         const int parts = 5;
-        const double from = 0.07, to = HunterMoves.BladeLong;
+        double from = 0.07, to = Rig.BladeLength;
         Vector3d Mid(int i) { double u = i / (double)parts; return hand + along * (from + (to - from) * u) - edge * (0.032 * 4 * u * (1 - u) * 0.6); }
         double Wide(int i) => i == parts ? 0 : 0.030 - 0.011 * i / parts;
         for (int i = 0; i < parts; i++)
