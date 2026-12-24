@@ -113,6 +113,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--dump-figure=")) File.WriteAllText(a[14..], HunterBody.Obj());
             if (a.StartsWith("--bake-figure=")) { using var file = File.Create(a[14..]); HunterBody.Write(file, HunterBody.Build()); GD.Print("figure stored"); }
             if (a.StartsWith("--bake-bellringer=")) { using var file = File.Create(a[18..]); HunterBody.Write(file, BellRingerBody.Build()); GD.Print("figure stored"); }
+            if (a.StartsWith("--bake-drowned=")) { using var file = File.Create(a[15..]); HunterBody.Write(file, DrownedBody.Build()); GD.Print("figure stored"); }
             if (a.StartsWith("--witch")) witchShown = a.Length > 8 ? a[8..] : "idle";
             if (a.StartsWith("--bake-witch=")) { using var file = File.Create(a[13..]); HunterBody.Write(file, WitchBody.Build()); GD.Print("figure stored"); }
             if (a == "--old-walk") Hunter3D.OldWalk = true;
@@ -608,15 +609,16 @@ public partial class DuelRoom3D : Node3D
         }
         thrown.Draw();
         if (quiet != null) quiet.Aim(cam, sim.Hunter, look + shake, paused ? 0 : delta, rise); else eye.Aim(cam, look + shake, rise);
-        if (close && (self || wardens.Count > 0))
+        if (close && (self || wardens.Count > 0 || drowned.Count > 0))
         {
             // for pictures of the figure itself
-            var at = self ? sim.Hunter : wardens[0].Ghost.Position;
+            var at = self ? sim.Hunter : drowned.Count > 0 ? drowned[0].Ghost.Position : wardens[0].Ghost.Position;
             var off = self ? new Vector2d(0.4, -2.2) : new Vector2d(1.0, -4.2);
             // --turn=180 looks from the other side
             off = new Vector2d(off.x * Math.Cos(turn) - off.y * Math.Sin(turn), off.x * Math.Sin(turn) + off.y * Math.Cos(turn));
-            cam.Position = Stage.At(at + off, self ? 1.6 : 2.1);
-            cam.LookAt(Stage.At(at, self ? 0.82 : 1.35), Vector3.Up);
+            bool low = self || drowned.Count > 0;
+            cam.Position = Stage.At(at + off, low ? 1.6 : 2.1);
+            cam.LookAt(Stage.At(at, low ? 0.82 : 1.35), Vector3.Up);
             cam.Fov = 48;
         }
         if (stand is { Length: 7 } st)
