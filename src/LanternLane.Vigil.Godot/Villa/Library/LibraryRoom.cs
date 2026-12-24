@@ -68,5 +68,11 @@ public sealed class LibraryRoom : WalkedRoom
     public override (ShaderMaterial, ShaderMaterial) Stone() =>
         (Surfaces.Of("parquet", wet: 0.04f, slabs: true), Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.56f, 0.52f, 0.56f)));
 
-    public override Node3D Build(RoomKit k) => new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true, library: true);
+    private ChoirPlace place = null!;
+    public override Node3D Build(RoomKit k) => place = new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true, library: true, unbolted: Beaten);
+
+    public override void Draw(DuelSimulation sim, Camera3D cam, double delta)
+    {
+        if (sim.Hunter.Distance(new Vector2d(0.3, Library.HallDoorY)) < 3.2 && sim.Ghosts.All(g => !g.Alive) && place.Unbolt(delta)) Sound("latch", new(0.2, Library.HallDoorY));
+    }
 }

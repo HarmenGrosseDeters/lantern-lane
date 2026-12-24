@@ -638,13 +638,21 @@ public sealed partial class ChoirPlace
         Pane(place, balcony, -0.5, o, 0.10f);
         Rail(new(east - 0.12, 5.2, 2.88), new(east - 0.12, 7.0, 2.88), 0.62);
         StoneMason.Block(Of("wall-stone-plain"), Rect(U(7.1), 2.68, U(5.1), 2.88), -0.1, 0.26, Gloom.Carved, Carved(0.06, 0.05, 0.004, place), mark++);
-        // the library's door, bolted from the other side
+        // the library's door, bolted from the other side; later it stands open, and behind it is the library's light
+        var straight = place;
+        if (unbolted)
+        {
+            double hinge = U(9.5) + 0.95, cos = Math.Cos(1.15), sin = Math.Sin(1.15);
+            place = p => straight(new(hinge + (p.x - hinge) * cos - (p.z + 0.26) * sin, p.y, -0.26 + (p.x - hinge) * sin + (p.z + 0.26) * cos));
+            Pane(straight, library, -1.4, o, 0.30f);
+        }
         var leaf = Offset(library, -0.02).First();
         for (int i = 0; i < 7; i++)
             foreach (var p in Clip(leaf, new[] { Rect(U(9.5) - 0.95 + i * 0.272, 0.04, U(9.5) - 0.95 + i * 0.272 + 0.265, 4) })) StoneMason.Block(Of("wood-dark"), p, -0.30, -0.22, Vary(HallWood, 0.14), Carved(0.2, 0.012, 0.004, place), mark++);
         foreach (double z in new[] { 0.42, 1.45 })
             foreach (var p in Clip(leaf, new[] { Rect(0, z, 18, z + 0.10) })) StoneMason.Block(Of("iron"), p, -0.23, -0.19, DarkIron, Carved(0.3, 0.010, 0, place), mark++);
         Hunter3D.Ring(Of("brass"), place(new(U(9.5) - 0.62, 1.0, -0.2)), place(new(U(9.5) - 0.62, 1.0, -0.12)), 0.05, 0.035, Clean, 8);
+        place = straight;
         foreach (double y in new[] { 0.35, 4.45, 7.8, 11.4 }) WallPier(new(east, y), o, 0, 2.62, 0.30);
         // steam pipes from the lift down the wall
         Pipe(Of("brass"), 0.10, new(east - 0.17, 12.4, 0.35), new(east - 0.17, 11.95, 0.35), new(east - 0.17, 11.95, 6.4));

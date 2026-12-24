@@ -181,8 +181,27 @@ public sealed partial class ChoirPlace
             foreach (var p in Clip(leaf, new[] { Rect(middle - half, foot + z, middle + half, foot + z + 0.10) })) StoneMason.Block(Of("iron"), p, -0.21, -0.17, DarkIron, Carved(0.3, 0.010, 0, place), mark++);
         Hunter3D.Ring(Of("brass"), place(new(middle + half * 0.62, foot + 1.0, -0.2)), place(new(middle + half * 0.62, foot + 1.0, -0.11)), 0.05, 0.035, Clean, 8);
         if (!bolted) return;
-        StoneMason.Block(Of("iron"), Rect(middle - half * 0.55, foot + 1.13, middle + half + 0.10, foot + 1.22), -0.16, -0.10, new Color(0.66f, 0.62f, 0.62f), Carved(0.3, 0.012, 0, place), mark++);
+        // the bolt slides, so it is a thing of its own
+        var bin = new MeshBin();
+        StoneMason.Block(bin, Rect(middle - half * 0.55, foot + 1.13, middle + half + 0.10, foot + 1.22), -0.16, -0.10, new Color(0.66f, 0.62f, 0.62f), Carved(0.3, 0.012, 0, place), mark++);
+        var bar = new Node3D();
+        AddChild(bar);
+        Put(bin, Surfaces.Of("iron"), bar);
+        if (foot == 0) (bolt, drawnBack) = (bar, MeshBin.ToGodot(place(new(-0.42, 0, 0)) - place(Vector3d.Zero)));
+        if (foot == 0 && unbolted) bar.Position = drawnBack;
         foreach (double x in new[] { -0.4, 0.15, 0.75 }) StoneMason.Block(Of("iron"), Rect(middle + half * x - 0.04, foot + 1.08, middle + half * x + 0.04, foot + 1.27), -0.18, -0.07, DarkIron, Carved(0.3, 0.012, 0, place), mark++);
+    }
+
+    private Node3D? bolt;
+    private Vector3 drawnBack;
+
+    /// <summary>Draws the bolt of the door to the hall back, a little with every picture. True in the first one.</summary>
+    public bool Unbolt(double delta)
+    {
+        if (bolt == null || bolt.Position == drawnBack) return false;
+        bool first = bolt.Position == Vector3.Zero;
+        bolt.Position = bolt.Position.MoveToward(drawnBack, (float)delta * 0.8f);
+        return first;
     }
 
     /// <summary>Heavy cloth on a brass rod to both sides of a window, tied back.</summary>

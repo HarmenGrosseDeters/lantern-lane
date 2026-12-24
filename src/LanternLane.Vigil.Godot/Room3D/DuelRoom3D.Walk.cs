@@ -18,6 +18,7 @@ public partial class DuelRoom3D
     public event Action? Won;
 
     private WalkedRoom? walked;
+    private bool heard;
     private QuietCamera? quiet;
     private bool woke, gone, walks;
     /// <summary>The library by itself, for pictures and checks.</summary>
@@ -31,6 +32,8 @@ public partial class DuelRoom3D
         walked = Walked ?? (alone ? new LanternLane.Vigil.Godot.Villa.LibraryRoom() : villa ? new HallRoom() : null);
         walks = walked?.Door != null;
         if (walked == null) return null;
+        if (Walked == null || !heard) walked.Heard += (name, at) => sounds.Play(name, at, sim.Hunter);
+        heard = true;
         bool again = woke && !walked.Beaten;
         var entered = walked.Enter(seed, again, walks ? new DuelLessons(onlyTips: true) : demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null);
         woke = walks && entered.Ghosts.Any(g => g.Alive && !g.Asleep);

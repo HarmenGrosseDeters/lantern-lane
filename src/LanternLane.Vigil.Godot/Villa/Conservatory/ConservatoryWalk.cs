@@ -17,23 +17,22 @@ public sealed class ConservatoryWalk : WalkedRoom
     public bool MirrorTaken { get; init; }
     public event Action? FoundMirror;
 
-    private bool mirror, tried, atDoor, soft, flashing;
+    private bool mirror, atDoor, atTerrace, soft, flashing;
     private double before;
     private ConservatoryPlace place = null!;
     private ConservatoryStormAudio storm = null!;
 
     public override DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons)
     {
-        (mirror, tried, before) = (mirror || MirrorTaken, false, 0);
+        (mirror, before) = (mirror || MirrorTaken, 0);
         return Conservatory.WalkIn(seed, Beaten, again);
     }
 
     public override QuietView Quiet() => Conservatory.Quiet();
-    // the door on the terrace stays shut until there is a library behind it
-    public override string? Through(DuelSimulation sim) => Conservatory.Door(sim.Hunter, sim.Loft) is "conservatory" ? "conservatory" : null;
+    public override string? Through(DuelSimulation sim) => Conservatory.Through(sim);
     public override bool Wake(DuelSimulation sim) => Conservatory.Wake(sim);
     public override string Stirs => "Zwischen den Säulen bewegt sich etwas";
-    public override (string, string)? Won(DuelSimulation sim) => ("Im Wintergarten ist es still", "Der Weg zurück führt durch die Halle");
+    public override (string, string)? Won(DuelSimulation sim) => ("Im Wintergarten ist es still", "Oben auf der Terrasse steht eine Tür offen");
     public override Vector2d? Middle(DuelSimulation sim) => ConservatoryRoom.Middle(sim);
     public override bool Bright(DuelSimulation sim) => Conservatory.LightningReveals(sim.Time);
     /// <summary>Until they wake only the lightning shows that somebody is there.</summary>
@@ -50,10 +49,7 @@ public sealed class ConservatoryWalk : WalkedRoom
             FoundMirror?.Invoke();
             return "Ein Klappspiegel";
         }
-        bool shut = Conservatory.Door(sim.Hunter, sim.Loft) == "terrace";
-        if (shut == tried) return null;
-        tried = shut;
-        return shut ? "Von der anderen Seite verriegelt" : null;
+        return null;
     }
 
     public override (ShaderMaterial, ShaderMaterial) Stone() => (Surfaces.Of("floor-slabs-plain", wet: 1, slabs: true), Surfaces.Of("wall-stone-plain", cutaway: true));
@@ -69,13 +65,15 @@ public sealed class ConservatoryWalk : WalkedRoom
     {
         bool west = sim.Hunter.Distance(new Vector2d(0.2, Conservatory.ConservatoryDoorY)) < 1.9;
         if (west && !atDoor) storm.PlayDoorCreak();
-        atDoor = west;
+        bool terrace = sim.Ghosts.All(g => !g.Alive) && sim.Hunter.Distance(new Vector2d(Conservatory.Width - 0.2, Conservatory.TerraceDoorY)) < 2.2;
+        if (terrace && !atTerrace) storm.PlayDoorCreak();
+        (atDoor, atTerrace) = (west, terrace);
         double bolt = Conservatory.LightningStrength(sim.Time);
         // the menu may have changed it: asked again at the start of every bolt
         if (bolt > 0 && !flashing) soft = DuelRoom3D.LoadProfile().SoftFlashes;
         flashing = bolt > 0;
         if (soft) bolt *= 0.35;
         storm.UpdateAmbience(false, delta, bolt);
-        place.Animate(delta, west, false, mirror, bolt);
+        place.Animate(delta, west, terrace, mirror, bolt);
     }
 }

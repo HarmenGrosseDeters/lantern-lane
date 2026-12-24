@@ -14,6 +14,8 @@ public sealed partial class ChoirPlace : Node3D
 {
     private readonly DuelSimulation sim;
     private readonly bool villa, library;
+    /// <summary>The door between hall and library: open in the hall, its bolt drawn back in the library.</summary>
+    private readonly bool unbolted;
     private readonly ShaderMaterial stone, slabs, wall, shine, glow;
     private readonly Random rng = new(12);
     private readonly Dictionary<int, Pillar> pillars = new();
@@ -37,12 +39,12 @@ public sealed partial class ChoirPlace : Node3D
 
     public int Triangles { get; private set; }
 
-    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false, bool library = false)
+    public ChoirPlace(DuelSimulation sim, ShaderMaterial stone, ShaderMaterial slabs, ShaderMaterial wall, ShaderMaterial shine, ShaderMaterial glow, bool deep, bool villa = false, bool library = false, bool unbolted = false)
     {
         crypt = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger);
         (this.deep, tall) = (deep && sim.Door == null && !crypt, deep);
         (this.sim, this.stone, this.slabs, this.wall, this.shine, this.glow, this.villa) = (sim, stone, slabs, wall, shine, glow, villa);
-        this.library = library;
+        (this.library, this.unbolted) = (library, unbolted);
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;

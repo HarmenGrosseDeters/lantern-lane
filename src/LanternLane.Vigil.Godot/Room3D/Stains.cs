@@ -30,7 +30,7 @@ public static class Stains
     /// <param name="deep">How uneven the surface is: so far in front of the point and behind it the stain still lies on things.</param>
     public static void Lay(Node3D on, string name, Vector3d at, Vector3d outward, Vector3d up, double wide, double high, double strength = 1, double deep = 0.14)
     {
-        if (!StrongLight.Runs) return;
+        if (!StrongLight.Runs || !Surfaces.Painted(name)) return;
         Vector3 y = MeshBin.ToGodot(outward).Normalized(), z = -MeshBin.ToGodot(up).Normalized(), x = y.Cross(z);
         // the box may not be turned inside out: the picture itself is turned over
         bool over = wide < 0;

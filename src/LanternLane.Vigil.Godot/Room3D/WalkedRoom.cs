@@ -57,6 +57,9 @@ public abstract class WalkedRoom
     public abstract (ShaderMaterial Floor, ShaderMaterial Wall) Stone();
     /// <summary>Everything that stands in the room, with its own lights. It is thrown away and built again after a defeat.</summary>
     public abstract Node3D Build(RoomKit kit);
+    /// <summary>The room makes a sound of the fight's collection (DuelSounds) at a place.</summary>
+    public event Action<string, Vector2d>? Heard;
+    protected void Sound(string name, Vector2d at) => Heard?.Invoke(name, at);
     /// <summary>Before every picture.</summary>
     public virtual void Draw(DuelSimulation sim, Camera3D cam, double delta) { }
 }
@@ -76,8 +79,17 @@ public sealed class HallRoom : WalkedRoom
         : First ? EntranceHall.FirstFight(seed, lessons) : EntranceHall.Fight(seed, lessons);
 
     public override QuietView Quiet() => EntranceHall.Quiet();
-    public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter);
+    public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter, Memory.LibraryQuiet);
     public override bool Wake(DuelSimulation sim) => EntranceHall.Wake(sim);
+    public override string? Step(DuelSimulation sim)
+    {
+        bool shut = !Memory.LibraryQuiet && EntranceHall.At(sim.Hunter) == "library";
+        if (shut == tried) return null;
+        tried = shut;
+        return shut ? "Von der anderen Seite verriegelt" : null;
+    }
+
+    private bool tried;
     public override string? Name(DuelGhost ghost) => ghost.Helper ? "Der Wächter" : null;
     public override string Stirs => First ? "Etwas rührt sich unter der Uhr" : "Der Küster hebt den Kopf";
     public override (string, string)? Won(DuelSimulation sim) =>
@@ -95,7 +107,7 @@ public sealed class HallRoom : WalkedRoom
 
     public override Node3D Build(RoomKit k)
     {
-        var place = new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true);
+        var place = new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true, unbolted: Memory.LibraryQuiet);
         if (Torn) place.Tear(before: true);
         return place;
     }

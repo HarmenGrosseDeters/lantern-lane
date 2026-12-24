@@ -9,7 +9,7 @@ namespace LanternLane.Vigil.Godot.Villa;
 /// <summary>
 /// Walks the whole way of <see cref="VillaWalk"/> by pressing the player's own keys, with a picture at every station: gate, the ghost
 /// in the well, front door, hall,
-/// the helper wakes, the conservatory with its storm and its mirror, the Küster in the hall, his flight, back into the yard, and in again. It
+/// the helper wakes, the conservatory with its storm and its mirror, over the terrace into the library, down from its gallery, the bolt of its door, the Küster in the hall, his flight, back into the yard, and in again. It
 /// says how long the camera had before the first blow. The fights themselves are cut short. For checking an exported program as well as the project.
 /// </summary>
 public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
@@ -19,12 +19,12 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
     private int station, leg, number, floor, stopped, drawn;
     private Vector2d last;
     private double time, woke, camera, settled;
-    private bool blow, shown, awake, opened;
+    private bool blow, shown, awake, opened, opened2;
 
     public override void _Process(double delta)
     {
         time += delta;
-        if (time > 900) { GD.PushError($"tour: stuck at station {station}"); GetTree().Quit(1); }
+        if (time > 1200) { GD.PushError($"tour: stuck at station {station}"); GetTree().Quit(1); }
         if (walk.Room is not { } room) { Press(Vector2d.Zero, Vector2d.AxisY); settled = 0; return; }
         // the black goes first
         if ((settled += Math.Min(delta, 0.05)) < 1) return;
@@ -98,12 +98,30 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
                 if (hall.Quiet.Share < 1) { Press(Vector2d.Zero, ahead); break; }
                 if (Walk(sim, ahead, new(6, 6), Conservatory.MirrorAt)) { Picture("the mirror"); Next(13); }
                 break;
-            case 13: if (Walk(sim, ahead, new(6, 6), new(9.9, 12), new(9.9, 18), new(10.5, 19), new(13, 19))) { Picture("the door on the terrace"); Next(14); } break;
-            case 14:
-                if (hall.Name == "Hall") { Picture("he stands in the hall"); Next(20); break; }
-                Walk(sim, ahead, new(9.9, 18), new(9.9, 12), new(4, 12), new(3, 18), new(-1, Conservatory.ConservatoryDoorY));
+            case 13:
+                if (hall.Name == "Library") { Picture("on the gallery of the library"); Next(14); break; }
+                if (!shown && sim.Hunter.Distance(new(Conservatory.Width, Conservatory.TerraceDoorY)) < 1.2) { Picture("the door on the terrace"); shown = true; }
+                Walk(sim, ahead, new(6, 6), new(9.9, 12), new(9.9, 18), new(10.5, 19), new(13, 19));
                 break;
-            case 20: if (Fought(hall, ahead, "he wakes", new Vector2d(9, 3), new Vector2d(9, 6))) Next(21); break;
+            case 14:
+                if (sim.State == HunterState.Drop) { Picture("down from the gallery"); Next(15); break; }
+                Walk(sim, ahead, new(17.4, 5), new(17.2, 7), new(14, 7));
+                break;
+            case 15:
+                if (sim.State == HunterState.Drop) { Press(Vector2d.Zero, ahead); break; }
+                if (!Fought(hall, ahead, "the guard wakes", new Vector2d(13, 7))) break;
+                // the lurker comes after the guard: it is seen when it leaps
+                if (sim.Ghosts.FirstOrDefault(g => g.Alive) is { Mood: GhostMood.Attack } lurker) { Picture("a lurker"); sim.ImpactGhost(lurker, 9999); }
+                if (sim.Won) Next(16);
+                break;
+            case 16:
+                if (hall.Quiet.Share < 1) { Press(Vector2d.Zero, ahead); break; }
+                if (hall.Name == "Hall") { Picture("he stands in the hall"); Next(20); break; }
+                if (leg == 1 && !shown) { Picture("the library is quiet"); shown = true; }
+                if (sim.Hunter.x < 1.6 && shown && !opened2) { Picture("the bolt"); opened2 = true; }
+                Walk(sim, ahead, new(9.5, 9), new(10.4, 14.5), new(9.5, 9), new(4.8, 4.2), new(-1, Library.HallDoorY));
+                break;
+            case 20: if (Fought(hall, ahead, "he wakes", new Vector2d(13, 9), new Vector2d(9, 6))) Next(21); break;
             case 21:
                 if (sim.Ghosts[0].FleesPast != floor) { floor = sim.Ghosts[0].FleesPast; if (floor is 1 or 4) Picture($"on the stair {floor}"); }
                 if (!sim.Won || hall.Quiet.Share < 1) break;
@@ -126,7 +144,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
         }
     }
 
-    private void Next(int to) => (station, leg, awake, camera, blow) = (to, 0, false, 0, false);
+    private void Next(int to) => (station, leg, awake, camera, blow, shown) = (to, 0, false, 0, false, false);
 
     /// <summary>Walks from place to place; true at the last one, or when a wall or a shut door stops the hunter just before it.</summary>
     private bool Walk(DuelSimulation sim, Vector2d ahead, params Vector2d[] way)
