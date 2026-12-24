@@ -22,7 +22,7 @@ public sealed partial class ShutterRoom : Node2D
     private readonly Dictionary<string, AudioStreamPlayer[]> sounds = new();
     private readonly List<(Vector2d[] Outline, Vector2d Drift, double Age)> pieces = new();
     private readonly List<(ShutterEventKind Kind, Vector2d At, double Age)> marks = new();
-    private bool slit, ring, demo;
+    private bool slit, ring, blade, demo;
     private uint seed = 1;
     private int stage, frame, shotAt = 120, frames;
     private string? shot;
@@ -70,7 +70,7 @@ public sealed partial class ShutterRoom : Node2D
         hint = Text(24, 22, new Color(0.96f, 0.9f, 0.72f));
         news = Text(300, 34, new Color(1.0f, 0.93f, 0.8f));
         keys = Text(690, 15, new Color(0.6f, 0.6f, 0.68f));
-        keys.Text = "WASD gehen   linke Taste Spalt   rechte Taste Ring   Leertaste Schatten   Tab Lektionen überspringen   R neu   Esc Ende";
+        keys.Text = "WASD gehen   linke Taste Spalt   rechte Taste Ring   Leertaste Schatten   E Säbel stecken   Tab Lektionen überspringen   R neu   Esc Ende";
 
         foreach (var (name, files) in new[] { ("cut", "swish"), ("hit", "glass"), ("ring", "latch"), ("caught", "bell"), ("hurt", "thump"), ("block", "clank") })
             sounds[name] = Enumerable.Range(1, 2).Select(i =>
@@ -92,6 +92,7 @@ public sealed partial class ShutterRoom : Node2D
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) slit = true;
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Right }) ring = true;
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.PhysicalKeycode == Key.E) blade = true;
         if (key.PhysicalKeycode == Key.R) { lessons.Again(); Forget(); }
         if (key.PhysicalKeycode == Key.Tab) { lessons.Skip(); Forget(); }
         if (key.PhysicalKeycode == Key.Escape) GetTree().Quit();
@@ -113,7 +114,7 @@ public sealed partial class ShutterRoom : Node2D
         if (Input.IsPhysicalKeyPressed(Key.W)) walk.y += 1;
         if (Input.IsPhysicalKeyPressed(Key.S)) walk.y -= 1;
         var m = things.GetLocalMousePosition();
-        return new ShutterInput(walk, new Vector2d(m.X / Scale_, -m.Y / Scale_), slit, ring, Input.IsPhysicalKeyPressed(Key.Space));
+        return new ShutterInput(walk, new Vector2d(m.X / Scale_, -m.Y / Scale_), slit, ring, Input.IsPhysicalKeyPressed(Key.Space), blade);
     }
 
     public override void _Process(double delta)
@@ -126,7 +127,7 @@ public sealed partial class ShutterRoom : Node2D
             var room = lessons.Room;
             var before = room.WorldBody();
             lessons.Step(Mine());
-            slit = ring = false;
+            slit = ring = blade = false;
             clock += ShutterFight.Dt;
             foreach (var e in room.Events) Heard(room, e, before);
             if (room != lessons.Room) Forget();
@@ -175,7 +176,13 @@ public sealed partial class ShutterRoom : Node2D
             case ShutterEventKind.Caught: Play("caught"); break;
             case ShutterEventKind.Hurt: Play("hurt"); break;
             case ShutterEventKind.Blocked:
-            case ShutterEventKind.ShadowBroke: Play("block"); break;
+            case ShutterEventKind.ShadowBroke:
+            case ShutterEventKind.Swallowed:
+            case ShutterEventKind.Planted:
+            case ShutterEventKind.Taken:
+            case ShutterEventKind.TurnedBack: Play("block"); break;
+            case ShutterEventKind.Thrown: Play("cut"); break;
+            case ShutterEventKind.Bitten: Play("hit"); break;
             case ShutterEventKind.Won:
                 (news.Text, newsFor) = (lessons.Stage == ShutterLessons.Fight ? "Er ist vergangen.   R: noch einmal" : "", 99);
                 break;
@@ -212,7 +219,18 @@ public sealed partial class ShutterRoom : Node2D
             var colour = f.Held ? new Color(1.5f, 1.15f, 0.55f, left) : new Color(1.15f, 0.8f, 0.4f, left);
             foreach (var piece in f.Ring) Fill(piece, colour);
         }
-        if (burning > 0) foreach (var piece in f.SlitShape) Fill(piece, new Color(3.2f, 2.7f, 1.8f, (float)(burning / 0.16)));
+        // what the lantern's own glow does off the shiny things: faint beams, so that one sees where a slit would go
+        foreach (var spot in Spots(f))
+        {
+            var legs = f.Trace(f.Hunter, (spot - f.Hunter).Normalized);
+            for (int i = 1; i < legs.Count; i++)
+                light.DrawLine(At(legs[i].From), At(legs[i].To), new Color(plain, legs[i].Weak ? 0.22f : 0.5f), legs[i].Weak ? 2 : 4);
+        }
+        if (burning > 0)
+        {
+            foreach (var (shape, weak, _) in f.SlitShape) Fill(shape, new Color(3.2f, 2.7f, 1.8f, (float)(burning / 0.16) * (weak ? 0.45f : 1)));
+            if (f.SlitWets) Fill(new GeneralPolygon2d(Ccw(new Polygon2d(f.Puddle))), new Color(1.6f, 2.0f, 2.4f, (float)(burning / 0.16) * 0.6f));
+        }
     }
 
     private void Triangle(Vector2 a, Vector2 b, Vector2 c, Color colour)
@@ -258,7 +276,12 @@ public sealed partial class ShutterRoom : Node2D
             Outline(wedge, new Color(0.45f, 0.3f, 0.8f, 0.8f), 2);
         }
         // the line that will burn
-        if (f.Charging > 0) Outline(f.SlitShape, new Color(1.0f, 0.95f, 0.75f, 0.35f + 0.5f * (float)(1 - f.Charging / ShutterFight.SlitCharge)), 1);
+        if (f.Charging > 0)
+        {
+            float coming = 0.35f + 0.5f * (float)(1 - f.Charging / ShutterFight.SlitCharge);
+            foreach (var (shape, weak, _) in f.SlitShape) Outline(new[] { shape }, new Color(1.0f, 0.95f, 0.75f, weak ? coming * 0.6f : coming), 1);
+            if (f.SlitWets) Outline(new[] { new GeneralPolygon2d(new Polygon2d(f.Puddle)) }, new Color(0.7f, 0.85f, 1.0f, coming), 2);
+        }
 
         foreach (var piece in pieces)
         {
@@ -266,9 +289,19 @@ public sealed partial class ShutterRoom : Node2D
             float a = (float)Math.Max(0, 1 - piece.Age / 1.2);
             if (Geometry2D.TriangulatePolygon(moved).Length > 0) things.DrawColoredPolygon(moved, new Color(1.0f, 0.62f * a, 0.25f, 0.75f * a));
         }
+        DrawShiny(f);
         DrawGhost(f);
+        foreach (var ball in f.Balls)
+        {
+            var at = At(ball.At);
+            var colour = ball.Turned ? new Color(1.0f, 0.85f, 0.5f) : new Color(0.6f, 0.85f, 1.0f);
+            things.DrawLine(At(ball.At - ball.Velocity * 0.12), at, new Color(colour, 0.35f), 9, true);
+            things.DrawCircle(at, (float)ShutterFight.BallRadius * Scale_ * 1.6f, new Color(colour, 0.18f));
+            things.DrawCircle(at, (float)ShutterFight.BallRadius * Scale_ * 0.8f, colour);
+        }
 
-        foreach (var pillar in f.Pillars) Pillar(pillar);
+        foreach (var pillar in f.Pillars.Take(f.Pillars.Count - f.Coppers.Count)) Pillar(pillar);
+        foreach (var copper in f.Coppers) Copper(copper.At, copper.Radius);
         DrawHunter(f, eye);
 
         foreach (var m in marks)
@@ -281,6 +314,61 @@ public sealed partial class ShutterRoom : Node2D
             if (m.Kind is ShutterEventKind.ShadowBroke or ShutterEventKind.Blocked)
                 things.DrawArc(At(m.At), 12 + 50 * t, 0, Mathf.Tau, 48, new Color(0.65f, 0.45f, 1.0f, 1 - t), 5, true);
         }
+    }
+
+    /// <summary>One place on every shiny thing for the lantern's glow to leave from.</summary>
+    private static IEnumerable<Vector2d> Spots(ShutterFight f)
+    {
+        foreach (var mirror in f.Mirrors())
+            for (int i = 1; i < 4; i++) yield return mirror.P0 + (mirror.P1 - mirror.P0) * (i / 4.0);
+        foreach (var copper in f.Coppers)
+            for (int i = -1; i <= 1; i++) yield return copper.At + (f.Hunter - copper.At).Normalized.Perp * (copper.Radius * i * 0.6);
+    }
+
+    private void DrawShiny(ShutterFight f)
+    {
+        // water: dark, with a few rings that move
+        var water = At(f.Puddle);
+        if (Geometry2D.TriangulatePolygon(water).Length > 0) things.DrawColoredPolygon(water, new Color(0.16f, 0.26f, 0.36f, 0.6f));
+        things.DrawPolyline(water.Append(water[0]).ToArray(), new Color(0.55f, 0.72f, 0.85f, 0.5f), 1.5f, true);
+        var middle = At(ShutterFight.Middle(f.Puddle));
+        for (int k = 0; k < 3; k++)
+        {
+            float t = (float)((clock * 0.35 + k / 3.0) % 1);
+            things.DrawArc(middle + new Vector2(k * 26 - 26, k * 9 - 9), 6 + 30 * t, 0, Mathf.Tau, 32, new Color(0.7f, 0.85f, 1.0f, 0.25f * (1 - t)), 1, true);
+        }
+        Vector2 a = At(f.Plate.P0), b = At(f.Plate.P1);
+        things.DrawLine(a, b, new Color(0.34f, 0.24f, 0.08f), 11, true);
+        things.DrawLine(a, b, new Color(0.95f, 0.78f, 0.38f), 6, true);
+        if (f.Blade is { } blade)
+        {
+            // the hunting sabre stuck in the floor: a slightly curved blade, its grip and guard at one end
+            var points = Enumerable.Range(0, 13).Select(i =>
+            {
+                double t = i / 12.0;
+                return At(blade.P0 + (blade.P1 - blade.P0) * t);
+            }).ToArray();
+            var out_ = (points[12] - points[0]).Normalized().Orthogonal();
+            var curved = points.Select((p, i) => p + out_ * (5f * Mathf.Sin(Mathf.Pi * i / 12f))).ToArray();
+            things.DrawPolyline(curved, new Color(0.25f, 0.28f, 0.34f), 8, true);
+            things.DrawPolyline(curved, new Color(0.88f, 0.93f, 1.0f), 4, true);
+            var along = (curved[1] - curved[0]).Normalized();
+            things.DrawLine(curved[0] - along * 14, curved[0], new Color(0.3f, 0.18f, 0.1f), 6, true);
+            things.DrawArc(curved[0] - along * 6, 7, 0, Mathf.Tau, 24, new Color(0.9f, 0.72f, 0.34f), 2, true);
+        }
+    }
+
+    private void Copper(Vector2d at, double radius)
+    {
+        var c = At(at);
+        float r = (float)radius * Scale_;
+        var toLamp = (At(lessons.Room.Hunter) - c).Normalized();
+        things.DrawCircle(c, r, new Color(0.28f, 0.13f, 0.07f));
+        things.DrawCircle(c, r * 0.86f, new Color(0.55f, 0.28f, 0.14f));
+        things.DrawCircle(c + toLamp * r * 0.35f, r * 0.45f, new Color(0.86f, 0.52f, 0.28f, 0.8f));
+        things.DrawCircle(c + toLamp * r * 0.5f, r * 0.16f, new Color(1.0f, 0.9f, 0.72f));
+        things.DrawArc(c, r * 0.66f, 0, Mathf.Tau, 40, new Color(0.18f, 0.08f, 0.04f), 1.5f, true);
+        for (int i = 0; i < 8; i++) things.DrawCircle(c + Vector2.FromAngle(i * Mathf.Pi / 4) * r * 0.93f, 2, new Color(0.9f, 0.7f, 0.45f));
     }
 
     private static Polygon2d Ccw(Polygon2d p)
@@ -337,6 +425,20 @@ public sealed partial class ShutterRoom : Node2D
         float wide = state == ShutterGhostState.Reel ? 2 : (float)Math.Max(3, f.Reach * 9);
         things.DrawCircle(at + eyes + beside, wide, eye);
         things.DrawCircle(at + eyes - beside, wide, eye);
+        // before it throws, the light gathers into a ball in front of it
+        if (state == ShutterGhostState.Hurl)
+        {
+            float grown = (float)(t / ShutterFight.HurlTime);
+            var held = at + At(way * (f.Reach + 0.15));
+            float size = (float)ShutterFight.BallRadius * Scale_ * 0.8f * grown;
+            things.DrawCircle(held, size * 2.4f, new Color(0.6f, 0.85f, 1.0f, 0.22f * grown));
+            things.DrawCircle(held, size, new Color(0.75f, 0.92f, 1.0f));
+            for (int k = 0; k < 6; k++)
+            {
+                var from = held + Vector2.FromAngle(k * Mathf.Pi / 3 + (float)clock * 4) * 34 * (1 - grown);
+                things.DrawLine(from, held.Lerp(from, 0.5f), new Color(0.75f, 0.92f, 1.0f, 0.8f), 2, true);
+            }
+        }
         // the mouth opens as it draws breath
         if (state == ShutterGhostState.Inhale)
         {
@@ -355,6 +457,7 @@ public sealed partial class ShutterRoom : Node2D
         things.DrawColoredPolygon(new[] { at - side * r * 1.1f - way * r * 0.2f, at - way * r * 1.35f - side * r * 0.45f, at - way * r * 1.35f + side * r * 0.45f, at + side * r * 1.1f - way * r * 0.2f, at + way * r * 0.5f }, new Color(0.33f, 0.2f, 0.13f));
         things.DrawCircle(at, r * 0.82f, new Color(0.16f, 0.1f, 0.08f));
         things.DrawCircle(at, r * 0.42f, new Color(0.27f, 0.17f, 0.11f));
+        if (f.Blade == null) things.DrawLine(at - side * r * 0.9f, at - side * r * 0.9f + way * r * 1.9f, new Color(0.82f, 0.88f, 0.96f), 2.5f, true);
         // the lantern in the hunter's fist, its shutter showing what it throws
         var lamp = at + way * r * 1.25f + side * r * 0.55f;
         things.DrawCircle(lamp, 17, new Color(1.0f, 0.75f, 0.35f, 0.18f));
