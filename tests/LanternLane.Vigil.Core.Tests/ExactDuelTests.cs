@@ -32,7 +32,7 @@ public class ExactDuelTests
 
     // every blow has answers that work and answers that do not, from close to the far end of its reach
     [Theory]
-    [InlineData(BlowKind.High, "duck middle back")]
+    [InlineData(BlowKind.High, "duck middle high back")]
     [InlineData(BlowKind.Low, "low back")]
     [InlineData(BlowKind.Thrust, "middle duck")]
     [InlineData(BlowKind.Chop, "high back")]
@@ -48,6 +48,76 @@ public class ExactDuelTests
                 // beyond close range a blow may fall short by itself
                 else if (apart <= 1.5) Assert.False(saved, $"{blow} at {apart} m answered by {answer}: {got}");
             }
+    }
+
+    // pressed in time and at the right height, a guard holds: at any distance, whether one walks or ducks with it,
+    // and however late before the blow leaves its wind-up
+    [Theory]
+    [InlineData(BlowKind.High, GuardKind.High)]
+    [InlineData(BlowKind.High, GuardKind.Middle)]
+    [InlineData(BlowKind.Low, GuardKind.Low)]
+    [InlineData(BlowKind.Thrust, GuardKind.Middle)]
+    [InlineData(BlowKind.Chop, GuardKind.High)]
+    public void A_guard_in_time_and_at_the_right_height_always_holds(BlowKind blow, GuardKind guard)
+    {
+        Assert.True(Moves.Answers(guard, blow));
+        int strike = (int)Math.Round(Moves.Of(blow).Windup * 60), stopped = 0;
+        for (double apart = 0.95; apart <= 2.4; apart += 0.05)
+            foreach (var (walk, duck) in new[] { (0, false), (1, false), (-1, false), (0, true) })
+                foreach (var press in new[] { 0, strike - 6, strike - 1 })
+                {
+                    var (kind, _) = First(apart, blow, i => new Intent(walk, duck, i >= press ? guard : GuardKind.None));
+                    Assert.False(kind == ExactEventKind.Hit, $"{blow} at {apart:F2} m, walk {walk}, duck {duck}, guard from step {press}");
+                    if (kind == ExactEventKind.Clash) stopped++;
+                }
+        Assert.True(stopped > 100, $"only {stopped} stopped");
+    }
+
+    // where it does not hold, the hit says why
+    [Fact]
+    public void A_hit_says_what_was_missing()
+    {
+        Opening? Why(BlowKind blow, Func<int, Intent> me, double apart = 1.35) => First(apart, blow, me).Open;
+        Assert.Equal(Opening.NoGuard, Why(BlowKind.Chop, _ => new()));
+        Assert.Equal(Opening.WrongHeight, Why(BlowKind.Chop, _ => new(Guard: GuardKind.Low)));
+        Assert.Equal(Opening.Late, Why(BlowKind.Chop, i => new(Guard: i >= 45 ? GuardKind.High : GuardKind.None)));
+        Assert.Equal(Opening.OwnBlow, Why(BlowKind.Chop, i => new(Guard: GuardKind.High, Blow: i == 0 ? BlowKind.Chop : BlowKind.None)) );
+    }
+
+    // the two blades are seen to meet where the guard caught the blow
+    [Fact]
+    public void A_stopped_blow_shows_the_guard_on_the_blade()
+    {
+        foreach (var (blow, guard) in new[] { (BlowKind.High, GuardKind.High), (BlowKind.Thrust, GuardKind.Middle) })
+            foreach (var apart in new[] { 1.15, 1.7, 2.15 })
+            {
+                var d = new ExactDuel(apart);
+                for (int i = 0; i < 110; i++)
+                {
+                    d.Step(new Intent(Blow: i == 0 ? blow : BlowKind.None), new Intent(Guard: guard));
+                    if (d.Events.All(e => e.Kind != ExactEventKind.Clash)) continue;
+                    var at = d.Events.First(e => e.Kind == ExactEventKind.Clash).At;
+                    double Off(Body b) => Math.Sqrt(new Segment3d(b.BladeBase, b.BladeTip).DistanceSquared(at));
+                    Assert.True(Off(d.Fighters[0].Body) < 0.08, $"{blow} at {apart}: striker {Off(d.Fighters[0].Body):F2}");
+                    Assert.True(Off(d.Fighters[1].Body) < 0.20, $"{blow} at {apart}: guard {Off(d.Fighters[1].Body):F2}");
+                    break;
+                }
+            }
+    }
+
+    /// <summary>The first thing that comes of the second fighter's answer to one blow of the first.</summary>
+    private static (ExactEventKind? Kind, Opening? Open) First(double apart, BlowKind blow, Func<int, Intent> answer)
+    {
+        var d = new ExactDuel(apart);
+        for (int i = 0; i < 110; i++)
+        {
+            // for the answer "own blow", the one hit starts its blow first, so that it is in it when the other's arrives
+            d.Step(new Intent(Blow: i == 0 ? blow : BlowKind.None), answer(i));
+            foreach (var e in d.Events)
+                if (e.Who == (e.Kind == ExactEventKind.Hit ? 1 : 0) && e.Kind is ExactEventKind.Hit or ExactEventKind.Clash)
+                    return (e.Kind, e.Open);
+        }
+        return (null, null);
     }
 
     [Fact]

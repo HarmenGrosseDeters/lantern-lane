@@ -11,18 +11,20 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public sealed partial class ExactDuel3D : Node3D
 {
+    private DuelSchool school = null!;
     private ExactDuel duel = null!;
-    private DuelMind shadow = null!, player = null!;
+    private DuelMind player = null!;
     private readonly ExactHits shapes = new();
     private readonly SkinnedFigure[] figures = new SkinnedFigure[2];
     private readonly ArrayMesh swords = new(), marks = new(), bodies = new();
     private readonly MeshBin bin = new(), markBin = new(), bodyBin = new();
     private Camera3D cam = null!;
-    private Label help = null!, line = null!, news = null!;
+    private Label help = null!, line = null!, news = null!, lesson = null!;
     private readonly ColorRect[] life = new ColorRect[2];
     private readonly List<(Vector3d At, double Age, Color Colour)> sparks = new();
     private bool demo, showShapes, pressed;
     private uint seed = 1;
+    private int stage;
     private string? shot;
     private int shotAt = 120, frame;
     private double pending, newsFor, rested;
@@ -36,6 +38,7 @@ public sealed partial class ExactDuel3D : Node3D
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
+            if (a.StartsWith("--stage=")) stage = int.Parse(a[8..]);
         }
         Build();
         Begin();
@@ -43,8 +46,8 @@ public sealed partial class ExactDuel3D : Node3D
 
     private void Begin()
     {
-        duel = new ExactDuel();
-        shadow = DuelMind.Shadow(seed);
+        school = new DuelSchool(seed, stage);
+        duel = school.Duel;
         player = new DuelMind(seed + 17) { Reaction = 18, Mistakes = 0.1 };
         sparks.Clear();
         news.Text = "";
@@ -91,9 +94,10 @@ public sealed partial class ExactDuel3D : Node3D
         }
         help = Text(new Vector2(24, 662), 17,
             "A / D Schritt    S ducken    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung auf dieser Höhe\n" +
-            "über dem Kopf: Schlag von oben   Brust: Halshieb   Bauch: Stich   Knie: Beinhieb      R neu    H zeigt, was zählt    Esc Ende");
+            "über dem Kopf: Schlag von oben   Brust: Halshieb   Bauch: Stich   Knie: Beinhieb      R neu    Tab Übungen überspringen    H zeigt, was zählt    Esc Ende");
         line = Text(new Vector2(0, 0), 18, "");
         news = Text(new Vector2(440, 96), 30, "");
+        lesson = Text(new Vector2(40, 624), 22, "");
         for (int i = 0; i < 2; i++)
         {
             ui.AddChild(new ColorRect { Position = new Vector2(i == 0 ? 40 : 840, 40), Size = new Vector2(400, 14), Color = new Color(0.1f, 0.1f, 0.13f) });
@@ -112,14 +116,21 @@ public sealed partial class ExactDuel3D : Node3D
     }
 
     private static BlowKind BlowAt(double h) => h > 1.6 ? BlowKind.Chop : h > 1.15 ? BlowKind.High : h > 0.7 ? BlowKind.Thrust : BlowKind.Low;
-    private static GuardKind GuardAt(double h) => h > 1.2 ? GuardKind.High : h > 0.7 ? GuardKind.Middle : GuardKind.Low;
+    private static GuardKind GuardAt(double h) => h > 1.15 ? GuardKind.High : h > 0.7 ? GuardKind.Middle : GuardKind.Low;
     private static string Name(BlowKind b) => b switch { BlowKind.Chop => "Schlag von oben", BlowKind.High => "Halshieb", BlowKind.Thrust => "Stich", _ => "Beinhieb" };
 
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) pressed = true;
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
-        if (key.Keycode == Key.R) { seed++; Begin(); }
+        // after a first fight that was won, R goes on to the shadow as it is
+        if (key.Keycode == Key.R)
+        {
+            stage = duel.Over && duel.Fighters[1].State == FighterState.Down ? Math.Min(school.Stage + 1, DuelSchool.Master) : school.Stage;
+            seed++;
+            Begin();
+        }
+        if (key.Keycode == Key.Tab && school.Teaching) { stage = DuelSchool.FirstFight; Begin(); }
         if (key.Keycode == Key.H) showShapes = !showShapes;
         if (key.Keycode == Key.Escape) GetTree().Quit();
     }
@@ -139,13 +150,13 @@ public sealed partial class ExactDuel3D : Node3D
         while (pending >= ExactDuel.Dt - 1e-9)
         {
             pending -= ExactDuel.Dt;
-            duel.Step(Mine(), shadow.Act(duel, 1));
+            school.Step(Mine());
             pressed = false;
             foreach (var e in duel.Events) Heard(e);
             for (int i = 0; i < sparks.Count; i++) sparks[i] = sparks[i] with { Age = sparks[i].Age + ExactDuel.Dt };
             sparks.RemoveAll(s => s.Age > 0.5);
             if ((newsFor -= ExactDuel.Dt) < 0 && !duel.Over) news.Text = "";
-            if (duel.Over && demo && (rested += ExactDuel.Dt) > 3) { seed++; Begin(); }
+            if (duel.Over && demo && (rested += ExactDuel.Dt) > 3) { stage = school.Stage; seed++; Begin(); }
         }
         Show_();
         if (shot != null && ++frame == shotAt)
@@ -161,7 +172,12 @@ public sealed partial class ExactDuel3D : Node3D
         {
             sparks.Add((e.At, 0, new Color(1.0f, 0.25f, 0.2f)));
             var where = e.Region switch { Region.Head => "Kopf", Region.Arm => "Arm: Hiebe werden langsamer", Region.Leg => "Bein: Schritte werden langsamer", _ => "Rumpf" };
-            (news.Text, newsFor) = ($"{(e.Who == 0 ? "Du bist getroffen" : "Treffer")}. {where}", 1.2);
+            var why = e.Who != 0 ? "" : e.Open switch
+            {
+                Opening.NoGuard => "Keine Deckung", Opening.WrongHeight => "Deckung auf falscher Höhe", Opening.Late => "Deckung zu spät",
+                Opening.OwnBlow => "Mitten im eigenen Hieb", Opening.Reeling => "Du taumelst noch", _ => ""
+            };
+            (news.Text, newsFor) = ($"{(e.Who == 0 ? "Du bist getroffen" : "Treffer")}. {why}{(why == "" ? "" : ". ")}{where}", 1.8);
         }
         if (e.Kind == ExactEventKind.Clash)
         {
@@ -197,6 +213,15 @@ public sealed partial class ExactDuel3D : Node3D
         markBin.Commit(marks);
         bodyBin.Commit(bodies);
 
+        lesson.Text = school.Stage switch
+        {
+            0 => "Schlag von oben. Halte die rechte Taste hoch, bevor seine Klinge hell wird.",
+            1 => "Stich. Halte die rechte Taste auf Bauchhöhe.",
+            2 => "Beinhieb. Halte die rechte Taste auf Kniehöhe.",
+            3 => "Halshieb. Duck dich mit S.",
+            DuelSchool.FirstFight => "Jetzt alle vier. Nach seinem Hieb ist er offen.",
+            _ => "Dein Schatten, wie er ist."
+        } + (school.Teaching ? $"   {school.Met} von {DuelSchool.Needed}" : "");
         double h = Aimed();
         line.Position = GetViewport().GetMousePosition() + new Vector2(18, -10);
         line.Text = demo || duel.Over ? "" : Input.IsMouseButtonPressed(MouseButton.Right) ? "Deckung " + GuardAt(h) switch { GuardKind.High => "hoch", GuardKind.Middle => "Mitte", _ => "tief" } : Name(BlowAt(h));

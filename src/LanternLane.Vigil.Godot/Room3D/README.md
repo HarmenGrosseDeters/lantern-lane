@@ -65,6 +65,11 @@ part first, then geometry3Sharp's `MeshSweepCollision` of the blade against that
 and the practice players of `ExactDuelTests`). The display only draws what the rules say. `-- --demo` lets the rules play both, `--seed=N`,
 `--shot=file.png --at=N`; H shows the shapes that count.
 
+It starts with lessons (`DuelSchool`): the shadow shows one kind of blow at a time, longer, and nobody falls; three met in a
+row bring the next. Then a slower first fight with all four, then the shadow as it is (`--stage=0..5`, Tab skips the lessons).
+A guard of the right height (`Moves.Answers`), raised before the blow leaves its wind-up, always stops it; the drawn blade is
+turned onto the striker's. A hit says what was missing.
+
 ## The courtyard and the checks
 
 A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file and the

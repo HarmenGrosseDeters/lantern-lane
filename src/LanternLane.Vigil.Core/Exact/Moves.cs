@@ -47,13 +47,22 @@ public static class Moves
     private static readonly Pose[] Guards =
     {
         Guard,
-        // high: the hand up before the face, the blade upright; stops the chop
-        new(V(-0.02, 0.47, 1.36), Pose.Towards(-0.242, 0.199, 0.950)),
-        // middle: upright on the left side; stops the cut at the neck and the thrust
+        // high: the arm out before the shoulder, the blade upright; stops the chop and the cut at the neck
+        new(V(-0.20, 0.52, 1.25), Pose.Towards(-0.310, 0.154, 0.938)),
+        // middle: upright on the left side; stops the thrust and the cut at the neck
         new(V(-0.17, 0.32, 1.01), Pose.Towards(-0.358, -0.216, 0.908)),
         // low: the point down before the shins; stops the low cut
         new(V(-0.13, 0.31, 0.71), Pose.Towards(-0.489, 0.420, -0.765), Crouch: 0.20),
     };
 
     public static Pose Of(GuardKind kind) => Guards[(int)kind];
+
+    /// <summary>Whether a guard is at the right height for a blow. Held in time, such a guard always stops it.</summary>
+    public static bool Answers(GuardKind guard, BlowKind blow) => guard switch
+    {
+        GuardKind.High => blow is BlowKind.Chop or BlowKind.High,
+        GuardKind.Middle => blow is BlowKind.Thrust or BlowKind.High,
+        GuardKind.Low => blow is BlowKind.Low,
+        _ => false
+    };
 }
