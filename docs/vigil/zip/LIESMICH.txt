@@ -25,6 +25,11 @@ Duell (Versuch)
   Leertaste springt, Umschalt rollt (mit A/D die Richtung). Nichts schützt dich dabei, außer dass du woanders bist. Geht ein
   Hieb nur knapp vorbei, kommt dein nächster doppelt so schnell. "Rolle.bat" startet ohne Übungen direkt im Kampf.
 
+Lichtmagie (Versuch)
+  "Lichtmagie.bat" (oder LanternLaneVigil.exe -- --magic): ein kleiner Raum, ein Geist, und als Waffe nur die Form des
+  Lichts. WASD gehen. Linke Maustaste: der Spalt. Rechte: ein Lichtring um die Maus. Leertaste halten: Schatten zur Maus.
+  Vier kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
