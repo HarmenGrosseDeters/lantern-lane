@@ -67,7 +67,7 @@ public abstract class WalkedRoom
 /// <summary>The entrance hall.</summary>
 public sealed class HallRoom : WalkedRoom
 {
-    /// <summary>The first visit: a helper and a shade, not yet the Küster.</summary>
+    /// <summary>The first visit: one of his helpers, not yet the Küster.</summary>
     public bool First { get; init; }
     /// <summary>The Küster has torn the grille at the foot of the stair.</summary>
     public bool Torn { get; set; }
@@ -75,8 +75,8 @@ public sealed class HallRoom : WalkedRoom
 
     public override DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons) =>
         // beaten by him the hunter starts again in front of him, not at the door
-        Door != null && !again ? EntranceHall.Enter(Door, seed, Beaten, lessons, First)
-        : First ? EntranceHall.FirstFight(seed, lessons) : EntranceHall.Fight(seed, lessons);
+        Door != null && !again ? EntranceHall.Enter(Door, seed, Beaten, First ? new GuardTeacher() : lessons, First)
+        : First ? EntranceHall.FirstFight(seed, new GuardTeacher()) : EntranceHall.Fight(seed, lessons);
 
     public override QuietView Quiet() => EntranceHall.Quiet();
     public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter, Memory.LibraryQuiet);

@@ -20,6 +20,7 @@ public partial class DuelRoom3D : Node3D
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private readonly List<(DuelGhost Ghost, BellRinger3D Show)> bellRingers = new();
+    private readonly List<(DuelGhost Ghost, Drowned3D Show)> drowned = new();
     // to look at the witch: --witch, --witch=walk, sweep or show (all in turn) puts her beside where the hunter starts
     private string? witchShown;
     private (Witch3D Show, Vector2d Home)? witch;
@@ -104,6 +105,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
             if (a == "--loft") loft = true;
             if (a == "--hall") villa = true;
+            if (a == "--yard") yard = true;
             if (a == "--library") villa = alone = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
@@ -129,6 +131,8 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--demo="))
                 demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
+        if (yard && demo is { } plays)
+            demo = (s, r, m) => s.Ghosts is [{ Asleep: true }] && s.Hunter.Distance(LanternLane.Vigil.Core.Villa.Forecourt.Well) > 3.4 ? new((LanternLane.Vigil.Core.Villa.Forecourt.Well - s.Hunter).Normalized, LanternLane.Vigil.Core.Villa.Forecourt.Well) : plays(s, r, m);
         if (Walked != null)
         {
             // walked in: a choice in an earlier menu is over
@@ -274,6 +278,7 @@ public partial class DuelRoom3D : Node3D
         wardens.Clear();
         lurkers.Clear();
         bellRingers.Clear();
+        drowned.Clear();
         witch = null;
         leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -387,6 +392,7 @@ public partial class DuelRoom3D : Node3D
     {
         if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
         else if (g.Kind == GhostKind.BellRinger) bellRingers.Add((g, Add(new BellRinger3D(glow, g))));
+        else if (g.Kind == GhostKind.Drowned) drowned.Add((g, Add(new Drowned3D(glow, g))));
         else lurkers.Add((g, Add(new Lurker3D(glow, g))));
     }
 
@@ -505,6 +511,7 @@ public partial class DuelRoom3D : Node3D
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
         foreach (var (g, b) in bellRingers) if (g.Alive) b.Step(dt, g);
+        foreach (var (g, d) in drowned) if (g.Alive) d.Step(dt, g);
         if (witch is var (she, centre))
         {
             double round = steps * dt * 0.9;
@@ -526,7 +533,7 @@ public partial class DuelRoom3D : Node3D
 
     private static Vector2d Middle(DuelSimulation sim)
     {
-        var g = sim.Ghosts.Where(g => g.Alive && g.Kind is GhostKind.Warden or GhostKind.BellRinger).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault()
+        var g = sim.Ghosts.Where(g => g.Alive && g.Kind is GhostKind.Warden or GhostKind.BellRinger or GhostKind.Drowned).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault()
             ?? sim.Ghosts.Where(g => g.Alive).OrderBy(g => (g.Position - sim.Hunter).Length).FirstOrDefault();
         var m = g == null ? sim.Hunter : sim.Hunter * 0.62 + g.Position * 0.38;
         // Never let a far-away ghost in a wide room (e.g. 22 m crypt) pull the hunter out of the frame
@@ -587,6 +594,12 @@ public partial class DuelRoom3D : Node3D
             b.Visible = g.Alive;
             if (g.Alive) b.Draw(g);
         }
+        foreach (var (g, d) in drowned)
+        {
+            d.Visible = g.Alive && !Hidden(g);
+            if (g.Alive) d.Draw(g);
+            d.SeenThrough = Stage.At(sim.Hunter, 0.7);
+        }
         foreach (var (g, l) in lurkers)
         {
             l.Visible = g.Alive && !Hidden(g);
@@ -635,7 +648,7 @@ public partial class DuelRoom3D : Node3D
         }
         ghostLight.LightEnergy = stand is { Length: 7 } || lit == null ? 0 : lit.Kind == GhostKind.BellRinger ? 1.35f : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);
-        var figures = sim.Ghosts.Where(g => g.Alive && !Hidden(g)).Select(g => Stage.At(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 1.1 : 0.6))
+        var figures = sim.Ghosts.Where(g => g.Alive && !Hidden(g)).Select(g => Stage.At(g.Position, g.Kind is GhostKind.Warden or GhostKind.BellRinger or GhostKind.Drowned ? 1.1 : 0.6))
             .Prepend(Stage.At(sim.Hunter, 0.8)).Concat(new[] { none, none, none }).Take(4).ToArray();
         wall.SetShaderParameter("figures", figures);
         Surfaces.Everywhere("figures", figures);

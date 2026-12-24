@@ -145,7 +145,7 @@ public sealed partial class DuelHud : Control
         {
             // in the small rooms their health decides nothing, except in the Low Crypt boss room
             if (Place != "" && !isCrypt) continue;
-            string name = Named?.Invoke(g) ?? (g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : "Der Lauernde");
+            string name = Named?.Invoke(g) ?? (g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : g.Kind == GhostKind.Drowned ? "Der Ertrunkene" : "Der Lauernde");
             float w = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 380 : 180, x = size.X / 2 - w / 2;
             Text(name, new Vector2(size.X / 2, y), 15, pale, true);
             DrawRect(new Rect2(x, y + 7, w, 5), dim);
@@ -239,7 +239,7 @@ public sealed partial class DuelHud : Control
     /// <summary>One thing at a time: the key in a frame and what to do with it. While the fight waits, the frame beats.</summary>
     private void DrawLesson(Vector2 size)
     {
-        float y = size.Y * 0.83f;
+        float y = size.Y * 0.94f;
         if (praiseAge < 1.6) Text(praise, new Vector2(size.X / 2, y - 46), 22, new Color(1f, 0.82f, 0.42f, (float)Math.Clamp((1.6 - praiseAge) * 3, 0, 1)), true);
         var shown = Sim.Lessons?.Shown(Sim);
         if (shown == null)
@@ -253,15 +253,16 @@ public sealed partial class DuelHud : Control
         if (text != card) (card, cardAge) = (text, 0);
         cardAge += GetProcessDeltaTime();
         bool waits = Sim.Lessons!.Waiting;
-        int big = waits ? 30 : 22;
+        int big = waits ? 21 : 16;
         float beat = waits ? 0.5f + 0.5f * MathF.Sin((float)clock * 9) : 0, wKey = font.GetStringSize(key, HorizontalAlignment.Left, -1, big).X, wText = font.GetStringSize(text, HorizontalAlignment.Left, -1, big).X;
-        float x = size.X / 2 - (wKey + wText + 54) / 2;
+        float x = size.X / 2 - (wKey + wText + 34) / 2;
         var gold = new Color(1f, 0.80f, 0.42f);
-        DrawRect(new Rect2(x - 14, y - big - 12, wKey + wText + 82, big + 32), new Color(0.02f, 0.02f, 0.05f, 0.78f));
-        DrawRect(new Rect2(x, y - big - 4, wKey + 24, big + 16), new Color(gold.R, gold.G, gold.B, 0.12f + 0.45f * beat));
-        DrawRect(new Rect2(x, y - big - 4, wKey + 24, big + 16), gold, false, 2);
-        Text(key, new Vector2(x + 12, y), big, gold, false);
-        Text(text, new Vector2(x + wKey + 42, y), big, new Color(0.97f, 0.96f, 0.93f, (float)Math.Clamp(0.3 + cardAge * 4, 0, 1)), false);
+        // small and at the lower edge: the fight is what one should look at
+        DrawRect(new Rect2(x - 8, y - big - 6, wKey + wText + 50, big + 18), new Color(0.02f, 0.02f, 0.05f, waits ? 0.72f : 0.50f));
+        DrawRect(new Rect2(x, y - big - 1, wKey + 16, big + 8), new Color(gold.R, gold.G, gold.B, 0.10f + 0.45f * beat));
+        DrawRect(new Rect2(x, y - big - 1, wKey + 16, big + 8), gold, false, 1);
+        Text(key, new Vector2(x + 8, y), big, gold, false);
+        Text(text, new Vector2(x + wKey + 28, y), big, new Color(0.97f, 0.96f, 0.93f, (float)Math.Clamp(0.3 + cardAge * 4, 0, 1)), false);
     }
 
     private void Candle(Vector2 at, float length, float full, float late, Color wax, Color? flame)

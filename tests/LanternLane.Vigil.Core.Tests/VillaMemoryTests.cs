@@ -112,7 +112,7 @@ public class VillaMemoryTests
         Assert.Empty(Conservatory.WalkIn(1, beaten: true).Ghosts);
         var again = Conservatory.WalkIn(1, beaten: false, again: true);
         Assert.Equal(Conservatory.FightStart, again.Hunter);
-        Assert.All(again.Ghosts, g => Assert.False(g.Asleep));
+        Assert.Equal(new[] { false, true }, again.Ghosts.Select(g => g.Asleep));
     }
 
     [Fact]

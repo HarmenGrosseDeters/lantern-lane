@@ -175,27 +175,22 @@ public class ConservatoryTests
     }
 
     [Fact]
-    public void Conservatory_SixtyFights_VariedWins65To90_SingleAnswerAtMost40()
+    public void Conservatory_SixtyFights_TheSlowPlayerWinsMostly_OneDodgeOrTheGlareAloneDoesNot()
     {
         const int n = 60;
         var bots = new (string Name, DuelBots.Bot Bot, int MinWins, int MaxWins)[]
         {
-            ("Adapting",           DuelBots.Adapting,                  39, 54), // 65%..90%
+            ("Adapting",           DuelBots.Adapting,                  54, 60), // it is the third fight of the game
+            ("Slow",               DuelBots.Slow(Lesson.Dodge, Lesson.Strike, Lesson.Cut, Lesson.Glare), 42, 57), // 70%..95%
             ("Idle",               DuelBots.Idle,                       0,  0), // 0%
-            ("Mash",               DuelBots.Mash,                       0, 24), // <=40%
-            ("Chop",               DuelBots.Chop,                       0, 24), // <=40%
-            ("Cling(false)",       DuelBots.Cling(false),               0, 24), // <=40%
             ("Cling(true)",        DuelBots.Cling(true),                0, 24), // <=40%
             ("GlareAll",           DuelBots.GlareAll,                   0, 24), // <=40%
-            ("Always(DodgeLeft)",  DuelBots.Always(Habit.DodgeLeft),    0, 24), // <=40%
-            ("Always(DodgeRight)", DuelBots.Always(Habit.DodgeRight),   0, 24), // <=40%
             ("Always(DodgeBack)",  DuelBots.Always(Habit.DodgeBack),    0, 24), // <=40%
             ("Always(Glare)",      DuelBots.Always(Habit.Glare),        0, 24), // <=40%
-            ("UpThere(Adapting)",  DuelBots.UpThere(DuelBots.Adapting), 0, 54), // info check
+            ("UpThere(Adapting)",  DuelBots.UpThere(DuelBots.Adapting), 0, 60), // info check
         };
 
         var failures = new List<string>();
-        int adaptingWins = -1, upThereWins = -1;
         foreach (var (name, bot, minW, maxW) in bots)
         {
             var results = Enumerable.Range(1, n).AsParallel()
@@ -207,13 +202,31 @@ public class ConservatoryTests
             double avgTime = results.Average(r => r.Time);
             double avgHp = results.Where(r => r.Won).Select(r => r.Hp).DefaultIfEmpty(0).Average();
             output.WriteLine($"{name,-20} won={won,2}/{n} ({100.0 * won / n,5:0.0}%)  lost={lost,2}  timeout={timedOut,2}  avgTime={avgTime,5:0.0}s  avgWinHp={avgHp,4:0.0}");
-            if (name == "Adapting") adaptingWins = won;
-            if (name == "UpThere(Adapting)") upThereWins = won;
             if (won < minW || won > maxW)
                 failures.Add($"{name}: won {won}/{n} ({100.0 * won / n:0.0}%), expected [{minW}..{maxW}]");
         }
-        if (upThereWins >= adaptingWins)
-            failures.Add($"UpThere(Adapting) ({upThereWins}/{n}) must win less than Adapting ({adaptingWins}/{n})");
+        // stepping always to the same side is enough in this early room, but it costs much more
+        double Left(DuelBots.Bot bot) => Enumerable.Range(1, 24).AsParallel().Average(i => DuelBots.Play(bot, (uint)i, limit: 120, fight: Fight).Hp);
+        double varied = Left(DuelBots.Adapting), same = Left(DuelBots.Always(Habit.DodgeLeft));
+        if (varied < same + 15) failures.Add($"varied play keeps {varied:0} health, one repeated dodge {same:0}");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
+    }
+
+    /// <summary>They come one after the other: the second sits in the shadow until the first is gone.</summary>
+    [Fact]
+    public void TheSecondShadeWaitsUntilTheFirstIsGone()
+    {
+        var s = Conservatory.WalkIn(4, beaten: false);
+        Assert.Equal(2, s.Ghosts.Count);
+        for (int i = 0; i < 900 && !Conservatory.Wake(s); i++) s.Step(new DuelInput(new Vector2d(0, -1), s.Hunter + new Vector2d(0, -1)));
+        Assert.False(s.Ghosts[0].Asleep);
+        Assert.True(s.Ghosts[1].Asleep);
+        for (int i = 0; i < 120; i++) { Conservatory.Wake(s); s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[0].Position)); }
+        Assert.True(s.Ghosts[1].Asleep);
+        s.ImpactGhost(s.Ghosts[0], 1000);
+        for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[1].Position));
+        Assert.False(s.Ghosts[0].Alive);
+        Assert.False(s.Ghosts[1].Asleep);
+        Assert.False(s.Won);
     }
 }

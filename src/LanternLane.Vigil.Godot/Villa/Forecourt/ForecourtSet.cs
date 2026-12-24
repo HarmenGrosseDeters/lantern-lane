@@ -14,7 +14,8 @@ namespace LanternLane.Vigil.Godot.Villa;
 public partial class ForecourtSet : Node3D
 {
     private readonly MeshBin lidWood = new(), lidMetal = new();
-    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new();
+    private readonly MeshBin stone = new(), roof = new(), dark = new(), lit = new(), wet = new(), metal = new(), far = new(), amber = new(), wood = new(), brass = new(), water = new(), loose = new(), rails = new(), haze = new(), leaves = new();
+    private ShaderMaterial fog = null!;
     private readonly Random random = new(11);
     private readonly ShaderMaterial walls;
 
@@ -33,6 +34,7 @@ public partial class ForecourtSet : Node3D
         Yard();
         Skyline();
         Clutter();
+        Leaves();
         Commit();
         Lamps();
         AddChild(new Drizzle(strength: 2.2f));
@@ -45,6 +47,7 @@ public partial class ForecourtSet : Node3D
         var walls = (ShaderMaterial)Surfaces.Of("wall-stone", cutaway: true).Duplicate();
         walls.SetShaderParameter("grime", 0.4f);
         walls.SetShaderParameter("calm", 0.75f);
+        walls.SetShaderParameter("scatter", 1f);
         walls.SetShaderParameter("yard", new Vector4(0, -(float)Forecourt.Depth, (float)Forecourt.Width, 0));
         return walls;
     }
@@ -69,7 +72,8 @@ public partial class ForecourtSet : Node3D
         env.AmbientLightColor = ForecourtLook.Ambient;
         env.AdjustmentSaturation = 0.84f;
         env.AdjustmentContrast = 1.0f;
-        env.Sky = new Sky { SkyMaterial = sky };
+        // the clouds move, so its copy for reflections, which nobody uses, is kept as small as it can be
+        env.Sky = new Sky { SkyMaterial = sky, RadianceSize = Sky.RadianceSizeEnum.Size32, ProcessMode = Sky.ProcessModeEnum.Incremental };
         env.ReflectedLightSource = global::Godot.Environment.ReflectionSource.Disabled;
         env.FogEnabled = true;
         env.FogMode = global::Godot.Environment.FogModeEnum.Depth;
@@ -88,7 +92,7 @@ public partial class ForecourtSet : Node3D
         AddChild(new DirectionalLight3D
         {
             RotationDegrees = new Vector3(-28, 162, 0), LightColor = ForecourtLook.Fog, LightEnergy = ForecourtLook.SkylightEnergy, LightSpecular = 0.15f,
-            ShadowEnabled = true, ShadowOpacity = 0.55f, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 90
+            ShadowEnabled = true, ShadowOpacity = 0.15f, ShadowBlur = 3, DirectionalShadowMode = DirectionalLight3D.ShadowMode.Orthogonal, DirectionalShadowMaxDistance = 90
         });
         AddChild(Gloom.Dusk(new Vector3d(-8, -10, 12)));
         // the front door and the arch: green light and fog that rolls in low
@@ -194,7 +198,39 @@ public partial class ForecourtSet : Node3D
             return at + new Vector2d(Math.Cos(a) * r * 1.3, Math.Sin(a) * r * 0.8);
         }).ToArray();
         for (int i = 0; i < n; i++)
-            water.Tri(new(at.x, at.y, 0.0095), new(rim[i].x, rim[i].y, 0.0095), new(rim[(i + 1) % n].x, rim[(i + 1) % n].y, 0.0095), Vector3d.AxisZ, new Color(1, 1, 1));
+            water.Tri(new(at.x, at.y, 0.0095), new(rim[i].x, rim[i].y, 0.0095), new(rim[(i + 1) % n].x, rim[(i + 1) % n].y, 0.0095), Vector3d.AxisZ, new Color(1, 1, 1), new Color(1, 1, 1, 0), new Color(1, 1, 1, 0));
+    }
+
+    /// <summary>
+    /// Leaves that the storm has brought down: single ones on the stones, drifts along the walls and round the well. Flat and small: nothing
+    /// that could be taken for a mark of the rules.
+    /// </summary>
+    private void Leaves()
+    {
+        Color[] tones = { new(0.50f, 0.29f, 0.13f), new(0.38f, 0.25f, 0.14f), new(0.56f, 0.41f, 0.17f), new(0.29f, 0.22f, 0.15f), new(0.45f, 0.20f, 0.11f) };
+        void Leaf(double x, double y)
+        {
+            if (x < 0.1 || x > Forecourt.Width - 0.1 || y < 0.05 || y > Forecourt.Depth - 0.1 || new Vector2d(x, y).Distance(Forecourt.Well) < Forecourt.WellRadius) return;
+            double turn = Between(0, 6.28), len = Between(0.06, 0.12), wide = len * Between(0.45, 0.7), z = Between(0.014, 0.022);
+            Vector2d a = new(Math.Cos(turn), Math.Sin(turn)), b = a.Perp;
+            Vector3d P(double u, double v, double up) => new(x + a.x * u * len + b.x * v * wide, y + a.y * u * len + b.y * v * wide, z + up);
+            var c = tones[random.Next(tones.Length)] * (float)Between(0.7, 1.2);
+            c.A = 1;
+            // four corners round a middle rib that lies a little lower: it curls
+            double curl = Between(0.002, 0.014);
+            foreach (double s in new[] { -1.0, 1.0 })
+            {
+                leaves.Tri(P(-1, 0, 0), P(-0.2, s, curl), P(1, 0, curl * 0.5), Vector3d.AxisZ, c, c * 0.85f, c);
+            }
+        }
+        for (int i = 0; i < 260; i++) Leaf(Between(0, Forecourt.Width), Between(0, Forecourt.Depth));
+        foreach (var (x, y, wide, deep, n) in new[] { (15.0, 9.5, 0.4, 3.0, 120), (15.0, 3.4, 0.45, 2.6, 110), (0.4, 9.0, 0.35, 3.0, 90), (0.4, 1.8, 0.4, 1.5, 60), (6.0, 15.6, 4.0, 0.35, 150), (12.0, 15.6, 2.0, 0.35, 90) })
+            for (int i = 0; i < n; i++) Leaf(x + wide * (random.NextDouble() + random.NextDouble() - 1) * 1.6, y + deep * (random.NextDouble() + random.NextDouble() - 1));
+        for (int i = 0; i < 110; i++)
+        {
+            double a = Between(0, 6.28), r = Forecourt.WellRadius + 0.06 + 0.5 * Math.Pow(random.NextDouble(), 2.2);
+            Leaf(Forecourt.Well.x + Math.Cos(a) * r, Forecourt.Well.y + Math.Sin(a) * r);
+        }
     }
 
     /// <summary>The worn way from the arch in the west to the front door in the north-east.</summary>
@@ -285,8 +321,8 @@ public partial class ForecourtSet : Node3D
             var tower = new Vector2d(-24, Forecourt.ArchY + 1);
             Gothic.Tower(f, tower, 4, 13, 8);
         });
-        Haze(new Vector2d(-4.5, -2), new Vector2d(-4.5, 12), 0.14f);
-        Haze(new Vector2d(-10, -2), new Vector2d(-10, 12), 0.2f);
+        Haze(new Vector2d(-4.5, -2), new Vector2d(-4.5, 12), 0.26f);
+        Haze(new Vector2d(-10, -2), new Vector2d(-10, 12), 0.36f);
         for (double y = Forecourt.ArchY - 1.6; y < Forecourt.ArchY + 1.7; y += 0.27)
             for (double x = -12; x < 0; x += 0.29) Cobble(wet, ForecourtLook.Cobble, x, y, 0.25, 0.23, 0.012);
 
@@ -490,6 +526,9 @@ public partial class ForecourtSet : Node3D
             double from = posts[i] + 0.22, to = posts[i + 1] - 0.22;
             var arches = new List<HouseFacet>();
             foreach (double t in new[] { 0.27, 0.73 }) Gothic.Window(arches, front, from + (to - from) * t, 0.12, (to - from) * 0.34, 0.82, false, 0.9f);
+            // blind ones: bare stone lies in them, no glass
+            Solid(stone, ForecourtLook.Stone * 0.62f, f => f.AddRange(arches.Where(a => a.Part == HousePart.DarkGlass)));
+            arches.RemoveAll(a => a.Part == HousePart.DarkGlass);
             Add(arches, 1.2f);
             Railing(new Vector2d(from, north + 0.16), new Vector2d(to, north + 0.16), 1.24, 0.95);
         }
@@ -505,8 +544,8 @@ public partial class ForecourtSet : Node3D
             }
         });
         // fog in layers, thickest near the ground: each layer makes what lies behind it paler
-        Haze(new Vector2d(-8, north + 1.5), new Vector2d(24, north + 1.5), 0.13f);
-        Haze(new Vector2d(-8, north + 4.2), new Vector2d(24, north + 4.2), 0.18f);
+        Haze(new Vector2d(-8, north + 1.5), new Vector2d(24, north + 1.5), 0.34f);
+        Haze(new Vector2d(-8, north + 4.2), new Vector2d(24, north + 4.2), 0.42f);
     }
 
     /// <summary>A sheet of fog from a to b that thins out upwards.</summary>
@@ -647,28 +686,28 @@ public partial class ForecourtSet : Node3D
         AddChild(stone.Node(walls, true));
         AddChild(loose.Node(walls));
         AddChild(far.Node(Surfaces.Of("wall-stone", cutaway: true)));
-        AddChild(haze.Node(new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true,
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha, CullMode = BaseMaterial3D.CullModeEnum.Disabled
-        }));
+        fog = Mine("fogbank");
+        AddChild(haze.Node(fog));
         AddChild(roof.Node(Surfaces.Of("slate-roof", cutaway: true), true));
         AddChild(wet.Node(Surfaces.Of("cobbles", wet: 1)));
         AddChild(metal.Node(Surfaces.Of("iron", cutaway: true), true));
         AddChild(rails.Node(Surfaces.Of("iron", cutaway: true)));
         AddChild(wood.Node(Surfaces.Of("wood-dark", cutaway: true), true));
         AddChild(brass.Node(Surfaces.Of("brass", cutaway: true)));
-        // still water: dark, smooth, gives back the sky and the lamps
-        AddChild(water.Node(new StandardMaterial3D { AlbedoColor = new Color(0.03f, 0.04f, 0.035f, 0.55f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 0.04f, MetallicSpecular = 1, Emission = new Color(0.10f, 0.13f, 0.085f), EmissionEnabled = true }));
-        // what has no painted skin fades before the lens by distance, or a window pane would hide the hunter from inside a house
-        AddChild(dark.Node(Fading(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.12f })));
+        AddChild(water.Node(Mine("puddle")));
+        AddChild(leaves.Node(new StandardMaterial3D { VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, Roughness = 0.32f, CullMode = BaseMaterial3D.CullModeEnum.Disabled }));
+        AddChild(dark.Node(Mine("pane")));
         var glow = Fading(new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true });
-        AddChild(lit.Node(glow));
+        var shines = Mine("pane");
+        shines.SetShaderParameter("lit", 1f);
+        AddChild(lit.Node(shines));
         AddChild(amber.Node(glow));
         BuildMoving();
         int triangles = stone.TriangleCount + far.TriangleCount + roof.TriangleCount + wet.TriangleCount + metal.TriangleCount + dark.TriangleCount + lit.TriangleCount + amber.TriangleCount + wood.TriangleCount + brass.TriangleCount + loose.TriangleCount + rails.TriangleCount + haze.TriangleCount;
         GD.Print($"forecourt: {triangles} triangles");
     }
+
+    private static ShaderMaterial Mine(string name) => new() { Shader = GD.Load<Shader>($"res://Villa/Forecourt/{name}.gdshader") };
 
     private static StandardMaterial3D Fading(StandardMaterial3D m)
     {
