@@ -40,7 +40,7 @@ public static class Moves
         new Pose(V(0.16, 0.34, 1.16), Way(0.0, 0.0), Lean: 0.16, FootL: 0.40),
         new Pose(V(0.10, 0.62, 1.18), Way(0.0, 0.0), Crouch: 0.10, Lean: 0.26, FootL: 0.55));
 
-    public static readonly BlowData Chop = new(0.70, 0.18, 0.65, 40,
+    public static readonly BlowData Chop = new(0.70, 0.18, 0.65, 34,
         new Pose(V(0.14, 0.00, 1.66), Way(Math.PI, 0.60), Lean: -0.05),
         new Pose(V(0.12, 0.34, 1.56), Way(0.0, 0.70), Lean: 0.10, FootL: 0.34),
         new Pose(V(0.10, 0.46, 1.00), Way(0.0, -0.55), Crouch: 0.12, Lean: 0.20, FootL: 0.38));

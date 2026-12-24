@@ -87,4 +87,26 @@ public class DuelSchoolTests
         Assert.InRange(Wins(DuelSchool.FirstFight), 0.7, 0.95);
         Assert.InRange(Wins(DuelSchool.Master), 0.2, 0.5);
     }
+
+    // the shadow sees through a blow that keeps coming, in the first fight already
+    [Theory]
+    [InlineData(BlowKind.High)]
+    [InlineData(BlowKind.Low)]
+    [InlineData(BlowKind.Thrust)]
+    [InlineData(BlowKind.Chop)]
+    public void One_blow_repeated_does_not_win_either_fight(BlowKind blow)
+    {
+        foreach (int stage in new[] { DuelSchool.FirstFight, DuelSchool.Master })
+        {
+            int won = 0;
+            for (uint k = 0; k < 200; k++)
+            {
+                var school = new DuelSchool(k + 1000, stage);
+                var me = new DuelMind(k + 1) { Only = blow, Defends = false, Patience = 10 };
+                Run(school, d => me.Act(d, 0), 60);
+                if (school.Duel.Fighters[1].State == FighterState.Down && school.Duel.Fighters[0].State != FighterState.Down) won++;
+            }
+            Assert.InRange(won / 200.0, 0, 0.35);
+        }
+    }
 }

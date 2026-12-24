@@ -41,7 +41,7 @@ public class DuelRollTests
     public void A_roll_keeps_to_the_floor_and_a_jump_leaves_it()
     {
         var d = new ExactDuel(2.6);
-        double Lowest() => d.Fighters[0].Body.Bones.Min(b => Math.Min(b.Head.z, b.Tail.z));
+        double Lowest() => Math.Min(d.Fighters[0].Body.BladeTip.z, d.Fighters[0].Body.Bones.Min(b => Math.Min(b.Head.z, b.Tail.z)));
         double Highest() => d.Fighters[0].Body.Bones.Max(b => Math.Max(b.Head.z, b.Tail.z));
         d.Step(new Intent(Roll: true), new());
         double top = double.MaxValue, low = double.MaxValue;

@@ -52,8 +52,8 @@ public sealed class Body
     public static readonly (double From, double To)[] Radius =
     {
         (0.150, 0.135), (0.125, 0.130), (0.140, 0.150), (0.062, 0.058), (0.092, 0.085),
-        (0.072, 0.064), (0.064, 0.048), (0.044, 0.036), (0.072, 0.064), (0.064, 0.048), (0.044, 0.036),
-        (0.100, 0.075), (0.080, 0.055), (0.060, 0.048), (0.100, 0.075), (0.080, 0.055), (0.060, 0.048),
+        (0.046, 0.043), (0.043, 0.033), (0.036, 0.030), (0.046, 0.043), (0.043, 0.033), (0.036, 0.030),
+        (0.074, 0.050), (0.056, 0.040), (0.042, 0.032), (0.074, 0.050), (0.056, 0.040), (0.042, 0.032),
     };
 
     private const double Hips = 0.79, UpperArm = 0.238, Forearm = 0.248, Hand = 0.11, Thigh = 0.342, Shin = 0.366, Ankle = 0.085;
@@ -127,9 +127,13 @@ public sealed class Body
         raise += pose.Rise;
         for (int p = 0; p < Parts; p++) Bones[p] = (Moved(Bones[p].Head), Moved(Bones[p].Tail));
         (BladeBase, BladeTip) = (Moved(BladeBase), Moved(BladeTip));
+        // a blade tumbling along scrapes over the floor, not through it; it neither strikes nor stops anything just then
+        if (spin != 0) (BladeBase, BladeTip) = (OnFloor(BladeBase), OnFloor(BladeTip));
         var side = Moved(BladeSide + new Vector3d(pivot, 0, Middle)) - new Vector3d(pivot, 0, Middle + raise);
         BladeSide = side.Normalized;
     }
+
+    private static Vector3d OnFloor(Vector3d p) => new(p.x, p.y, Math.Max(p.z, 0.02));
 
     /// <summary>Where the turn and the lift of the whole body take a point.</summary>
     private Vector3d Moved(Vector3d p)
