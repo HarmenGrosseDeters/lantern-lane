@@ -157,7 +157,7 @@ public sealed class DuelGhost
     /// <summary>A helper of the verger in the small rooms, with less health.</summary>
     public static DuelGhost Guard(Vector2d at, Vector2d knows, int id = 1, bool still = false, bool firm = false, double turn = 2.3, double pace = 1, GeneralPolygon2d? plate = null) => new()
     {
-        Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = 60, Hp = 60, Position = at, Heading = -Math.PI / 2,
+        Id = id, Kind = GhostKind.Warden, Helper = true, Radius = 0.60, MaxHp = 60, Hp = 60, Position = at, Heading = -Math.PI / 2,
         Armour = plate ?? WardenPlate(), Cooldown = 1.2, Knows = knows, Still = still, StartleRest = still ? 3 : 10, Firm = firm, Pace = pace, TurnRate = turn
     };
 
