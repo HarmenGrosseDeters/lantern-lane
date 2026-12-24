@@ -4,6 +4,13 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 // Beaten iron. The marks go by the place on the piece itself, so they turn with it and a cut does not move them.
 // COLOR.a: 1 on the beaten sheet, 0 on bands and rivets, which are smooth.
 uniform float detail = 1.0;
+// for a figure that must read against a dark room: how much it shines by itself, and a cold light round its edge
+uniform float lift = 0.0;
+uniform float rim = 0.0;
+// how much of the iron rusts, and a pale moonlight from above the watcher's shoulder that draws its facets
+uniform float rusting = 1.0;
+uniform float moon = 0.0;
+uniform vec3 seen_through = vec3(0.0, -100.0, 0.0);
 varying vec3 own;
 varying vec3 facing;
 
@@ -43,6 +50,13 @@ void vertex() {
 }
 
 void fragment() {
+	if (seen_through.y > -50.0) {
+		// armour between the camera and the hunter lets them show through
+		vec3 f = (VIEW_MATRIX * vec4(seen_through, 1.0)).xyz;
+		if (VERTEX.z > f.z + 0.55 && distance(VERTEX.xy * (f.z / VERTEX.z), f.xy) < 0.55 && mod(floor(FRAGCOORD.x) + floor(FRAGCOORD.y), 2.0) < 0.5) {
+			discard;
+		}
+	}
 	vec3 iron = pow(COLOR.rgb, vec3(2.2));
 	vec3 n = normalize(facing);
 	float shine = 0.42;
@@ -53,7 +67,7 @@ void fragment() {
 		n = normalize(n - slope * 0.24 * detail * COLOR.a);
 		// rust sits in blotches and runs down from them
 		float blotch = 0.6 * noise(own * vec3(9.0, 5.0, 9.0)) + 0.4 * noise(own * vec3(38.0, 13.0, 38.0));
-		float rust = smoothstep(0.54, 0.72, blotch);
+		float rust = smoothstep(0.54, 0.72, blotch) * rusting;
 		float scratch = smoothstep(0.80, 0.90, noise(own * vec3(16.0, 150.0, 16.0) + 6.0 * noise(own * 3.0)));
 		iron *= mix(1.0, 0.84 + 0.36 * here, COLOR.a);
 		iron = mix(iron, iron * vec3(1.35, 0.72, 0.42) + vec3(0.012, 0.004, 0.0), 0.75 * rust * detail);
@@ -65,4 +79,7 @@ void fragment() {
 	ROUGHNESS = 1.0 - shine;
 	SPECULAR = 0.6;
 	METALLIC = 0.15;
+	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	float key = max(dot(NORMAL, normalize(vec3(-0.45, 0.65, 0.6))), 0.0);
+	EMISSION = iron * (lift + moon * key * key * vec3(0.75, 0.88, 1.15)) + vec3(0.20, 0.40, 0.85) * edge * rim;
 }
