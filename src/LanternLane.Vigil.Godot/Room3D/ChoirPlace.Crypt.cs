@@ -31,7 +31,7 @@ public sealed partial class ChoirPlace
     public static global::Godot.Environment CryptSky()
     {
         var air = Gloom.Air();
-        air.AmbientLightEnergy *= 0.45f;
+        air.AmbientLightEnergy *= StrongLight.Runs ? 0.45f : 2.4f;
         return air;
     }
 
