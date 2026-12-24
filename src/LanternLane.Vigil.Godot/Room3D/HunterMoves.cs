@@ -88,6 +88,9 @@ public sealed class HunterMoves
 
     public const double BladeLong = 1.02;
 
+    /// <summary>How long the crouch after a drop lasts.</summary>
+    public const double LandTime = 0.45;
+
     private const double CutUp = DuelSimulation.CutWindup, CutDown = CutUp + DuelSimulation.CutActive;
 
     private static Track Cut(double from, double to) => new(
@@ -122,6 +125,8 @@ public sealed class HunterMoves
     private HunterState state = HunterState.Free;
     private double since, last, fade, clock;
     private int side = 1;
+    // since the hunter came down from a ledge
+    private double down = 10;
     private HunterPose pose;
     private double[] left = new double[Channels];
 
@@ -172,6 +177,12 @@ public sealed class HunterMoves
             case HunterState.Down:
                 Down.Sample(t, values);
                 break;
+            case HunterState.Drop:
+            {
+                // off the edge: the arms fly out and up, the body tips forward and the knees come up, then the legs reach for the floor
+                double up = Math.Sin(Math.PI * Math.Clamp(t / 0.55, 0, 1));
+                return new(new(0.46, -0.02, 0.72 + 0.34 * up), HunterPose.Point(-2.3, -0.45 + 0.3 * up), 0, -0.2 * up, 0.10 + 0.22 * up, 0, 0.10 + 0.14 * up, 0);
+            }
             default:
             {
                 // breathing; a badly hurt hunter is bent over, breathes hard and lets the sword sink to the ground
@@ -182,6 +193,12 @@ public sealed class HunterMoves
                 values[7] += 0.45 * tired + 0.09 * tired * breath;
                 values[8] += 0.14 * tired;
                 values[9] += 0.18 * tired + (0.012 + 0.030 * tired) * breath;
+                // the knees take the fall and straighten again
+                double give = Math.Clamp(1 - down / LandTime, 0, 1);
+                give *= give * (3 - 2 * give);
+                values[2] -= 0.22 * give;
+                values[7] += 0.55 * give;
+                values[9] += 0.55 * give;
                 break;
             }
         }
@@ -192,6 +209,7 @@ public sealed class HunterMoves
     public HunterPose Step(double dt, in HunterAct act, double tired = 0)
     {
         clock += dt;
+        down = state == HunterState.Drop && act.State != HunterState.Drop ? 0 : down + dt;
         var want = Wanted(act, tired);
         // a new move, or the same one begun again
         if (act.State != state || act.State == HunterState.Strike && (act.Side != side || act.Time < last - 1e-9))
@@ -204,6 +222,8 @@ public sealed class HunterMoves
                 HunterState.Strike => Math.Max(0, Math.Min(0.09, Windup - act.Time + dt)),
                 HunterState.Cut => 0.10,
                 HunterState.Hurt => 0.07,
+                // a landing is sudden
+                HunterState.Free when down == 0 => 0.07,
                 HunterState.Free => 0.28,
                 _ => 0.14
             };
@@ -318,6 +338,7 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
             HunterState.Strike => (new Vector2d(-0.16, -0.17), new Vector2d(0.14, 0.24)),
             HunterState.Cut => (new Vector2d(-0.17, -0.22), new Vector2d(0.14, 0.32)),
             HunterState.DrawCut => (new Vector2d(-0.16, 0.14), new Vector2d(0.18, -0.14)),
+            HunterState.Drop => (new Vector2d(-0.14, 0.14), new Vector2d(0.15, -0.08)),
             HunterState.Glare => (new Vector2d(-0.14, 0.18), new Vector2d(0.17, -0.18)),
             HunterState.Hurt or HunterState.Down => (new Vector2d(-0.20, 0.08), new Vector2d(0.18, -0.24)),
             _ => (new Vector2d(-0.13, 0), new Vector2d(0.13, 0))

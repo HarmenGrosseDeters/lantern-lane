@@ -73,7 +73,9 @@ public sealed class HunterMotion
         HunterRig.Stance(act.State, home);
         // the feet go by where the hips are, which a blow throws forward
         var hips = (Rig.Hip(0) + Rig.Hip(1)).xy * 0.5;
-        if (act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, act.State == HunterState.Dodge);
+        bool air = act.State == HunterState.Drop;
+        // falling, the feet are drawn up under the body
+        if (act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 : 0.11);
         // the hips come down at once as far as the legs need it, and go up again gently
         var rig = Rig;
         double need = 0;
