@@ -369,7 +369,7 @@ public partial class DuelRoom3D : Node3D
     private void Show(DuelGhost g)
     {
         if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
-        else if (g.Kind == GhostKind.BellRinger) bellRingers.Add((g, Add(new BellRinger3D(stone, glow, g))));
+        else if (g.Kind == GhostKind.BellRinger) bellRingers.Add((g, Add(new BellRinger3D(glow, g))));
         else lurkers.Add((g, Add(new Lurker3D(glow, g))));
     }
 
