@@ -70,6 +70,10 @@ row bring the next. Then a slower first fight with all four, then the shadow as 
 A guard of the right height (`Moves.Answers`), raised before the blow leaves its wind-up, always stops it; the drawn blade is
 turned onto the striker's. A hit says what was missing.
 
+Space jumps, Shift rolls (towards A/D). Nothing protects in them: a blow misses only where the body is not. A miss by less than
+14 cm makes the next blow twice as fast. In the game the player counts a little slimmer than drawn, the shadow a little fuller,
+and a press up to 0.22 s too early still counts.
+
 ## The courtyard and the checks
 
 A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file and the

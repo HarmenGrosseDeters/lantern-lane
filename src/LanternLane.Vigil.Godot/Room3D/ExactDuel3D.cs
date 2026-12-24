@@ -22,7 +22,9 @@ public sealed partial class ExactDuel3D : Node3D
     private Label help = null!, line = null!, news = null!, lesson = null!;
     private readonly ColorRect[] life = new ColorRect[2];
     private readonly List<(Vector3d At, double Age, Color Colour)> sparks = new();
-    private bool demo, showShapes, pressed;
+    private bool demo, showShapes, pressed, rolled, jumped;
+    private double slow;
+    private readonly List<(int Who, LanternLane.Vigil.Core.Exact.Part Part, double Age)> wounds = new();
     private uint seed = 1;
     private int stage;
     private string? shot;
@@ -50,6 +52,8 @@ public sealed partial class ExactDuel3D : Node3D
         duel = school.Duel;
         player = new DuelMind(seed + 17) { Reaction = 18, Mistakes = 0.1 };
         sparks.Clear();
+        wounds.Clear();
+        slow = 0;
         news.Text = "";
         rested = 0;
     }
@@ -93,7 +97,7 @@ public sealed partial class ExactDuel3D : Node3D
             return l;
         }
         help = Text(new Vector2(24, 662), 17,
-            "A / D Schritt    S ducken    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung auf dieser Höhe\n" +
+            "A / D Schritt    S ducken    Leertaste Sprung    Umschalt Rolle    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung\n" +
             "über dem Kopf: Schlag von oben   Brust: Halshieb   Bauch: Stich   Knie: Beinhieb      R neu    Tab Übungen überspringen    H zeigt, was zählt    Esc Ende");
         line = Text(new Vector2(0, 0), 18, "");
         news = Text(new Vector2(440, 96), 30, "");
@@ -132,6 +136,8 @@ public sealed partial class ExactDuel3D : Node3D
         }
         if (key.Keycode == Key.Tab && school.Teaching) { stage = DuelSchool.FirstFight; Begin(); }
         if (key.Keycode == Key.H) showShapes = !showShapes;
+        if (key.Keycode == Key.Space) jumped = true;
+        if (key.Keycode == Key.Shift) rolled = true;
         if (key.Keycode == Key.Escape) GetTree().Quit();
     }
 
@@ -140,21 +146,25 @@ public sealed partial class ExactDuel3D : Node3D
         if (demo) return player.Act(duel, 0);
         double walk = (Input.IsKeyPressed(Key.D) ? 1 : 0) - (Input.IsKeyPressed(Key.A) ? 1 : 0);
         var guard = Input.IsMouseButtonPressed(MouseButton.Right) ? GuardAt(Aimed()) : GuardKind.None;
-        return new Intent(walk, Input.IsKeyPressed(Key.S), guard, pressed ? BlowAt(Aimed()) : BlowKind.None);
+        return new Intent(walk, Input.IsKeyPressed(Key.S), guard, pressed ? BlowAt(Aimed()) : BlowKind.None, rolled, jumped);
     }
 
     public override void _Process(double delta)
     {
         // a picture or a film takes one step for each frame, whatever the machine
-        pending += shot != null ? ExactDuel.Dt : Math.Min(delta, 0.1);
+        // a blow that only just missed is seen slowly for a moment; the rules do not notice
+        slow = Math.Max(0, slow - delta);
+        pending += shot != null ? ExactDuel.Dt : Math.Min(delta, 0.1) * (slow > 0 ? 0.3 : 1);
         while (pending >= ExactDuel.Dt - 1e-9)
         {
             pending -= ExactDuel.Dt;
             school.Step(Mine());
-            pressed = false;
+            pressed = rolled = jumped = false;
             foreach (var e in duel.Events) Heard(e);
             for (int i = 0; i < sparks.Count; i++) sparks[i] = sparks[i] with { Age = sparks[i].Age + ExactDuel.Dt };
             sparks.RemoveAll(s => s.Age > 0.5);
+            for (int i = 0; i < wounds.Count; i++) wounds[i] = wounds[i] with { Age = wounds[i].Age + ExactDuel.Dt };
+            wounds.RemoveAll(w => w.Age > 0.7);
             if ((newsFor -= ExactDuel.Dt) < 0 && !duel.Over) news.Text = "";
             if (duel.Over && demo && (rested += ExactDuel.Dt) > 3) { stage = school.Stage; seed++; Begin(); }
         }
@@ -171,13 +181,20 @@ public sealed partial class ExactDuel3D : Node3D
         if (e.Kind == ExactEventKind.Hit)
         {
             sparks.Add((e.At, 0, new Color(1.0f, 0.25f, 0.2f)));
+            wounds.Add((e.Who, e.Part, 0));
             var where = e.Region switch { Region.Head => "Kopf", Region.Arm => "Arm: Hiebe werden langsamer", Region.Leg => "Bein: Schritte werden langsamer", _ => "Rumpf" };
             var why = e.Who != 0 ? "" : e.Open switch
             {
                 Opening.NoGuard => "Keine Deckung", Opening.WrongHeight => "Deckung auf falscher Höhe", Opening.Late => "Deckung zu spät",
-                Opening.OwnBlow => "Mitten im eigenen Hieb", Opening.Reeling => "Du taumelst noch", _ => ""
+                Opening.OwnBlow => "Mitten im eigenen Hieb", Opening.Reeling => "Du taumelst noch",
+                Opening.Evading => "In Rolle oder Sprung erwischt", _ => ""
             };
             (news.Text, newsFor) = ($"{(e.Who == 0 ? "Du bist getroffen" : "Treffer")}. {why}{(why == "" ? "" : ". ")}{where}", 1.8);
+        }
+        if (e.Kind == ExactEventKind.Near)
+        {
+            slow = 0.6;
+            (news.Text, newsFor) = ("Knapp! Dein nächster Hieb kommt doppelt so schnell", 1.2);
         }
         if (e.Kind == ExactEventKind.Clash)
         {
@@ -200,6 +217,8 @@ public sealed partial class ExactDuel3D : Node3D
             life[i].Size = new Vector2((float)(400 * Math.Max(0, f.Hp) / ExactDuel.FullHp), 14);
             if (showShapes) Shapes(f);
         }
+        // the part a blow went into glows red, so that one sees where
+        foreach (var w in wounds) Shape(duel.Fighters[w.Who], w.Part, new Color(1.0f, 0.15f, 0.1f, 0.75f * (float)(1 - w.Age / 0.7)));
         foreach (var s in sparks)
         {
             double size = 0.02 + 0.10 * s.Age;
@@ -219,7 +238,7 @@ public sealed partial class ExactDuel3D : Node3D
             1 => "Stich. Halte die rechte Taste auf Bauchhöhe.",
             2 => "Beinhieb. Halte die rechte Taste auf Kniehöhe.",
             3 => "Halshieb. Duck dich mit S.",
-            DuelSchool.FirstFight => "Jetzt alle vier. Nach seinem Hieb ist er offen.",
+            DuelSchool.FirstFight => "Jetzt alle vier. Auch Ausweichen zählt: Umschalt rollt, Leertaste springt. Nichts schützt dich dabei außer Abstand.",
             _ => "Dein Schatten, wie er ist."
         } + (school.Teaching ? $"   {school.Met} von {DuelSchool.Needed}" : "");
         double h = Aimed();
@@ -233,7 +252,8 @@ public sealed partial class ExactDuel3D : Node3D
         var way = (body.BladeTip - body.BladeBase).Normalized;
         var fist = body.BladeBase - way * Body.BladeFrom;
         // while a blow shows itself its blade burns warmer
-        var steel = f.State == FighterState.Windup ? new Color(1.0f, 0.55f, 0.35f) : f.State == FighterState.Strike ? new Color(1.0f, 0.95f, 0.85f) : new Color(0.62f, 0.68f, 0.78f);
+        // gold while a near miss has left a quick blow to give
+        var steel = f.Quick > 0 ? new Color(1.0f, 0.82f, 0.25f) : f.State == FighterState.Windup ? new Color(1.0f, 0.55f, 0.35f) : f.State == FighterState.Strike ? new Color(1.0f, 0.95f, 0.85f) : new Color(0.62f, 0.68f, 0.78f);
         var edge = f.State == FighterState.Windup && who == 1 ? markBin : bin;
         Hunter3D.Ring(bin, fist - way * 0.10, fist + way * 0.06, 0.020, 0.022, new Color(0.14f, 0.09f, 0.07f), 6);
         Hunter3D.Ring(bin, fist + way * 0.055, fist + way * 0.075, 0.048, 0.048, new Color(0.62f, 0.48f, 0.22f), 8);
@@ -252,29 +272,35 @@ public sealed partial class ExactDuel3D : Node3D
         var crown = body.Bones[HunterBody.Head];
         var neck = crown.Head - new Vector3d(0, 0, 0.02);
         figure.Place(HunterBody.Head, neck, neck + (crown.Tail - crown.Head).Normalized * (rest[HunterBody.Head].Tail - rest[HunterBody.Head].Head).Length, heading);
-        // the coat hangs from the hips and the hat sits on the head
+        // the coat hangs from the hips and the hat sits on the head, and both turn with a roll
         var hips = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.Pelvis].Head;
-        double forward = (hips.x - f.X) * f.Facing, drop = rest[HunterBody.Pelvis].Head.z - hips.z;
-        Vector3d At(Vector3d r) => new(f.X + f.Facing * (r.y + forward), -f.Facing * r.x, Math.Max(0.02, r.z - drop));
+        double c = Math.Cos(f.Pose.Turn), sine = Math.Sin(f.Pose.Turn);
+        Vector3d Turned(double forward, double right, double up) => new(f.Facing * (forward * c + up * sine), -f.Facing * right, up * c - forward * sine);
+        Vector3d At(Vector3d r)
+        {
+            var p = hips + Turned(r.y, r.x, r.z - rest[HunterBody.Pelvis].Head.z);
+            p.z = Math.Max(0.02, p.z);
+            return p;
+        }
         for (int s = HunterBody.CoatUpper; s < HunterBody.CoatUpper + 12; s++) figure.Place(s, At(rest[s].Head), At(rest[s].Tail), heading, true);
         var head = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.Head];
-        var seat = head.Head - new Vector3d(f.X, 0, rest[HunterBody.Head].Head.z + 0.02);
-        Vector3d Hat(Vector3d r) => new Vector3d(f.X + f.Facing * r.y, -f.Facing * r.x, r.z) + seat;
+        Vector3d Hat(Vector3d r) => head.Head + Turned(r.y, r.x, r.z - rest[HunterBody.Head].Head.z - 0.02);
         figure.Place(HunterBody.Hat, Hat(rest[HunterBody.Hat].Head), Hat(rest[HunterBody.Hat].Tail), heading);
     }
 
     private void Shapes(Fighter f)
     {
-        var colour = new Color(0.3f, 1.0f, 0.6f, 0.28f);
-        for (int p = 0; p < Body.Parts; p++)
+        for (int p = 0; p < Body.Parts; p++) Shape(f, (LanternLane.Vigil.Core.Exact.Part)p, new Color(0.3f, 1.0f, 0.6f, 0.28f));
+    }
+
+    private void Shape(Fighter f, LanternLane.Vigil.Core.Exact.Part part, Color colour)
+    {
+        var mesh = shapes.Mesh(f.Body, part, f.Girth);
+        var (head, tail) = f.Body.Bones[(int)part];
+        foreach (var t in mesh.Triangles())
         {
-            var mesh = shapes.Mesh(f.Body, (LanternLane.Vigil.Core.Exact.Part)p);
-            foreach (var t in mesh.Triangles())
-            {
-                Vector3d a = mesh.GetVertex(t.a), b = mesh.GetVertex(t.b), c = mesh.GetVertex(t.c);
-                var (head, tail) = f.Body.Bones[p];
-                bodyBin.Tri(a, b, c, (a + b + c) / 3 - (head + tail) * 0.5, colour);
-            }
+            Vector3d a = mesh.GetVertex(t.a), b = mesh.GetVertex(t.b), c = mesh.GetVertex(t.c);
+            bodyBin.Tri(a, b, c, (a + b + c) / 3 - (head + tail) * 0.5, colour);
         }
     }
 }

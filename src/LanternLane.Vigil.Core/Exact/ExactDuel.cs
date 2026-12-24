@@ -2,15 +2,16 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Exact;
 
-/// <summary>What one fighter wants in this step. Blow is a press, the others are held. Walk is 1 towards the other, -1 away.</summary>
-public readonly record struct Intent(double Walk = 0, bool Duck = false, GuardKind Guard = GuardKind.None, BlowKind Blow = BlowKind.None);
+/// <summary>What one fighter wants in this step. Blow, Roll and Jump are presses, the others are held. Walk is 1 towards the other, -1 away.</summary>
+public readonly record struct Intent(double Walk = 0, bool Duck = false, GuardKind Guard = GuardKind.None, BlowKind Blow = BlowKind.None,
+    bool Roll = false, bool Jump = false);
 
-public enum FighterState { Ready, Windup, Strike, Recovery, Reel, Down }
+public enum FighterState { Ready, Windup, Strike, Recovery, Reel, Down, Roll, Jump }
 
-public enum ExactEventKind { Windup, Swing, Hit, Clash, Down }
+public enum ExactEventKind { Windup, Swing, Hit, Clash, Down, Roll, Jump, Near }
 
 /// <summary>Why nothing stopped a blow that landed.</summary>
-public enum Opening { None, NoGuard, WrongHeight, Late, OwnBlow, Reeling }
+public enum Opening { None, NoGuard, WrongHeight, Late, OwnBlow, Reeling, Evading }
 
 public readonly record struct ExactEvent(ExactEventKind Kind, int Who, Vector3d At, Region Region = Region.Torso, double Damage = 0, Part Part = Part.Chest, Opening Open = Opening.None);
 
@@ -28,6 +29,15 @@ public sealed class Fighter
     public bool Spent;
     /// <summary>How much longer than usual this one's blows show themselves before they strike.</summary>
     public double Pace = 1;
+    /// <summary>How much slimmer or fuller than drawn this one counts.</summary>
+    public double Girth = 1;
+    /// <summary>Whether a blow that only just misses this one pays: its next blow comes twice as fast.</summary>
+    public bool Rewarded;
+    /// <summary>How much of that reward is left, in seconds.</summary>
+    public double Quick;
+    internal double Haste = 1, Nearest, Way;
+    internal Intent Wanted;
+    internal double WantedFor;
     public Pose Pose = Moves.Guard;
     internal Pose From = Moves.Guard;
     internal Pose Before = Moves.Guard;
@@ -53,6 +63,12 @@ public sealed class ExactDuel
     /// <summary>How fast the knees bend and the blade goes into a guard.</summary>
     public const double DuckTime = 0.22, GuardTime = 0.16;
     public const double Lunge = 3.0, HurtFor = 6, ReelHit = 0.45, ReelClash = 0.85;
+    /// <summary>A roll and a jump: how long they take and how fast they carry. Nothing protects in them but being elsewhere.</summary>
+    public const double RollTime = 0.62, RollSpeed = 2.3, RollBack = 1.6, JumpTime = 0.66, JumpHigh = 0.55, JumpSpeed = 1.3;
+    /// <summary>A press this long before one is free still counts.</summary>
+    public const double Remembered = 0.22;
+    /// <summary>A miss by less than this pays, and for how long.</summary>
+    public const double NearMiss = 0.14, QuickFor = 1.2;
 
     public readonly Fighter[] Fighters;
     public readonly List<ExactEvent> Events = new();
@@ -92,15 +108,23 @@ public sealed class ExactDuel
         f.LegHurt = Math.Max(0, f.LegHurt - Dt);
         var data = f.Blow == BlowKind.None ? null : Moves.Of(f.Blow);
         double slower = f.ArmHurt > 0 ? 1.35 : 1;
+        f.Quick = Math.Max(0, f.Quick - Dt);
+        if (want.Blow != BlowKind.None || want.Roll || want.Jump) (f.Wanted, f.WantedFor) = (want, Remembered);
         switch (f.State)
         {
-            case FighterState.Windup when f.Timer >= data!.Windup * slower * f.Pace - 1e-9:
+            case FighterState.Windup when f.Timer >= data!.Windup * slower * f.Pace * f.Haste - 1e-9:
                 Enter(f, FighterState.Strike);
                 f.StruckSince = Time;
+                f.Nearest = double.MaxValue;
                 Events.Add(new(ExactEventKind.Swing, i, f.Body.BladeTip));
                 break;
             case FighterState.Strike when f.Timer - Dt >= data!.Strike - 1e-9:
+                if (!f.Spent) Grazed(i);
                 Enter(f, FighterState.Recovery);
+                break;
+            case FighterState.Roll when f.Timer >= RollTime - 1e-9:
+            case FighterState.Jump when f.Timer >= JumpTime - 1e-9:
+                Enter(f, FighterState.Ready);
                 break;
             case FighterState.Recovery when f.Timer >= data!.Recovery * slower - 1e-9:
             case FighterState.Reel when f.Timer >= f.ReelFor - 1e-9:
@@ -108,9 +132,23 @@ public sealed class ExactDuel
                 f.Blow = BlowKind.None;
                 break;
         }
-        if (f.State == FighterState.Ready && want.Blow != BlowKind.None)
+        var press = f.State == FighterState.Ready && f.WantedFor > 0 ? f.Wanted : default;
+        f.WantedFor = f.State == FighterState.Ready ? 0 : f.WantedFor - Dt;
+        if (press.Roll || press.Jump)
         {
-            f.Blow = want.Blow;
+            // towards where one walks; a roll without a step goes forwards, a jump straight up
+            double way = Math.Sign(press.Walk != 0 ? press.Walk : want.Walk);
+            f.Way = way != 0 ? way : press.Roll ? 1 : 0;
+            f.Guard = GuardKind.None;
+            f.Blow = BlowKind.None;
+            Enter(f, press.Roll ? FighterState.Roll : FighterState.Jump);
+            Events.Add(new(press.Roll ? ExactEventKind.Roll : ExactEventKind.Jump, i, f.Body.BladeTip));
+        }
+        else if (f.State == FighterState.Ready && press.Blow != BlowKind.None)
+        {
+            f.Haste = f.Quick > 0 ? 0.5 : 1;
+            f.Quick = 0;
+            f.Blow = press.Blow;
             f.Spent = false;
             f.Guard = GuardKind.None;
             Enter(f, FighterState.Windup);
@@ -130,8 +168,19 @@ public sealed class ExactDuel
         f.From = Upright(f);
     }
 
-    /// <summary>The posture without the ducking, which <see cref="PoseOf"/> adds again.</summary>
-    private static Pose Upright(Fighter f) => f.Pose with { Crouch = Math.Max(0, f.Pose.Crouch - Smooth(f.Duck)) };
+    /// <summary>The posture without the ducking, which <see cref="PoseOf"/> adds again, and with a roll's turns not counted.</summary>
+    private static Pose Upright(Fighter f) => f.Pose with
+    {
+        Crouch = Math.Max(0, f.Pose.Crouch - Smooth(f.Duck)), Turn = Math.IEEERemainder(f.Pose.Turn, 2 * Math.PI)
+    };
+
+    private void Grazed(int i)
+    {
+        var (f, other) = (Fighters[i], Fighters[1 - i]);
+        if (!other.Rewarded || other.State == FighterState.Reel || f.Nearest >= NearMiss) return;
+        other.Quick = QuickFor;
+        Events.Add(new(ExactEventKind.Near, 1 - i, other.Body.Bones[(int)Part.Chest].Head));
+    }
 
     private void Walk(Intent[] want)
     {
@@ -143,6 +192,8 @@ public sealed class ExactDuel
             double speed = way > 0 ? Forth : Back;
             if (f.LegHurt > 0) speed *= 0.45;
             if (f.State != FighterState.Ready) speed *= f.State == FighterState.Recovery ? 0.3 : 0;
+            if (f.State == FighterState.Roll) (way, speed) = (f.Way, f.Timer < 0.85 * RollTime ? (f.Way > 0 ? RollSpeed : RollBack) : 0);
+            if (f.State == FighterState.Jump) (way, speed) = (f.Way, JumpSpeed);
             if (f.Duck > 0.5) speed *= 0.35;
             // a thrust goes with a lunge, further than one can step back in time
             if (f.State == FighterState.Strike && f.Blow == BlowKind.Thrust) (way, speed) = (1, f.LegHurt > 0 ? 1.2 : Lunge);
@@ -163,7 +214,20 @@ public sealed class ExactDuel
     {
         double slower = f.ArmHurt > 0 ? 1.35 : 1;
         Pose pose;
-        if (f.State is FighterState.Ready)
+        if (f.State == FighterState.Roll)
+        {
+            double u = Math.Clamp(f.Timer / RollTime, 0, 1);
+            double curl = Smooth(Math.Clamp(Math.Min(u / 0.2, (1 - u) / 0.25), 0, 1));
+            pose = Pose.Mix(u < 0.5 ? f.From : Moves.Guard, Moves.Curled, curl) with { Turn = f.Way * 2 * Math.PI * Smooth(Math.Clamp((u - 0.08) / 0.8, 0, 1)) };
+        }
+        else if (f.State == FighterState.Jump)
+        {
+            double u = Math.Clamp(f.Timer / JumpTime, 0, 1);
+            double air = Math.Max(0, 4 * u * (1 - u));
+            pose = Pose.Mix(u < 0.5 ? f.From : Moves.Guard, Moves.Aloft, Smooth(Math.Clamp(Math.Min(u, 1 - u) / 0.25, 0, 1)))
+                with { Rise = JumpHigh * air, Tuck = air };
+        }
+        else if (f.State is FighterState.Ready)
             pose = Pose.Mix(f.From, Moves.Of(f.Guard), Smooth(Math.Clamp(f.Timer / GuardTime, 0, 1)));
         else if (f.State is FighterState.Reel or FighterState.Down)
             pose = Pose.Mix(f.From, new Pose(new(0.42, 0.05, 0.85), Pose.Way(-0.9, -0.6), Crouch: f.State == FighterState.Down ? 1 : 0.15, Lean: -0.12),
@@ -172,7 +236,7 @@ public sealed class ExactDuel
         {
             var data = Moves.Of(f.Blow);
             if (f.State == FighterState.Windup)
-                pose = Pose.Mix(f.From, data.Ready, Smooth(Math.Clamp(f.Timer / (data.Windup * slower * f.Pace * 0.7), 0, 1)));
+                pose = Pose.Mix(f.From, data.Ready, Smooth(Math.Clamp(f.Timer / (data.Windup * slower * f.Pace * f.Haste * 0.7), 0, 1)));
             else if (f.State == FighterState.Strike)
             {
                 double u = Math.Clamp(f.Timer / data.Strike, 0, 1);
@@ -197,8 +261,10 @@ public sealed class ExactDuel
             var f = Fighters[i];
             var other = Fighters[1 - i];
             if (f.State != FighterState.Strike || f.Spent) continue;
-            var clash = ExactHits.Clash(f.Body, f.Next, other.Body, other.Next);
-            var contact = hits.Blow(f.Body, f.Next, other.Body, other.Next);
+            // a blade tumbling along in a roll or a jump catches nothing
+            var clash = other.State is FighterState.Roll or FighterState.Jump ? null : ExactHits.Clash(f.Body, f.Next, other.Body, other.Next);
+            var contact = hits.Blow(f.Body, f.Next, other.Body, other.Next, other.Girth);
+            f.Nearest = Math.Min(f.Nearest, ExactHits.Clearance(f.Body, f.Next, other.Body, other.Next, other.Girth));
             if (clash is { } c && (contact is not { } h || c.Time <= h.Time))
             {
                 f.Spent = true;
@@ -258,6 +324,7 @@ public sealed class ExactDuel
     private static Opening Guarded(Fighter defender, Fighter striker) => defender.State switch
     {
         FighterState.Reel or FighterState.Down => Opening.Reeling,
+        FighterState.Roll or FighterState.Jump => Opening.Evading,
         not FighterState.Ready => Opening.OwnBlow,
         _ when defender.Guard == GuardKind.None => Opening.NoGuard,
         _ when !Moves.Answers(defender.Guard, striker.Blow) => Opening.WrongHeight,
