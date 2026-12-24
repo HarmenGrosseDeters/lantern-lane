@@ -34,7 +34,7 @@
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\KusterMotion.cs" Link="Figure\KusterMotion.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Gait.cs" Link="Figure\Gait.cs" />
     <Compile Include="..\..\src\LanternLane.Vigil.Godot\Room3D\Motion\Track.cs" Link="Figure\Track.cs" />
-    <None Include="..\..\src\LanternLane.Vigil.Godot\Motions\100style-neutral.bin" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\src\LanternLane.Vigil.Godot\Motions\100style.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\hunter\figure.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\bellringer\figure.bin" Link="bellringer.bin" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\src\LanternLane.Vigil.Godot\Characters\witch\figure.bin" Link="witch.bin" CopyToOutputDirectory="PreserveNewest" />

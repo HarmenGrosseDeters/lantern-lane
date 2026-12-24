@@ -274,7 +274,7 @@ public sealed class HunterMoves
 }
 
 /// <summary>Where the parts of the posed hunter are in the game: x east, y north, z up.</summary>
-public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose Pose, double Lean, double Sink, double Bob)
+public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose Pose, double Lean, double Sink, double Bob, double Aside = 0, double Swing = 0)
 {
     private static Vector2d Forward(double a) => new(Math.Cos(a), Math.Sin(a));
     private static Vector2d Side(double a) => new(Math.Sin(a), -Math.Cos(a));
@@ -295,13 +295,15 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
         double high = Math.Clamp((up - 0.5) / 0.4, 0, 1), hips = Pose.Hips * Math.Clamp(up / 0.6, 0, 1);
         double a = Heading + hips + (Pose.Twist - hips) * high, over = Math.Max(0, up - 0.45);
         Vector2d f0 = Forward(Heading), r0 = Side(Heading);
-        var p = At + Forward(a) * forward + Side(a) * right + f0 * ((Lean + Pose.LeanForward) * over) + r0 * (Pose.LeanRight * over) + f0 * Pose.Shift;
+        var p = At + Forward(a) * forward + Side(a) * right + f0 * ((Lean + Pose.LeanForward) * over) + r0 * (Pose.LeanRight * over) + f0 * Pose.Shift
+            + r0 * (Aside * Math.Clamp(up / 0.5, 0, 1));
         double tip = 1 - 0.35 * (Pose.LeanForward * Pose.LeanForward + Pose.LeanRight * Pose.LeanRight);
         double z = HunterBody.Height(up <= 0.45 ? up * (1 - Pose.Crouch) : 0.45 * (1 - Pose.Crouch) + (up - 0.45) * tip);
         return new Vector3d(p.x, p.y, z - Sink * Math.Clamp(z / 0.45, 0, 1));
     }
 
-    public Vector3d Hand => Body(Pose.Hand.x, Pose.Hand.y, Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0));
+    // the sword hand swings with its arm while the other holds the lantern still
+    public Vector3d Hand => Body(Pose.Hand.x, Pose.Hand.y + 0.4 * Math.Sin(Swing), Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0) + 0.4 * (1 - Math.Cos(Swing)));
 
     /// <summary>The direction of the blade; <paramref name="aimed"/> from <see cref="HunterMoves.Aimed"/> pins it to the rules' blow.</summary>
     public Vector3d Blade(Vector2d? aimed)

@@ -117,7 +117,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--witch")) witchShown = a.Length > 8 ? a[8..] : "idle";
             if (a.StartsWith("--bake-witch=")) { using var file = File.Create(a[13..]); HunterBody.Write(file, WitchBody.Build()); GD.Print("figure stored"); }
             if (a == "--old-walk") Hunter3D.OldWalk = true;
-            if (a.StartsWith("--bake-motion=")) { Motions.Bake(a[14..], ProjectSettings.GlobalizePath("res://Motions/100style-neutral.bin")); GD.Print("motion stored"); }
+            if (a.StartsWith("--bake-motion=")) { Motions.Bake(a[14..], ProjectSettings.GlobalizePath("res://Motions/100style.bin")); GD.Print("motion stored"); }
             // walks, stands, sneaks and runs: to look at the feet
             if (a == "--demo=stroll") { demo = Stroll; continue; }
             if (a == "--no-hunter") hidden = true;

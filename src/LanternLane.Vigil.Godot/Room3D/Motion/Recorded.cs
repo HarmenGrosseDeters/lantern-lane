@@ -4,7 +4,9 @@ namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
 /// A recording carried onto the bones of a figure of other proportions. Every bone takes the direction it has in the recording, seen from
-/// the way the hips face, and keeps the figure's own length; the height and travel of the hips are measured in leg lengths. A stride of
+/// the way the recorded walker goes (so that the turns of hips and shoulders stay), and keeps the figure's own length; the height, the
+/// sway to the side and the travel of the hips are measured in leg lengths. Neck and head keep only their movement, not their mean,
+/// so that a figure looks where it goes. A stride of
 /// a walk or run is cut out from one setting down of the left foot to the next, so that it can be played by the distance covered.
 /// </summary>
 public sealed class Recorded
@@ -25,7 +27,9 @@ public sealed class Recorded
     };
 
     private readonly Vector3d[][] directions;
-    private readonly double[] height, travelled;
+    private readonly double[] height, travelled, aside;
+    // the mean direction of neck and head, which gives way to the figure's own
+    private readonly Vector3d meanNeck, meanHead;
     private readonly Vector3d[] acrossHips, acrossShoulders;
     private readonly bool[][] down;
 
@@ -35,8 +39,13 @@ public sealed class Recorded
     public double Length => travelled[^1];
     public double Seconds => (Frames - 1) * FrameTime;
 
-    private Recorded(Vector3d[][] directions, double[] height, double[] travelled, Vector3d[] hips, Vector3d[] shoulders, bool[][] down, double frameTime) =>
-        (this.directions, this.height, this.travelled, acrossHips, acrossShoulders, this.down, FrameTime) = (directions, height, travelled, hips, shoulders, down, frameTime);
+    private Recorded(Vector3d[][] directions, double[] height, double[] travelled, double[] aside, Vector3d[] hips, Vector3d[] shoulders, bool[][] down, double frameTime)
+    {
+        (this.directions, this.height, this.travelled, this.aside, acrossHips, acrossShoulders, this.down, FrameTime) =
+            (directions, height, travelled, aside, hips, shoulders, down, frameTime);
+        Vector3d Mean(HumanBone b) => directions.Aggregate(Vector3d.Zero, (sum, d) => sum + d[(int)b]).Normalized;
+        (meanNeck, meanHead) = (Mean(HumanBone.Neck), Mean(HumanBone.Head));
+    }
 
     public static Recorded From(Bvh bvh, int first, int last, (string From, string To)[]? names = null)
     {
@@ -59,13 +68,23 @@ public sealed class Recorded
         var hips = new Vector3d[n];
         var shoulders = new Vector3d[n];
         var down = new bool[n][];
+
+        // the way ahead: from where the hips start to where they end; standing still, where the hips face
+        Vector3d Flat(Vector3d v) => new Vector3d(v.x, v.y, 0);
+        var faced = Vector3d.Zero;
+        foreach (var p in at) faced += Vector3d.AxisZ.Cross(Flat(p[rightHip] - p[leftHip]).Normalized);
+        faced.Normalize();
+        Vector3d Middle(Vector3d[] p) => (p[leftHip] + p[rightHip]) * 0.5;
+        var whole = Flat(Middle(at[n - 1]) - Middle(at[0]));
+        var forward = whole.Length > 0.3 * leg && Math.Abs(whole.Normalized.Dot(faced)) > 0.7 ? whole.Normalized : faced;
+        if (forward.Dot(faced) < 0) forward = -forward;
+        var right = forward.Cross(Vector3d.AxisZ);
+        var aside = new double[n];
         for (int f = 0; f < n; f++)
         {
             var p = at[f];
-            var right = p[rightHip] - p[leftHip];
-            right.z = 0;
-            right.Normalize();
-            var forward = Vector3d.AxisZ.Cross(right);
+            // beside the straight way from start to end
+            aside[f] = (Middle(p) - Middle(at[0]) - whole * (f / (double)Math.Max(1, n - 1))).Dot(right) / leg;
             Vector3d Seen(Vector3d v) => new(v.Dot(right), v.Dot(forward), v.z);
             directions[f] = index.Select(b => Seen(p[b.To] - p[b.From]).Normalized).ToArray();
             hips[f] = Seen(p[rightHip] - p[leftHip]).Normalized;
@@ -84,7 +103,9 @@ public sealed class Recorded
                 return (p[a].z - floor) / leg < 0.17 && speed < 0.7;
             }).ToArray();
         }
-        return new Recorded(directions, height, travelled, hips, shoulders, down, bvh.FrameTime);
+        double mid = aside.Average();
+        for (int f = 0; f < n; f++) aside[f] -= mid;
+        return new Recorded(directions, height, travelled, aside, hips, shoulders, down, bvh.FrameTime);
     }
 
     /// <summary>One stride out of a longer walk or run: from a setting down of the left foot to the next, the one of middle length.</summary>
@@ -98,7 +119,16 @@ public sealed class Recorded
             if (all.down[f][0] && !all.down[f - 1][0] && (sets.Count == 0 || (f - sets[^1]) * all.FrameTime > 0.35)) sets.Add(f);
         if (sets.Count < 2) throw new InvalidDataException("no stride in the recording: the left foot is set down less than twice");
         var spans = Enumerable.Range(0, sets.Count - 1).Select(i => (From: sets[i], To: sets[i + 1])).OrderBy(s => s.To - s.From).ToArray();
-        var (from, to) = spans[spans.Length / 2];
+        // of those about as long as the middle one, the straightest: recordings walk in rounds, and a stride in a bend is no good to go by
+        var middle = spans[spans.Length / 2];
+        double usual = middle.To - middle.From;
+        double Bent((int From, int To) s)
+        {
+            double Yaw(int f) => Math.IEEERemainder(Math.Atan2(all.acrossHips[f].y, all.acrossHips[f].x) - Math.Atan2(all.acrossHips[s.From].y, all.acrossHips[s.From].x), Math.PI * 2);
+            var yaws = Enumerable.Range(s.From, s.To - s.From + 1).Select(Yaw).ToArray();
+            return yaws.Max() - yaws.Min();
+        }
+        var (from, to) = spans.Where(s => Math.Abs(s.To - s.From - usual) <= 0.12 * usual).OrderBy(Bent).First();
         return From(bvh, first + from, first + to, names);
     }
 
@@ -115,6 +145,7 @@ public sealed class Recorded
             Point(acrossShoulders[f]);
             w.Write((float)height[f]);
             w.Write((float)travelled[f]);
+            w.Write((float)aside[f]);
             w.Write(down[f][0]);
             w.Write(down[f][1]);
         }
@@ -127,7 +158,7 @@ public sealed class Recorded
         Vector3d Point() => new(r.ReadSingle(), r.ReadSingle(), r.ReadSingle());
         var directions = new Vector3d[n][];
         var (hips, shoulders) = (new Vector3d[n], new Vector3d[n]);
-        var (height, travelled) = (new double[n], new double[n]);
+        var (height, travelled, aside) = (new double[n], new double[n], new double[n]);
         var down = new bool[n][];
         for (int f = 0; f < n; f++)
         {
@@ -137,9 +168,10 @@ public sealed class Recorded
             shoulders[f] = Point();
             height[f] = r.ReadSingle();
             travelled[f] = r.ReadSingle();
+            aside[f] = r.ReadSingle();
             down[f] = new[] { r.ReadBoolean(), r.ReadBoolean() };
         }
-        return new Recorded(directions, height, travelled, hips, shoulders, down, time);
+        return new Recorded(directions, height, travelled, aside, hips, shoulders, down, time);
     }
 
     /// <summary>
@@ -169,12 +201,22 @@ public sealed class Recorded
         double high = height[a] + (height[b] - height[a]) * u;
         if (closing > 0) high += (height[0] - high) * closing;
 
+        double beside = aside[a] + (aside[b] - aside[a]) * u;
+        if (closing > 0) beside += (aside[0] - beside) * closing;
+
         var bones = new (Vector3d Head, Vector3d Tail)[Count];
         var hipsRest = rest[(int)HumanBone.Hips].Head;
         double hipJoint = (rest[(int)HumanBone.LeftThigh].Head.z + rest[(int)HumanBone.RightThigh].Head.z) / 2;
         // the hip joints as high as in the recording, over the figure's own ankles
-        var hips = new Vector3d(0, 0, ankle + high * leg + (hipsRest.z - hipJoint));
-        void Place(HumanBone bone, Vector3d head) => bones[(int)bone] = (head, head + Dir(f => directions[f][(int)bone]) * Length(bone));
+        var hips = new Vector3d(beside * leg, 0, ankle + high * leg + (hipsRest.z - hipJoint));
+        Vector3d Way(HumanBone bone)
+        {
+            var d = Dir(f => directions[f][(int)bone]);
+            if (bone is not (HumanBone.Neck or HumanBone.Head)) return d;
+            var own = (rest[(int)bone].Tail - rest[(int)bone].Head).Normalized;
+            return (own + d - (bone == HumanBone.Neck ? meanNeck : meanHead)).Normalized;
+        }
+        void Place(HumanBone bone, Vector3d head) => bones[(int)bone] = (head, head + Way(bone) * Length(bone));
 
         Place(HumanBone.Hips, hips);
         Place(HumanBone.Spine, bones[(int)HumanBone.Hips].Tail);

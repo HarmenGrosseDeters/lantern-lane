@@ -1,9 +1,9 @@
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// The recordings kept with the game, Motions/100style-neutral.bin: one stride of a walk and one of a run out of 100STYLE (Mason,
-/// Starke and Komura, CC BY 4.0; see Motions/CREDITS.md). To make the file from the downloaded set:
-/// <c>-- --bake-motion=&lt;folder with Neutral_FW.bvh and Neutral_FR.bvh&gt;</c>.
+/// The recordings kept with the game, Motions/100style.bin: one stride of a walk and one of a run out of 100STYLE (Mason,
+/// Starke and Komura, CC BY 4.0; see Motions/CREDITS.md): the walk of the style "Proud", the run of "SwingShoulders". To make the file from the downloaded set:
+/// <c>-- --bake-motion=&lt;folder with Proud_FW.bvh and SwingShoulders_FR.bvh&gt;</c>.
 /// </summary>
 public static class Motions
 {
@@ -16,7 +16,7 @@ public static class Motions
         {
             if (looked) return stored;
             looked = true;
-            using var stream = typeof(Motions).Assembly.GetManifestResourceStream("motion.neutral");
+            using var stream = typeof(Motions).Assembly.GetManifestResourceStream("motion.100style");
             return stored = stream == null ? null : Read(stream);
         }
     }
@@ -27,7 +27,7 @@ public static class Motions
         return (Recorded.Read(r), Recorded.Read(r));
     }
 
-    /// <summary>The frames are those the set's Frame_Cuts.csv gives for the neutral walk and run.</summary>
+    /// <summary>The frames are those the set's Frame_Cuts.csv gives for these walk and run.</summary>
     public static void Bake(string folder, string to)
     {
         Recorded Stride(string name, int first, int last)
@@ -36,7 +36,7 @@ public static class Motions
             return Recorded.Stride(Bvh.Parse(text), range: (first, last));
         }
         using var w = new BinaryWriter(File.Create(to));
-        Stride("Neutral_FW.bvh", 327, 7445).Write(w);
-        Stride("Neutral_FR.bvh", 357, 4227).Write(w);
+        Stride("Proud_FW.bvh", 497, 6181).Write(w);
+        Stride("SwingShoulders_FR.bvh", 438, 4238).Write(w);
     }
 }

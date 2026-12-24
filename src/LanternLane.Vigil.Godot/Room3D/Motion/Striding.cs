@@ -9,13 +9,18 @@ namespace LanternLane.Vigil.Godot.Room3D;
 /// </summary>
 public sealed class Striding
 {
-    /// <summary>What the body does over the feet: how far the hips are above their mean height, and the turn of hips and shoulders.</summary>
-    public readonly record struct Sway(double Bob, double Hips, double Shoulders);
+    /// <summary>
+    /// What the body does over the feet: how far the hips are above their mean height and beside the straight way, the turn of hips and
+    /// shoulders, and, about their means over the stride, the forward lean of the trunk, how far forward each upper arm swings and the
+    /// nod of the head (angles in radians).
+    /// </summary>
+    public readonly record struct Sway(double Bob, double Aside, double Hips, double Shoulders, double Lean, double LeftArm, double RightArm, double Nod);
 
     private readonly Recorded walk, run;
     private readonly (Vector3d Head, Vector3d Tail)[] rest;
     private readonly double leg;
     private double phase;
+    private readonly double[] meanWalk, meanRun;
     private bool going, backwards;
     private readonly Vector2d?[] locked = new Vector2d?[2];
     private readonly Vector2d[] slip = new Vector2d[2];
@@ -25,6 +30,17 @@ public sealed class Striding
         (this.walk, this.run, this.rest) = (walk, run, rest);
         double Long(HumanBone b) => rest[(int)b].Head.Distance(rest[(int)b].Tail);
         leg = Long(HumanBone.LeftThigh) + Long(HumanBone.LeftShin);
+        double[] Mean(Recorded r)
+        {
+            var sum = new double[4];
+            for (int s = 0; s < 40; s++)
+            {
+                var a = Angles(r.Sample(s / 40.0, rest));
+                for (int i = 0; i < 4; i++) sum[i] += a[i] / 40;
+            }
+            return sum;
+        }
+        (meanWalk, meanRun) = (Mean(walk), Mean(run));
     }
 
     /// <summary>Forget where the feet stood; after the gait has had them.</summary>
@@ -82,12 +98,25 @@ public sealed class Striding
 
         int hip = (int)HumanBone.Hips;
         double bob = Mean(a.Bones[hip].Head.z - rest[hip].Head.z, b.Bones[hip].Head.z - rest[hip].Head.z, running);
+        double aside = Mean(a.Bones[hip].Head.x, b.Bones[hip].Head.x, running);
+        var (x, y) = (Angles(a), Angles(b));
+        double About(int i) => Mean(x[i] - meanWalk[i], y[i] - meanRun[i], running);
         // the hip line turns with the leading leg, the shoulders against it
         double Line(Recorded.Pose p, HumanBone left, HumanBone rightSide) =>
             Math.Atan2(p.Bones[(int)rightSide].Head.y - p.Bones[(int)left].Head.y, p.Bones[(int)rightSide].Head.x - p.Bones[(int)left].Head.x);
-        return new Sway(bob,
+        return new Sway(bob, aside,
             Mean(Line(a, HumanBone.LeftThigh, HumanBone.RightThigh), Line(b, HumanBone.LeftThigh, HumanBone.RightThigh), running),
-            Mean(Line(a, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), Line(b, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), running));
+            0.8 * Mean(Line(a, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), Line(b, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), running),
+            About(0), About(1), About(2), About(3));
+    }
+
+    /// <summary>The forward lean of the trunk, the forward swing of both upper arms and the forward lean of the neck.</summary>
+    private static double[] Angles(Recorded.Pose p)
+    {
+        var trunk = p.Bones[(int)HumanBone.Chest].Tail - p.Bones[(int)HumanBone.Hips].Head;
+        double Arm(HumanBone b) { var d = p.Bones[(int)b].Tail - p.Bones[(int)b].Head; return Math.Atan2(d.y, -d.z); }
+        var neck = p.Bones[(int)HumanBone.Neck].Tail - p.Bones[(int)HumanBone.Neck].Head;
+        return new[] { Math.Atan2(trunk.y, trunk.z), Arm(HumanBone.LeftUpperArm), Arm(HumanBone.RightUpperArm), Math.Atan2(neck.y, neck.z) };
     }
 
     private static double Mean(double a, double b, double t) => a + (b - a) * t;
