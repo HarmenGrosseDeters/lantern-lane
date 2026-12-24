@@ -40,6 +40,20 @@ public sealed partial class ChoirPlace
         HallForeground();
         HallAir();
         HallFurniture();
+        HallStains();
+    }
+
+    /// <summary>What damp, smoke and time have done to the stone, sparingly.</summary>
+    private void HallStains()
+    {
+        Vector3d up = new(0, 0, 1), north = new(0, 1, 0), inWest = new(1, 0, 0), inEast = new(-1, 0, 0), south = new(0, -1, 0);
+        // rain that ran in below the windows
+        Stains.Lay(this, "lime-streaks", new(0, 6.1, 1.35), inWest, up, 1.5, 1.9, 0.35);
+        Stains.Lay(this, "lime-streaks", new(0, 9.1, 2.3), inWest, up, -1.4, 2.4, 0.30);
+        Stains.Lay(this, "moss-corner", new(0, 1.2, 0.65), inWest, up, 1.7, 1.4, 0.8);
+        Stains.Lay(this, "moss-corner", new(east, 4.7, 0.60), inEast, up, -1.5, 1.3, 0.8);
+        Stains.Lay(this, "cracks-stone", new(east, 7.9, 2.1), inEast, up, 2.2, 2.2, 0.7);
+        Stains.Lay(this, "soot-torch", new(11.2, BackWall, 4.4), south, up, 1.6, 1.9, 0.6);
     }
 
     // ---------------------------------------------------------------- floor

@@ -4,8 +4,8 @@ using g3;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// Moss, soot, lime, rust, cracks and puddle rims, laid over whatever stone is there. The pictures are painted on black: how bright a spot
-/// is says how much of it covers the stone. The simple renderer cannot lay pictures over things, there the stone stays clean.
+/// Moss, soot, lime, rust and cracks, laid over whatever stone is there. The pictures are painted on black: how bright a spot
+/// is says how much of it covers the stone. No rims of dried puddles: on the floor they would be taken for a ring of salt. The simple renderer cannot lay pictures over things, there the stone stays clean.
 /// </summary>
 public static class Stains
 {
@@ -16,7 +16,7 @@ public static class Stains
 
     private static readonly Dictionary<string, Kind> kinds = new()
     {
-        ["moss-corner"] = new(0.03, 0.22), ["rust-bolt"] = new(0.03, 0.30), ["lime-streaks"] = new(0.05, 0.75), ["puddle-edge"] = new(0.05, 0.60),
+        ["moss-corner"] = new(0.03, 0.22), ["rust-bolt"] = new(0.03, 0.30), ["lime-streaks"] = new(0.05, 0.75),
         ["soot-torch"] = new(0.03, 0.30, new Color(0.035f, 0.030f, 0.032f)), ["cracks-stone"] = new(0.10, 0.42, new Color(0.10f, 0.08f, 0.10f))
     };
     private static readonly Dictionary<string, ImageTexture> made = new();

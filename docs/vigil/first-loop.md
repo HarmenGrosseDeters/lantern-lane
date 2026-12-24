@@ -103,8 +103,9 @@ the library door, back in the hall. There the Küster stands. He flees up the st
   the spiral stair of the picture are scenery. Bookcase and glowing wax trail as in the picture, but shut.
 - **Fight:** a guard, then a lurker. It starts when the hunter lands.
 - **Works in the first version:** arriving on the gallery, the drop, the fight, unbolting `library`.
-- **Watch out:** dropping down does not exist yet. The general hook is built with the hall and the Küster. Until then the room moves the hunter from the gap to
-  (14, 7) with a short fall, so that nobody waits. The warm light becomes green.
+- **As built:** rules in `Vigil.Core/Villa/Library.cs`, shapes in `ChoirPlace.Library.cs`, the room in `LibraryRoom.cs`, joined in `VillaWalk.cs`. By itself:
+  `res://Room3D/DuelRoom3D.tscn -- --library`. The drop is a `Ledge` of the general rules; after a defeat the next try begins on the floor. A lurker gives up a
+  shadow it cannot leap from after three seconds, because no stair brings it nearer. `VillaLibraryArt.cs` belongs to the older villa and is not used here.
 
 ## 5 The Küster in full armour
 
