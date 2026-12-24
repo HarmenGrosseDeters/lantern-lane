@@ -41,7 +41,11 @@ public sealed class ShutterFight
     public const double GatherTime = 0.85, LungeSpeed = 12, LungeLength = 6, ReelTime = 1.5, InhaleTime = 1.1, WailReach = 7;
 
     public const double SlitRange = 16, BladeLength = 1.4, PickUp = 0.8, HurlTime = 0.8, BallSpeed = 2.8, TurnedSpeed = 8, BallRadius = 0.22, BiteRadius = 0.8;
-    public const int Bounces = 2, Rays = 5;
+    public const int Bounces = 2, Rays = 33;
+    /// <summary>How far light still burns once a round thing has fanned it out.</summary>
+    public const double FanReach = 5;
+    /// <summary>Two rays further apart than this at both ends have nothing between them that is known to be lit.</summary>
+    private const double Gap = 0.4;
     /// <summary>What weak light takes, of what the strong would.</summary>
     public const double WeakShare = 0.5;
 
@@ -290,11 +294,11 @@ public sealed class ShutterFight
             double near = left;
             Vector2d? on = null;
             bool spreads = false;
+            if (way.x != 0) near = Math.Min(near, ((way.x > 0 ? HalfWidth : -HalfWidth) - from.x) / way.x);
+            if (way.y != 0) near = Math.Min(near, ((way.y > 0 ? HalfHeight : -HalfHeight) - from.y) / way.y);
             foreach (var pillar in Pillars.Take(Pillars.Count - Coppers.Count))
                 for (int i = 0; i < pillar.VertexCount; i++)
                     near = Math.Min(near, Meets(from, way, pillar[i], pillar[(i + 1) % pillar.VertexCount]));
-            if (way.x != 0) near = Math.Min(near, ((way.x > 0 ? HalfWidth : -HalfWidth) - from.x) / way.x);
-            if (way.y != 0) near = Math.Min(near, ((way.y > 0 ? HalfHeight : -HalfHeight) - from.y) / way.y);
             foreach (var mirror in Mirrors())
             {
                 double t = Meets(from, way, mirror.P0, mirror.P1);
@@ -312,6 +316,8 @@ public sealed class ShutterFight
             legs.Add(new Leg(from, to, weak));
             if (on is not { } turned) break;
             left -= near;
+            // fanned out light thins away
+            if (spreads && !weak) left = Math.Min(left, FanReach);
             weak |= spreads;
             (from, way) = (to, turned.Normalized);
         }
@@ -319,8 +325,9 @@ public sealed class ShutterFight
     }
 
     /// <summary>
-    /// The light of a slit: rays side by side across its width, and between two neighbours that took the same number of turns the
-    /// strip they bound. Off a flat thing the strips stay as wide as the slit; off round copper they open into a fan.
+    /// The light of a slit: many rays side by side across its width, and the strip between two neighbours that stay together. Off a
+    /// flat thing the strips stay as wide as the slit; off round copper they open into a fan. Where neighbours part ways, no light
+    /// is laid between them.
     /// </summary>
     public IReadOnlyList<(GeneralPolygon2d Shape, bool Weak, int Turn)> SlitLight(Vector2d from, Vector2d way)
     {
@@ -329,24 +336,26 @@ public sealed class ShutterFight
         var stone = Pillars.Select(p => new GeneralPolygon2d(p)).ToList();
         for (int turn = 0; turn <= Bounces; turn++)
         {
-            var strips = new List<GeneralPolygon2d>();
-            bool weak = false;
+            var strips = new List<(Polygon2d Strip, bool Weak)>();
             for (int i = 0; i + 1 < Rays; i++)
             {
                 if (rays[i].Count <= turn || rays[i + 1].Count <= turn) continue;
                 Leg a = rays[i][turn], b = rays[i + 1][turn];
+                // the first stretch is cut down to what the lantern sees; a reflected one must not be bridged across
+                if (turn > 0 && new Segment2d(a.From, a.To).DistanceSquared(b.To) > Gap * Gap && new Segment2d(b.From, b.To).DistanceSquared(a.To) > Gap * Gap) continue;
                 var strip = new Polygon2d(new[] { a.From, a.To, b.To, b.From });
                 if (strip.Area < 1e-6) continue;
                 if (strip.SignedArea < 0) strip.Reverse();
-                strips.Add(new GeneralPolygon2d(strip));
-                weak |= a.Weak || b.Weak;
+                strips.Add((strip, a.Weak || b.Weak));
             }
-            if (strips.Count == 0) continue;
-            var joined = Clipper2Polygons.Union(strips, null).Polygons;
-            var kept = turn == 0
-                ? Clipper2Polygons.Intersection(joined, new[] { new GeneralPolygon2d(Seen) }).Polygons
-                : Clipper2Polygons.Difference(joined, stone).Polygons;
-            light.AddRange(kept.Select(s => (s, weak, turn)));
+            foreach (var kind in strips.GroupBy(x => x.Weak))
+            {
+                var joined = Clipper2Polygons.Union(kind.Select(x => new GeneralPolygon2d(x.Strip)).ToList(), null).Polygons;
+                var kept = turn == 0
+                    ? Clipper2Polygons.Intersection(joined, new[] { new GeneralPolygon2d(Seen) }).Polygons
+                    : Clipper2Polygons.Difference(joined, stone).Polygons;
+                light.AddRange(kept.Select(s => (s, kind.Key, turn)));
+            }
         }
         return light;
     }
@@ -414,6 +423,7 @@ public sealed class ShutterFight
         {
             // the fight is over, the beaten ghost still fades
             if (Won) StateTime += Dt;
+            Balls.Clear();
             return;
         }
         Time += Dt;

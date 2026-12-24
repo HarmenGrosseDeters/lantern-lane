@@ -183,6 +183,38 @@ public class ShutterTests
         Assert.True(gapAfter > 1, $"{gapAfter}");
     }
 
+    /// <summary>The light burns, so it must lie where rays go and nowhere else: not bridged from one mirror to another.</summary>
+    [Fact]
+    public void ReflectedLightLiesOnlyWhereRaysGo()
+    {
+        var shots = new List<(Vector2d From, double Angle)> { (new Vector2d(0.693, 3.107), 5.265) };
+        var random = new Random(4);
+        while (shots.Count < 4000) shots.Add((new Vector2d(random.NextDouble() * 12 - 6, random.NextDouble() * 8 - 4), random.NextDouble() * Math.Tau));
+        var f = new ShutterFight(1);
+        foreach (var (from, angle) in shots)
+        {
+            if (f.Pillars.Any(p => p.Contains(from))) continue;
+            f.Put(from, new Vector2d(3.5, 0.5));
+            var way = new Vector2d(Math.Cos(angle), Math.Sin(angle));
+            var light = f.SlitLight(from, way).Where(p => p.Turn > 0).ToList();
+            if (light.Count == 0) continue;
+            var rays = Enumerable.Range(0, 161)
+                .SelectMany(i => f.Trace(from + way.Perp * ShutterFight.SlitWidth * (i / 160.0 - 0.5), way).Skip(1))
+                .Select(l => new Segment2d(l.From, l.To)).ToList();
+            foreach (var (shape, _, _) in light)
+            {
+                var box = shape.Outer.GetBounds();
+                for (double x = box.Min.x; x < box.Max.x; x += 0.1)
+                    for (double y = box.Min.y; y < box.Max.y; y += 0.1)
+                    {
+                        if (!shape.Contains(new Vector2d(x, y))) continue;
+                        double off = Math.Sqrt(rays.Min(r => r.DistanceSquared(new Vector2d(x, y))));
+                        Assert.True(off < 0.25, $"from {from} at {angle}: light {off:F2} from every ray");
+                    }
+            }
+        }
+    }
+
     [Fact]
     public void LightOffThePlateReachesAGhostBehindAPillar()
     {

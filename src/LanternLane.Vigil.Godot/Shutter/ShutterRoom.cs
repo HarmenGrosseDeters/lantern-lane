@@ -425,6 +425,20 @@ public sealed partial class ShutterRoom : Node2D
         float wide = state == ShutterGhostState.Reel ? 2 : (float)Math.Max(3, f.Reach * 9);
         things.DrawCircle(at + eyes + beside, wide, eye);
         things.DrawCircle(at + eyes - beside, wide, eye);
+        // before it throws, the light gathers into a ball in front of it
+        if (state == ShutterGhostState.Hurl)
+        {
+            float grown = (float)(t / ShutterFight.HurlTime);
+            var held = at + At(way * (f.Reach + 0.15));
+            float size = (float)ShutterFight.BallRadius * Scale_ * 0.8f * grown;
+            things.DrawCircle(held, size * 2.4f, new Color(0.6f, 0.85f, 1.0f, 0.22f * grown));
+            things.DrawCircle(held, size, new Color(0.75f, 0.92f, 1.0f));
+            for (int k = 0; k < 6; k++)
+            {
+                var from = held + Vector2.FromAngle(k * Mathf.Pi / 3 + (float)clock * 4) * 34 * (1 - grown);
+                things.DrawLine(from, held.Lerp(from, 0.5f), new Color(0.75f, 0.92f, 1.0f, 0.8f), 2, true);
+            }
+        }
         // the mouth opens as it draws breath
         if (state == ShutterGhostState.Inhale)
         {
