@@ -1,6 +1,7 @@
 using Godot;
 using g3;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Geometry;
 using static LanternLane.Vigil.Godot.Study.StudyGeometry;
 
 namespace LanternLane.Vigil.Godot.Room3D;
@@ -235,22 +236,31 @@ public static class StoneSolid
         var centre = part.Vertices().Aggregate(Vector3d.Zero, (a, v) => a + v) / part.VertexCount;
         var bin = new MeshBin();
         Paint(bin, part, centre, drum, first, colour);
+        // what falls keeps the plain hull: humps of a few centimetres change nothing in how it tumbles
         var hull = new ConvexHull3(part.Vertices().ToList());
         var corners = hull.Compute() ? hull.Result.Vertices() : part.Vertices();
         return new Piece(bin, centre, corners.Select(v => MeshBin.ToGodot(v - centre)).ToArray(), volume);
     }
 
+    /// <summary>Old stone keeps its colour and shape, fresh break faces are pale and rough.</summary>
     public static void Paint(MeshBin bin, DMesh3 solid, Vector3d origin, int drum, Polygon2d first, Color colour)
     {
         double z0 = Drums[drum], z1 = Drums[drum + 1] - 0.01;
+        double Side(Vector3d p) => Math.Sqrt(first.DistanceSquared(new Vector2d(p.x, p.y)));
+        bool Old(int t)
+        {
+            var mid = solid.GetTriCentroid(t);
+            return Math.Abs(mid.z - z0) < 0.004 || Math.Abs(mid.z - z1) < 0.004 || Side(mid) < 0.035;
+        }
+        var (mesh, fresh) = RoughBreak.Of(solid, t => !Old(t), p => Math.Min(Side(p), Math.Min(p.z - z0, z1 - p.z)));
         var pale = new Color(1.10f, 0.96f, 0.80f);
-        foreach (int t in solid.TriangleIndices())
+        foreach (int t in mesh.TriangleIndices())
         {
             Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
-            solid.GetTriVertices(t, ref a, ref b, ref c);
+            mesh.GetTriVertices(t, ref a, ref b, ref c);
             var mid = (a + b + c) / 3;
             var n = (b - a).Cross(c - a);
-            bool old = Math.Abs(mid.z - z0) < 0.004 || Math.Abs(mid.z - z1) < 0.004 || Math.Sqrt(first.DistanceSquared(new Vector2d(mid.x, mid.y))) < 0.035;
+            bool old = !fresh.Contains(t);
             float k = 1f + (old ? 0.16f : 0.10f) * (float)StoneMason.Noise(mid.x * 1.9 + drum * 5, mid.y * 1.9, mid.z * 1.9);
             var col = old ? colour : pale;
             bin.Tri(a - origin, b - origin, c - origin, n, new Color(col.R * k, col.G * k, col.B * k));
