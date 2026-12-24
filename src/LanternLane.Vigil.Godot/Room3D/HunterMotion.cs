@@ -18,6 +18,8 @@ public sealed class HunterMotion
 
     private Striding? striding;
     private Striding.Sway sway;
+    // the hips turned towards where the legs go, while the shoulders stay on the enemy
+    private double travel;
 
     public Gait Gait { get; }
     /// <summary>Walking and running go by recordings when there are any.</summary>
@@ -38,9 +40,9 @@ public sealed class HunterMotion
     public double Bob => strode ? sway.Bob : vel.Length > 0.45 ? 0.04 * Math.Abs(Math.Sin(Gait.Phase * Math.PI * 2)) : 0;
 
     public HunterRig Rig => strode
-        ? new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean }),
-            lean, sink, Bob, sway.Aside, sway.RightArm)
-        : new(pos, heading, Leaning(Pose), lean, sink, Bob);
+        ? new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + sway.Hips + travel, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean }),
+            lean, sink + dip, Bob, sway.Aside, sway.RightArm)
+        : new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + travel }), lean, sink + dip, Bob);
 
     /// <summary>How far the shoulders are turned by the stride, which the head does not follow.</summary>
     public double Stride => strode ? sway.Shoulders : 0;
@@ -50,11 +52,15 @@ public sealed class HunterMotion
 
     // the body is drawn into starts, stops and turns: it leans with the change of speed and overshoots a little
     private Vector2d was, push, tilt, tilting;
+    // and the knees give when the speed changes at once: a stop, the end of a dodge, a blow taken
+    private double dip, dipping;
 
     private void Lean(double dt)
     {
         if (dt <= 0) return;
         push += ((vel - was) * (1 / dt) - push) * (1 - Math.Exp(-12 * dt));
+        dipping += 0.14 * (vel - was).Length + (-180 * dip - 19 * dipping) * dt;
+        dip = Math.Clamp(dip + dipping * dt, -0.01, 0.07);
         was = vel;
         var want = act.State == HunterState.Free ? push * 0.014 : Vector2d.Zero;
         if (want.Length > 0.24) want *= 0.24 / want.Length;
@@ -119,6 +125,9 @@ public sealed class HunterMotion
         strode = striding != null && act.State == HunterState.Free && vel.Length > 0.6;
         if (strode) sway = striding!.Step(dt, hips, vel, heading, Gait);
         else striding?.Release();
+        // most of the way there and never more than an eighth of a turn; it comes back as softly
+        double turned = strode ? Math.Clamp(0.75 * striding!.Way, -0.8, 0.8) : 0;
+        travel += (turned - travel) * (1 - Math.Exp(-10 * dt));
         if (!strode && act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 * Math.Sin(Math.PI * Math.Clamp(act.Time / 0.55, 0, 1)) : 0.11);
         // the hips come down at once as far as the legs need it, and go up again gently
         var rig = Rig;

@@ -71,7 +71,8 @@ public sealed class HunterMoves
     private const int Channels = 11;
     private static (double, double[]) Key(double at, params double[] v) => (at, v);
 
-    private static readonly double[] Standing = { -1.487, 0.241, 0.58, -2.934, -0.263, 0, 0, 0, 0, 0, 0 };
+    // the sword is carried low and ahead, a little out to its side, ready to come up
+    private static readonly double[] Standing = { -1.487, 0.241, 0.58, -0.50, -0.55, 0, 0, 0, 0, 0, 0 };
 
     private const double Windup = DuelSimulation.StrikeWindup, Active = DuelSimulation.StrikeActive, Over = Windup + Active;
 
@@ -193,7 +194,7 @@ public sealed class HunterMoves
                 double breath = Math.Sin(clock * (2.2 + 2.6 * tired));
                 Standing.CopyTo(values, 0);
                 values[2] += (0.012 + 0.030 * tired) * breath - 0.10 * tired;
-                values[4] -= 0.60 * tired;
+                values[4] -= 0.25 * tired;
                 values[7] += 0.45 * tired + 0.09 * tired * breath;
                 values[8] += 0.14 * tired;
                 values[9] += 0.18 * tired + (0.012 + 0.030 * tired) * breath;
