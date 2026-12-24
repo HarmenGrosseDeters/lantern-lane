@@ -64,6 +64,17 @@ public class MothTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AlsoInTheMiddleOfTheDive_TheLightGoingOutMakesItFall()
+    {
+        var s = Alone();
+        var g = s.Ghosts[0];
+        Until(s, () => g.Mood == GhostMood.Attack);
+        var told = Until(s, () => g.Mood == GhostMood.Stunned, () => Still(s) with { ShutterHeld = true }, 0.1);
+        Assert.Contains(DuelEventKind.MothFell, told);
+        Assert.Equal(0, s.HitsTaken);
+    }
+
+    [Fact]
     public void TheGlareDoesNotStopIt()
     {
         var s = Alone();
