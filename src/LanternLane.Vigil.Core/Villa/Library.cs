@@ -96,6 +96,7 @@ public static class Library
         stones.Add(Stone("Wendeltreppe", ObstacleKind.SolidWall, Round(WindingStair, WindingRadius), 4.2));
         return new DuelRoom(outer, stones, start ?? Landing, GuardAt, Loft: Gallery())
         {
+            DarkWays = true,
             Ledge = new Ledge(new Segment2d(new Vector2d(GalleryWest, GapSouth), new Vector2d(GalleryWest, GapNorth)), -Vector2d.AxisX, 1.6, GalleryHeight)
         };
 

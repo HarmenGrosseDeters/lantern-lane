@@ -46,11 +46,7 @@ public sealed partial class CutWallView : Node3D
         AddChild(new MeshInstance3D { Mesh = lineMesh, MaterialOverride = Stage.Shade("shine"), CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(spark);
         AddChild(motes);
-        foreach (var m in new[] { bricks, raw })
-        {
-            m.SetShaderParameter("clear_from", 0.12f);
-            m.SetShaderParameter("clear_most", 1f);
-        }
+        foreach (var m in new[] { bricks, raw }) m.SetShaderParameter("clear_from", 0.12f);
     }
 
     private static readonly Color Face = new(0.47f, 0.46f, 0.49f);

@@ -31,7 +31,7 @@ public sealed partial class ChoirPlace
     public static global::Godot.Environment CryptSky()
     {
         var air = Gloom.Air();
-        air.AmbientLightEnergy *= StrongLight.Runs ? 0.45f : 2.4f;
+        air.AmbientLightEnergy *= StrongLight.Runs ? 0.45f : 4f;
         return air;
     }
 
@@ -42,6 +42,7 @@ public sealed partial class ChoirPlace
         CryptWorks();
         CryptSouth();
         CryptRubble();
+        CryptVigil();
         foreach (var (skin, bin) in hall)
             Put(bin, skin switch
             {
@@ -50,7 +51,10 @@ public sealed partial class ChoirPlace
             });
         CryptAir();
         CryptStains();
+        AddChild(cold);
     }
+
+    private readonly ColdFlames cold = new();
 
     /// <summary>A low arched niche for a coffin.</summary>
     private static GeneralPolygon2d Niche(double middle) => Pointed(middle, 1.05, 0.10, 0.75);
@@ -125,10 +129,11 @@ public sealed partial class ChoirPlace
         Candles(Lie(new(half * 0.4, 0.71, -0.4)), 3);
     }
 
-    /// <summary>Burnt down candles, all of them out: here only the lantern is warm.</summary>
-    private void Candles(Vector3d at, int count)
+    /// <summary>Burnt down candles. What still burns on them is cold (<see cref="ColdFlames"/>): only the lantern is warm.</summary>
+    private void Candles(Vector3d at, int count, float energy = 1.5f, float reach = 2.7f)
     {
         var plain = Of("plain");
+        var burning = new List<Vector3d>();
         for (int i = 0; i < count; i++)
         {
             var foot = at + new Vector3d(0.085 * (i - (count - 1) / 2.0) + 0.02 * rng.NextDouble(), 0.05 * (rng.NextDouble() - 0.5), 0);
@@ -137,7 +142,9 @@ public sealed partial class ChoirPlace
             Hunter3D.Ring(plain, foot, foot + new Vector3d(0, 0, 0.02), 0.045, 0.030, wax, 7);
             Hunter3D.Ring(plain, foot, foot + new Vector3d(0, 0, high), 0.026, 0.024, wax, 7);
             Bar(plain, foot + new Vector3d(0, 0, high), foot + new Vector3d(0.004, 0, high + 0.025), 0.004, new Color(0.05f, 0.04f, 0.04f));
+            if (i != count / 2) burning.Add(foot + new Vector3d(0.004, 0, high + 0.02));
         }
+        cold.Light(burning, energy, reach);
     }
 
     /// <summary>Behind the arch in the middle of the north wall: steps, an altar with a small bell over it, and the window.</summary>
@@ -254,6 +261,14 @@ public sealed partial class ChoirPlace
             for (double x = -4 + row % 2 * 0.8; x < east + 4; x += 1.55)
                 StoneMason.Block(Of("step"), Rect(x + 0.008, y0, x + 1.542, y1), -0.3, 0.06 + 0.02 * rng.NextDouble(), Vary(Shade(Gloom.Slab, 0.9), 0.10), Carved(0.2, 0.025, 0.008), mark++);
         }
+    }
+
+    /// <summary>Candles where one sees who fights by them: on both ends of the tomb, and on the kerb before the camera, which light the near side of the figures.</summary>
+    private void CryptVigil()
+    {
+        foreach (var tomb in whole.Values.Where(q => q.Bounds.Width > 2))
+            foreach (int s in new[] { -1, 1 }) Candles(new(tomb.Bounds.Center.x + s * (tomb.Bounds.Width / 2 - 0.30), tomb.Bounds.Center.y - 0.2, 1.29), 3, 1.6f, 3.4f);
+        foreach (double x in new[] { 3.0, 7.0, 11.0, 15.0, 19.0 }) Candles(new(x, -0.25, 0.20), 3, 1.1f, 4.6f);
     }
 
     /// <summary>Chips and broken stones close to walls and pillars, low enough to walk over.</summary>

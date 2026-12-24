@@ -25,9 +25,15 @@ public sealed class DuelSchool
     public int Met { get; private set; }
     public bool Teaching => Stage < FirstFight;
 
+    /// <summary>Fair rather than strict: the player counts a little slimmer than drawn and the shadow a little fuller.</summary>
+    public const double PlayerGirth = 0.9, ShadowGirth = 1.1;
+
     public DuelSchool(uint seed, int stage = 0)
     {
         this.seed = seed;
+        Duel.Fighters[0].Girth = PlayerGirth;
+        Duel.Fighters[0].Rewarded = true;
+        Duel.Fighters[1].Girth = ShadowGirth;
         Enter(Math.Clamp(stage, 0, Master));
     }
 

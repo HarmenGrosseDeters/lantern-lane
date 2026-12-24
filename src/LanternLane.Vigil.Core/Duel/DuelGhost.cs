@@ -2,7 +2,7 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Duel;
 
-public enum GhostKind { Warden, Lurker, BellRinger, Drowned }
+public enum GhostKind { Warden, Lurker, BellRinger, Drowned, Moth }
 
 public enum GhostMood
 {
@@ -20,7 +20,7 @@ public enum GhostMood
     Flee
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing, BucketSwing, BucketDrop }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing, BucketSwing, BucketDrop, Dive }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -41,6 +41,9 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     /// <summary>The well bucket at the end of its rope: once round in front, or over the head and down. Long to see coming, long to get over.</summary>
     public static readonly GhostAttack BucketSwing = new(AttackShape.BucketSwing, 1.05, 0.16, 1.40, 2.3, 120, 0, 14);
     public static readonly GhostAttack BucketDrop = new(AttackShape.BucketDrop, 1.20, 0.12, 1.60, 3.2, 0, 0, 18);
+
+    /// <summary>The moth flies into the flame.</summary>
+    public static readonly GhostAttack Dive = new(AttackShape.Dive, 0.95, 0.50, 0.60, 0.62, 0, 0, 12);
 
     /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
     public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
@@ -80,6 +83,8 @@ public sealed class DuelGhost
     public double DarkTime { get; set; }
     /// <summary>How long a lurker has been ready to leap without finding a place to leap from.</summary>
     internal double Waited;
+    /// <summary>How long it has been ready to leap.</summary>
+    internal double Lurks;
     /// <summary>While above zero it forces its way through borders.</summary>
     public double Forces { get; set; }
     /// <summary>For how long it has not come forward in the light.</summary>
@@ -118,6 +123,8 @@ public sealed class DuelGhost
     public double KnowsAge { get; set; }
     public Vector2d Goal { get; set; }
     public double GoalAge { get; set; } = 99;
+    /// <summary>The next place on the darkest way to the goal.</summary>
+    internal Vector2d? Over;
     public List<Vector2d> Path { get; } = new();
     /// <summary>It has noticed the salt line closing and makes for the gap.</summary>
     public bool RunsForGap { get; set; }
@@ -191,6 +198,12 @@ public sealed class DuelGhost
     public static DuelGhost Drowned(Vector2d at, Vector2d knows, int id = 1) => new()
     {
         Id = id, Kind = GhostKind.Drowned, Radius = 0.55, MaxHp = 84, Hp = 84, Position = at, Heading = -Math.PI / 2, Cooldown = 1.2, Knows = knows
+    };
+
+    /// <summary>Drawn to the lantern and small: three or four strikes, two when it lies on the floor.</summary>
+    public static DuelGhost Moth(Vector2d at, Vector2d knows, int id = 1, DuelGhost? after = null) => new()
+    {
+        Id = id, Kind = GhostKind.Moth, Radius = 0.34, MaxHp = 26, Hp = 26, Position = at, Heading = -Math.PI / 2, Cooldown = 1.6, Knows = knows, After = after, Asleep = after != null
     };
 
     public bool Alive => Mood != GhostMood.Gone;

@@ -34,6 +34,7 @@ public sealed partial class ChoirPlace
             });
         CellarAir();
         CellarStains();
+        AddChild(cold);
     }
 
     private static readonly double[] westNiches = { 2.0, 6.45 }, eastNiches = { 2.1, 6.45 };
@@ -218,6 +219,10 @@ public sealed partial class ChoirPlace
         Cog(eastward, new(d - 11.75, 1.80), 0.30, 10, 0.08);
         Pipe(brass, 0.09, new(0.20, 10.5, 0.05), new(0.20, 10.5, 2.0), new(0.20, 12.0, 2.0), new(0.20, 12.0, 0.05));
         Pipe(brass, 0.08, new(0.19, 5.0, 0.05), new(0.19, 5.0, 2.30), new(0.19, 7.75, 2.30), new(0.19, 7.75, 0.05));
+        // the dead burn here too, not only in the boiler
+        Candles(new(-0.10, 1.05, 0.05), 3, 1.2f, 3.0f);
+        Candles(new(w + 0.30, 7.20, 0.05), 3, 1.2f, 2.8f);
+        foreach (double x in new[] { 1.5, 7.5 }) Candles(new(x, -0.23, 0.20), 3, 1.0f, 4.2f);
         // chips along the walls
         for (int i = 0; i < 260; i++)
         {

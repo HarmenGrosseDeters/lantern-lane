@@ -20,6 +20,7 @@ public partial class DuelRoom3D : Node3D
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
+    private readonly List<(DuelGhost Ghost, Moth3D Show)> moths = new();
     private readonly List<(DuelGhost Ghost, BellRinger3D Show)> bellRingers = new();
     private readonly List<(DuelGhost Ghost, Drowned3D Show)> drowned = new();
     // to look at the witch: --witch, --witch=walk, sweep or show (all in turn) puts her beside where the hunter starts
@@ -304,6 +305,7 @@ public partial class DuelRoom3D : Node3D
         fight.Clear();
         wardens.Clear();
         lurkers.Clear();
+        moths.Clear();
         bellRingers.Clear();
         drowned.Clear();
         witch = null;
@@ -435,6 +437,7 @@ public partial class DuelRoom3D : Node3D
         if (g.Kind == GhostKind.Warden) wardens.Add((g, Add(new Warden3D(stone, glow, g))));
         else if (g.Kind == GhostKind.BellRinger) bellRingers.Add((g, Add(new BellRinger3D(glow, g))));
         else if (g.Kind == GhostKind.Drowned) drowned.Add((g, Add(new Drowned3D(glow, g))));
+        else if (g.Kind == GhostKind.Moth) moths.Add((g, Add(new Moth3D(glow, g))));
         else lurkers.Add((g, Add(new Lurker3D(glow, g))));
     }
 
@@ -564,6 +567,7 @@ public partial class DuelRoom3D : Node3D
             else she.Step(dt, centre, -Math.PI / 2 + turn, way == "sweep");
         }
         foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position) || walks && walked!.Bright(sim));
+        foreach (var (g, m) in moths) if (g.Alive) m.Step(dt, g, sim.Light.IsLit(g.Position) || walks && walked!.Bright(sim));
         thrown.Step(dt, sim, g => wardens.Where(w => w.Ghost == g).Select(w => (Vector3d?)w.Show.Overhead).FirstOrDefault());
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
         if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
@@ -651,6 +655,13 @@ public partial class DuelRoom3D : Node3D
             if (g.Alive) l.Draw(g);
             l.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
+        foreach (var (g, m) in moths)
+        {
+            m.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
+            m.Visible = g.Alive && !Hidden(g);
+            if (g.Alive) m.Draw(g);
+            m.SeenThrough = Stage.At(sim.Hunter, 0.7);
+        }
         thrown.Draw();
         if (quiet != null) quiet.Aim(cam, sim.Hunter, look + shake, paused ? 0 : delta, rise); else eye.Aim(cam, look + shake, rise);
         if (close && (self || wardens.Count > 0 || drowned.Count > 0))
@@ -690,7 +701,7 @@ public partial class DuelRoom3D : Node3D
         if (lit != null)
         {
             ghostLight.Position = Stage.At(lit.Position, lit.Kind == GhostKind.BellRinger ? 1.5 : 0.9);
-            ghostLight.LightColor = lit.Kind == GhostKind.BellRinger ? new Color(0.95f, 0.80f, 0.52f) : new Color(0.30f, 0.75f, 1f);
+            ghostLight.LightColor = lit.Kind == GhostKind.BellRinger ? new Color(0.95f, 0.80f, 0.52f) : lit.Kind == GhostKind.Moth ? new Color(0.90f, 0.84f, 0.74f) : new Color(0.30f, 0.75f, 1f);
         }
         ghostLight.LightEnergy = stand is { Length: 7 } || lit == null ? 0 : lit.Kind == GhostKind.BellRinger ? 1.35f : lit.InDark ? 0.6f : 1.4f;
         var none = new Vector3(0, -100, 0);

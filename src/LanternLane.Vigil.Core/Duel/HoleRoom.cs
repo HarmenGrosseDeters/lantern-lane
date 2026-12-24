@@ -30,7 +30,7 @@ public sealed class HoleRoom
     public WallPiece? Bridge => Pieces.FirstOrDefault(p => p.Bridge);
 
     private readonly List<Vector2d> line = new();
-    private bool drawing, bladeWas, gripWas;
+    private bool drawing, spent, bladeWas, gripWas;
     private Vector2d last;
     private int next = 1;
 
@@ -59,12 +59,12 @@ public sealed class HoleRoom
     public DuelInput Before(DuelSimulation sim, DuelInput input, Vector2d? onWall)
     {
         News.Clear();
-        bool pressed = input.BladeHeld && !bladeWas, grip = input.SaltHeld && !gripWas;
+        bool down = input.BladeHeld, pressed = down && !bladeWas, grip = input.SaltHeld && !gripWas;
         (bladeWas, gripWas) = (input.BladeHeld, input.SaltHeld);
         bool busy = sim.State is not (HunterState.Free or HunterState.Strike or HunterState.DrawCut) || sim.Lost;
 
         bool near = Math.Abs(sim.Hunter.y - WallY) < DrawFrom && !sim.Ghosts.Any(g => g is { Alive: true, Asleep: false } && g.Position.Distance(sim.Hunter) < 2.6);
-        if (pressed && near && Carried == null && !busy && onWall is { } p && InReach(sim, p)) { drawing = true; line.Clear(); }
+        if (pressed && near && Carried == null && !busy && onWall is { } p && InReach(sim, p)) { drawing = spent = true; line.Clear(); }
         if (drawing)
         {
             if (busy || !near) { drawing = false; line.Clear(); }
@@ -75,6 +75,10 @@ public sealed class HoleRoom
             }
             input = input with { BladeHeld = false, Strike = false, CutHeld = false, Move = Vector2d.Zero, Aim = new Vector2d(line.Count > 0 ? line[^1].x : sim.Hunter.x, WallY) };
         }
+
+        // a line may close while the button is still down: that press was for the wall and is no blow
+        if (!down) spent = false;
+        if (spent) input = input with { BladeHeld = false, Strike = false, CutHeld = false };
 
         if (grip && !busy) Grip(sim);
         if (Carried is { } load)
