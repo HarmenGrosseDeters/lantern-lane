@@ -21,6 +21,9 @@ uniform float tint = 0.6;
 uniform float depth = 0.004;
 // drawings from the front, the left side and the back, see HunterPaint; scale and offset take (right, up) of the picture in metres to it
 uniform bool drawn = false;
+uniform vec3 tone = vec3(1.0);
+// what is worked into the leather: 1 the coat, 2 the cape, 3 the boots, 4 the gloves
+uniform int cut = 0;
 uniform sampler2D front : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D back : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec2 front_scale;
@@ -35,7 +38,9 @@ uniform vec3 lift = vec3(1.20, 0.90, 0.66);
 // the night's cold light: a thin line on the side that faces the sky, away from the lantern, so that the figure stands out against dark
 // walls without looking cut out
 uniform vec3 edge : source_color = vec3(0.52, 0.62, 0.86);
-uniform float edge_strength = 1.05;
+uniform float edge_strength = 1.7;
+// how much of its own colour the figure keeps where no light falls, more where it looks up
+uniform float own = 0.20;
 // shoulders and the hat catch a little more light than the rest: the eye finds the figure by them
 uniform float crown = 0.35;
 varying vec3 rest;
@@ -75,16 +80,38 @@ void fragment() {
 	if (drawn) {
 		vec3 way = normalize(side);
 		// the front drawing is seen from the front, so the hunter's right is on its left
-		vec3 ahead = texture(front, vec2(-rest.x, rest.z) * front_scale + front_offset).rgb;
-		vec3 behind = texture(back, rest.xz * back_scale + back_offset).rgb;
+		vec3 ahead = texture(front, vec2(-rest.x, rest.z) * front_scale + front_offset, 1.5).rgb;
+		vec3 behind = texture(back, rest.xz * back_scale + back_offset, 1.5).rgb;
 		vec3 seen = way.y > 0.0 ? ahead : behind;
 		// the left side as drawn, where the hunter looks to the picture's left; the right side is its mirror image
-		vec3 beside = texture(flank, vec2(-rest.y, rest.z) * flank_scale + flank_offset).rgb;
+		vec3 beside = texture(flank, vec2(-rest.y, rest.z) * flank_scale + flank_offset, 1.5).rgb;
 		vec3 drawing = mix(beside, seen, smoothstep(-0.15, 0.15, abs(way.y) - abs(way.x))) * (COLOR.r / 0.6);
 		// the face has a picture of its own, much finer than the drawing
 		colour = mix(drawing, colour, on_face) * lift;
-		height = 0.5 + 0.35 * (dot(colour, vec3(0.3, 0.59, 0.11)) - 0.1);
+		height = 0.5 + 0.12 * (dot(colour, vec3(0.3, 0.59, 0.11)) - 0.1);
 	}
+	colour *= tone;
+	// large things that show from far off: long folds, seams, worn edges
+	float around = atan(rest.x, rest.y);
+	float worn = 0.0;
+	if (cut == 1) {
+		float skirt = 1.0 - smoothstep(0.56, 0.66, rest.z);
+		colour *= 1.0 - 0.30 * skirt;
+		colour *= 1.0 + 0.45 * skirt * sin(around * 9.0 + 1.3 * sin(rest.z * 7.0)) * smoothstep(0.62, 0.30, rest.z);
+		// the front closes to one side, a seam down each flank and one down the back
+		float seam = min(min(abs(rest.x - 0.035) + step(rest.y, 0.0), abs(rest.y) + step(abs(rest.x), 0.08)), abs(rest.x) + step(0.0, rest.y));
+		colour *= 1.0 - 0.55 * (1.0 - smoothstep(0.004, 0.011, seam));
+		worn = 1.0 - smoothstep(0.135, 0.185, rest.z);
+	} else if (cut == 2) {
+		worn = 1.0 - smoothstep(1.020, 1.050, rest.z);
+		colour *= 1.0 - 0.50 * (1.0 - smoothstep(0.004, 0.010, abs(rest.z - 1.075)));
+	} else if (cut == 3) {
+		worn = smoothstep(0.345, 0.360, rest.z);
+		colour *= rest.z < 0.030 ? 0.35 : 1.0;
+	} else if (cut == 4) {
+		worn = smoothstep(0.015, 0.0, abs(rest.z - 0.655) - 0.012);
+	}
+	colour = mix(colour, colour * 1.35 + vec3(0.012, 0.010, 0.008), worn);
 	// relief from the brightness of the picture, without tangents
 	vec3 dx = dFdx(VERTEX), dy = dFdy(VERTEX);
 	float hx = dFdx(height) * depth, hy = dFdy(height) * depth;
@@ -96,7 +123,8 @@ void fragment() {
 	ROUGHNESS = 0.68;
 	SPECULAR = 0.35;
 	vec3 lies = normalize(NORMAL);
-	EMISSION = SHOWN * edge * edge_strength * pow(1.0 - clamp(dot(lies, VIEW), 0.0, 1.0), 3.2) * smoothstep(0.05, 0.70, dot(lies, normalize(vec3(-0.62, 0.72, -0.30))));
+	float lit_from = smoothstep(-0.35, 0.70, dot(lies, normalize(vec3(-0.62, 0.72, -0.30))));
+	EMISSION = SHOWN * edge * edge_strength * pow(1.0 - clamp(dot(lies, VIEW), 0.0, 1.0), 2.4) * lit_from + min(SHOWN, 3.0) * ALBEDO * own * (0.5 + side.z);
 }
 
 // The lantern hangs a hand's width from the chest. Each light is bent over softly before it can burn the figure out.

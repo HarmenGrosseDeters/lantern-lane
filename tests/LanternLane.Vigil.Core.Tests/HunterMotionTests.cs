@@ -32,6 +32,132 @@ public class HunterMotionTests
     private static double Between(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, Math.PI * 2)) * 180 / Math.PI;
     private static Vector2d Point(double degrees) => new(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
 
+    [Fact]
+    public void A_blow_that_lands_does_not_snap_the_body_to_its_follow_through()
+    {
+        var moves = new HunterMoves();
+        double dt = DuelSimulation.Dt, hips = 0, most = 0;
+        // as the rules have it: a hit takes the blow from before its swing straight to the end of it
+        double[] times = { 0, dt, 2 * dt, 3 * dt, 4 * dt, 5 * dt, 6 * dt, 7 * dt, 0.2, 0.2 + dt, 0.2 + 2 * dt };
+        foreach (double t in times)
+        {
+            var pose = moves.Step(dt, new HunterAct(HunterState.Strike, t, 1, 0, 0, 0, 0));
+            if (t > 0) most = Math.Max(most, Math.Abs(pose.Hips - hips));
+            hips = pose.Hips;
+        }
+        Assert.True(most < 0.6, $"the hips turned {most:F2} in one picture");
+    }
+
+    [Fact]
+    public void A_dodge_that_learns_its_way_in_the_next_picture_does_not_throw_the_body()
+    {
+        var moves = new HunterMoves();
+        double dt = DuelSimulation.Dt;
+        var first = moves.Step(dt, new HunterAct(HunterState.Dodge, 0, 1, 0, 0, 1, 0));
+        var second = moves.Step(dt, new HunterAct(HunterState.Dodge, dt, 1, 0, 0, -1, 0));
+        Assert.True(Math.Abs(second.LeanForward - first.LeanForward) < 0.25, $"{first.LeanForward:F2} to {second.LeanForward:F2}");
+    }
+
+    [Fact]
+    public void A_foot_in_the_air_does_not_leap_when_the_body_is_thrown_back()
+    {
+        var gait = new Gait(Vector2d.Zero, 0, 0.13);
+        Span<Vector2d> home = stackalloc Vector2d[2];
+        HunterRig.Stance(HunterState.Hurt, home);
+        double dt = DuelSimulation.Dt, most = 0;
+        var at = Vector2d.Zero;
+        for (int i = 0; i < 40; i++)
+        {
+            var velocity = new Vector2d(i < 20 ? 3 : -6.5, 0);
+            at += velocity * dt;
+            var before = new[] { gait[0].At, gait[1].At };
+            gait.Step(dt, at, velocity, 0, home);
+            for (int f = 0; f < 2; f++) most = Math.Max(most, (gait[f].At - before[f]).Length);
+        }
+        Assert.True(most < 0.27, $"a foot moved {most:F2} m in one picture");
+    }
+
+    [Fact]
+    public void Stopping_from_a_run_the_knees_give_and_come_up_again()
+    {
+        var body = new HunterMotion(Vector2d.Zero);
+        var at = Vector2d.Zero;
+        double Belt() => (body.Rig.Hip(0).z + body.Rig.Hip(1).z) / 2;
+        void Step(double speed)
+        {
+            at += new Vector2d(speed * DuelSimulation.Dt, 0);
+            body.Step(DuelSimulation.Dt, at, new Vector2d(speed, 0), Vector2d.AxisX);
+        }
+        for (int i = 0; i < 90; i++) Step(0);
+        double standing = Belt(), lowest = standing;
+        for (int i = 0; i < 90; i++) Step(4.5);
+        for (int i = 0; i < 90; i++) { Step(0); lowest = Math.Min(lowest, Belt()); }
+        Assert.InRange(standing - lowest, 0.045, 0.12);
+        Assert.InRange(Belt() - standing, -0.01, 0.01);
+    }
+
+    [Fact]
+    public void Running_the_sword_is_carried_ahead_and_low_and_clear_of_the_floor()
+    {
+        (Recorded Walk, Recorded Run) recorded;
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"))) recorded = Motions.Read(file);
+        var body = new HunterMotion(Vector2d.Zero, recorded);
+        var at = Vector2d.Zero;
+        double lowest = 10;
+        for (int i = 0; i < 240; i++)
+        {
+            // stands, then runs
+            double speed = i < 60 ? 0 : 4.3;
+            at += new Vector2d(speed * DuelSimulation.Dt, 0);
+            body.Step(DuelSimulation.Dt, at, new Vector2d(speed, 0), Vector2d.AxisX);
+            var blade = body.Blade;
+            Assert.True(blade.x > 0.4 && blade.z < -0.2, $"the blade points ({blade.x:F2}, {blade.y:F2}, {blade.z:F2}) after {i} pictures");
+            lowest = Math.Min(lowest, (body.Rig.Hand + blade * HunterMoves.BladeLong).z);
+        }
+        Assert.True(lowest > 0.1, $"the point came down to {lowest:F2} m");
+    }
+
+    [Fact]
+    public void Stopping_after_a_run_to_the_side_the_point_stays_off_the_floor()
+    {
+        (Recorded Walk, Recorded Run) recorded;
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"))) recorded = Motions.Read(file);
+        var body = new HunterMotion(Vector2d.Zero, recorded);
+        var at = Vector2d.Zero;
+        double lowest = 10;
+        for (int i = 0; i < 240; i++)
+        {
+            double speed = i < 120 ? 4.3 : 0;
+            at += new Vector2d(0, -speed * DuelSimulation.Dt);
+            body.Step(DuelSimulation.Dt, at, new Vector2d(0, -speed), Vector2d.AxisX);
+            lowest = Math.Min(lowest, (body.Rig.Hand + body.Blade * HunterMoves.BladeLong).z);
+        }
+        Assert.True(lowest > 0.05, $"the point came down to {lowest:F2} m");
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(-90)]
+    public void Running_past_the_enemy_the_hips_turn_the_way_of_the_legs_and_the_shoulders_stay(double way)
+    {
+        (Recorded Walk, Recorded Run) recorded;
+        using (var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "100style.bin"))) recorded = Motions.Read(file);
+        var body = new HunterMotion(Vector2d.Zero, recorded);
+        var at = Vector2d.Zero;
+        double hips = 0, shoulders = 0;
+        for (int i = 0; i < 180; i++)
+        {
+            var velocity = Point(way) * 4;
+            at += velocity * DuelSimulation.Dt;
+            body.Step(DuelSimulation.Dt, at, velocity, Point(0));
+            if (i < 60) continue;
+            hips += body.Rig.Pose.Hips / 120;
+            shoulders += body.Rig.Pose.Twist / 120;
+        }
+        Assert.InRange(hips * Math.Sign(way), 0.5, 1.0);
+        Assert.InRange(shoulders, -0.2, 0.2);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(100)]

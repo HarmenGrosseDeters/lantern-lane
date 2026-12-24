@@ -71,7 +71,8 @@ public sealed class HunterMoves
     private const int Channels = 11;
     private static (double, double[]) Key(double at, params double[] v) => (at, v);
 
-    private static readonly double[] Standing = { -1.487, 0.241, 0.58, -2.934, -0.263, 0, 0, 0, 0, 0, 0 };
+    // the sword is carried low and ahead, a little out to its side, ready to come up
+    private static readonly double[] Standing = { -0.90, 0.29, 0.70, -0.25, -0.45, 0, 0, 0, 0, 0, 0 };
 
     private const double Windup = DuelSimulation.StrikeWindup, Active = DuelSimulation.StrikeActive, Over = Windup + Active;
 
@@ -87,6 +88,9 @@ public sealed class HunterMoves
         Key(Over + DuelSimulation.StrikeRecovery, 1.05, .36, .64, 1.65, -.32, .28, .65, .14, -.10, .10, .06));
 
     public const double BladeLong = 1.02;
+
+    /// <summary>How long the body takes over a jump within a move.</summary>
+    private const double Jumped = 0.09;
 
     /// <summary>How long the crouch after a drop lasts.</summary>
     public const double LandTime = 0.45;
@@ -125,6 +129,7 @@ public sealed class HunterMoves
     private HunterState state = HunterState.Free;
     private double since, last, fade, clock;
     private int side = 1;
+    private (double Forward, double Right) way;
     // since the hunter came down from a ledge
     private double down = 10;
     private HunterPose pose;
@@ -189,7 +194,7 @@ public sealed class HunterMoves
                 double breath = Math.Sin(clock * (2.2 + 2.6 * tired));
                 Standing.CopyTo(values, 0);
                 values[2] += (0.012 + 0.030 * tired) * breath - 0.10 * tired;
-                values[4] -= 0.60 * tired;
+                values[4] -= 0.25 * tired;
                 values[7] += 0.45 * tired + 0.09 * tired * breath;
                 values[8] += 0.14 * tired;
                 values[9] += 0.18 * tired + (0.012 + 0.030 * tired) * breath;
@@ -228,6 +233,12 @@ public sealed class HunterMoves
                 _ => 0.14
             };
         }
+        // the same move, but the pose it asks for is suddenly another: a blow that lands takes the rules straight to its follow-through,
+        // and a dodge learns its way only with its first step. The body gets there in a few pictures, not in one
+        else if (act.State is HunterState.Strike or HunterState.Cut && act.Time - last > 2.5 * dt
+                 || act.State == HunterState.Dodge && Math.Abs(act.DodgeForward - way.Forward) + Math.Abs(act.DodgeRight - way.Right) > 0.5)
+            (left, since, fade) = (HunterPose.Between(pose, want), 0, Math.Max(Jumped, fade - since));
+        way = (act.DodgeForward, act.DodgeRight);
         side = act.Side;
         last = act.Time;
         since += dt;
@@ -315,6 +326,9 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
             return HunterMoves.Towards(hand, At, way, height);
         }
         var d = (Local(Pose.Blade.x, Pose.Blade.y, Pose.Blade.z) - Local(0, 0, 0)).Normalized;
+        // carried low, the point stays off the floor when the knees give
+        double lowest = (0.08 - hand.z) / HunterMoves.BladeLong;
+        if (d.z < lowest && lowest < 0) d = new Vector3d(d.x, d.y, 0).Normalized * Math.Sqrt(1 - lowest * lowest) + new Vector3d(0, 0, lowest);
         return Math.Abs(d.z) > 0.985 ? (d + new Vector3d(0.12, 0.05, 0)).Normalized : d;
     }
 

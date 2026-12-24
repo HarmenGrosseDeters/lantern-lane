@@ -59,6 +59,8 @@ public sealed class Gait
         // a whole pair of steps covers more ground, and each foot stands for less of it, the faster it goes
         double cycle = stride * Math.Clamp(0.75 + 0.2 * speed, 0.9, 1.65), duty = 0.62 - 0.28 * Math.Clamp((speed - 1) / 3, 0, 1);
         if (moving) phase = (phase + speed * dt / cycle) % 1;
+        // no foot crosses the floor faster than this, also when the body is thrown the other way in the middle of a step
+        double fastest = (5 + 1.5 * speed) * dt;
         for (int i = 0; i < 2; i++)
         {
             ref var f = ref feet[i];
@@ -96,7 +98,9 @@ public sealed class Gait
             if (reach.Length > 0.42 * stride) reach *= 0.42 * stride / reach.Length;
             var to = at + reach + velocity * ((1 - f.Swing) * f.Long);
             double s = f.Swing * f.Swing * (3 - 2 * f.Swing);
-            f.At = f.From + (to - f.From) * s;
+            var go = f.From + (to - f.From) * s - f.At;
+            if (go.Length > fastest) go *= fastest / go.Length;
+            f.At += go;
             f.Heading = f.FromHeading + Math.IEEERemainder(heading - f.FromHeading, Math.PI * 2) * s;
             f.Lift = f.Planted ? 0 : Math.Sin(f.Swing * Math.PI) * (moving ? high + 0.02 * speed : high * 0.6);
         }

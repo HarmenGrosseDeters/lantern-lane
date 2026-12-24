@@ -24,6 +24,7 @@ project/assembly_name="LanternLane.Vigil.Godot"
 
 [rendering]
 
+limits/opengl/max_lights_per_object=32
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.035, 0.045, 0.075, 1)

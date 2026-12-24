@@ -1,0 +1,255 @@
+using Godot;
+using g3;
+using LanternLane.Vigil.Core.Exact;
+
+namespace LanternLane.Vigil.Godot.Room3D;
+
+/// <summary>
+/// The duel where a blow counts where the blade meets the body, seen from the side. The rules (<see cref="ExactDuel"/>) own
+/// every posture; this only draws them. After `--`: --demo lets the rules play both, --seed=N, --shot=file.png --at=N.
+/// H shows the shapes the rules hit.
+/// </summary>
+public sealed partial class ExactDuel3D : Node3D
+{
+    private ExactDuel duel = null!;
+    private DuelMind shadow = null!, player = null!;
+    private readonly ExactHits shapes = new();
+    private readonly SkinnedFigure[] figures = new SkinnedFigure[2];
+    private readonly ArrayMesh swords = new(), marks = new(), bodies = new();
+    private readonly MeshBin bin = new(), markBin = new(), bodyBin = new();
+    private Camera3D cam = null!;
+    private Label help = null!, line = null!, news = null!;
+    private readonly ColorRect[] life = new ColorRect[2];
+    private readonly List<(Vector3d At, double Age, Color Colour)> sparks = new();
+    private bool demo, showShapes, pressed;
+    private uint seed = 1;
+    private string? shot;
+    private int shotAt = 120, frame;
+    private double pending, newsFor, rested;
+
+    public override void _Ready()
+    {
+        foreach (var a in OS.GetCmdlineUserArgs())
+        {
+            if (a == "--demo") demo = true;
+            if (a == "--shapes") showShapes = true;
+            if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
+            if (a.StartsWith("--shot=")) shot = a[7..];
+            if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
+        }
+        Build();
+        Begin();
+    }
+
+    private void Begin()
+    {
+        duel = new ExactDuel();
+        shadow = DuelMind.Shadow(seed);
+        player = new DuelMind(seed + 17) { Reaction = 18, Mistakes = 0.1 };
+        sparks.Clear();
+        news.Text = "";
+        rested = 0;
+    }
+
+    private void Build()
+    {
+        AddChild(new WorldEnvironment
+        {
+            Environment = new global::Godot.Environment
+            {
+                BackgroundMode = global::Godot.Environment.BGMode.Color, BackgroundColor = new Color(0.045f, 0.055f, 0.095f),
+                AmbientLightSource = global::Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color(0.45f, 0.52f, 0.75f), AmbientLightEnergy = 0.55f
+            }
+        });
+        AddChild(new DirectionalLight3D { RotationDegrees = new Vector3(-38, -28, 0), LightColor = new Color(0.85f, 0.9f, 1.0f), LightEnergy = 0.9f, ShadowEnabled = true });
+        AddChild(new OmniLight3D { Position = new Vector3(0, 2.3f, 1.4f), LightColor = new Color(1.0f, 0.72f, 0.42f), LightEnergy = 1.4f, OmniRange = 6 });
+        var stone = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.17f, 0.21f), Roughness = 0.95f };
+        AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.6f, 0.2f, 3.2f) }, Position = new Vector3(0, -0.1f, 0), MaterialOverride = stone });
+        for (int i = -4; i <= 4; i++) // a wall of blocks behind, so that distances can be read
+            AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.82f, 2.6f, 0.2f) }, Position = new Vector3(i * 0.86f, 1.3f, -1.75f), MaterialOverride = stone });
+        cam = new Camera3D { Position = new Vector3(0, 0.98f, 4.3f), Fov = 45 };
+        AddChild(cam);
+        for (int i = 0; i < 2; i++) AddChild(figures[i] = new SkinnedFigure());
+        // the other one is the hunter's own shadow: the same body, dark, with a cold rim
+        var dark = new StandardMaterial3D { AlbedoColor = new Color(0.035f, 0.035f, 0.07f), Roughness = 0.6f, RimEnabled = true, Rim = 0.9f, EmissionEnabled = true, Emission = new Color(0.02f, 0.03f, 0.09f) };
+        foreach (var child in figures[1].GetChildren().OfType<MeshInstance3D>()) child.MaterialOverride = dark;
+        var flat = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.35f, Metallic = 0.3f };
+        AddChild(new MeshInstance3D { Mesh = swords, MaterialOverride = flat });
+        var bright = new StandardMaterial3D { VertexColorUseAsAlbedo = true, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded };
+        AddChild(new MeshInstance3D { Mesh = marks, MaterialOverride = bright });
+        var ghostly = new StandardMaterial3D { VertexColorUseAsAlbedo = true, ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, Transparency = BaseMaterial3D.TransparencyEnum.Alpha, NoDepthTest = true };
+        AddChild(new MeshInstance3D { Mesh = bodies, MaterialOverride = ghostly });
+
+        var ui = new CanvasLayer();
+        AddChild(ui);
+        Label Text(Vector2 at, int size, string text)
+        {
+            var l = new Label { Position = at, Text = text };
+            l.AddThemeFontSizeOverride("font_size", size);
+            ui.AddChild(l);
+            return l;
+        }
+        help = Text(new Vector2(24, 662), 17,
+            "A / D Schritt    S ducken    linke Taste: Hieb auf Höhe der Maus    rechte Taste: Deckung auf dieser Höhe\n" +
+            "über dem Kopf: Schlag von oben   Brust: Halshieb   Bauch: Stich   Knie: Beinhieb      R neu    H zeigt, was zählt    Esc Ende");
+        line = Text(new Vector2(0, 0), 18, "");
+        news = Text(new Vector2(440, 96), 30, "");
+        for (int i = 0; i < 2; i++)
+        {
+            ui.AddChild(new ColorRect { Position = new Vector2(i == 0 ? 40 : 840, 40), Size = new Vector2(400, 14), Color = new Color(0.1f, 0.1f, 0.13f) });
+            ui.AddChild(life[i] = new ColorRect { Position = new Vector2(i == 0 ? 40 : 840, 40), Size = new Vector2(400, 14), Color = i == 0 ? new Color(0.85f, 0.62f, 0.3f) : new Color(0.35f, 0.5f, 0.9f) });
+        }
+        Text(new Vector2(40, 58), 18, "Du");
+        Text(new Vector2(1128, 58), 18, "Dein Schatten");
+    }
+
+    /// <summary>How high on the fighters' plane the mouse points.</summary>
+    private double Aimed()
+    {
+        var mouse = GetViewport().GetMousePosition();
+        Vector3 from = cam.ProjectRayOrigin(mouse), way = cam.ProjectRayNormal(mouse);
+        return from.Y - way.Y * from.Z / way.Z;
+    }
+
+    private static BlowKind BlowAt(double h) => h > 1.6 ? BlowKind.Chop : h > 1.15 ? BlowKind.High : h > 0.7 ? BlowKind.Thrust : BlowKind.Low;
+    private static GuardKind GuardAt(double h) => h > 1.2 ? GuardKind.High : h > 0.7 ? GuardKind.Middle : GuardKind.Low;
+    private static string Name(BlowKind b) => b switch { BlowKind.Chop => "Schlag von oben", BlowKind.High => "Halshieb", BlowKind.Thrust => "Stich", _ => "Beinhieb" };
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true }) pressed = true;
+        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode == Key.R) { seed++; Begin(); }
+        if (key.Keycode == Key.H) showShapes = !showShapes;
+        if (key.Keycode == Key.Escape) GetTree().Quit();
+    }
+
+    private Intent Mine()
+    {
+        if (demo) return player.Act(duel, 0);
+        double walk = (Input.IsKeyPressed(Key.D) ? 1 : 0) - (Input.IsKeyPressed(Key.A) ? 1 : 0);
+        var guard = Input.IsMouseButtonPressed(MouseButton.Right) ? GuardAt(Aimed()) : GuardKind.None;
+        return new Intent(walk, Input.IsKeyPressed(Key.S), guard, pressed ? BlowAt(Aimed()) : BlowKind.None);
+    }
+
+    public override void _Process(double delta)
+    {
+        // a picture or a film takes one step for each frame, whatever the machine
+        pending += shot != null ? ExactDuel.Dt : Math.Min(delta, 0.1);
+        while (pending >= ExactDuel.Dt - 1e-9)
+        {
+            pending -= ExactDuel.Dt;
+            duel.Step(Mine(), shadow.Act(duel, 1));
+            pressed = false;
+            foreach (var e in duel.Events) Heard(e);
+            for (int i = 0; i < sparks.Count; i++) sparks[i] = sparks[i] with { Age = sparks[i].Age + ExactDuel.Dt };
+            sparks.RemoveAll(s => s.Age > 0.5);
+            if ((newsFor -= ExactDuel.Dt) < 0 && !duel.Over) news.Text = "";
+            if (duel.Over && demo && (rested += ExactDuel.Dt) > 3) { seed++; Begin(); }
+        }
+        Show_();
+        if (shot != null && ++frame == shotAt)
+        {
+            GetViewport().GetTexture().GetImage().SavePng(shot);
+            GetTree().Quit();
+        }
+    }
+
+    private void Heard(ExactEvent e)
+    {
+        if (e.Kind == ExactEventKind.Hit)
+        {
+            sparks.Add((e.At, 0, new Color(1.0f, 0.25f, 0.2f)));
+            var where = e.Region switch { Region.Head => "Kopf", Region.Arm => "Arm: Hiebe werden langsamer", Region.Leg => "Bein: Schritte werden langsamer", _ => "Rumpf" };
+            (news.Text, newsFor) = ($"{(e.Who == 0 ? "Du bist getroffen" : "Treffer")}. {where}", 1.2);
+        }
+        if (e.Kind == ExactEventKind.Clash)
+        {
+            sparks.Add((e.At, 0, new Color(1.0f, 0.9f, 0.55f)));
+            (news.Text, newsFor) = (e.Who == 0 ? "Dein Hieb ist abgefangen" : "Abgefangen", 0.9);
+        }
+        if (e.Kind == ExactEventKind.Down) (news.Text, newsFor) = (e.Who == 0 ? "Du fällst. R: noch einmal" : "Dein Schatten fällt. R: noch einmal", 99);
+    }
+
+    private void Show_()
+    {
+        bin.Clear();
+        markBin.Clear();
+        bodyBin.Clear();
+        for (int i = 0; i < 2; i++)
+        {
+            var f = duel.Fighters[i];
+            Pose_(figures[i], f);
+            Sword(f, i);
+            life[i].Size = new Vector2((float)(400 * Math.Max(0, f.Hp) / ExactDuel.FullHp), 14);
+            if (showShapes) Shapes(f);
+        }
+        foreach (var s in sparks)
+        {
+            double size = 0.02 + 0.10 * s.Age;
+            for (int k = 0; k < 6; k++)
+            {
+                var way = new Vector3d(Math.Cos(k * Math.PI / 3), 0, Math.Sin(k * Math.PI / 3));
+                Hunter3D.Ring(markBin, s.At + way * size + new Vector3d(0, -0.15, 0), s.At + way * (size + 0.07 * (1 - 2 * s.Age)) + new Vector3d(0, -0.15, 0), 0.010, 0.001, s.Colour, 4);
+            }
+        }
+        bin.Commit(swords);
+        markBin.Commit(marks);
+        bodyBin.Commit(bodies);
+
+        double h = Aimed();
+        line.Position = GetViewport().GetMousePosition() + new Vector2(18, -10);
+        line.Text = demo || duel.Over ? "" : Input.IsMouseButtonPressed(MouseButton.Right) ? "Deckung " + GuardAt(h) switch { GuardKind.High => "hoch", GuardKind.Middle => "Mitte", _ => "tief" } : Name(BlowAt(h));
+    }
+
+    private void Sword(Fighter f, int who)
+    {
+        var body = f.Body;
+        var way = (body.BladeTip - body.BladeBase).Normalized;
+        var fist = body.BladeBase - way * Body.BladeFrom;
+        // while a blow shows itself its blade burns warmer
+        var steel = f.State == FighterState.Windup ? new Color(1.0f, 0.55f, 0.35f) : f.State == FighterState.Strike ? new Color(1.0f, 0.95f, 0.85f) : new Color(0.62f, 0.68f, 0.78f);
+        var edge = f.State == FighterState.Windup && who == 1 ? markBin : bin;
+        Hunter3D.Ring(bin, fist - way * 0.10, fist + way * 0.06, 0.020, 0.022, new Color(0.14f, 0.09f, 0.07f), 6);
+        Hunter3D.Ring(bin, fist + way * 0.055, fist + way * 0.075, 0.048, 0.048, new Color(0.62f, 0.48f, 0.22f), 8);
+        Hunter3D.Ring(edge, body.BladeBase, body.BladeTip, Body.BladeHalfWidth * 0.8, 0.004, steel, 4);
+    }
+
+    /// <summary>The bones of the drawn hunter, put where the rules have the parts. The parts are named in the same order.</summary>
+    private static void Pose_(SkinnedFigure figure, Fighter f)
+    {
+        double heading = f.Facing > 0 ? 0 : Math.PI;
+        var body = f.Body;
+        var rest = HunterBody.Rest;
+        for (int p = 0; p < Body.Parts; p++)
+            if (p != HunterBody.Head) figure.Place(p, body.Bones[p].Head, body.Bones[p].Tail, heading, true);
+        // the head keeps its own size: the shape the rules hit is shorter than the drawn bone
+        var crown = body.Bones[HunterBody.Head];
+        var neck = crown.Head - new Vector3d(0, 0, 0.02);
+        figure.Place(HunterBody.Head, neck, neck + (crown.Tail - crown.Head).Normalized * (rest[HunterBody.Head].Tail - rest[HunterBody.Head].Head).Length, heading);
+        // the coat hangs from the hips and the hat sits on the head
+        var hips = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.Pelvis].Head;
+        double forward = (hips.x - f.X) * f.Facing, drop = rest[HunterBody.Pelvis].Head.z - hips.z;
+        Vector3d At(Vector3d r) => new(f.X + f.Facing * (r.y + forward), -f.Facing * r.x, Math.Max(0.02, r.z - drop));
+        for (int s = HunterBody.CoatUpper; s < HunterBody.CoatUpper + 12; s++) figure.Place(s, At(rest[s].Head), At(rest[s].Tail), heading, true);
+        var head = body.Bones[(int)LanternLane.Vigil.Core.Exact.Part.Head];
+        var seat = head.Head - new Vector3d(f.X, 0, rest[HunterBody.Head].Head.z + 0.02);
+        Vector3d Hat(Vector3d r) => new Vector3d(f.X + f.Facing * r.y, -f.Facing * r.x, r.z) + seat;
+        figure.Place(HunterBody.Hat, Hat(rest[HunterBody.Hat].Head), Hat(rest[HunterBody.Hat].Tail), heading);
+    }
+
+    private void Shapes(Fighter f)
+    {
+        var colour = new Color(0.3f, 1.0f, 0.6f, 0.28f);
+        for (int p = 0; p < Body.Parts; p++)
+        {
+            var mesh = shapes.Mesh(f.Body, (LanternLane.Vigil.Core.Exact.Part)p);
+            foreach (var t in mesh.Triangles())
+            {
+                Vector3d a = mesh.GetVertex(t.a), b = mesh.GetVertex(t.b), c = mesh.GetVertex(t.c);
+                var (head, tail) = f.Body.Bones[p];
+                bodyBin.Tri(a, b, c, (a + b + c) / 3 - (head + tail) * 0.5, colour);
+            }
+        }
+    }
+}
