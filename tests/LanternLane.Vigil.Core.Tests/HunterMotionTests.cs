@@ -32,6 +32,51 @@ public class HunterMotionTests
     private static double Between(double a, double b) => Math.Abs(Math.IEEERemainder(a - b, Math.PI * 2)) * 180 / Math.PI;
     private static Vector2d Point(double degrees) => new(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180));
 
+    [Fact]
+    public void A_blow_that_lands_does_not_snap_the_body_to_its_follow_through()
+    {
+        var moves = new HunterMoves();
+        double dt = DuelSimulation.Dt, hips = 0, most = 0;
+        // as the rules have it: a hit takes the blow from before its swing straight to the end of it
+        double[] times = { 0, dt, 2 * dt, 3 * dt, 4 * dt, 5 * dt, 6 * dt, 7 * dt, 0.2, 0.2 + dt, 0.2 + 2 * dt };
+        foreach (double t in times)
+        {
+            var pose = moves.Step(dt, new HunterAct(HunterState.Strike, t, 1, 0, 0, 0, 0));
+            if (t > 0) most = Math.Max(most, Math.Abs(pose.Hips - hips));
+            hips = pose.Hips;
+        }
+        Assert.True(most < 0.6, $"the hips turned {most:F2} in one picture");
+    }
+
+    [Fact]
+    public void A_dodge_that_learns_its_way_in_the_next_picture_does_not_throw_the_body()
+    {
+        var moves = new HunterMoves();
+        double dt = DuelSimulation.Dt;
+        var first = moves.Step(dt, new HunterAct(HunterState.Dodge, 0, 1, 0, 0, 1, 0));
+        var second = moves.Step(dt, new HunterAct(HunterState.Dodge, dt, 1, 0, 0, -1, 0));
+        Assert.True(Math.Abs(second.LeanForward - first.LeanForward) < 0.25, $"{first.LeanForward:F2} to {second.LeanForward:F2}");
+    }
+
+    [Fact]
+    public void A_foot_in_the_air_does_not_leap_when_the_body_is_thrown_back()
+    {
+        var gait = new Gait(Vector2d.Zero, 0, 0.13);
+        Span<Vector2d> home = stackalloc Vector2d[2];
+        HunterRig.Stance(HunterState.Hurt, home);
+        double dt = DuelSimulation.Dt, most = 0;
+        var at = Vector2d.Zero;
+        for (int i = 0; i < 40; i++)
+        {
+            var velocity = new Vector2d(i < 20 ? 3 : -6.5, 0);
+            at += velocity * dt;
+            var before = new[] { gait[0].At, gait[1].At };
+            gait.Step(dt, at, velocity, 0, home);
+            for (int f = 0; f < 2; f++) most = Math.Max(most, (gait[f].At - before[f]).Length);
+        }
+        Assert.True(most < 0.27, $"a foot moved {most:F2} m in one picture");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(100)]
