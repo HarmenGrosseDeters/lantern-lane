@@ -29,7 +29,7 @@ public static class Surfaces
         ["plaster"] = new(2, 2, 0.35f, 0.92f, 0, new(0.58f, 0.55f, 0.52f), (u, v) => { double f = Cloud(u, v, 4), crack = Math.Clamp(Math.Abs(Cloud(u, v, 7) - 0.5) * 22, 0, 1); return (0.7 * crack + 0.3 * Cloud(u, v, 30), 0.75 * f + 0.25 * crack, null); }),
         ["iron"] = new(0.5, 0.5, 0.6f, 0.55f, 0.55f, new(0.20f, 0.20f, 0.22f), (u, v) => { double r = Math.Clamp((Cloud(u, v, 6) - 0.52) * 5, 0, 1); return (0.6 * Cloud(u, v, 26) + 0.4 * Chips(u, v, 16), 0.5 + 0.3 * r, r > 0.05 ? Mix(new(0.20f, 0.20f, 0.22f), new(0.30f, 0.16f, 0.09f), r) : null); }),
         ["brass"] = new(0.5, 0.5, 0.3f, 0.34f, 0.70f, new(0.68f, 0.47f, 0.20f), (u, v) => { double t = Cloud(u, v, 5); return (Cloud(u, v, 34), t, t < 0.42 ? Mix(new(0.68f, 0.47f, 0.20f), new(0.30f, 0.26f, 0.14f), Math.Min(1, (0.42 - t) * 6)) : null); }),
-        ["parquet"] = new(2, 2, 0.4f, 0.48f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
+        ["parquet"] = new(2, 2, 0.4f, 0.62f, 0, new(0.40f, 0.26f, 0.16f), (u, v) => { double g = Grain(u, v, 14); return (g, 0.8 * g + 0.2 * Cloud(u, v, 3), null); }),
         ["books"] = new(1, 0.3, 1.4f, 0.66f, 0, new(0.34f, 0.18f, 0.12f), Spines),
         // what the hunter wears; these lie on by the body at rest, see SkinnedFigure
         ["coat-leather"] = new(0.5, 0.5, 0.6f, 0.60f, 0, new(0.56f, 0.38f, 0.25f), (u, v) => { double c = Cloud(u, v, 6), crease = Math.Clamp(Math.Abs(Cloud(u, v, 9) - 0.5) * 14, 0, 1); return (0.6 * crease + 0.4 * Cloud(u, v, 40), 0.7 * c + 0.3 * crease, null); }),
@@ -37,6 +37,10 @@ public static class Surfaces
         ["scarf-wool"] = new(0.3, 0.3, 0.8f, 0.95f, 0, new(0.82f, 0.77f, 0.66f), (u, v) => { double r = 0.5 + 0.5 * Math.Sin((u * 22 + 0.3 * Noise(u, v, 8, 8, 61)) * 2 * Math.PI); return (r, 0.3 + 0.4 * r, null); }),
         ["trousers-cloth"] = new(0.5, 0.5, 0.3f, 0.90f, 0, new(0.27f, 0.24f, 0.21f), (u, v) => (Cloud(u, v, 60), 0.3 + 0.4 * Cloud(u, v, 6), null)),
         ["hunter-face"] = new(0.155, 0.155, 0.3f, 0.70f, 0, new(0.80f, 0.60f, 0.46f), Face),
+        // one picture is the whole carpet: it is not repeated, and the library lays it where the picture begins
+        ["carpet"] = new(ChoirPlace.CarpetWide, ChoirPlace.CarpetHigh, 0.35f, 0.95f, 0, new(0.36f, 0.21f, 0.20f), Rug),
+        ["chair-leather"] = new(0.5, 0.5, 0.6f, 0.45f, 0, new(0.34f, 0.12f, 0.10f), (u, v) => { double c = Cloud(u, v, 5), crease = Math.Clamp(Math.Abs(Cloud(u, v, 11) - 0.5) * 16, 0, 1); return (0.65 * crease + 0.35 * Cloud(u, v, 44), 0.65 * c + 0.35 * crease, null); }),
+        ["curtain-velvet"] = new(1, 1, 0.3f, 0.95f, 0, new(0.20f, 0.15f, 0.21f), (u, v) => (Cloud(u, v, 50), 0.35 + 0.35 * Cloud(u, v, 5), null)),
         ["soil-moss"] = new(1, 1, 1.3f, 0.96f, 0, new(0.19f, 0.15f, 0.11f), (u, v) => { double m = Math.Clamp((Cloud(u, v, 5) - 0.46) * 5, 0, 1), g = Cloud(u, v, 44); return (0.5 * g + 0.5 * Chips(u, v, 18), g, Mix(new(0.19f, 0.15f, 0.11f), new(0.20f, 0.27f, 0.11f), m)); })
     };
 
@@ -167,7 +171,7 @@ public static class Surfaces
 
     private static (Image, double[]) StandIn(Skin skin)
     {
-        const int n = 512;
+        int n = skin.Wide > 3 ? 1024 : 512;
         int h = skin.High < skin.Wide / 2 ? n / 2 : n;
         var px = new byte[n * h * 3];
         var height = new double[n * h];
@@ -242,6 +246,32 @@ public static class Surfaces
         if (Math.Abs(v - 0.755 - 0.1 * x) < 0.018 && x < 0.13) return (0.35, 0.5, new Color(0.46f, 0.25f, 0.21f));
         if (v > 0.69 && Cloud(u, v, 60) > 0.40 - (v - 0.69)) return (0.5, tone, new Color(0.56f, 0.43f, 0.36f));
         return (0.5, tone, null);
+    }
+
+    /// <summary>A worn carpet: a border of three bands, a field with tendrils, a star in the middle.</summary>
+    private static (double, double, Color?) Rug(double u, double v)
+    {
+        double worn = Cloud(u, v, 5), thread = 0.5 + 0.25 * Noise(u, v, 240, 180, 71) + 0.25 * Noise(u, v, 60, 45, 72);
+        // counted in metres, folded to one quarter
+        double x = Math.Abs(u - 0.5) * 6.5, y = Math.Abs(v - 0.5) * 4.875, edge = Math.Min(3.25 - x, 2.4375 - y);
+        Color red = new(0.40f, 0.17f, 0.16f), night = new(0.22f, 0.18f, 0.24f), ochre = new(0.60f, 0.47f, 0.28f), violet = new(0.42f, 0.34f, 0.40f), c = red;
+        double Wave(double a, double b) => Math.Sin(a * 9.0) * Math.Cos(b * 9.0) + 0.5 * Math.Sin((a + b) * 14);
+        if (edge < 0.10) c = night;
+        else if (edge < 0.15) c = ochre;
+        else if (edge < 0.62) c = Math.Abs(Wave(x * 1.3, y * 1.3)) < 0.22 ? ochre : Wave(x * 1.3, y * 1.3) > 0.9 ? red : violet;
+        else if (edge < 0.67) c = ochre;
+        else if (edge < 0.80) c = Math.Sin((x + y) * 34) > 0 ? night : red;
+        else
+        {
+            double r = Math.Sqrt(x * x + y * y * 1.7), turn = Math.Atan2(y * 1.3, x), star = 1.05 + 0.18 * Math.Cos(turn * 8);
+            if (r < star * 0.34) c = Math.Cos(turn * 8 + r * 9) > 0 ? ochre : night;
+            else if (r < star * 0.92) c = Math.Abs(Wave(x * 1.6, y * 1.6)) < 0.20 ? ochre : night;
+            else if (r < star) c = ochre;
+            else c = Math.Abs(Wave(x, y)) < 0.13 ? violet : Wave(x + 0.4, y) > 1.15 ? ochre : red;
+        }
+        // threadbare in patches: the colours fade to grey
+        double bare = Math.Clamp((worn - 0.50) * 3.2, 0, 0.75);
+        return (thread, 0.35 + 0.45 * thread, Mix(c, new Color(0.42f, 0.37f, 0.34f), bare));
     }
 
     /// <summary>A row of old books; it repeats sideways only.</summary>

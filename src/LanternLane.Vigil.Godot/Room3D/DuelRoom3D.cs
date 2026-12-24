@@ -101,6 +101,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--close")) (close, self) = (true, a.EndsWith("=hunter"));
             if (a == "--loft") loft = true;
             if (a == "--hall") villa = true;
+            if (a == "--library") villa = alone = true;
             if (a == "--bare") bare = true;
             if (a.StartsWith("--stand=")) stand = a[8..].Split(',').Select(v => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
             // for tools/vigil/outline_fit.py
@@ -289,7 +290,7 @@ public partial class DuelRoom3D : Node3D
         }
         marks = new BlowMarks(slabs, wall);
         Build();
-        Surfaces.Everywhere("vault", walked is HallRoom ? 1f : 0f);
+        Surfaces.Everywhere("vault", walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));

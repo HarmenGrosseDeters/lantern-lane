@@ -787,7 +787,9 @@ public sealed partial class DuelSimulation
         noCover = best == null;
         if (best != null) return best.Value;
         // no shadow left anywhere: keep away, on the far side
-        var away = Hunter + Rotate((g.Position - Hunter).Normalized, 0.5) * 4.4;
+        // (and the other way round, when it has come to stand in a corner from which it cannot leap either)
+        double turn = Ledge != null && g.Waited > 1.5 * Patience && (int)(g.Waited / Patience) % 2 == 1 ? -0.5 : 0.5;
+        var away = Hunter + Rotate((g.Position - Hunter).Normalized, turn) * 4.4;
         away = Level.ResolveCircleCollision(away, 0.6);
         if (!Apart(away, Hunter)) return away;
         // up on the loft or on the stairs that would lie behind the wall

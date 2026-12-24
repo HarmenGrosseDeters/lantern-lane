@@ -29,7 +29,7 @@ public static class Library
     public static readonly IReadOnlyList<(double South, double North)> Shelves = new[] { (6.2, 10.9), (12.8, 17.0) };
 
     public const double PillarRadius = 0.62;
-    public static readonly IReadOnlyList<Vector2d> Pillars = new Vector2d[] { new(6.6, 11.6), new(12.9, 11.6) };
+    public static readonly IReadOnlyList<Vector2d> Pillars = new Vector2d[] { new(5.5, 11.6), new(14.0, 11.6) };
 
     /// <summary>What stands before the hearth: the desk, the armchair and the foot of the winding stair, which leads to the upper gallery and is barred.</summary>
     public static readonly AxisAlignedBox2d Desk = new(6.7, 15.9, 8.6, 16.8);
@@ -44,7 +44,7 @@ public static class Library
     public static readonly Vector2d Landing = new(14.0, 7.0);
 
     /// <summary>With less, whoever always dodges to the same side wins more than two fights in five.</summary>
-    public const double GuardHealth = 200;
+    public const double GuardHealth = 190;
 
     /// <summary>Where the hunter stands after coming through a door, and which way they look; null for a door nobody comes through.</summary>
     public static (Vector2d At, Vector2d Facing)? Arrival(string door) => door switch
