@@ -195,7 +195,7 @@ public partial class VigilPolygonRenderer : Node2D
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
         arrays[(int)Mesh.ArrayType.TexUV] = uvs;
         arrays[(int)Mesh.ArrayType.Color] = cols;
-        target.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        Room3D.MeshBin.Put(target, arrays);
     }
 
     public override void _Draw()

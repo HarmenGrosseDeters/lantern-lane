@@ -52,7 +52,7 @@ public sealed partial class StudyObject : Node2D
             arrays[(int)Mesh.ArrayType.TexUV] = b.Uvs.ToArray();
             arrays[(int)Mesh.ArrayType.Color] = b.Cols.ToArray();
             var mesh = new ArrayMesh();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            Room3D.MeshBin.Put(mesh, arrays);
             AddChild(new MeshInstance2D { Mesh = mesh, Material = materials[(int)b.Layer] });
         }
     }
