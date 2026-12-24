@@ -38,12 +38,35 @@ public sealed class HunterMotion
     public double Bob => strode ? sway.Bob : vel.Length > 0.45 ? 0.04 * Math.Abs(Math.Sin(Gait.Phase * Math.PI * 2)) : 0;
 
     public HunterRig Rig => strode
-        ? new(pos, heading, Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean },
+        ? new(pos, heading, Leaning(Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders, LeanForward = Pose.LeanForward + sway.Lean }),
             lean, sink, Bob, sway.Aside, sway.RightArm)
-        : new(pos, heading, Pose, lean, sink, Bob);
+        : new(pos, heading, Leaning(Pose), lean, sink, Bob);
 
     /// <summary>How far the shoulders are turned by the stride, which the head does not follow.</summary>
     public double Stride => strode ? sway.Shoulders : 0;
+    /// <summary>How far forward the head tips in the stride, and the lantern arm swings.</summary>
+    public double Nod => strode ? sway.Nod : 0;
+    public double LanternArm => strode ? sway.LeftArm : 0;
+
+    // the body is drawn into starts, stops and turns: it leans with the change of speed and overshoots a little
+    private Vector2d was, push, tilt, tilting;
+
+    private void Lean(double dt)
+    {
+        if (dt <= 0) return;
+        push += ((vel - was) * (1 / dt) - push) * (1 - Math.Exp(-12 * dt));
+        was = vel;
+        var want = act.State == HunterState.Free ? push * 0.014 : Vector2d.Zero;
+        if (want.Length > 0.24) want *= 0.24 / want.Length;
+        tilting += ((want - tilt) * 110 - tilting * 13) * dt;
+        tilt += tilting * dt;
+    }
+
+    private HunterPose Leaning(HunterPose p)
+    {
+        Vector2d f = new(Math.Cos(heading), Math.Sin(heading)), r = new(f.y, -f.x);
+        return p with { LeanForward = p.LeanForward + tilt.Dot(f), LeanRight = p.LeanRight + tilt.Dot(r) };
+    }
 
     public Vector3d Foot(int i)
     {
@@ -75,6 +98,7 @@ public sealed class HunterMotion
     {
         pos = position;
         vel = velocity;
+        Lean(dt);
         moves.Step(dt, act, tired);
         // a blow is committed to its aim, so the body is there at once
         bool striking = act.State is HunterState.Strike or HunterState.Cut;
@@ -100,7 +124,9 @@ public sealed class HunterMotion
         var rig = Rig;
         double need = 0;
         for (int i = 0; i < 2; i++) need = Math.Max(need, rig.Need(i, Foot(i)));
-        sink = need > sink ? need : sink + (need - sink) * (1 - Math.Exp(-10 * dt));
+        // in a stride the recording says how high the body rides; a far foot stretches its shin a little instead of pulling it down
+        if (strode) sink += (Math.Min(need, 0.05) - sink) * (1 - Math.Exp(-9 * dt));
+        else sink = need > sink ? need : sink + (need - sink) * (1 - Math.Exp(-10 * dt));
 
         double to = double.IsNaN(lookWanted) || act.State == HunterState.Down ? 0 : Math.Clamp(Math.IEEERemainder(lookWanted - heading - Pose.Twist, Math.PI * 2), -0.9, 0.9);
         look += (to - look) * (1 - Math.Exp(-9 * dt));

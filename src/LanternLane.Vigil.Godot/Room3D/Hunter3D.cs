@@ -63,13 +63,14 @@ public sealed partial class Hunter3D : Node3D
         belt = middle;
         beltSpeed = speed;
         if (jerk.Length > 0.6) jerk *= 0.6 / jerk.Length;
+        Hat(dt, jerk);
         flare = Math.Min(0.14, flare + Math.Abs(jerk.z) * 0.12);
         // the hem comes after the hips, like a pendulum, every strip in its own time, and turns later than they do
         for (int i = 0; i < hem.Length; i++)
         {
-            hemPull[i] -= jerk.xy * (1.6 - 0.35 * (i % 3));
+            hemPull[i] -= jerk.xy * (2.6 - 0.55 * (i % 3));
             double stiff = 75 + 14 * (i % 3);
-            hemPull[i] += (vel * -0.13 - hem[i]) * (stiff * dt) - hemPull[i] * (5 * dt);
+            hemPull[i] += (vel * -0.13 - hem[i]) * (stiff * dt) - hemPull[i] * (3.6 * dt);
             hem[i] += hemPull[i] * dt;
             if (hem[i].Length > 0.34) hem[i] *= 0.34 / hem[i].Length;
         }
@@ -84,7 +85,7 @@ public sealed partial class Hunter3D : Node3D
     /// <summary>The lantern on its bow swings after the hunter.</summary>
     private void Trail(double dt)
     {
-        var top = Lantern;
+        var top = Lantern + Carried;
         var speed = dt > 0 && held != Vector3d.Zero ? (top - held) / dt : Vector3d.Zero;
         var push = (speed - heldSpeed).xy;
         held = top;
@@ -93,6 +94,29 @@ public sealed partial class Hunter3D : Node3D
         swingSpeed += -swing * (60 * dt) - swingSpeed * (3.5 * dt) - push / 0.23;
         swing += swingSpeed * dt;
         if (swing.Length > 0.30) { swing *= 0.30 / swing.Length; swingSpeed *= 0.5; }
+    }
+
+    /// <summary>
+    /// The lantern arm swings a little with the stride. Only what is drawn moves: the light and the rules stay at <see cref="Lantern"/>.
+    /// </summary>
+    private Vector3d Carried
+    {
+        get
+        {
+            double swung = 0.22 * Math.Sin(motion.LanternArm);
+            return new Vector3d(Math.Cos(heading) * swung, Math.Sin(heading) * swung, 0.8 * motion.Bob);
+        }
+    }
+
+    // the hat follows the head late: its tip lags as a damped pendulum does
+    private Vector3d hatAt, hatSpeed;
+
+    private void Hat(double dt, Vector3d jerk)
+    {
+        if (dt <= 0) return;
+        hatSpeed += (hatAt * -130 - hatSpeed * 9) * dt - jerk * 0.55;
+        hatAt += hatSpeed * dt;
+        if (hatAt.Length > 0.07) hatAt *= 0.07 / hatAt.Length;
     }
 
     private void Pose() => Lantern = new Vector3d(pos.x + aim.x * LanternReach, pos.y + aim.y * LanternReach, LanternHeight + 0.30 * lifted);

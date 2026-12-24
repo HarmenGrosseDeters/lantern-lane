@@ -303,7 +303,7 @@ public readonly record struct HunterRig(Vector2d At, double Heading, HunterPose 
     }
 
     // the sword hand swings with its arm while the other holds the lantern still
-    public Vector3d Hand => Body(Pose.Hand.x, Pose.Hand.y + 0.28 * Math.Sin(Swing), Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0) + 0.28 * (1 - Math.Cos(Swing)));
+    public Vector3d Hand => Body(Pose.Hand.x, Pose.Hand.y + 0.4 * Math.Sin(Swing), Pose.Hand.z + (Pose.Hand.z > 0.9 ? Bob : 0) + 0.4 * (1 - Math.Cos(Swing)));
 
     /// <summary>The direction of the blade; <paramref name="aimed"/> from <see cref="HunterMoves.Aimed"/> pins it to the rules' blow.</summary>
     public Vector3d Blade(Vector2d? aimed)

@@ -119,7 +119,16 @@ public sealed class Recorded
             if (all.down[f][0] && !all.down[f - 1][0] && (sets.Count == 0 || (f - sets[^1]) * all.FrameTime > 0.35)) sets.Add(f);
         if (sets.Count < 2) throw new InvalidDataException("no stride in the recording: the left foot is set down less than twice");
         var spans = Enumerable.Range(0, sets.Count - 1).Select(i => (From: sets[i], To: sets[i + 1])).OrderBy(s => s.To - s.From).ToArray();
-        var (from, to) = spans[spans.Length / 2];
+        // of those about as long as the middle one, the straightest: recordings walk in rounds, and a stride in a bend is no good to go by
+        var middle = spans[spans.Length / 2];
+        double usual = middle.To - middle.From;
+        double Bent((int From, int To) s)
+        {
+            double Yaw(int f) => Math.IEEERemainder(Math.Atan2(all.acrossHips[f].y, all.acrossHips[f].x) - Math.Atan2(all.acrossHips[s.From].y, all.acrossHips[s.From].x), Math.PI * 2);
+            var yaws = Enumerable.Range(s.From, s.To - s.From + 1).Select(Yaw).ToArray();
+            return yaws.Max() - yaws.Min();
+        }
+        var (from, to) = spans.Where(s => Math.Abs(s.To - s.From - usual) <= 0.12 * usual).OrderBy(Bent).First();
         return From(bvh, first + from, first + to, names);
     }
 

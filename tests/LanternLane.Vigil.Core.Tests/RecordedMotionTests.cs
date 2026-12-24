@@ -233,4 +233,36 @@ public class RecordedMotionTests
         Assert.True(worst < speed * dt + 0.18, $"a foot moves {worst:F2} m in one picture");
         Assert.True(turned < 0.3, $"a foot turns {turned:F2} rad in one picture");
     }
+
+    [Theory]
+    [InlineData(1.6)]
+    [InlineData(2.4)]
+    [InlineData(4.3)]
+    public void Each_foot_stands_on_its_own_side_and_the_strides_close(double speed)
+    {
+        var (walk, run) = Kept();
+        foreach (var stride in new[] { walk, run })
+            for (int side = 0; side < 2; side++)
+            {
+                var shin = (int)(side == 0 ? HumanBone.LeftShin : HumanBone.RightShin);
+                double open = stride.Sample(0.899, HunterRig.Bones, loop: false).Bones[shin].Tail.x;
+                double start = stride.Sample(0, HunterRig.Bones, loop: false).Bones[shin].Tail.x;
+                double end = stride.Sample(1, HunterRig.Bones, loop: false).Bones[shin].Tail.x;
+                Assert.True(Math.Abs(end - start) < 0.08, $"the stride ends {end - start:F2} m beside where it began ({open:F2} at nine tenths)");
+            }
+        var striding = new Striding(walk, run, HunterRig.Bones);
+        var gait = new Gait(Vector2d.Zero, Math.PI / 2, 0.13);
+        var sum = new double[2];
+        var stood = new int[2];
+        for (int f = 0; f < 600; f++)
+        {
+            // walking north, looking north: the figure's right is east
+            var at = new Vector2d(0, speed / 60 * f);
+            striding.Step(1 / 60.0, at, new Vector2d(0, speed), Math.PI / 2, gait);
+            for (int i = 0; i < 2; i++)
+                if (f > 60 && gait[i].Lift == 0) { sum[i] += gait[i].At.x; stood[i]++; }
+        }
+        Assert.True(sum[0] / stood[0] < -0.02, $"the left foot stands {sum[0] / stood[0]:F3} m to the right of the middle");
+        Assert.True(sum[1] / stood[1] > 0.02, $"the right foot stands {sum[1] / stood[1]:F3} m to the right of the middle");
+    }
 }

@@ -15,7 +15,7 @@ public static class HunterBody
     internal const double Cell = 0.009;
 
     // the bones
-    public const int Pelvis = 0, Belly = 1, Chest = 2, Neck = 3, Head = 4, ArmL = 5, ArmR = 8, LegL = 11, LegR = 14, CoatUpper = 17, CoatLower = 23, BoneCount = 29;
+    public const int Pelvis = 0, Belly = 1, Chest = 2, Neck = 3, Head = 4, ArmL = 5, ArmR = 8, LegL = 11, LegR = 14, CoatUpper = 17, CoatLower = 23, Hat = 29, BoneCount = 30;
 
     /// <summary>Where the six strips of the skirt hang, -1 to 1 around the hips; 0 is the back.</summary>
     public static readonly double[] Strips = { -0.83, -0.50, -0.17, 0.17, 0.50, 0.83 };
@@ -61,7 +61,7 @@ public static class HunterBody
     public static readonly (Vector3d Head, Vector3d Tail)[] Layout = MakeRest();
 
     /// <summary>The bones as they stand in the finished figure.</summary>
-    public static readonly (Vector3d Head, Vector3d Tail)[] Rest = Layout.Select((b, i) => (Fit(b.Head, i == Head), Fit(b.Tail, i == Head))).ToArray();
+    public static readonly (Vector3d Head, Vector3d Tail)[] Rest = Layout.Select((b, i) => (Fit(b.Head, i is Head or Hat), Fit(b.Tail, i is Head or Hat))).ToArray();
 
     private static (Vector3d, Vector3d)[] MakeRest()
     {
@@ -71,6 +71,8 @@ public static class HunterBody
         b[Chest] = (new(0, 0, 0.90), new(0, 0, 1.17));
         b[Neck] = (new(0, 0, 1.17), new(0, 0, 1.27));
         b[Head] = (new(0, 0.012, 1.27), new(0, 0.012, 1.50));
+        // the hat rides the head on a spring of its own
+        b[Hat] = b[Head];
         for (int k = 0; k < 2; k++)
         {
             int s = k == 0 ? -1 : 1, arm = k == 0 ? ArmL : ArmR, leg = k == 0 ? LegL : LegR;
@@ -341,7 +343,7 @@ public static class HunterBody
             void Add(string name, string? picture, float tint, Colorf colour, Func<DMesh3> make, params int[] bones) => jobs.Add(() =>
             {
                 var mesh = make();
-                bool head = bones.Contains(Head);
+                bool head = bones.Contains(Head) || bones.Contains(Hat);
                 foreach (int v in mesh.VertexIndices()) mesh.SetVertex(v, Fit(mesh.GetVertex(v), head));
                 var (bone, weight) = Skinning.Weights(mesh, Rest, bones, name is "sleeve" or "leg" ? 8 : 1);
                 return new Part(name, picture, tint, colour, mesh, bone, weight);
@@ -364,8 +366,8 @@ public static class HunterBody
             Add("bags", "coat-leather", 0.66f, grey, () => Facets(Bags, new(-0.22, -0.20, 0.56), new(0.22, 0.16, 0.72), 560), Pelvis, Belly);
             Add("head", "hunter-face", 0.60f, grey, () => Facets(Skull, new(-0.11, -0.10, 1.12), new(0.11, 0.14, 1.46), 1100), Neck, Head);
             Add("hair", null, 0, new(0.16f, 0.11f, 0.09f), () => Facets(Hair, new(-0.10, -0.11, 1.24), new(0.10, 0.07, 1.46), 300), Head);
-            Add("hat", "hat-felt", 0.60f, grey, () => Facets(HatShape, new(-0.22, -0.23, 1.35), new(0.22, 0.25, 1.60), 1100), Head);
-            Add("band", "coat-leather", 0.30f, grey, () => Facets(Band, new(-0.12, -0.12, 1.39), new(0.12, 0.13, 1.47), 160), Head);
+            Add("hat", "hat-felt", 0.60f, grey, () => Facets(HatShape, new(-0.22, -0.23, 1.35), new(0.22, 0.25, 1.60), 1100), Hat);
+            Add("band", "coat-leather", 0.30f, grey, () => Facets(Band, new(-0.12, -0.12, 1.39), new(0.12, 0.13, 1.47), 160), Hat);
             Add("scarf", null, 0, new(0.62f, 0.07f, 0.06f), () => Facets(Scarf, new(-0.10, -0.10, 0.99), new(0.10, 0.17, 1.28), 420), Chest, Neck);
             var parts = new Part[jobs.Count];
             Parallel.For(0, jobs.Count, i => parts[i] = jobs[i]());

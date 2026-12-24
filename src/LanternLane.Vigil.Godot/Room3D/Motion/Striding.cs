@@ -11,10 +11,10 @@ public sealed class Striding
 {
     /// <summary>
     /// What the body does over the feet: how far the hips are above their mean height and beside the straight way, the turn of hips and
-    /// shoulders, and, about their means over the stride, the forward lean of the trunk and how far forward each upper arm swings
-    /// (angles in radians).
+    /// shoulders, and, about their means over the stride, the forward lean of the trunk, how far forward each upper arm swings and the
+    /// nod of the head (angles in radians).
     /// </summary>
-    public readonly record struct Sway(double Bob, double Aside, double Hips, double Shoulders, double Lean, double LeftArm, double RightArm);
+    public readonly record struct Sway(double Bob, double Aside, double Hips, double Shoulders, double Lean, double LeftArm, double RightArm, double Nod);
 
     private readonly Recorded walk, run;
     private readonly (Vector3d Head, Vector3d Tail)[] rest;
@@ -98,7 +98,7 @@ public sealed class Striding
 
         int hip = (int)HumanBone.Hips;
         double bob = Mean(a.Bones[hip].Head.z - rest[hip].Head.z, b.Bones[hip].Head.z - rest[hip].Head.z, running);
-        double aside = Mean(a.Bones[hip].Head.x, b.Bones[hip].Head.x, running) * (back ? -1 : 1);
+        double aside = Mean(a.Bones[hip].Head.x, b.Bones[hip].Head.x, running);
         var (x, y) = (Angles(a), Angles(b));
         double About(int i) => Mean(x[i] - meanWalk[i], y[i] - meanRun[i], running);
         // the hip line turns with the leading leg, the shoulders against it
@@ -106,17 +106,17 @@ public sealed class Striding
             Math.Atan2(p.Bones[(int)rightSide].Head.y - p.Bones[(int)left].Head.y, p.Bones[(int)rightSide].Head.x - p.Bones[(int)left].Head.x);
         return new Sway(bob, aside,
             Mean(Line(a, HumanBone.LeftThigh, HumanBone.RightThigh), Line(b, HumanBone.LeftThigh, HumanBone.RightThigh), running),
-            // a swagger, taken at less than half: the whole of it sends the lantern arm across the chest
-            0.4 * Mean(Line(a, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), Line(b, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), running),
-            About(0), About(1), About(2));
+            0.8 * Mean(Line(a, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), Line(b, HumanBone.LeftUpperArm, HumanBone.RightUpperArm), running),
+            About(0), About(1), About(2), About(3));
     }
 
-    /// <summary>The forward lean of the trunk and the forward swing of both upper arms; the fourth is free.</summary>
+    /// <summary>The forward lean of the trunk, the forward swing of both upper arms and the forward lean of the neck.</summary>
     private static double[] Angles(Recorded.Pose p)
     {
         var trunk = p.Bones[(int)HumanBone.Chest].Tail - p.Bones[(int)HumanBone.Hips].Head;
         double Arm(HumanBone b) { var d = p.Bones[(int)b].Tail - p.Bones[(int)b].Head; return Math.Atan2(d.y, -d.z); }
-        return new[] { Math.Atan2(trunk.y, trunk.z), Arm(HumanBone.LeftUpperArm), Arm(HumanBone.RightUpperArm), 0 };
+        var neck = p.Bones[(int)HumanBone.Neck].Tail - p.Bones[(int)HumanBone.Neck].Head;
+        return new[] { Math.Atan2(trunk.y, trunk.z), Arm(HumanBone.LeftUpperArm), Arm(HumanBone.RightUpperArm), Math.Atan2(neck.y, neck.z) };
     }
 
     private static double Mean(double a, double b, double t) => a + (b - a) * t;

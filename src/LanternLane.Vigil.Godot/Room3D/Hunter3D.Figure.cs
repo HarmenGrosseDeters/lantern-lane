@@ -42,7 +42,7 @@ public sealed partial class Hunter3D
         for (int i = 0; i < 2; i++) LegBones(i);
         SkirtBones();
 
-        var top = Lantern + Up * 0.225;
+        var top = Lantern + Carried + Up * 0.225;
         var shoulder = Body(-0.19, 0, 1.10 + bob);
         var elbow = Bend(shoulder, top, ArmPose, ArmPose, shoulder - right * 0.3 - fwd * 0.2 - Up * 0.9);
         var shoulder2 = Body(0.19, 0, 1.10 + bob);
@@ -61,6 +61,7 @@ public sealed partial class Hunter3D
 
     private void Torso(double bob)
     {
+        var ahead = new Vector3d(Math.Cos(heading), Math.Sin(heading), 0);
         // the higher a bone, the more of the torso's turn it has
         for (int b = HunterBody.Pelvis; b <= HunterBody.Head; b++)
         {
@@ -68,7 +69,13 @@ public sealed partial class Hunter3D
             double high = Math.Clamp(((h.z + t.z) / 2 - 0.5) / 0.4, 0, 1);
             double turn = heading + pose.Hips + (pose.Twist - pose.Hips) * high + (b == HunterBody.Head ? motion.Look : 0)
                 - (b >= HunterBody.Neck ? motion.Stride : 0);
-            body.Place(b, Body(h.x, h.y, h.z + (h.z > 1 ? bob : 0)), Body(t.x, t.y, t.z + (t.z > 1 ? bob : 0)), turn);
+            Vector3d low = Body(h.x, h.y, h.z + (h.z > 1 ? bob : 0)), high_ = Body(t.x, t.y, t.z + (t.z > 1 ? bob : 0));
+            if (b == HunterBody.Head)
+            {
+                high_ += ahead * (high_.z - low.z) * Math.Sin(motion.Nod);
+                body.Place(HunterBody.Hat, low + Up * (0.4 * hatAt.z), high_ + hatAt, turn);
+            }
+            body.Place(b, low, high_, turn);
         }
     }
 
@@ -160,7 +167,7 @@ public sealed partial class Hunter3D
     private void DrawLantern(Vector3d hand)
     {
         // the flame stays where the rules look from; the lantern swings a little about it
-        var c = Lantern + new Vector3d(swing.x, swing.y, 0) * 0.225;
+        var c = Lantern + Carried + new Vector3d(swing.x, swing.y, 0) * 0.225;
         var f = new Vector3d(aim.x, aim.y, 0).Normalized;
         var r = new Vector3d(f.y, -f.x, 0);
         if (shut < 0.9)
