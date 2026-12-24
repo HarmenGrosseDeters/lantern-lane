@@ -92,3 +92,12 @@ player chooses another one. `Gloom.Air()`, `Gloom.Shafts()` and `Gloom.Roll()` f
 `Picture.Dust(...)`, and what stands in for fog in `Picture.InsteadOfFog(...)`. Never take away shadows of the lantern or markings on the floor.
 Look at a new room in all three: `--picture=low`, `medium`, `high`. The shadow's edge is measured with
 `res://Room3D/Courtyard3D.tscn -- --shadowcheck --picture=low`.
+
+## Does the room hide the hunter?
+
+`-- --check-hunter=40 --hall --demo=pole` looks at the finished picture at every 45th step of whole fights, with a flat figure in the hunter's place and
+without their enemies, and counts how much of it is to be seen. `--keep=<folder>` keeps the pictures. It needs a picture, so not `--headless`.
+
+24 December, 40 looks each: hall, library, crypt, conservatory (two fights), choir, courtyard and the cellar's cut-out wall show 98 to 100 % on average and never
+less than half. With the dissolving of stone switched off the crypt hides more than half of the hunter in 11 of 40 looks and the hall in 5, so the check notices it.
+Not in it: an enemy who stands before the hunter. In the first runs that hid them in 6 of 144 looks.
