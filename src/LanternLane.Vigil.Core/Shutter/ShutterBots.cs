@@ -16,7 +16,11 @@ public enum ShutterHabit
     /// <summary>Ring, cut, cut, shadow, over and over, whatever the ghost does.</summary>
     FixedOrder,
     /// <summary>Like <see cref="Changes"/>, but throws the ring without a look at what the pillars leave of it.</summary>
-    BlindToPillars
+    BlindToPillars,
+    /// <summary>Like <see cref="Changes"/>, but never looks for a way over a mirror.</summary>
+    NoMirror,
+    /// <summary>Like <see cref="Changes"/>, but only shades a ball and never turns one back.</summary>
+    NoParry
 }
 
 /// <summary>A practice player: it sees the ghost a moment late and aims a little beside.</summary>
@@ -28,7 +32,8 @@ public sealed class ShutterBot
 
     private readonly Queue<(Vector2d Ghost, ShutterGhostState State, bool Held)> late = new();
     private ulong rng;
-    private double clock, pressed, side = 1, sideFor, shade;
+    private Vector2d stoodAt;
+    private double still, clock, pressed, side = 1, sideFor, shade;
     private int beat;
 
     public ShutterBot(ShutterHabit habit, uint seed)
@@ -59,6 +64,8 @@ public sealed class ShutterBot
         while (late.Count > 1 + (int)(Reaction / ShutterFight.Dt)) late.Dequeue();
         var (ghost, state, held) = late.Peek();
 
+        still = (ghost - stoodAt).Length < 1e-9 && state == ShutterGhostState.Drift ? still + ShutterFight.Dt : 0;
+        stoodAt = ghost;
         var to = ghost - f.Hunter;
         double far = to.Length;
         var way = far > 1e-6 ? to / far : new Vector2d(1, 0);
@@ -94,14 +101,62 @@ public sealed class ShutterBot
             pressed = 0.4;
         }
 
+        bool mirrors = f.Shines && Habit is (ShutterHabit.Changes or ShutterHabit.BlindToPillars or ShutterHabit.NoParry);
+        bool parries = Habit is ShutterHabit.Changes or ShutterHabit.BlindToPillars or ShutterHabit.NoMirror;
+        bool shades = Habit is ShutterHabit.Changes or ShutterHabit.BlindToPillars or ShutterHabit.NoMirror or ShutterHabit.NoParry or ShutterHabit.NoRing;
+
+        // the nearest ball on its way in, seen a moment late like everything else
+        ShutterBall? coming = null;
+        foreach (var b in f.Balls)
+            if (!b.Turned && b.Age > Reaction && (coming == null || (b.At - f.Hunter).Length < (coming.At - f.Hunter).Length)) coming = b;
+        bool plant = false;
+        if (coming != null && Habit != ShutterHabit.FixedOrder)
+        {
+            double gap = (coming.At - f.Hunter).Length;
+            if (parries && f.Charging <= 0 && gap > 1.25)
+            {
+                // back at the ghost if the ball lies on that line, else just back the way it came
+                var line = (ghost - f.Hunter).Normalized;
+                // where the ball will be when the slit burns
+                var then = coming.At + coming.Velocity * ShutterFight.SlitCharge;
+                var at = then - f.Hunter;
+                aim = Math.Abs(line.DotPerp(at)) < 0.25 ? Near(ghost) : then;
+                slit = true;
+                pressed = ShutterFight.SlitCharge + ShutterFight.SlitRest + 0.1;
+                return new ShutterInput(walk, aim, slit, false, false);
+            }
+            if (gap < 1.8 && !(parries && f.Charging > 0))
+            {
+                if (shades) return new ShutterInput(walk, coming.At, false, false, true);
+                walk = coming.Velocity.Normalized.Perp * side;
+            }
+        }
+        // over a mirror: the ghost does not see that light coming
+        if (mirrors && ready && !held && state is ShutterGhostState.Drift or ShutterGhostState.Hurl && Bank(f, ghost) is { } bank)
+        {
+            aim = Near(bank);
+            pressed = ShutterFight.SlitCharge + ShutterFight.SlitRest + 0.1;
+            return new ShutterInput(walk, aim, true, false, false);
+        }
+        // the blade stays where it was planted, in the middle of the room
+        if (mirrors && f.Blade == null && ready && !threat0(state) && Math.Abs(f.Hunter.x) < 3 && Math.Abs(f.Hunter.y) < 2.5 && state == ShutterGhostState.Drift)
+        {
+            plant = true;
+            // across the way to the ghost, so that light off it goes sideways
+            aim = f.Hunter + new Vector2d(way.x - way.y, way.x + way.y);
+        }
+
         bool threat = state is ShutterGhostState.Gather or ShutterGhostState.Lunge or ShutterGhostState.Inhale;
         switch (Habit)
         {
             case ShutterHabit.Changes:
             case ShutterHabit.BlindToPillars:
+            case ShutterHabit.NoMirror:
+            case ShutterHabit.NoParry:
                 if (threat) shadow = true;
-                else if (held || state == ShutterGhostState.Reel) Cut();
-                else Throw(Habit == ShutterHabit.Changes);
+                // a ghost that only stands there needs no ring
+                else if (held || state == ShutterGhostState.Reel || (still > 1.5 && !f.Throws)) Cut();
+                else Throw(Habit != ShutterHabit.BlindToPillars);
                 break;
             case ShutterHabit.OnlyCuts:
                 if (threat) walk = way.Perp * side + way * -0.3;
@@ -135,7 +190,34 @@ public sealed class ShutterBot
                 }
                 break;
         }
-        return new ShutterInput(walk, aim, slit, ring, shadow);
+        return new ShutterInput(walk, aim, slit, ring, shadow, plant);
+    }
+
+    private static bool threat0(ShutterGhostState state) => state is ShutterGhostState.Gather or ShutterGhostState.Lunge or ShutterGhostState.Inhale;
+
+    /// <summary>A place to aim at so that the slit reaches the ghost only after a mirror; null when there is none.</summary>
+    private static Vector2d? Bank(ShutterFight f, Vector2d ghost)
+    {
+        // places worth aiming at: along the flat mirrors, on the near side of the copper, and the water
+        var spots = f.Mirrors().SelectMany(m => Enumerable.Range(1, 7).Select(i => m.P0 + (m.P1 - m.P0) * (i / 8.0)))
+            .Concat(f.Coppers.SelectMany(c => Enumerable.Range(-3, 7).Select(i => c.At + (f.Hunter - c.At).Normalized.Perp * (c.Radius * i / 4.0))));
+        if (new Segment2d(f.Hunter, f.Puddle.Vertices[0]).Length < 6 && f.Puddle.DistanceSquared(ghost) < 0.1 || f.Puddle.Contains(ghost))
+        {
+            var water = ShutterFight.Middle(f.Puddle);
+            var line = f.Trace(f.Hunter, (water - f.Hunter).Normalized)[0];
+            if (new Segment2d(line.From, line.To).DistanceSquared(water) < 0.3) return water;
+        }
+            foreach (var spot in spots)
+            {
+                var d = spot - f.Hunter;
+                if (d.Length < 0.3) continue;
+                var legs = f.Trace(f.Hunter, d.Normalized);
+                if (legs.Count < 2) continue;
+                if (new Segment2d(legs[0].From, legs[0].To).DistanceSquared(ghost) < Math.Pow(f.Reach + 0.1, 2)) continue;
+                for (int k = 1; k < legs.Count; k++)
+                    if (new Segment2d(legs[k].From, legs[k].To).DistanceSquared(ghost) < Math.Pow(f.Reach * 0.75, 2)) return spot;
+            }
+        return null;
     }
 
     public static double Wins(ShutterHabit habit, int fights = 100, double reaction = 0.4, double scatter = 0.22)
