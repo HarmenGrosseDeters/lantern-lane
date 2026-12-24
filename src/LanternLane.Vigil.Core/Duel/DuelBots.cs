@@ -222,6 +222,17 @@ public static class DuelBots
         return input with { ShutterHeld = true };
     };
 
+    /// <summary>Plays <paramref name="other"/> and closes the lantern before a moth that is about to dive, for a moment, after having had the time to see it.</summary>
+    public static Bot Dimming(Bot other, double sees = 0.45) => (s, r, m) =>
+    {
+        var input = other(s, r, m);
+        if (m.Get("dim") <= 0 && !s.ShutterClosed && s.Ghosts.Any(g => g is { Alive: true, Kind: GhostKind.Moth, Mood: GhostMood.Windup } && g.Timer > sees + 0.25 * m.Get("dimlate")))
+            (m["dim"], m["dimlate"]) = (r.NextDouble() < 1 / 7.0 ? 0 : 14, r.NextDouble());
+        if (m.Get("dim") <= 0) return input;
+        m["dim"]--;
+        return input with { ShutterHeld = true, Dodge = false, Glare = false };
+    };
+
     /// <summary>Goes up to the loft, stays there and lets everything come; answers attacks like the other. How far back: 0 at the upper step, 1 at the far wall.</summary>
     public static Bot UpThere(Bot other, double back = 0.5) => (s, r, m) =>
     {

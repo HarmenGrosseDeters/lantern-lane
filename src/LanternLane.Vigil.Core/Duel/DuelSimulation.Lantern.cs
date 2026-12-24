@@ -73,7 +73,7 @@ public sealed partial class DuelSimulation
         bool any = false;
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.Asleep || g.Kind == GhostKind.BellRinger || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue;
+            if (!g.Alive || g.Asleep || g.Kind is GhostKind.BellRinger or GhostKind.Moth || g.HasHit && g.Mood == GhostMood.Attack || g.Attack == null) continue; // more light only draws a moth on
             if (!(g.Mood == GhostMood.Attack || g.Mood == GhostMood.Windup && g.Kind == GhostKind.Warden && (g.Carries || g.Timer >= g.Attack.Windup - GlareMoment))) continue;
             if (g.Faded || g.Attack.Shape == AttackShape.Throw && !g.Carries) continue; // too early, or the block is in the air already
             cone ??= GlareCone();
@@ -135,7 +135,10 @@ public sealed partial class DuelSimulation
             foreach (var g in lit) Dazzle(g, startled.Contains(g));
             return;
         }
-        if (blink && Charge < FullCharge) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
+        // closed for a moth, not for a flash
+        bool meant = !fooled;
+        fooled = false;
+        if (blink && meant && Charge < FullCharge) { Tell(DuelEventKind.LanternEmpty, Hunter, Charge); return; }
         foreach (var g in unmoved) if (Time >= g.StartledUntil) Tell(DuelEventKind.Unmoved, g.Position);
         foreach (var g in startled)
         {

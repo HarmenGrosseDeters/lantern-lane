@@ -8,7 +8,7 @@ namespace LanternLane.Vigil.Core.Villa;
 /// The third room of the villa, the conservatory (part 3 of docs/vigil/first-loop.md): 12 x 21 m, long from south to north.
 /// Clear fighting floor x 1..11, y 1..13; three slender iron cover columns; a raised terrace 1.5 m high in the north-east
 /// (x 8..12, y 16.5..21) reached by a single north-climbing stair (x 8.5..11.5, y 13.7..16.5) behind a solid dividing wall at x = 8.
-/// Two lurkers hunt from the column shadows; storm lightning flashes through the glass roof and shows them for a moment.
+/// A lurker hunts from the column shadows, then two moths come for the lantern; storm lightning flashes through the glass roof and shows them for a moment.
 /// </summary>
 public static partial class Conservatory
 {
@@ -41,12 +41,15 @@ public static partial class Conservatory
         new(3.4, 10.2)
     };
 
-    /// <summary>Starting lurker positions inside the lower conservatory shadows.</summary>
+    /// <summary>Where the lurker and the first moth wait, in the lower conservatory shadows.</summary>
     public static readonly IReadOnlyList<Vector2d> LurkerStarts = new Vector2d[]
     {
         new(2.0, 4.4),
         new(10.0, 8.0)
     };
+
+    /// <summary>Where the second moth hangs, at the south end by the mirror.</summary>
+    public static readonly Vector2d MothStart = new(6.0, 1.6);
 
     /// <summary>The raised north-east terrace and its north-climbing stair.</summary>
     public static Loft CreateLoft() =>
@@ -89,25 +92,24 @@ public static partial class Conservatory
 
     /// <summary>The room geometry and raised terrace for <see cref="DuelSimulation"/>.</summary>
     public static DuelRoom Room(Vector2d? start = null) =>
-        new(OuterBoundary(), BuildColumns(), start ?? FightStart, LurkerStarts[0], Door: null, Loft: CreateLoft());
+        new(OuterBoundary(), BuildColumns(), start ?? FightStart, LurkerStarts[0], Door: null, Loft: CreateLoft()) { DarkWays = true };
 
     /// <summary>Share of the damage they do here, see <see cref="DuelSimulation.Harm"/>.</summary>
     public const double Harm = 0.55;
 
-    /// <summary>Starts the conservatory fight through the shared <see cref="DuelSimulation"/>: two lurkers, the second only when the first is gone.</summary>
+    /// <summary>Starts the conservatory fight through the shared <see cref="DuelSimulation"/>: a lurker, and when it is gone two moths.</summary>
     public static DuelSimulation Enter(uint seed = 1, Vector2d? start = null, DuelHooks? hooks = null, DuelTeacher? lessons = null)
     {
         var room = Room(start);
         var first = Lurker(LurkerStarts[0], room.Hunter, id: 1, cooldown: 0.9);
-        var ghosts = new[] { first, Lurker(LurkerStarts[1], room.Hunter, id: 2, cooldown: 1.6, after: first) };
+        // they come one after the other, and what the moths want is new again
+        var ghosts = new[] { first, DuelGhost.Moth(LurkerStarts[1], room.Hunter, 2, first), DuelGhost.Moth(MothStart, room.Hunter, 3, first) };
         var activeHooks = (hooks ?? new DuelHooks()) with { PackLurkers = true };
         return new DuelSimulation(room, seed, ghosts, lessons, activeHooks) { Harm = Harm };
     }
 
-    private static DuelGhost Lurker(Vector2d at, Vector2d knows, int id, double cooldown, DuelGhost? after = null) => new()
+    private static DuelGhost Lurker(Vector2d at, Vector2d knows, int id, double cooldown) => new()
     {
-        After = after,
-        Asleep = after != null,
         Id = id,
         Kind = GhostKind.Lurker,
         Radius = 0.42,

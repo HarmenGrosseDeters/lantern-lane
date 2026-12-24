@@ -116,7 +116,7 @@ public static class EntranceHall
         var outer = new Polygon2d(new[] { new Vector2d(0, 0), new(18, 0), new(18, 13), new(StairEast, 13), new(StairEast, StairSouth), new(0, StairSouth) });
         var pillars = new[] { new Vector2d(6, 5), new Vector2d(12, 5) }.Select((c, i) => VigilLevelGeometry.CreateObstacle(i + 1, "Pfeiler", ObstacleKind.BrittlePillar,
             Enumerable.Range(0, 8).Select(k => c + Corner(k)).ToArray(), 2.1)).ToList();
-        return new DuelRoom(outer, pillars, new Vector2d(9, 3.4), new Vector2d(9, 9.6));
+        return new DuelRoom(outer, pillars, new Vector2d(9, 3.4), new Vector2d(9, 9.6)) { DarkWays = true };
 
         // square piers with their edges taken off
         static Vector2d Corner(int k)

@@ -72,7 +72,7 @@ public class VillaMemoryTests
         var s = Conservatory.WalkIn(3, beaten: false);
         for (int i = 0; i < 240; i++) { s.Step(new DuelInput(Vector2d.Zero, new Vector2d(6, 6))); Assert.False(Conservatory.Wake(s)); }
         Assert.All(s.Ghosts, g => Assert.True(g.Asleep));
-        Assert.All(s.Ghosts, g => Assert.Contains(g.Position, Conservatory.LurkerStarts));
+        Assert.All(s.Ghosts, g => Assert.Contains(g.Position, Conservatory.LurkerStarts.Append(Conservatory.MothStart)));
         int woke = 0;
         for (int i = 0; i < 900 && s.HitsTaken == 0; i++)
         {
@@ -112,7 +112,7 @@ public class VillaMemoryTests
         Assert.Empty(Conservatory.WalkIn(1, beaten: true).Ghosts);
         var again = Conservatory.WalkIn(1, beaten: false, again: true);
         Assert.Equal(Conservatory.FightStart, again.Hunter);
-        Assert.Equal(new[] { false, true }, again.Ghosts.Select(g => g.Asleep));
+        Assert.Equal(new[] { false, true, true }, again.Ghosts.Select(g => g.Asleep));
     }
 
     [Fact]

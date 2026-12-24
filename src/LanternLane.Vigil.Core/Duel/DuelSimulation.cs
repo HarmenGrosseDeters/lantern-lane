@@ -98,6 +98,7 @@ public sealed partial class DuelSimulation
         Door = r.Door;
         Loft = r.Loft;
         Ledge = r.Ledge;
+        darkWays = r.DarkWays;
         Light = ComputeLight(true);
     }
 
@@ -369,7 +370,7 @@ public sealed partial class DuelSimulation
     {
         foreach (var g in Ghosts)
         {
-            if (!g.Alive || g.Asleep || g.Mood == GhostMood.Attack && g.Attack!.Shape == AttackShape.Leap) continue;
+            if (!g.Alive || g.Asleep || g.Mood == GhostMood.Attack && g.Attack!.Shape is AttackShape.Leap or AttackShape.Dive) continue;
             var d = Hunter - g.Position;
             double near = HunterRadius + 0.7 * g.Radius - d.Length;
             if (near <= 0) continue;
@@ -500,7 +501,11 @@ public sealed partial class DuelSimulation
             {
                 if (!g.Alive || g.Asleep || hitThisSwing.Contains(g.Id) || Apart(Hunter, g.Position) || !HitboxGeometry.CircleIntersectsPolygon(g.Position, g.Radius, swept.Polygon)) continue;
                 hitThisSwing.Add(g.Id);
-                if (!IsSolid(g)) Tell(DuelEventKind.Nothing, g.Position);
+                if (!IsSolid(g))
+                {
+                    Tell(DuelEventKind.Nothing, g.Position);
+                    if (Flutters(g)) g.Velocity += (g.Position - Hunter).Normalized * 5;
+                }
                 else if (g.Bare(Hunter) >= 0.5)
                 {
                     Hew(g, 7);
@@ -520,7 +525,7 @@ public sealed partial class DuelSimulation
     }
 
     /// <summary>A ghost can only be touched where light falls on it, or inside a salt ring, and not while it has faded. The blind bell-ringer and the drowned one ignore light and shadow.</summary>
-    public bool IsSolid(DuelGhost g) => g.Kind is GhostKind.BellRinger or GhostKind.Drowned || g.Seal != null || !g.Faded && Light.IsLit(g.Position);
+    public bool IsSolid(DuelGhost g) => g.Kind is GhostKind.BellRinger or GhostKind.Drowned || g.Seal != null || !g.Faded && !Flutters(g) && Light.IsLit(g.Position);
 
     private void LandCut()
     {

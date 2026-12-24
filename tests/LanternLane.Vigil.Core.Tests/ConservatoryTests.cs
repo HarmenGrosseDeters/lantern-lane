@@ -44,8 +44,9 @@ public class ConservatoryTests
         Assert.True(loft.High + Loft.Parapet > loft.High + Loft.Lantern);
 
         // Two lurkers, three slender iron cover columns inside the lower floor
-        Assert.Equal(2, s.Ghosts.Count);
-        Assert.All(s.Ghosts, g => Assert.Equal(GhostKind.Lurker, g.Kind));
+        Assert.Equal(3, s.Ghosts.Count);
+        Assert.Equal(GhostKind.Lurker, s.Ghosts[0].Kind);
+        Assert.All(s.Ghosts.Skip(1), g => Assert.Equal(GhostKind.Moth, g.Kind));
         Assert.InRange(s.Level.Obstacles.Count, 2, 3);
         Assert.All(s.Level.Obstacles, o =>
         {
@@ -175,7 +176,7 @@ public class ConservatoryTests
     }
 
     [Fact]
-    public void Conservatory_SixtyFights_TheSlowPlayerWinsMostly_OneDodgeOrTheGlareAloneDoesNot()
+    public void Conservatory_SixtyFights_TheSlowPlayerWinsMostly()
     {
         const int n = 60;
         var bots = new (string Name, DuelBots.Bot Bot, int MinWins, int MaxWins)[]
@@ -185,8 +186,10 @@ public class ConservatoryTests
             ("Idle",               DuelBots.Idle,                       0,  0), // 0%
             ("Cling(true)",        DuelBots.Cling(true),                0, 24), // <=40%
             ("GlareAll",           DuelBots.GlareAll,                   0, 24), // <=40%
-            ("Always(DodgeBack)",  DuelBots.Always(Habit.DodgeBack),    0, 24), // <=40%
-            ("Always(Glare)",      DuelBots.Always(Habit.Glare),        0, 24), // <=40%
+            // The moths are lighter than a second lurker: a player who reacts to every dive in time comes through with one habit,
+            // but hurt; MothTests asks for that.
+            ("Always(DodgeBack)",  DuelBots.Always(Habit.DodgeBack),    0, 60), // info check
+            ("Always(Glare)",      DuelBots.Always(Habit.Glare),        0, 60), // info check
             ("UpThere(Adapting)",  DuelBots.UpThere(DuelBots.Adapting), 0, 60), // info check
         };
 
@@ -205,28 +208,28 @@ public class ConservatoryTests
             if (won < minW || won > maxW)
                 failures.Add($"{name}: won {won}/{n} ({100.0 * won / n:0.0}%), expected [{minW}..{maxW}]");
         }
-        // stepping always to the same side is enough in this early room, but it costs much more
+        // stepping always to the same side, and always in time, is enough in this early room, but it costs more
         double Left(DuelBots.Bot bot) => Enumerable.Range(1, 24).AsParallel().Average(i => DuelBots.Play(bot, (uint)i, limit: 120, fight: Fight).Hp);
         double varied = Left(DuelBots.Adapting), same = Left(DuelBots.Always(Habit.DodgeLeft));
-        if (varied < same + 15) failures.Add($"varied play keeps {varied:0} health, one repeated dodge {same:0}");
+        if (varied < same + 5) failures.Add($"varied play keeps {varied:0} health, one repeated dodge {same:0}");
         Assert.True(failures.Count == 0, string.Join("\n", failures));
     }
 
     /// <summary>They come one after the other: the second sits in the shadow until the first is gone.</summary>
     [Fact]
-    public void TheSecondShadeWaitsUntilTheFirstIsGone()
+    public void TheMothsWaitUntilTheLurkerIsGone()
     {
         var s = Conservatory.WalkIn(4, beaten: false);
-        Assert.Equal(2, s.Ghosts.Count);
+        Assert.Equal(new[] { GhostKind.Lurker, GhostKind.Moth, GhostKind.Moth }, s.Ghosts.Select(g => g.Kind));
         for (int i = 0; i < 900 && !Conservatory.Wake(s); i++) s.Step(new DuelInput(new Vector2d(0, -1), s.Hunter + new Vector2d(0, -1)));
         Assert.False(s.Ghosts[0].Asleep);
-        Assert.True(s.Ghosts[1].Asleep);
+        Assert.All(s.Ghosts.Skip(1), g => Assert.True(g.Asleep));
         for (int i = 0; i < 120; i++) { Conservatory.Wake(s); s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[0].Position)); }
-        Assert.True(s.Ghosts[1].Asleep);
+        Assert.All(s.Ghosts.Skip(1), g => Assert.True(g.Asleep));
         s.ImpactGhost(s.Ghosts[0], 1000);
         for (int i = 0; i < 30; i++) s.Step(new DuelInput(Vector2d.Zero, s.Ghosts[1].Position));
         Assert.False(s.Ghosts[0].Alive);
-        Assert.False(s.Ghosts[1].Asleep);
+        Assert.All(s.Ghosts.Skip(1), g => Assert.False(g.Asleep));
         Assert.False(s.Won);
     }
 }

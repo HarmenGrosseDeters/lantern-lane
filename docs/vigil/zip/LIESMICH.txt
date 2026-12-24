@@ -38,7 +38,8 @@ Der Weg
   Zu helle Blitze: Esc, Zeile "Blitze".
   In der Halle rührt sich einer in Rüstung unter der Uhr, wenn du näher kommst: blende ihn, dann ist er offen. Bis dahin steht die Kamera tief hinter dir,
   W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: dort warten
-  zwei zwischen den Säulen, einer nach dem anderen. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
+  einer im Schatten zwischen den Säulen, und nach ihm zwei Falter. Sie wollen in dein Licht: mach die Laterne aus (Q, bei geladener Laterne halten),
+  bevor sie da sind, dann fallen sie zu Boden und du triffst sie. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
   ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
   im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.

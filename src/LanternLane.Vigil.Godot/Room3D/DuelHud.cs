@@ -145,7 +145,7 @@ public sealed partial class DuelHud : Control
         {
             // in the small rooms their health decides nothing, except in the Low Crypt boss room
             if (Place != "" && !isCrypt) continue;
-            string name = Named?.Invoke(g) ?? (g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : g.Kind == GhostKind.Drowned ? "Der Ertrunkene" : "Der Lauernde");
+            string name = Named?.Invoke(g) ?? (g.Kind == GhostKind.BellRinger ? "Die Glöcknerin" : Place != "" && !isCrypt ? "Der Wächter" : g.Kind == GhostKind.Warden ? "Der Küster" : g.Kind == GhostKind.Drowned ? "Der Ertrunkene" : g.Kind == GhostKind.Moth ? "Der Falter" : "Der Lauernde");
             float w = g.Kind is GhostKind.Warden or GhostKind.BellRinger ? 380 : 180, x = size.X / 2 - w / 2;
             Text(name, new Vector2(size.X / 2, y), 15, pale, true);
             DrawRect(new Rect2(x, y + 7, w, 5), dim);

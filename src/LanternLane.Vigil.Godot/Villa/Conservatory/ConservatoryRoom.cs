@@ -7,7 +7,7 @@ using LanternLane.Vigil.Godot.Room3D;
 namespace LanternLane.Vigil.Godot.Villa;
 
 /// <summary>
-/// Playable Conservatory room (docs/vigil/first-loop.md #3): two lurkers in a 12 x 21 m Gothic iron-and-glass conservatory
+/// Playable Conservatory room (docs/vigil/first-loop.md #3): a lurker and two moths in a 12 x 21 m Gothic iron-and-glass conservatory
 /// with three thin iron cover columns, storm lightning flashes, flat brass heating pipes, a north-climbing stair to a 1.5 m
 /// terrace behind a solid dividing wall, two movable exits ('conservatory' and 'terrace'), and the folding mirror pickup at
 /// the south end. All combat runs through <see cref="DuelSimulation"/>.
@@ -20,6 +20,7 @@ public sealed partial class ConservatoryRoom : Node3D
     private ConservatoryPlace place = null!;
     private Hunter3D hunter = null!;
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
+    private readonly List<(DuelGhost Ghost, Moth3D Show)> moths = new();
     private DuelEffects effects = null!;
     private DuelSounds sounds = null!;
     private DuelAmbience ambience = null!;
@@ -73,6 +74,7 @@ public sealed partial class ConservatoryRoom : Node3D
                 {
                     "idle" => DuelBots.Idle,
                     "salter" => DuelBots.Salter,
+                    "dimming" => DuelBots.Dimming(DuelBots.Adapting, 0.35),
                     "glare" => DuelBots.Always(Habit.Glare),
                     _ => DuelBots.Adapting
                 };
@@ -182,10 +184,12 @@ public sealed partial class ConservatoryRoom : Node3D
     {
         if (hunter != null) { fightNodes.Remove(hunter); hunter.QueueFree(); }
         foreach (var (_, l) in lurkers) { fightNodes.Remove(l); l.QueueFree(); }
+        foreach (var (_, m) in moths) { fightNodes.Remove(m); m.QueueFree(); }
         lurkers.Clear();
+        moths.Clear();
         hunter = Track(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts)
-            lurkers.Add((g, Track(new Lurker3D(glow, g))));
+            if (g.Kind == GhostKind.Moth) moths.Add((g, Track(new Moth3D(glow, g)))); else lurkers.Add((g, Track(new Lurker3D(glow, g))));
     }
 
     private void Pause(bool on)
@@ -199,6 +203,7 @@ public sealed partial class ConservatoryRoom : Node3D
         foreach (var n in fightNodes) n.QueueFree();
         fightNodes.Clear();
         lurkers.Clear();
+        moths.Clear();
         mirrorPicked = false;
         doorCreakedWest = doorCreakedEast = false;
         lastDoorReported = null;
@@ -214,7 +219,7 @@ public sealed partial class ConservatoryRoom : Node3D
         if (StrongLight.Runs && Gloom.Bounce) StrongLight.Bounce(place);
         hunter = Track(new Hunter3D(stone, brightGlow, sim.Hunter));
         foreach (var g in sim.Ghosts)
-            lurkers.Add((g, Track(new Lurker3D(glow, g))));
+            if (g.Kind == GhostKind.Moth) moths.Add((g, Track(new Moth3D(glow, g)))); else lurkers.Add((g, Track(new Lurker3D(glow, g))));
         effects = Track(new DuelEffects(stone));
         effects.On(Stage.Ground);
 
@@ -338,6 +343,8 @@ public sealed partial class ConservatoryRoom : Node3D
         bool lightningShow = forceLightning || Conservatory.LightningReveals(sim.Time);
         foreach (var (g, l) in lurkers)
             if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position) || lightningShow);
+        foreach (var (g, m) in moths)
+            if (g.Alive) m.Step(dt, g, sim.Light.IsLit(g.Position) || lightningShow);
     }
 
     /// <summary>
@@ -383,6 +390,8 @@ public sealed partial class ConservatoryRoom : Node3D
             bool reveal = forceLightning || Conservatory.LightningReveals(sim.Time);
             foreach (var (g, l) in lurkers)
                 if (g.Alive) l.Step(0.18, g, sim.Light.IsLit(g.Position) || reveal);
+            foreach (var (g, m) in moths)
+                if (g.Alive) m.Step(0.18, g, sim.Light.IsLit(g.Position) || reveal);
         }
 
         // Doors & mirror UI state
@@ -418,6 +427,13 @@ public sealed partial class ConservatoryRoom : Node3D
             l.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
             if (g.Alive) l.Draw(g);
             l.SeenThrough = Stage.At(sim.Hunter, 0.7);
+        }
+        foreach (var (g, m) in moths)
+        {
+            m.Visible = g.Alive && !noFighters;
+            m.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
+            if (g.Alive) m.Draw(g);
+            m.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
         effects.Draw(sim);
 
