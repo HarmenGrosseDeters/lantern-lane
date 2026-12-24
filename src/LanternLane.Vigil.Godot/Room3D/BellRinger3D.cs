@@ -5,19 +5,20 @@ using LanternLane.Vigil.Core.Duel;
 namespace LanternLane.Vigil.Godot.Room3D;
 
 /// <summary>
-/// Grey-shapes playtest figure for the blind Bell-Ringer:
-/// heavy wax-grey draped silhouette, blindfolded hood (clear front vs exposed back), and a large brass-grey handbell
-/// held in both hands. Every attack starts from a distinct pose so the outline reads before any floor cue:
-/// - Rest / Search: upright, bell held squarely at the chest
-/// - Toll: tall stance, bell lifted straight overhead, cloth still
-/// - DoubleToll: dropped onto one knee, bell held high overhead
-/// - BellSwing: torso twisted far to the side, bell drawn wide to one side
-/// - Stunned: slumped far forward with bell lowered, trembling and open for 2x follow-up hits
+/// The blind Bell-Ringer after docs/vigil/turnarounds/bell-ringer.jpg (drawn in BellRinger3D.Figure.cs): a ragged violet robe, a blind
+/// bronze mask under a pointed hood, ropes hung with little bells, wrapped arms and shins, and the bell-hammer. Every attack starts from a
+/// pose of its own, so the outline reads before any floor cue:
+/// - Rest / Search: upright, hands at the chest, the hammer's head hanging in front
+/// - Toll: tall stance, hammer raised high overhead, cloth still
+/// - DoubleToll: dropped onto one knee, hammer braced across the bowed head
+/// - BellSwing: torso twisted far to the side, hammer drawn wide
+/// - Stunned: slumped far forward with the hammer lowered, trembling and open for 2x follow-up hits
 /// </summary>
 public sealed partial class BellRinger3D : Node3D
 {
-    private readonly MeshBin bodyBin = new(), bellBin = new(), glowBin = new();
-    private readonly ArrayMesh bodyMesh = new(), bellMesh = new(), glowMesh = new();
+    private readonly MeshBin clothBin = new(), glowBin = new();
+    private readonly ArrayMesh clothMesh = new(), glowMesh = new();
+    private readonly Gait gait;
 
     private double clock, heading, ringPulse;
     private Vector2d pos, vel;
@@ -51,13 +52,19 @@ public sealed partial class BellRinger3D : Node3D
         }
     }
 
-    public BellRinger3D(Material stone, Material glow, DuelGhost g)
+    public BellRinger3D(Material glow, DuelGhost g)
     {
-        AddChild(MakeMesh(bodyMesh, stone));
-        AddChild(MakeMesh(bellMesh, stone));
+        // the iron's shader: hammered facets for the bronze (alpha 1), smooth for cloth, skin and rope (alpha 0)
+        var cloth = Stage.Shade("iron");
+        cloth.SetShaderParameter("lift", 0.20f);
+        cloth.SetShaderParameter("rim", 0.55f);
+        cloth.SetShaderParameter("rusting", 0.10f);
+        cloth.SetShaderParameter("moon", 1.1f);
+        AddChild(MakeMesh(clothMesh, cloth));
         AddChild(MakeMesh(glowMesh, glow));
         pos = g.Position;
         heading = g.Heading;
+        gait = new Gait(pos, heading, 0.14);
     }
 
     private static MeshInstance3D MakeMesh(ArrayMesh m, Material mat) =>
@@ -85,6 +92,9 @@ public sealed partial class BellRinger3D : Node3D
 
         bool ringing = g.Mood == GhostMood.Attack && g.Attack?.Shape is AttackShape.Toll or AttackShape.DoubleToll;
         ringPulse += ((ringing ? 1.0 : 0.0) - ringPulse) * (1 - Math.Exp(-12 * dt));
+        // on one knee the front foot goes forward and the other one back
+        ReadOnlySpan<Vector2d> home = stackalloc Vector2d[] { new(-0.15, -0.34 * pose.Kneel), new(0.15, 0.42 * pose.Kneel) };
+        gait.Step(dt, pos, vel, heading, home);
     }
 
     private (Pose, double Rate) Want(DuelGhost g)
@@ -111,7 +121,7 @@ public sealed partial class BellRinger3D : Node3D
                 if (a.Shape == AttackShape.Toll)
                 {
                     // Stands tall and narrow, lifts the big handbell high overhead and tilted forward so the bell cone silhouette reads cleanly
-                    return (new Pose(new(0.28, 0.0, 1.98 + 0.24 * u), 0.0, -0.35 + 0.15 * u, TorsoYaw: 0.0, LeanForward: -0.18, LeanLeft: 0.0, Rise: 0.18 * u, Kneel: 0.0), 12);
+                    return (new Pose(new(0.22, 0.0, 1.78 + 0.22 * u), 0.0, 1.05 + 0.30 * u, TorsoYaw: 0.0, LeanForward: -0.18, LeanLeft: 0.0, Rise: 0.18 * u, Kneel: 0.0), 12);
                 }
                 if (a.Shape == AttackShape.DoubleToll)
                 {
@@ -165,131 +175,5 @@ public sealed partial class BellRinger3D : Node3D
                 return (new Pose(new(0.48, 0.0, 0.88), 0.0, -1.40, LeanForward: 0.24, Rise: -0.08), 7);
             }
         }
-    }
-
-    public void Draw(DuelGhost g)
-    {
-        bodyBin.Clear();
-        bellBin.Clear();
-        glowBin.Clear();
-
-        // Neutral grey-shapes palette (wax-grey robe, pale back seam, dark blindfold, warm grey-brass handbell)
-        bool flash = g.Flash > 0;
-        Color waxGrey = flash ? new Color(0.95f, 0.92f, 0.86f) : new Color(0.74f, 0.72f, 0.68f);
-        Color skirtDark = flash ? new Color(0.84f, 0.81f, 0.76f) : new Color(0.56f, 0.55f, 0.52f);
-        Color backStripe = new Color(0.86f, 0.84f, 0.80f);
-        Color blindfold = new Color(0.16f, 0.15f, 0.17f);
-        Color bellBrass = flash ? new Color(0.98f, 0.90f, 0.68f) : new Color(0.74f, 0.66f, 0.48f);
-        Color bellRim = new Color(0.84f, 0.76f, 0.56f);
-        Color handleGrey = new Color(0.32f, 0.30f, 0.28f);
-
-        // Subtle cloth vibration while ringing (still during Toll wind-up as described in the design sheet)
-        double tremble = ringPulse > 0.05 ? 0.025 * ringPulse * Math.Sin(clock * 46) : 0;
-        double waistZ = Math.Max(0.36, 0.86 + pose.Rise * 0.78);
-        double shoulderZ = Math.Max(0.72, 1.38 + pose.Rise);
-
-        // 1. Heavy draped grey skirt (wider, lower puddle on the slabs when kneeling in DoubleToll)
-        double hemR = 0.49 + 0.24 * pose.Kneel;
-        var hemCenter = At(-0.04, tremble, 0.08);
-        var midCenter = At(0.02 + pose.LeanForward * 0.14, pose.LeanLeft * 0.14 + tremble * 0.7, waistZ * 0.54);
-        var waistCenter = At(0.04 + pose.LeanForward * 0.28, pose.LeanLeft * 0.28, waistZ);
-        var chestCenter = At(0.06 + pose.LeanForward * 0.46, pose.LeanLeft * 0.46, shoulderZ);
-
-        Hunter3D.Ring(bodyBin, hemCenter, midCenter, hemR, 0.43 + 0.14 * pose.Kneel, skirtDark, 12);
-        Hunter3D.Ring(bodyBin, midCenter, waistCenter, 0.43 + 0.14 * pose.Kneel, 0.34, waxGrey, 12);
-        Hunter3D.Ring(bodyBin, waistCenter, chestCenter, 0.34, 0.31, waxGrey, 12);
-
-        // Unmistakable forward-bent knee + trailing folded leg during DoubleToll crouch ("one knee down")
-        if (pose.Kneel > 0.15)
-        {
-            var hip = At(0.14, 0.24, waistZ * 0.85);
-            var knee = At(0.72 * pose.Kneel, 0.40 * pose.Kneel, 0.22);
-            var foot = At(0.50 * pose.Kneel, 0.38 * pose.Kneel, 0.08);
-            Hunter3D.Ring(bodyBin, hip, knee, 0.16, 0.13, waxGrey, 8);
-            Hunter3D.Ring(bodyBin, knee, foot, 0.12, 0.10, skirtDark, 8);
-        }
-
-        // Exposed pale back panel / shawl seam so the player clearly reads which side is her back
-        var backLow = waistCenter + Turn(-0.33, 0, -0.05, pose.TorsoYaw);
-        var backHigh = chestCenter + Turn(-0.29, 0, 0.02, pose.TorsoYaw);
-        Hunter3D.Ring(bodyBin, backLow, backHigh, 0.13, 0.15, backStripe, 6);
-
-        // 2. Draped hood + blindfolded head (NO glowing eyes — she is blind)
-        var headCenter = chestCenter + Turn(0.06 + pose.LeanForward * 0.10, pose.LeanLeft * 0.08, 0.24, pose.TorsoYaw * 0.65);
-        Hunter3D.Ring(bodyBin, headCenter + new Vector3d(0, 0, -0.18), headCenter + new Vector3d(0, 0, 0.18), 0.23, 0.19, waxGrey, 10);
-        Hunter3D.Ring(bodyBin, headCenter + new Vector3d(0, 0, 0.18), headCenter + new Vector3d(0, 0, 0.26), 0.19, 0.05, waxGrey, 10);
-
-        // Blindfold strip across the front face
-        var bandCenter = headCenter + Turn(0.03, 0, 0.02, pose.TorsoYaw * 0.65);
-        Hunter3D.Ring(bodyBin, bandCenter + new Vector3d(0, 0, -0.045), bandCenter + new Vector3d(0, 0, 0.055), 0.215, 0.215, blindfold, 10);
-
-        // Subtle amber brow indicator when she expects a repeated habit (rule 5)
-        if (g.Expects != Habit.None && g.Mood != GhostMood.Stunned)
-        {
-            var amber = new Color(1.0f, 0.72f, 0.24f, 0.92f);
-            var brow = headCenter + Turn(0.14, 0, 0.06, pose.TorsoYaw * 0.65);
-            var browL = brow + Turn(0.03, 0.13, 0, pose.TorsoYaw * 0.65);
-            var browR = brow + Turn(0.03, -0.13, 0, pose.TorsoYaw * 0.65);
-            Hunter3D.Ring(glowBin, browL, browR, 0.028, 0.028, amber, 6);
-        }
-
-        // 3. Large handbell (as large as her head) held in BOTH hands
-        var grip = At(pose.BellGrip.x, pose.BellGrip.y, Math.Max(0.32, pose.BellGrip.z));
-        var bellAxis = Turn(Math.Cos(pose.BellYaw) * Math.Cos(pose.BellPitch), Math.Sin(pose.BellYaw) * Math.Cos(pose.BellPitch), Math.Sin(pose.BellPitch));
-        if (bellAxis.LengthSquared < 1e-6) bellAxis = new Vector3d(0, 0, -1);
-        bellAxis.Normalize();
-
-        // Wooden grip handle + crown + bell body + wide flared rim + clapper
-        var handleEnd = grip - bellAxis * 0.22;
-        var crown = grip + bellAxis * 0.04;
-        var waist = grip + bellAxis * 0.22;
-        var mouth = grip + bellAxis * 0.44;
-        var clapper = grip + bellAxis * 0.46;
-
-        Hunter3D.Ring(bellBin, handleEnd, crown, 0.036, 0.044, handleGrey, 7);
-        Hunter3D.Ring(bellBin, crown, waist, 0.095, 0.16, bellBrass, 12);
-        Hunter3D.Ring(bellBin, waist, mouth, 0.16, 0.26, bellBrass, 12);
-        Hunter3D.Ring(bellBin, mouth - bellAxis * 0.03, mouth + bellAxis * 0.02, 0.265, 0.275, bellRim, 12);
-        Hunter3D.Ring(bellBin, clapper - bellAxis * 0.06, clapper + bellAxis * 0.03, 0.055, 0.040, handleGrey, 8);
-
-        // Warm brass rim glow right when the sound ring launches (or during late locked wind-up)
-        bool locked = g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > g.Attack.Windup - GhostAttack.Lock;
-        if (ringPulse > 0.1 || locked)
-        {
-            float strength = locked ? 0.85f : (float)ringPulse;
-            var brassGlow = new Color(1.0f * strength, 0.78f * strength, 0.36f * strength, 0.90f);
-            Hunter3D.Ring(glowBin, mouth - bellAxis * 0.02, mouth + bellAxis * 0.03, 0.285, 0.295, brassGlow, 12);
-        }
-
-        // Stun halo when opened from a cut from behind
-        if (g.Mood == GhostMood.Stunned)
-        {
-            var stunCol = new Color(1.0f, 0.82f, 0.42f, 0.85f);
-            for (int i = 0; i < 4; i++)
-            {
-                double a = clock * 4.5 + i * Math.PI * 0.5;
-                var m = headCenter + new Vector3d(Math.Cos(a) * 0.38, Math.Sin(a) * 0.38, 0.24);
-                Hunter3D.Ring(glowBin, m - new Vector3d(0, 0, 0.04), m + new Vector3d(0, 0, 0.04), 0.04, 0.01, stunCol, 5);
-            }
-        }
-
-        // 4. Both arms reaching from shoulders to grip the bell handle together
-        bool overhead = grip.z > shoulderZ + 0.22;
-        foreach (double side in new[] { 1.0, -1.0 })
-        {
-            var shoulder = chestCenter + Turn(0.02, 0.33 * side, -0.04, pose.TorsoYaw);
-            var hand = grip - bellAxis * (side > 0 ? 0.05 : 0.16) + Turn(0, 0.04 * side, 0, pose.TorsoYaw);
-            var elbowHint = overhead
-                ? shoulder + Turn(0.15, 0.85 * side, 0.45, pose.TorsoYaw)
-                : shoulder + Turn(-0.15, 0.65 * side, -0.30, pose.TorsoYaw);
-            var elbow = Hunter3D.Bend(shoulder, hand, 0.52, 0.52, elbowHint);
-            Hunter3D.Ring(bodyBin, shoulder, elbow, 0.105, 0.082, waxGrey, 7);
-            Hunter3D.Ring(bodyBin, elbow, hand, 0.082, 0.055, waxGrey, 7);
-            Hunter3D.Ring(bodyBin, hand - bellAxis * 0.04, hand + bellAxis * 0.04, 0.062, 0.062, skirtDark, 6);
-        }
-
-        bodyBin.Commit(bodyMesh);
-        bellBin.Commit(bellMesh);
-        glowBin.Commit(glowMesh);
     }
 }
