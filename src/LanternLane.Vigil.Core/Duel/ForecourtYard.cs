@@ -65,20 +65,10 @@ public sealed class ForecourtYard
         (since, Stroke, Notches, DoorBroken) = (null, null, 0, beaten);
         var room = Room() with { Hunter = Arrival(door)!.Value.At };
         if (beaten) return new DuelSimulation(room, seed, Array.Empty<DuelGhost>());
-        var carrier = WaterCarrier(Yard.Well, room.Hunter);
+        var carrier = DuelGhost.Drowned(Yard.Well, room.Hunter);
         carrier.Asleep = true;
         return new DuelSimulation(room, seed, new[] { carrier }, teach ? new YardTeacher(this) : null);
     }
-
-    /// <summary>
-    /// A guard with its plate, so that a blow from the front only rings: the glare opens it. Tougher than a helper of the verger, so
-    /// that mashing and one answer to everything are not enough.
-    /// </summary>
-    public static DuelGhost WaterCarrier(Vector2d at, Vector2d knows) => new()
-    {
-        Id = 1, Kind = GhostKind.Warden, Helper = true, Radius = 0.55, MaxHp = 140, Hp = 140, Position = at, Heading = -Math.PI / 2,
-        Armour = DuelGhost.WardenPlate(), Cooldown = 1.4, Knows = knows
-    };
 
     /// <summary>How far the ghost has climbed, 0 to 1; null while nothing stirs and once it is out.</summary>
     public double? Climbing(DuelSimulation sim) =>
@@ -166,62 +156,4 @@ public sealed class ForecourtYard
         Math.Abs(sim.Hunter.y - Yard.FrontY) > Yard.DoorWidth / 2 - 0.2 ? null : "front";
 
     public static QuietView Quiet(string? cameBy) => new() { Focus = p => Yard.Focus(p, cameBy), Blocked = Yard.Sight.Blocked };
-}
-
-/// <summary>Teaches the three moves a new player needs, on the first ghost: the glare, the blade into what it opens, the step aside.</summary>
-public sealed class YardTeacher : DuelTeacher
-{
-    /// <summary>A move that will not come is not insisted on: after so long the next one follows.</summary>
-    public const double GivesUp = 25;
-
-    private readonly ForecourtYard yard;
-
-    public YardTeacher(ForecourtYard yard) => (this.yard, Current) = (yard, Lesson.Glare);
-
-    internal void Stop() => Current = Lesson.None;
-
-    public override (string Key, string Text)? Shown(DuelSimulation s)
-    {
-        if (s.Ghosts is not [var g] || g.Asleep) return null;
-        // the last lesson of the yard is taught by the locked door
-        if (!g.Alive)
-            return yard.DoorBroken ? ("{move}", "Die Tür ist offen: geh hindurch")
-                : yard.Notches > 0 ? ("{blade} halten, Maus ziehen", "Ein Hieb kerbt nur: halt die Taste und zieh quer über die Tür")
-                : ("{blade} halten, Maus ziehen", "Die Tür ist verschlossen: schneid sie auf");
-        return Current switch
-        {
-            Lesson.Glare => ("{glare}", Waiting ? GlareNow : "Von vorn ist er gepanzert. Maus auf ihn: blende ihn, wenn der Ring sich schließt"),
-            Lesson.Strike => g.ThrownTo != null ? ("{blade}", "Er ist offen: schlag in den goldenen Bogen") : ("{glare}", "Blende ihn noch einmal, dann schlag zu"),
-            Lesson.Dodge => ("{dodge} und Richtung", Waiting ? "Jetzt zur Seite!" : "Diesem Schlag weichst du aus: heraus aus der Fläche"),
-            _ => null
-        };
-    }
-
-    internal override double Patience => Current is Lesson.Glare or Lesson.Strike ? 2.4 : 1;
-    internal override double MoreRest => Over ? 0 : 0.9;
-    // whoever is still learning does not end the fight by accident
-    internal override double LeastHp(DuelGhost g) => Over ? double.MinValue : g.MaxHp * 0.5;
-
-    internal override (GhostAttack? Attack, bool Decided) Choose(DuelGhost g, double distance) => Current switch
-    {
-        Lesson.Glare or Lesson.Strike => (distance < 2.2 ? GhostAttack.Sweep : null, true),
-        Lesson.Dodge => (distance < 2.8 ? GhostAttack.Slam : null, true),
-        _ => (null, false)
-    };
-
-    internal override void Step(DuelSimulation s)
-    {
-        if (Over || s.Ghosts is not [{ Asleep: false } g]) return;
-        Age += DuelSimulation.Dt;
-        bool done = Current switch
-        {
-            Lesson.Glare => s.Events.Any(e => e.Kind == DuelEventKind.Opened),
-            Lesson.Strike => g.ThrownTo != null && s.Events.Any(e => e.Kind == DuelEventKind.Wound),
-            _ => s.Events.Any(e => e.Kind == DuelEventKind.Evaded)
-        };
-        if (!done && Age < GivesUp) return;
-        if (done) s.Learnt(Current);
-        Current = Current switch { Lesson.Glare => Lesson.Strike, Lesson.Strike => Lesson.Dodge, _ => Lesson.None };
-        Age = 0;
-    }
 }

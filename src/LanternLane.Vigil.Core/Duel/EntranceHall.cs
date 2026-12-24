@@ -74,7 +74,10 @@ public static class EntranceHall
     /// <summary>What the helper in the hall can take: more than those of the small rooms, because the hunter has learned since.</summary>
     public const double GuardHealth = 110;
 
-    /// <summary>The first visit: one of his helpers under the clock and a shade in the shadow of the far pier.</summary>
+    /// <summary>Share of the damage the helper does, see <see cref="DuelSimulation.Harm"/>.</summary>
+    public const double FirstHarm = 0.9;
+
+    /// <summary>The first visit: one of his helpers under the clock, alone. The new thing about him is the plate.</summary>
     public static DuelSimulation FirstFight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
     {
         room ??= Room();
@@ -83,7 +86,7 @@ public static class EntranceHall
             Id = 1, Kind = GhostKind.Warden, Helper = true, Radius = 0.60, MaxHp = GuardHealth, Hp = GuardHealth, Position = room.Warden, Heading = -Math.PI / 2,
             Armour = DuelGhost.WardenPlate(), Cooldown = 1.2, Knows = room.Hunter
         };
-        return new DuelSimulation(room, seed, new[] { guard, DuelGhost.Lurker(new Vector2d(14.2, 7.4), room.Hunter) }, lessons);
+        return new DuelSimulation(room, seed, new[] { guard }, lessons) { Harm = FirstHarm };
     }
 
     /// <summary>The room for a hunter who walks in: who waits there sleeps, or, once beaten, nobody is there.</summary>

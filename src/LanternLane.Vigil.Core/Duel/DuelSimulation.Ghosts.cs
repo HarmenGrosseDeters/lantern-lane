@@ -55,6 +55,7 @@ public sealed partial class DuelSimulation
         foreach (var g in Ghosts)
         {
             if (g.Mood == GhostMood.Flee) StepFlight(g);
+            if (g is { Asleep: true, Alive: true, After.Alive: false }) (g.Asleep, g.Knows, g.KnowsAge, g.Cooldown) = (false, Hunter, 0, 1.6);
             if (!g.Alive || g.Asleep) continue;
             g.Timer += Dt;
             g.Cooldown = Math.Max(0, g.Cooldown - Dt);
@@ -67,6 +68,7 @@ public sealed partial class DuelSimulation
             if (g.Kind != GhostKind.BellRinger && Light.IsLit(g.Position)) { g.Knows = Hunter; g.KnowsAge = 0; }
             if (g.Kind == GhostKind.Warden) StepWarden(g);
             else if (g.Kind == GhostKind.BellRinger) StepBellRinger(g);
+            else if (g.Kind == GhostKind.Drowned) StepDrowned(g);
             else StepLurker(g);
             if (!g.Alive) continue;
 
@@ -491,7 +493,7 @@ public sealed partial class DuelSimulation
         if (a.Shape == AttackShape.Throw)
             return new[] { new GeneralPolygon2d(new Polygon2d(Enumerable.Range(0, 32).Select(i => g.Lands + new Vector2d(Math.Cos(i * Math.PI / 16), Math.Sin(i * Math.PI / 16)) * ThrowRadius))) };
         var from = g.Mood == GhostMood.Attack ? g.BlowFrom : g.Position;
-        if (a.Shape == AttackShape.Slam)
+        if (a.Shape is AttackShape.Slam or AttackShape.BucketDrop)
             return new[] { new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.SlamHalfWidth, 1).Polygon)) };
         // always the same corners, so that no part of a blow leaves the marked area
         double first = Angle(g.AttackDir) + (a.Offset - a.Arc / 2) * Math.PI / 180;
