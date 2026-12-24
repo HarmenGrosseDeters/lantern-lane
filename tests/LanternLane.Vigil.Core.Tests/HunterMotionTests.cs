@@ -155,12 +155,15 @@ public class HunterMotionTests
             body.Act(sim);
             body.Step(DuelSimulation.Dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         }
-        double standing = Belt(), tucked = 0, lowest = 10;
+        double standing = Belt(), tucked = 0, lowest = 10, jump = 0, last = body.Foot(0).z;
         bool fell = false;
         for (int i = 0; i < 120 && !(fell && sim.State != HunterState.Drop); i++)
         {
             Step(-Vector2d.AxisX);
             fell |= sim.State == HunterState.Drop;
+            // the feet come up and go down again, they do not jump
+            if (fell) jump = Math.Max(jump, Math.Abs(body.Foot(0).z - last));
+            last = body.Foot(0).z;
             if (sim.State == HunterState.Drop) tucked = Math.Max(tucked, Math.Min(body.Foot(0).z, body.Foot(1).z) - HunterRig.Ankle);
         }
         Assert.True(fell, "never went over the edge");
@@ -170,6 +173,7 @@ public class HunterMotionTests
             if (i < 20) lowest = Math.Min(lowest, Belt());
         }
         Assert.InRange(tucked, 0.15, 0.30);
+        Assert.True(jump < 0.06, $"a foot jumped {jump:F2} m in one picture");
         Assert.True(standing - lowest > 0.15, $"the belt gave only {standing - lowest:F2} m");
         Assert.InRange(Belt(), standing - 0.04, standing + 0.04);
         for (int f = 0; f < 2; f++) Assert.InRange(body.Foot(f).z, HunterRig.Ankle - 1e-9, HunterRig.Ankle + 0.005);

@@ -14,6 +14,7 @@ public sealed class HunterMotion
     private double heading, lean, sink, look, lookWanted = double.NaN, tired;
     private HunterAct act = new(HunterState.Free, 0, 1, 0, 0, 0, 0);
     private Vector2d? aimed;
+    private bool fell;
 
     public Gait Gait { get; }
     public HunterPose Pose => moves.Pose;
@@ -74,8 +75,10 @@ public sealed class HunterMotion
         // the feet go by where the hips are, which a blow throws forward
         var hips = (Rig.Hip(0) + Rig.Hip(1)).xy * 0.5;
         bool air = act.State == HunterState.Drop;
-        // falling, the feet are drawn up under the body
-        if (act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 : 0.11);
+        if (fell && !air) Gait.Plant();
+        fell = air;
+        // falling, the feet are drawn up under the body and reach down again for the floor
+        if (act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 * Math.Sin(Math.PI * Math.Clamp(act.Time / 0.55, 0, 1)) : 0.11);
         // the hips come down at once as far as the legs need it, and go up again gently
         var rig = Rig;
         double need = 0;
