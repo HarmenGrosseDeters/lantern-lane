@@ -106,6 +106,9 @@ public sealed partial class DuelEffects : Node3D
                 motes.Dissolve(e.At, s.Ghosts.Where(g => g.Kind is GhostKind.Lurker or GhostKind.Moth).Any(g => g.Position.Distance(e.At) < 0.01) ? 0.9 : 1.8);
                 for (int i = 0; i < 40; i++) sparks.Add((new(e.At.x, e.At.y, 0.3 + 1.4 * rng.NextDouble()), new(rng.NextDouble() - 0.5, rng.NextDouble() - 0.5, 1.5 + 2 * rng.NextDouble()), 0, 1.6, Cold, 0.035));
                 break;
+            case DuelEventKind.PoleStuck: Burst(e.At, 1.0, 26, Ember, 5, 0.35); motes.Struck(e.At, 0.9, 0.5); break;
+            case DuelEventKind.PoleFree: motes.Struck(e.At, 0.9, 0.6); break;
+            case DuelEventKind.PoleCut: Burst(e.At, 0.95, 30, Steel, 5, 0.45); motes.Struck(e.At, 0.9, 0.3); break;
             case DuelEventKind.MothFell: motes.Struck(e.At, 0.05, 0.7, splinters: false); break;
             case DuelEventKind.GhostStrike: if (poleTip.z < 0.6) motes.Struck(new(poleTip.x, poleTip.y), 0.05, 0.4); break;
         }
@@ -354,6 +357,18 @@ public sealed partial class DuelEffects : Node3D
     {
         foreach (var g in s.Ghosts)
         {
+            if (s.Shaft(g) is { } shaft)
+            {
+                // here the blade goes through: golden for as long as it sticks, and thinner the less time is left
+                double left = 1 - g.Timer / g.StuckFor;
+                var gold = new Color(1f, 0.78f, 0.30f);
+                Quad(light, shaft.P0, shaft.P1, (shaft.P1 - shaft.P0).Normalized.Perp * (0.03 + 0.09 * left), 0.11, Fade(gold, 0.75));
+            }
+            else if (g.Mood == GhostMood.Windup && g.Attack != null && g.Timer > 0.35 * g.Attack.Windup && s.Meets(g, g.Attack, g.Position, g.AttackDir) is { } met)
+            {
+                var n = (g.Position - met.At).Normalized;
+                Quad(light, met.At + n.Perp * 0.22 + n * 0.10, met.At - n.Perp * 0.22 + n * 0.10, n * 0.05, 0.12, Fade(new Color(1f, 0.78f, 0.30f), 0.8));
+            }
             if (g.Mood != GhostMood.Windup || g.Attack == null) continue;
             if (g.Attack.Shape == AttackShape.Throw)
             {

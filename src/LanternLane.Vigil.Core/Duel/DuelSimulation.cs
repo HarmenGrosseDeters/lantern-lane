@@ -468,7 +468,7 @@ public sealed partial class DuelSimulation
     {
         Vector2d a = Hunter + from, b = Hunter + to;
         var way = b - a;
-        if (way.Length < Drawn) return (from, to);
+        if (way.Length < Drawn || CrossesShaft(a, b)) return (from, to);
         var line = new Segment2d(a, b);
         const int n = 24;
         if (Level.Obstacles.Any(o => o.Active && Enumerable.Range(0, n).Count(i => o.Polygon.Contains(a + way * ((i + 0.5) / n))) * way.Length / n > 0.4)) return (from, to);
@@ -530,6 +530,7 @@ public sealed partial class DuelSimulation
     private void LandCut()
     {
         Vector2d a = Hunter + CutFrom, b = Hunter + CutTo;
+        CutPoles(a, b);
         foreach (var g in Ghosts)
         {
             if (!g.Alive || g.Asleep || Apart(Hunter, g.Position)) continue;
@@ -662,6 +663,7 @@ public sealed partial class DuelSimulation
         g.Timer = -seconds;
         g.Attack = null;
         g.Smashing = false;
+        g.Bit = null;
         g.Dazzled = g.Blinded = false;
         g.ThrownTo = null;
     }

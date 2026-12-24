@@ -67,7 +67,7 @@ public static class EntranceHall
     {
         room ??= Room();
         var sim = new DuelSimulation(room, seed, lessons: lessons);
-        sim.Ghosts[0] = DuelGhost.Warden(room.Warden, room.Hunter, health: FirstPart, fleesTo: Flight);
+        sim.Ghosts[0] = DuelGhost.Warden(room.Warden, room.Hunter, health: FirstPart, fleesTo: Flight, sticks: true);
         return sim;
     }
 

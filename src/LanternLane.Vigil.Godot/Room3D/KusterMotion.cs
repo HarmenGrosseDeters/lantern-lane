@@ -41,10 +41,14 @@ public sealed class KusterMotion
     {
         var a = g.Attack;
         if (g.Mood == GhostMood.Stunned) return new(0, 0.1, 0.55, 0.15, 0.16, 0.5);
+        // he hangs back from it and jerks at the pole
+        if (g.Mood == GhostMood.Stuck) return new(0.15, 0.25, -0.22 + 0.20 * Math.Max(0, Math.Sin(g.Timer * 11)), 0, 0.12, 0.3);
         if (a == null) return new(0, 0, Math.Min(0.25, speed * 0.08), 0, 0.03, 0.1);
         // +1 when the pole comes from his right and ends on his left
         double way = 1, mid = a.Offset * Math.PI / 180;
         bool slam = a.Shape is AttackShape.Slam or AttackShape.Throw;
+        if (a.Shape == AttackShape.Thrust)
+            return g.Mood == GhostMood.Windup ? new(-0.35, -0.70, -0.15, 0, 0.12, 0) : new(0.30, 0.45, 0.50, 0, 0.18, 0.2);
         switch (g.Mood)
         {
             case GhostMood.Windup:

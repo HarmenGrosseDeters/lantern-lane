@@ -240,6 +240,10 @@ public sealed partial class DuelSimulation
                 if (g.Timer >= 0) { g.Mood = GhostMood.Hunt; g.Cooldown = Math.Max(g.Cooldown, 0.5); g.ThrownTo = null; }
                 return;
 
+            case GhostMood.Stuck:
+                StepStuck(g);
+                return;
+
             case GhostMood.Windup:
                 if (g.Timer > 0.2) NoteAnswer(g);
                 if (g.Attack!.Shape == AttackShape.Throw) AimThrow(g);
@@ -272,8 +276,10 @@ public sealed partial class DuelSimulation
             case GhostMood.Attack:
                 g.Velocity *= 0.90;
                 TryHit(g);
+                MeetStone(g);
                 if (g.Mood != GhostMood.Attack || g.Timer < g.Attack!.Active) return;
                 EndAttack(g);
+                MeetStone(g);
                 return;
 
             case GhostMood.Recover:
@@ -378,13 +384,13 @@ public sealed partial class DuelSimulation
 
         // while the other one attacks it keeps its distance and shows its plate
         bool mine = Ghosts.All(o => o == g || o.Asleep || !o.Busy);
-        double keep = mine ? 1.7 : 3.4;
+        double keep = !mine ? 3.4 : g.Pole < WholePole ? Math.Min(1.7, g.Pole + 0.1) : 1.7;
         if (dist > keep) { Held(g); Walk(g, Hunter, dist > 5 ? 3.3 : 2.7); }
         else if (dist < keep - 0.5 && !mine) Walk(g, g.Position - to, 1.6);
         else g.Velocity *= 0.85;
         Turn(g, Angle(to) + Guard(g), g.TurnRate);
 
-        if (g.Cooldown > 0 || !MayStrike(g) || dist > 3.0) return;
+        if (g.Cooldown > 0 || !MayStrike(g) || dist > (g.Pole < WholePole ? g.Pole + 0.75 : 3.0)) return;
         if (Lessons?.Choose(g, dist) is (var wanted, true))
         {
             if (wanted != null) Begin(g, wanted, to);
@@ -400,7 +406,7 @@ public sealed partial class DuelSimulation
             _ => dist > 2.2 || Roll() < 0.35 ? GhostAttack.Slam : Roll() < 0.25 ? GhostAttack.LateSweep : GhostAttack.Sweep
         };
         if (g.Expects != Habit.None) Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
-        Begin(g, attack, to);
+        Begin(g, g.Sticks ? ByPole(g, attack, to) : attack, to);
     }
 
     /// <summary>The share of its recovery that is left when the hunter has done what it expected.</summary>
@@ -452,7 +458,8 @@ public sealed partial class DuelSimulation
 
     private void Begin(DuelGhost g, GhostAttack attack, Vector2d dir)
     {
-        g.Attack = attack;
+        g.Attack = WithPole(g, attack);
+        g.Bit = null;
         g.AttackDir = dir.Length > 1e-6 ? dir.Normalized : g.Facing;
         g.Mood = GhostMood.Windup;
         g.Timer = 0;
@@ -502,17 +509,26 @@ public sealed partial class DuelSimulation
         var from = g.Mood == GhostMood.Attack ? g.BlowFrom : g.Position;
         if (a.Shape is AttackShape.Slam or AttackShape.BucketDrop)
             return new[] { new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.SlamHalfWidth, 1).Polygon)) };
+        if (a.Shape == AttackShape.Thrust)
+            return Seen(new GeneralPolygon2d(new Polygon2d(HitboxGeometry.BuildThrustSmear(from, g.AttackDir, 0, a.Reach, GhostAttack.ThrustHalfWidth, 1).Polygon)), from, a.Reach);
         // always the same corners, so that no part of a blow leaves the marked area
         double first = Angle(g.AttackDir) + (a.Offset - a.Arc / 2) * Math.PI / 180;
-        int all = (int)Math.Ceiling(a.Arc / 6), n = (int)Math.Ceiling(all * Math.Clamp(t * 1.2, 0.2, 1));
+        int all = (int)Math.Ceiling(a.Arc / 6), n = Steps(a, t);
+        if (Meets(g, a, from, g.AttackDir) is { } met) n = Math.Min(n, met.Step - 1);
+        if (n < 1) return Array.Empty<GeneralPolygon2d>();
         var fan = new Polygon2d(new[] { from });
         for (int i = 0; i <= n; i++)
         {
             double angle = first + a.Arc * Math.PI / 180 * i / all;
             fan.AppendVertex(from + new Vector2d(Math.Cos(angle), Math.Sin(angle)) * a.Reach);
         }
-        var whole = new[] { new GeneralPolygon2d(fan) };
-        if (!Level.WallSegments.Any(w => new Segment2d(w.A, w.B).DistanceSquared(from) < a.Reach * a.Reach)) return whole;
+        return Seen(new GeneralPolygon2d(fan), from, a.Reach);
+    }
+
+    private IReadOnlyList<GeneralPolygon2d> Seen(GeneralPolygon2d area, Vector2d from, double reach)
+    {
+        var whole = new[] { area };
+        if (!Level.WallSegments.Any(w => new Segment2d(w.A, w.B).DistanceSquared(from) < reach * reach)) return whole;
         var seen = Level.VisibilitySolver.Compute(from);
         return seen.Ok && seen.Polygon.VertexCount > 2 ? Clipper2Polygons.Intersection(whole, new[] { new GeneralPolygon2d(seen.Polygon) }).Polygons : whole;
     }
@@ -577,7 +593,11 @@ public sealed partial class DuelSimulation
 
     private void BreakPillars(DuelGhost g)
     {
-        foreach (var b in Breaks(g)) BreakPillar(b, g);
+        foreach (var b in Breaks(g))
+        {
+            BreakPillar(b, g);
+            if (g.Sticks && Level.Obstacles.Any(o => o.Id == b.ObstacleId && o.Active)) g.Bit = (b.Impact, b.ObstacleId);
+        }
     }
 
     private void BreakPillar(StoneBreak b, DuelGhost by)

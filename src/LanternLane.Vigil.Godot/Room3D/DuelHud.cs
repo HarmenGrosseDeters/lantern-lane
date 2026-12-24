@@ -64,6 +64,9 @@ public sealed partial class DuelHud : Control
                 Habit.BackCut => "Sie rechnet mit dem Schnitt von hinten",
                 _ => "Er weiß, dass du zurückweichst"
             },
+            DuelEventKind.PoleStuck when Sim.Ghosts.All(g => g.Pole >= DuelSimulation.WholePole) => "Die Stange steckt fest: schneide sie durch",
+            DuelEventKind.PoleCut => "Er reicht nicht mehr so weit",
+            DuelEventKind.MindsStone => "Er schlägt nicht mehr neben dem Stein",
             DuelEventKind.LurkerCame => "Etwas ist in den Schatten",
             DuelEventKind.Pinned => "Vom Schatten zerdrückt",
             DuelEventKind.Swallowed when Sim.Lessons?.Current != Lesson.Cut => "Der Schatten hält ihn",
