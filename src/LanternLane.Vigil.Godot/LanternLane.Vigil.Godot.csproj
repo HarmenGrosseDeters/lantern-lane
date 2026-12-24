@@ -16,6 +16,7 @@
   <ItemGroup>
     <!-- made ahead of time, see HunterBody.Build; a test compares it with the code -->
     <EmbeddedResource Include="Characters\hunter\figure.bin" LogicalName="hunter.figure" Condition="Exists('Characters\hunter\figure.bin')" />
+    <EmbeddedResource Include="Characters\bellringer\figure.bin" LogicalName="bellringer.figure" Condition="Exists('Characters\bellringer\figure.bin')" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />

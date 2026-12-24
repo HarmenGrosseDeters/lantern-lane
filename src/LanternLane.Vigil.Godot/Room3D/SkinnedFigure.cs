@@ -15,14 +15,20 @@ public sealed partial class SkinnedFigure : Skeleton3D
     public static (HunterPaint.View Front, HunterPaint.View Side, HunterPaint.View Back)? Painting =>
         HunterPaint.Views(HunterBody.Parts.Max(p => p.Mesh.CachedBounds.Max.z));
 
-    public SkinnedFigure()
+    private readonly (Vector3d Head, Vector3d Tail)[] rest;
+
+    public SkinnedFigure() : this(HunterBody.Rest, shared ??= HunterBody.Parts.Select(p => (Facets(p), (Material)Skin(p))).ToList()) { }
+
+    /// <summary>Another figure: its bones at rest and its meshes with what they wear.</summary>
+    public SkinnedFigure((Vector3d Head, Vector3d Tail)[] rest, IReadOnlyList<(ArrayMesh Mesh, Material Skin)> parts)
     {
-        for (int i = 0; i < HunterBody.BoneCount; i++)
+        this.rest = rest;
+        for (int i = 0; i < rest.Length; i++)
         {
             AddBone($"bone{i}");
             SetBoneRest(i, RestOf(i));
         }
-        foreach (var (mesh, skin) in shared ??= HunterBody.Parts.Select(Mesh).ToList())
+        foreach (var (mesh, skin) in parts)
             AddChild(new MeshInstance3D
             {
                 Mesh = mesh,
@@ -33,9 +39,9 @@ public sealed partial class SkinnedFigure : Skeleton3D
             });
     }
 
-    private static Transform3D RestOf(int bone)
+    private Transform3D RestOf(int bone)
     {
-        var (head, tail) = HunterBody.Rest[bone];
+        var (head, tail) = rest[bone];
         var along = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
         return new Transform3D(new Basis(new Quaternion(Vector3.Up, along)), MeshBin.ToGodot(head));
     }
@@ -46,7 +52,7 @@ public sealed partial class SkinnedFigure : Skeleton3D
     /// </summary>
     public void Place(int bone, Vector3d head, Vector3d tail, double heading, bool stretch = false)
     {
-        var (h0, t0) = HunterBody.Rest[bone];
+        var (h0, t0) = rest[bone];
         var turned = new Basis(Vector3.Up, (float)(heading - Math.PI / 2));
         var from = (turned * MeshBin.ToGodot(t0 - h0)).Normalized();
         var to = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
@@ -56,7 +62,7 @@ public sealed partial class SkinnedFigure : Skeleton3D
         SetBonePoseScale(bone, new Vector3(1, stretch ? (float)((tail - head).Length / (t0 - h0).Length) : 1, 1));
     }
 
-    private static (ArrayMesh, Material) Mesh(HunterBody.Part part)
+    public static ArrayMesh Facets(HunterBody.Part part)
     {
         var verts = new List<Vector3>();
         var normals = new List<Vector3>();
@@ -102,7 +108,7 @@ public sealed partial class SkinnedFigure : Skeleton3D
         var format = (global::Godot.Mesh.ArrayFormat)(((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom0Shift)
             | ((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom1Shift));
         MeshBin.Put(mesh, arrays, format);
-        return (mesh, Skin(part));
+        return mesh;
     }
 
     private static ShaderMaterial Skin(HunterBody.Part part)

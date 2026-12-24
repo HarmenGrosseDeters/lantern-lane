@@ -62,6 +62,7 @@ public sealed partial class BellRinger3D : Node3D
         cloth.SetShaderParameter("moon", 1.1f);
         AddChild(MakeMesh(clothMesh, cloth));
         AddChild(MakeMesh(glowMesh, glow));
+        Dress();
         pos = g.Position;
         heading = g.Heading;
         gait = new Gait(pos, heading, 0.14);
