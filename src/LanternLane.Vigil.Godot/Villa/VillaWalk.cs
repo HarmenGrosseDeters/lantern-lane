@@ -48,7 +48,7 @@ public partial class VillaWalk : Node
     private Node Yard(string? door)
     {
         if (door == null) memory = new VillaMemory();
-        var yard = new DuelRoom3D { Name = "ForecourtRoom", Walked = new YardRoom { Door = door ?? "arch", Beaten = memory.YardQuiet } };
+        var yard = new DuelRoom3D { Name = "ForecourtRoom", Walked = new YardRoom { Memory = memory, Door = door ?? "arch", Beaten = memory.YardQuiet } };
         yard.Through += _ =>
         {
             // whoever has got out of the yard has laid its ghost to rest and cut the door
@@ -64,7 +64,7 @@ public partial class VillaWalk : Node
         var hall = new DuelRoom3D
         {
             Name = "Hall",
-            Walked = new HallRoom { Door = door, Beaten = waits == VillaMemory.Waits.Nobody, First = waits == VillaMemory.Waits.Helper, Torn = memory.KusterFled }
+            Walked = new HallRoom { Memory = memory, Door = door, Beaten = waits == VillaMemory.Waits.Nobody, First = waits == VillaMemory.Waits.Helper, Torn = memory.KusterFled }
         };
         hall.Won += () => memory.WonInHall(waits);
         hall.Through += way => To(way == "front" ? () => Yard(way) : Glasshouse);
@@ -73,7 +73,7 @@ public partial class VillaWalk : Node
 
     private Node Glasshouse()
     {
-        var glass = new ConservatoryWalk { Door = "conservatory", Beaten = memory.ConservatoryQuiet, MirrorTaken = memory.Mirror };
+        var glass = new ConservatoryWalk { Memory = memory, Door = "conservatory", Beaten = memory.ConservatoryQuiet, MirrorTaken = memory.Mirror };
         glass.FoundMirror += () => memory.Mirror = true;
         var room = new DuelRoom3D { Name = "Conservatory", Walked = glass };
         room.Won += () => memory.ConservatoryQuiet = true;

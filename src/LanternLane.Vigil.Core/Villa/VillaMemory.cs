@@ -13,6 +13,18 @@ public sealed class VillaMemory
     public bool KusterFled { get; private set; }
     public bool ConservatoryQuiet { get; set; }
     public bool Mirror { get; set; }
+    /// <summary>The part of every blow that the hunter's best piece of plate takes (<see cref="Duel.DuelSimulation.ArmourShare"/>).</summary>
+    public double Armour { get; private set; }
+
+    /// <summary>The rules of the next room: the hunter wears what they have found so far.</summary>
+    public Duel.DuelSimulation Dress(Duel.DuelSimulation sim)
+    {
+        sim.ArmourShare = Math.Max(sim.ArmourShare, Armour);
+        return sim;
+    }
+
+    /// <summary>Called when a piece has been picked up. A weaker one changes nothing.</summary>
+    public void Wear(double share) => Armour = Math.Max(Armour, share);
 
     public Waits InHall => KusterFled ? Waits.Nobody : ConservatoryQuiet ? Waits.Kuster : HelperGone ? Waits.Nobody : Waits.Helper;
 
