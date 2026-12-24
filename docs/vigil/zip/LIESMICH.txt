@@ -27,6 +27,11 @@ Duell (Versuch)
   E legt für drei Hiebe das Laternenlicht auf die Schneide. Wo eine Klinge traf, bleibt eine Zeit lang eine Linie:
   Licht an deinem Schatten, Schatten an dir.
 
+Lichtmagie (Versuch)
+  "Lichtmagie.bat" (oder LanternLaneVigil.exe -- --magic): ein kleiner Raum, ein Geist, und als Waffe nur die Form des
+  Lichts. WASD gehen. Linke Maustaste: der Spalt. Rechte: ein Lichtring um die Maus. Leertaste halten: Schatten zur Maus.
+  Vier kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
@@ -43,7 +48,9 @@ Der Weg
   einer im Schatten zwischen den Säulen, und nach ihm zwei Falter. Sie wollen in dein Licht: mach die Laterne aus (Q, bei geladener Laterne halten),
   bevor sie da sind, dann fallen sie zu Boden und du triffst sie. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
   ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
-  im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Er flieht am Ende die Treppe hinauf
+  im Westen der Riegel der Tür zur Halle, und in der Halle steht der Küster. Seine Stange bleibt stecken, wenn er seitlich ausholt und einen
+  Pfeiler trifft: stell dich vor den Pfeiler, etwas zur Seite. Steckt sie, schneide quer durch den Schaft, dann reicht er nicht mehr so weit. Danach kennt er dich schnell:
+  Wer immer gleich ausweicht oder immer blendet, wird getroffen. Hebt er den Arm vor die Augen, weich zur Seite aus. Er flieht am Ende die Treppe hinauf
   und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.

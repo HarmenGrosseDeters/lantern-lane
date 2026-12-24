@@ -93,6 +93,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/ExactDuel3D.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--magic"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Shutter/ShutterRoom.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--villa"))
         {
             SetProcess(false);
@@ -141,7 +149,7 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--smoke=")) (smoke, demo) = (a[8..], DuelBots.Adapting);
             if (a.StartsWith("--show=")) (show, demo) = (a[7..], DuelShow.Bot(a[7..]));
             if (a.StartsWith("--demo="))
-                demo = a[7..] switch { "salter" => DuelBots.Salter, "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
+                demo = a[7..] switch { "salter" => DuelBots.Salter, "pole" => DuelBots.ForThePole(DuelBots.Adapting), "poleglare" => DuelBots.ForThePole(DuelBots.Always(Habit.Glare)), "poleback" => DuelBots.ForThePole(DuelBots.Always(Habit.DodgeBack)), "glare" => DuelBots.Always(Habit.Glare), "idle" => DuelBots.Idle, "newcomer" => DuelBots.Newcomer, "lantern" => DuelBots.Flashing(DuelBots.Glaring), "sneak" => DuelBots.Sneaking(DuelBots.Adapting), "bell_lure" => BellRingerBots.LureAndBackCut, "bell_adapting" => BellRingerBots.BellAdapting, _ => DuelBots.Adapting };
         }
         if (yard && demo is { } plays)
             demo = (s, r, m) => s.Ghosts is [{ Asleep: true }] && s.Hunter.Distance(LanternLane.Vigil.Core.Villa.Forecourt.Well) > 3.4 ? new((LanternLane.Vigil.Core.Villa.Forecourt.Well - s.Hunter).Normalized, LanternLane.Vigil.Core.Villa.Forecourt.Well) : plays(s, r, m);
@@ -517,7 +525,7 @@ public partial class DuelRoom3D : Node3D
             double kick = e.Kind switch
             {
                 DuelEventKind.HunterHurt => 0.16, DuelEventKind.FloorStruck => 0.09, DuelEventKind.StoneLanded => 0.12, DuelEventKind.StoneShattered or DuelEventKind.ChunkHit => 0.14,
-                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll or DuelEventKind.Stumbled => 0.11, DuelEventKind.FloorRaised => 0.05, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned => 0.08,
+                DuelEventKind.BackstabStun => 0.12, DuelEventKind.SoundToll or DuelEventKind.Stumbled => 0.11, DuelEventKind.FloorRaised => 0.05, DuelEventKind.StoneCut or DuelEventKind.ArmourCut or DuelEventKind.Pinned or DuelEventKind.PoleStuck or DuelEventKind.PoleCut => 0.08,
                 DuelEventKind.Glared => 0.07, DuelEventKind.Wound or DuelEventKind.Clang => 0.035, DuelEventKind.GhostGone => 0.10, DuelEventKind.GrilleTorn => 0.12, _ => 0
             };
             shaking = Math.Max(shaking, kick);
@@ -626,6 +634,7 @@ public partial class DuelRoom3D : Node3D
         foreach (var (g, w) in wardens)
         {
             w.Visible = g.Alive && !Hidden(g);
+            if (g.Sticks) w.Rests = sim.PoleRests.Select(r => (r, sim.Level.Obstacles.Any(o => o.Id == r.Stone && o.Active && o.Polygon.Outer.DistanceSquared(r.In) < 0.04 | o.Polygon.Contains(r.In)))).ToList();
             if (g.Alive) w.Draw(g);
             w.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }

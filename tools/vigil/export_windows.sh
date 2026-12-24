@@ -18,7 +18,7 @@ for f in LanternLane.Vigil.Godot.dll LanternLane.Vigil.Core.dll geometry3Sharp.d
   ls "$out/$name"/data_*/"$f" >/dev/null
 done
 # Notepad and cmd want Windows line ends
-for f in LIESMICH.txt "Alte Raeume.bat" "Starkes Licht.bat" Villa.bat Gruft.bat Duell.bat Rolle.bat; do sed 's/\r$//; s/$/\r/' "$root/docs/vigil/zip/$f" >"$out/$name/$f"; done
+for f in LIESMICH.txt "Alte Raeume.bat" "Starkes Licht.bat" Villa.bat Gruft.bat Duell.bat Rolle.bat Lichtmagie.bat; do sed 's/\r$//; s/$/\r/' "$root/docs/vigil/zip/$f" >"$out/$name/$f"; done
 # the makers of the furniture ask to be named wherever their models go (CC BY)
 cp Furnishings/CREDITS.md "$out/$name/CREDITS.md"
 (cd "$out" && zip -q -r "$name.zip" "$name")

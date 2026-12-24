@@ -17,10 +17,12 @@ public enum GhostMood
     Search,
     Gone,
     /// <summary>The fight is over for now: it runs to where <see cref="DuelGhost.FleesTo"/> leads and cannot be touched. New moods go to the end: stored fights know them by number.</summary>
-    Flee
+    Flee,
+    /// <summary>The pole sticks in stone, see DuelSimulation.Pole.</summary>
+    Stuck
 }
 
-public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing, BucketSwing, BucketDrop, Dive }
+public enum AttackShape { Sweep, Slam, HookLeft, HookRight, LateSweep, Leap, Throw, Toll, BellSwing, DoubleToll, BellBackSwing, BucketSwing, BucketDrop, Dive, Thrust }
 
 /// <summary>
 /// Times in seconds, reach in metres, arcs in degrees. Offset turns the middle of the arc to the ghost's left.
@@ -45,12 +47,15 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     /// <summary>The moth flies into the flame.</summary>
     public static readonly GhostAttack Dive = new(AttackShape.Dive, 0.95, 0.50, 0.60, 0.62, 0, 0, 12);
 
+    /// <summary>Straight ahead with the end of the pole: narrow and far.</summary>
+    public static readonly GhostAttack Thrust = new(AttackShape.Thrust, 0.74, 0.14, 0.72, 3.15, 0, 0, 22);
+
     /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
     public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
 
     /// <summary>The direction is fixed this long before the blow falls, so that a step aside works.</summary>
     public const double Lock = 0.18;
-    public const double SlamHalfWidth = 0.45;
+    public const double SlamHalfWidth = 0.45, ThrustHalfWidth = 0.28;
 }
 
 public sealed class DuelGhost
@@ -83,8 +88,6 @@ public sealed class DuelGhost
     public double DarkTime { get; set; }
     /// <summary>How long a lurker has been ready to leap without finding a place to leap from.</summary>
     internal double Waited;
-    /// <summary>How long it has been ready to leap.</summary>
-    internal double Lurks;
     /// <summary>While above zero it forces its way through borders.</summary>
     public double Forces { get; set; }
     /// <summary>For how long it has not come forward in the light.</summary>
@@ -130,6 +133,18 @@ public sealed class DuelGhost
     public bool RunsForGap { get; set; }
     public double GapTime { get; set; }
     public bool Smashing { get; set; }
+
+    /// <summary>His pole stops at pillars and sticks there, see DuelSimulation.Pole.</summary>
+    public bool Sticks { get; init; }
+    /// <summary>From his middle to the end of what he has left of the pole.</summary>
+    public double Pole { get; set; } = DuelSimulation.WholePole;
+    public Vector2d StuckAt { get; set; }
+    public double StuckFor { get; set; }
+    public int StuckStone { get; set; }
+    /// <summary>How often the pole has stuck.</summary>
+    public int Caught { get; set; }
+    /// <summary>Where the blow down that is falling has bitten into a pillar.</summary>
+    internal (Vector2d At, int Stone)? Bit;
     /// <summary>One of the Küster's helpers, not he himself: it fights like him and is called and drawn differently.</summary>
     public bool Helper { get; init; }
     /// <summary>Ghosts in other rooms of a larger level sleep until the hunter enters their room.</summary>
@@ -163,10 +178,10 @@ public sealed class DuelGhost
     /// <summary>The hunter did what it had expected: it recovers sooner.</summary>
     public bool Ready { get; set; }
 
-    public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1, double health = 230, IReadOnlyList<Vector2d>? fleesTo = null) => new()
+    public static DuelGhost Warden(Vector2d at, Vector2d knows, int id = 1, double health = 230, IReadOnlyList<Vector2d>? fleesTo = null, bool sticks = false) => new()
     {
         Id = id, Kind = GhostKind.Warden, Radius = 0.60, MaxHp = health, Hp = health, FleesTo = fleesTo, Position = at, Heading = -Math.PI / 2,
-        Armour = WardenPlate(), Cooldown = 1.4, Knows = knows, Throws = true
+        Armour = WardenPlate(), Cooldown = 1.4, Knows = knows, Throws = true, Sticks = sticks
     };
 
     /// <summary>A helper of the verger in the small rooms, with less health.</summary>

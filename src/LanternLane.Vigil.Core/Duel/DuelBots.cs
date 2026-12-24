@@ -1,4 +1,5 @@
 using g3;
+using LanternLane.Vigil.Core.Geometry;
 
 namespace LanternLane.Vigil.Core.Duel;
 
@@ -111,6 +112,39 @@ public static class DuelBots
         bool drawing = s.State == HunterState.DrawCut;
         var across = d.Length > 0.3 ? d + Left(d.Normalized) * (drawing ? 0.9 : -0.9) : g.Facing.Perp * (drawing ? 1 : -1);
         return new(to.Length > 1 ? to.Normalized : to, s.Hunter + across, CutHeld: d.Length < 1.4 && !(drawing && s.StateTime > 0.05));
+    };
+
+    /// <summary>
+    /// Knows about the pole: as long as it is whole it plays beside a pillar, so that the swing has to pass the stone first, and cuts the shaft when it
+    /// sticks. Otherwise it plays <paramref name="other"/>; without one it does nothing else at all.
+    /// </summary>
+    public static Bot ForThePole(Bot? other, double sees = 0.2) => (s, r, m) =>
+    {
+        var g = s.Ghosts.FirstOrDefault(o => o is { Alive: true, Asleep: false, Sticks: true });
+        var plays = other?.Invoke(s, r, m) ?? new DuelInput(Vector2d.Zero, g?.Position ?? s.Hunter + Vector2d.AxisY);
+        if (g == null) return plays;
+        if (s.Shaft(g) is { } shaft && g.Timer > sees && g.Pole >= DuelSimulation.WholePole)
+        {
+            var at = shaft.P0 + (shaft.P1 - shaft.P0) * 0.35;
+            var d = at - s.Hunter;
+            // across the shaft, not along it
+            var side = (shaft.P1 - shaft.P0).Normalized.Perp;
+            if (side.Dot(s.Hunter - at) < 0) side = -side;
+            var stand = at + side * 1.2;
+            if (d.Length > 1.7 || Math.Abs(d.Normalized.Dot(side)) < 0.6) return new((stand - s.Hunter).Normalized, at);
+            return new(Vector2d.Zero, at, CutHeld: s.State != HunterState.DrawCut);
+        }
+        // with the short pole he cannot reach whoever strikes from the end of the blade
+        if (g.Pole < DuelSimulation.WholePole && !plays.Dodge && !plays.Glare && (g.Position - s.Hunter) is var off && off.Length < 1.85)
+            return plays with { Move = -1 * off.Normalized };
+        if (g.Pole < DuelSimulation.WholePole || plays.Dodge || plays.Glare || plays.CutHeld || s.State != HunterState.Free) return plays;
+        var c = s.Level.Obstacles.Where(o => o.Active && o.Kind == ObstacleKind.BrittlePillar).Select(o => o.Center).OrderBy(p => p.DistanceSquared(s.Hunter)).Cast<Vector2d?>().FirstOrDefault();
+        if (c is not { } pillar) return plays;
+        // before the stone and a little to its side: he comes no nearer to it than the pole is long, and the swing has to pass it first
+        var u = (pillar - g.Position).Normalized;
+        var goal = pillar + (Left(u) - u).Normalized * 1.35;
+        var go = goal - s.Hunter;
+        return go.Length < 0.25 ? plays with { Move = Vector2d.Zero } : plays with { Move = go.Normalized };
     };
 
     /// <summary>One answer to everything, and strikes and chops in between.</summary>
