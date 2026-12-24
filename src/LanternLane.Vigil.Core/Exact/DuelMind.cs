@@ -15,6 +15,8 @@ public sealed class DuelMind
     public int Patience { get; init; } = 50;
     /// <summary>The one blow it knows; none for any.</summary>
     public BlowKind Only { get; init; }
+    /// <summary>How near it wants to be before it strikes; it stops within a tenth of a metre beyond.</summary>
+    public double Reach { get; init; } = 1.45;
     /// <summary>The one answer it knows; none for the right one.</summary>
     public GuardKind OnlyGuard { get; init; }
     public bool Defends { get; init; } = true;
@@ -27,6 +29,9 @@ public sealed class DuelMind
 
     /// <summary>The other one in the duel: slow to answer and often wrong.</summary>
     public static DuelMind Shadow(uint seed) => new(seed) { Reaction = 24, Mistakes = 0.35, Patience = 70 };
+
+    /// <summary>The shadow of the first real fight: it answers late, more often wrongly, and waits longer.</summary>
+    public static DuelMind Apprentice(uint seed) => new(seed) { Reaction = 30, Mistakes = 0.55, Patience = 90 };
 
     public DuelMind(uint seed) => state = seed * 2654435761u + 1;
 
@@ -61,9 +66,8 @@ public sealed class DuelMind
 
         if (!Attacks || self.State != FighterState.Ready) return new Intent(Guard: OnlyGuard);
         // close to striking distance, and strike when the other is open or it has waited long enough
-        double reach = 1.45;
         bool open = other.State is FighterState.Recovery or FighterState.Reel;
-        if (duel.Apart > reach + 0.1) return new Intent(Walk: 1, Guard: OnlyGuard);
+        if (duel.Apart > Reach + 0.1) return new Intent(Walk: 1, Guard: OnlyGuard);
         if ((open || wait == 0) && !coming)
         {
             wait = Patience + (int)(Next() * Patience);
