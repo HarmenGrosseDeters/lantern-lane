@@ -137,14 +137,15 @@ public class MothTests(ITestOutputHelper output)
         teacher.Stop();
         var s = Conservatory.Enter(3, lessons: teacher);
         s.ImpactGhost(s.Ghosts[0], 1000);
-        s.Step(Still(s));
+        Until(s, () => s.Ghosts.Any(g => g is { Alive: true, Asleep: false }), seconds: 0.5);
         Assert.StartsWith("{lantern}", teacher.Shown(s)?.Key);
         var moths = s.Ghosts.Skip(1).ToArray();
         Until(s, () => moths.Any(g => g.Mood == GhostMood.Windup && g.Timer > 0.5));
         Until(s, () => moths.Any(g => g.Mood == GhostMood.Stunned), () => Still(s) with { ShutterHeld = true }, 0.2);
         Assert.Equal("{blade}", teacher.Shown(s)?.Key);
-        s.ImpactGhost(moths.First(g => g.Mood == GhostMood.Stunned), 5);
-        Until(s, () => teacher.Shown(s) == null, seconds: 0.2);
+        var down = moths.First(g => g.Mood == GhostMood.Stunned);
+        Until(s, () => teacher.Shown(s) == null, () => new((down.Position - s.Hunter).Normalized * ((down.Position - s.Hunter).Length > 1.2 ? 1 : 0), down.Position, Strike: s.State == HunterState.Free), 2);
+        Assert.Null(teacher.Shown(s));
     }
 
     [Fact]
@@ -161,6 +162,18 @@ public class MothTests(ITestOutputHelper output)
         Assert.InRange(without.Won, 39, 54);
         Assert.InRange(with.Won, 56, 60);
         Assert.True(with.Hits < without.Hits * 0.65);
+    }
+
+    [Theory]
+    [InlineData(Habit.DodgeBack)]
+    [InlineData(Habit.Glare)]
+    public void OneHabitAlone_ComesThroughMuchMoreHurtThanClosingTheLantern(Habit habit)
+    {
+        double Left(DuelBots.Bot bot) => Enumerable.Range(1, 60).AsParallel()
+            .Select(i => DuelBots.Play(bot, (uint)i, 120, null, s => Conservatory.Enter(s))).Average(r => Math.Max(0, r.Hp));
+        var (one, closes) = (Left(DuelBots.Always(habit)), Left(DuelBots.Dimming(DuelBots.Adapting, 1)));
+        output.WriteLine($"{habit} {one:0}, closes the lantern {closes:0}");
+        Assert.True(one < closes * 0.75);
     }
 
     [Fact]

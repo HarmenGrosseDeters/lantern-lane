@@ -163,6 +163,9 @@ public sealed record DuelRoom(Polygon2d Outer, IReadOnlyList<LevelObstacle> Pill
     /// <summary>Where one can drop from a raised floor to the ground.</summary>
     public Ledge? Ledge { get; init; }
 
+    /// <summary>Lurkers look for a way through the dark, and walls beside them do not lead them astray. The old arenas stay as they were measured.</summary>
+    public bool DarkWays { get; init; }
+
     /// <summary>
     /// A room from docs/vigil/rooms.json: "outer", "pillars" (can be cut), "walls" (cannot), "start", and the places of "ghosts".
     /// </summary>

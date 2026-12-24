@@ -94,7 +94,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
 - **Must be there:** a terrace 1.5 m high in the north-east, x 8 to 12, y 16.5 to 21. Its stair climbs north, x 8.5 to 11.5, y 13.7 to 16.5. A solid
   wall at x 8 from y 13.7 to the north wall divides the two floors. Pipes in floor channels lie flat. Planters and broken panes along the walls, big
   window in the north. Two or three thin iron columns give cover.
-- **Fight:** two lurkers, the second only when the first is gone. Lightning shows them for a moment.
+- **Fight:** a lurker, and when it is gone two moths that fly into the lantern: close it in time and they fall. Lightning shows them for a moment.
 - **Find:** the folding mirror, at the south end. As an object to pick up; its effect comes later.
 - **Works in the first version:** both doors, the stair, the fight.
 - **Watch out:** the camera at the stair is set by hand and measured. Only one stair in the room.

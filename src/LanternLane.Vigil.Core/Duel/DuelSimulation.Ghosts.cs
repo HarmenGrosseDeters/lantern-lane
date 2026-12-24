@@ -202,7 +202,8 @@ public sealed partial class DuelSimulation
                 g.GoalAge = 0;
                 g.Path.Clear();
                 // whoever stands close to a wall is outside the ground for walking; the nearest part of it may lie behind that wall
-                var r = Level.FindNavPath(Level.ResolveCircleCollision(g.Position, OffWalls), Level.ResolveCircleCollision(goal, OffWalls));
+                var r = !darkWays ? Level.FindNavPath(g.Position, goal)
+                    : Level.FindNavPath(Level.ResolveCircleCollision(g.Position, OffWalls), Level.ResolveCircleCollision(goal, OffWalls));
                 if (r.Ok) g.Path.AddRange(r.Path);
             }
             while (g.Path.Count > 0 && (g.Path[0] - g.Position).Length < 0.25) g.Path.RemoveAt(0);
@@ -214,6 +215,7 @@ public sealed partial class DuelSimulation
 
     /// <summary>A little more than what the ground for walking keeps from walls.</summary>
     private const double OffWalls = 0.42;
+    private readonly bool darkWays;
 
     /// <summary>Would the body, not only its middle, touch stone on the straight way?</summary>
     private bool Blocked(Vector2d a, Vector2d b)
@@ -716,7 +718,7 @@ public sealed partial class DuelSimulation
         if (g.DarkTime > (IsLargeLevel && dist > 12 ? 1.2 : 0.35))
         {
             g.DarkTime = 0;
-            bool ways = LookForWays(g.Position, g.Radius * 0.85);
+            bool ways = darkWays && LookForWays(g.Position, g.Radius * 0.85);
             g.Goal = IsLargeLevel && dist > 12 ? g.Knows : ChooseSpot(g, ways);
             g.Over = ways ? DarkStep(g.Position, g.Goal) : null;
         }

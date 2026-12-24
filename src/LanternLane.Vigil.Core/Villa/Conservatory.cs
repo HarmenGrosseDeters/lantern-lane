@@ -92,7 +92,7 @@ public static partial class Conservatory
 
     /// <summary>The room geometry and raised terrace for <see cref="DuelSimulation"/>.</summary>
     public static DuelRoom Room(Vector2d? start = null) =>
-        new(OuterBoundary(), BuildColumns(), start ?? FightStart, LurkerStarts[0], Door: null, Loft: CreateLoft());
+        new(OuterBoundary(), BuildColumns(), start ?? FightStart, LurkerStarts[0], Door: null, Loft: CreateLoft()) { DarkWays = true };
 
     /// <summary>Share of the damage they do here, see <see cref="DuelSimulation.Harm"/>.</summary>
     public const double Harm = 0.55;

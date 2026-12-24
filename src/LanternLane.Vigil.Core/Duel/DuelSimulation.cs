@@ -98,6 +98,7 @@ public sealed partial class DuelSimulation
         Door = r.Door;
         Loft = r.Loft;
         Ledge = r.Ledge;
+        darkWays = r.DarkWays;
         Light = ComputeLight(true);
     }
 

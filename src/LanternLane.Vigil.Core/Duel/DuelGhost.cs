@@ -43,7 +43,7 @@ public sealed record GhostAttack(AttackShape Shape, double Windup, double Active
     public static readonly GhostAttack BucketDrop = new(AttackShape.BucketDrop, 1.20, 0.12, 1.60, 3.2, 0, 0, 18);
 
     /// <summary>The moth flies into the flame.</summary>
-    public static readonly GhostAttack Dive = new(AttackShape.Dive, 0.95, 0.50, 0.90, 0.62, 0, 0, 16);
+    public static readonly GhostAttack Dive = new(AttackShape.Dive, 0.95, 0.50, 0.60, 0.62, 0, 0, 12);
 
     /// <summary>A block of a fallen pillar. The damage comes when it lands, see DuelSimulation.Stones.</summary>
     public static readonly GhostAttack Throw = new(AttackShape.Throw, 1.10, 0.12, 0.50, DuelSimulation.ThrowFar, 0, 0, 26);
