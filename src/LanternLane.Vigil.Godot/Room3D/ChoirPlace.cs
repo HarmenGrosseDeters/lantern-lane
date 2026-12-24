@@ -48,10 +48,7 @@ public sealed partial class ChoirPlace : Node3D
         foreach (var o in sim.Level.Obstacles) whole[o.Id] = o.Polygon;
         north = sim.Level.OuterBoundary.Bounds.Max.y;
         east = sim.Level.OuterBoundary.Bounds.Max.x;
-        if (crypt)
-        {
-            windows = Array.Empty<(double, double)>();
-        }
+        if (crypt) windows = Array.Empty<(double, double)>();
         else if (sim.Door is { } at)
         {
             door = (at.x - 0.85, at.x + 0.85);
@@ -63,12 +60,17 @@ public sealed partial class ChoirPlace : Node3D
             BuildHallFloor();
             BuildHall();
         }
+        else if (crypt)
+        {
+            BuildFloor();
+            BuildCrypt();
+        }
         else
         {
             BuildFloor();
-            if (this.deep) BuildDepth(); else if (crypt && tall) BuildCryptDepth(); else BuildWalls();
+            if (this.deep) BuildDepth(); else BuildWalls();
             if (sim.Loft is { } loft) BuildLoft(loft);
-            if (!crypt) BuildWindow();
+            BuildWindow();
         }
         if (door != null) BuildDoor();
         BuildGround();
@@ -117,12 +119,14 @@ public sealed partial class ChoirPlace : Node3D
     {
         // the bed between the slabs stays where it is: its middle lies far away from every blow
         var bin = new MeshBin { Middle = new Vector2d(0, -100) };
+        // in the crypt the joints are full of dirt, nearly to the top
+        double bed = crypt ? 0.036 : -0.02;
         var room = Room;
         var joints = Triangulate(room, 27, 0.4)!;
         foreach (var t in joints.Triangles)
         {
             Vector2d a = joints.Positions[t.a], b = joints.Positions[t.b], c = joints.Positions[t.c];
-            bin.Tri(new(a.x, a.y, -0.02), new(b.x, b.y, -0.02), new(c.x, c.y, -0.02), new(0, 0, 1), new Color(0.34f, 0.32f, 0.31f));
+            bin.Tri(new(a.x, a.y, bed), new(b.x, b.y, bed), new(c.x, c.y, bed), new(0, 0, 1), crypt ? new Color(0.44f, 0.41f, 0.42f) : new Color(0.34f, 0.32f, 0.31f));
         }
 
         bool rosette = door == null && !crypt;
@@ -149,7 +153,7 @@ public sealed partial class ChoirPlace : Node3D
                     {
                         middles.Add(Centre(s));
                         // in the crypt they are lifted, and their sides are seen
-                        StoneMason.Block(bin, s, crypt ? -0.26 : -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.50f, 0.50f, 0.52f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
+                        StoneMason.Block(bin, s, crypt ? -0.42 : -0.03, 0.055 + 0.012 * (rng.NextDouble() - 0.5), Vary(crypt ? new Color(0.55f, 0.55f, 0.57f) : new Color(0.60f, 0.60f, 0.64f), 0.12),
                             new StoneMason.Cut { Bevel = 0.032, Relief = 0.013, Grain = 0.42, MaxArea = 0.034, Tilt = 0.03, Wear = 0.010, AllSides = true }, n);
                     }
                 }
@@ -196,7 +200,7 @@ public sealed partial class ChoirPlace : Node3D
             double len = (b - a).Length;
             var outside = new Vector2d(d.y, -d.x);
             bool front = outside.y < -0.1; // between the camera and the room: only a low kerb
-            double height = front ? 0.36 : tall ? Tall : crypt ? (outside.y > 0.1 ? 2.55 : 2.15) : outside.y > 0.1 ? 3.7 : 3.1;
+            double height = front ? 0.36 : tall ? Tall : outside.y > 0.1 ? 3.7 : 3.1;
             int layers = Math.Max(1, (int)Math.Round(height / 0.62));
             for (int layer = 0; layer < layers; layer++)
             {
@@ -566,13 +570,7 @@ public sealed partial class ChoirPlace : Node3D
         }
         if (crypt && sim.Level.Obstacles.FirstOrDefault(o => o.Id == id)?.Kind == ObstacleKind.SolidWall)
         {
-            var tombDark = new Color(0.42f, 0.42f, 0.45f);
-            var lidGrey = new Color(0.68f, 0.67f, 0.65f);
-            foreach (var s in Offset(shape, 0.012))
-            {
-                StoneMason.Block(bin, s, 0.0, 0.92, tombDark, new StoneMason.Cut { Bevel = 0.05, Relief = 0.014, Grain = 0.28, MaxArea = 0.03, Tilt = 0 }, 3500 + id);
-                StoneMason.Block(bin, s, 0.92, 1.22, lidGrey, new StoneMason.Cut { Bevel = 0.06, Relief = 0.008, Grain = 0.20, MaxArea = 0.03, Tilt = 0 }, 3600 + id);
-            }
+            Tomb(bin, shape);
             Put(bin, wall, node);
             Collide(node, shape);
             return new Pillar { Shape = shape, Node = node, At = at, Name = "", Caster = Cast(node, shape), Drums = null };

@@ -106,7 +106,7 @@ void swell(vec2 slab, inout vec3 v, inout vec3 n) {
 	}
 	for (int i = 0; i < risings; i++) {
 		if (distance(risen[i].xy, slab) < 0.05) {
-			up += 0.20 * risen[i].z;
+			up += 0.26 * risen[i].z;
 			lean -= vec2(cos(risen[i].w), -sin(risen[i].w)) * 0.24 * risen[i].z;
 		}
 	}

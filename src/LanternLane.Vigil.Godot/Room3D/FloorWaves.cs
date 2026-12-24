@@ -14,8 +14,8 @@ public sealed class FloorWaves
     /// <summary>As many as the shader has room for. A double blow has two rings on the way at once.</summary>
     private const int Most = 3, Rays = 64;
     /// <summary>The height of the crest, and how far before and behind it the slabs move.</summary>
-    private const double Crest = 0.26, Width = 0.62;
-    private const double Lifted = 0.20;
+    private const double Crest = 0.32, Width = 0.62;
+    private const double Lifted = 0.26;
 
     private readonly ShaderMaterial floor;
     private readonly IReadOnlyList<Vector2d> slabs;
@@ -27,6 +27,14 @@ public sealed class FloorWaves
     public FloorWaves(ShaderMaterial floor, IReadOnlyList<Vector2d> slabs)
     {
         (this.floor, this.slabs) = (floor, slabs);
+        Show();
+    }
+
+    /// <summary>All slabs down. The material is shared with other rooms of the villa, so whoever leaves says so.</summary>
+    public void Rest()
+    {
+        waves.Clear();
+        risen.Clear();
         Show();
     }
 

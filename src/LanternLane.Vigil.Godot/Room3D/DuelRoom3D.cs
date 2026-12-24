@@ -201,7 +201,7 @@ public partial class DuelRoom3D : Node3D
     {
         Picture.Apply(this, Picture.Choose(profile.Picture ?? (demo != null ? PictureLevel.High : null)));
         // light thrown back by stone is worked out once, when it is first wanted
-        if (Picture.Bounce && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
+        if (Picture.Bounce && !inCrypt && walked is not { Bounced: false } && around != null && !around.GetChildren().OfType<VoxelGI>().Any()) StrongLight.Bounce(around);
     }
 
     internal static DuelProfile LoadProfile()
@@ -225,7 +225,11 @@ public partial class DuelRoom3D : Node3D
         DirAccess.RenameAbsolute(ProjectSettings.GlobalizePath(ProfileFile + ".new"), ProjectSettings.GlobalizePath(ProfileFile));
     }
 
-    public override void _ExitTree() => Stage.Swell = null;
+    public override void _ExitTree()
+    {
+        Stage.Swell = null;
+        waves?.Rest();
+    }
 
     private void Pause(bool on)
     {
@@ -284,19 +288,13 @@ public partial class DuelRoom3D : Node3D
         hud.Place = inCrypt ? "Die Gruft" : room < DuelRooms.All.Count ? $"{room + 1}  {DuelRooms.All[room].Name}" : "";
         hud.Begin(sim);
         DuelSounds.Echo(choir: sim.Door == null);
-        if (walked != null)
-        {
-            (slabs, wall) = walked.Stone();
-            cam.Environment = walked.Air();
-            halo.LightColor = cone.LightColor = Gloom.Amber;
-            halo.OmniAttenuation = 1.6f;
-            foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = false;
-        }
+        Dress();
         marks = new BlowMarks(slabs, wall);
         Build();
+        waves?.Rest();
         waves = sim.Ghosts.Any(g => g.Kind == GhostKind.BellRinger) && place != null ? new FloorWaves(slabs, place.Slabs) : null;
         Stage.Swell = waves == null ? null : waves.Height;
-        Surfaces.Everywhere("vault", walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
+        Surfaces.Everywhere("vault", inCrypt || walked is HallRoom or LanternLane.Vigil.Godot.Villa.LibraryRoom ? 1f : 0f);
         if (bare) Surfaces.Everywhere("painted", 0f);
         ShowPicture();
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
@@ -311,6 +309,22 @@ public partial class DuelRoom3D : Node3D
         grip = new DuelGrip();
         blade = dodge = parry = false;
         GD.Print($"duel: built in {clock.ElapsedMilliseconds} ms, {place?.Triangles ?? 0} triangles");
+    }
+
+    /// <summary>The look of the choir and the small rooms, put back after a visit to the crypt.</summary>
+    private (ShaderMaterial Slabs, ShaderMaterial Wall, Color Lantern, float Falls)? before;
+    /// <summary>The rooms of the villa and its crypt share stone, air and an amber lantern.</summary>
+    private bool Gloomy => walked != null || inCrypt;
+
+    private void Dress()
+    {
+        before ??= (slabs, wall, halo.LightColor, halo.OmniAttenuation);
+        var plain = before.Value;
+        (slabs, wall) = walked?.Stone() ?? (inCrypt ? ChoirPlace.CryptStone() : (plain.Slabs, plain.Wall));
+        cam.Environment = walked?.Air() ?? (inCrypt ? ChoirPlace.CryptSky() : null);
+        halo.LightColor = cone.LightColor = Gloomy ? Gloom.Amber : plain.Lantern;
+        halo.OmniAttenuation = Gloomy ? 1.6f : plain.Falls;
+        foreach (var moon in GetTree().GetNodesInGroup("moon")) ((Light3D)moon).Visible = !Gloomy;
     }
 
     private void Build()
@@ -591,8 +605,8 @@ public partial class DuelRoom3D : Node3D
         halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + Feet);
         cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + Feet), Vector3.Up);
         rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Feet);
-        halo.LightEnergy = (float)((!villa ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
-        cone.LightEnergy = (float)((villa && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
+        halo.LightEnergy = (float)((!Gloomy ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
+        cone.LightEnergy = (float)((Gloomy && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive && !Hidden(g)).MinBy(g => (g.Position - sim.Hunter).Length);
         if (lit != null)
         {

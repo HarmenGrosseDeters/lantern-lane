@@ -100,7 +100,7 @@ public sealed partial class ChoirPlace
             var d = new Vector2d(Math.Cos(side * Math.PI / 2), Math.Sin(side * Math.PI / 2));
             var n = d.Perp;
             // a stone has no back, and the villa is always looked at from the south
-            if (villa && side % 2 == 0) n = new Vector2d(0, -1);
+            if ((villa || crypt) && side % 2 == 0) n = new Vector2d(0, -1);
             Vector3d Place(Vector3d p) => new(d.x * p.x + n.x * p.z, d.y * p.x + n.y * p.z, p.y);
             double inner = reach * Slim * 0.35, thick = reach * 0.42;
             if (villa)
@@ -123,6 +123,27 @@ public sealed partial class ChoirPlace
                 }
                 continue;
             }
+            if (crypt)
+            {
+                // pointed arches to the next pillar on every side, and over to the wall where there is none
+                if (side == 3 && at.y < north / 2) continue;
+                double wallAt = side switch { 0 => east - at.x, 1 => north - at.y, 2 => at.x, _ => 99 };
+                bool last = wallAt < 4.2;
+                double next = last ? wallAt : side % 2 == 0 ? Neighbour(at, d) : north - 2 * Math.Min(at.y, north - at.y);
+                double half = next / 2, rise = 1.2 + 0.55 * half;
+                const double top = 1.25;
+                const int stones = 7;
+                Vector2d Along(double t) => new(inner + (half - inner) * (1 - Math.Cos(t)) / (1 - Math.Cos(top)), Spring + rise * Math.Sin(t) / Math.Sin(top));
+                Vector2d Edge(double t, double r) => Along(t) + (Along(t + 0.01) - Along(t - 0.01)).Normalized.Perp * -r;
+                for (int k = 0; k < stones; k++)
+                {
+                    double t0 = k * top / stones + 0.002, t1 = (k + 1) * top / stones;
+                    var arch = Poly(Edge(t0, 0), Edge(t0, thick), Edge(t1, thick), Edge(t1, 0));
+                    Lay(arch, -0.17, 0.17, 12 + k, Place, 0.04);
+                    if (last) Lay(arch, -0.17, 0.17, 24 + k, p => Place(new(next - p.x, p.y, p.z)), 0.04);
+                }
+                continue;
+            }
             for (int k = 0; k < 4; k++)
             {
                 Vector2d P(double t, double r) => new(inner + ArchRadius - (ArchRadius - r) * Math.Cos(t), Spring + (ArchRadius - r) * Math.Sin(t));
@@ -139,6 +160,10 @@ public sealed partial class ChoirPlace
         node.AddChild(caster);
         return new Shaft { Stone = o, At = at, Node = node, Skin = skin, Blocks = blocks };
     }
+
+    /// <summary>How far the next pillar stands in this direction.</summary>
+    private double Neighbour(Vector2d at, Vector2d d) => sim.Level.Obstacles.Where(o => o.Kind == ObstacleKind.BrittlePillar).Select(o => VigilLevelGeometry.ComputeCentroid(whole[o.Id].Outer) - at)
+        .Where(v => v.Dot(d) > 1 && Math.Abs(v.DotPerp(d)) < 0.5).Select(v => v.Dot(d)).DefaultIfEmpty(4.6).Min();
 
     /// <summary>Opens what hides somebody and lets fall what has lost its foot.</summary>
     public void Shafts(double dt, Vector3 camera)
