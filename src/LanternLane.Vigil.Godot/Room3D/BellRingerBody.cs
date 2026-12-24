@@ -180,6 +180,14 @@ public static class BellRingerBody
         return way * (far + proud) + new Vector3d(0, 0, z);
     }
 
+    private static AxisAlignedBox3d Around(Vector3d[] along, double thick)
+    {
+        var box = AxisAlignedBox3d.Empty;
+        foreach (var v in along) box.Contain(v);
+        box.Expand(thick);
+        return box;
+    }
+
     private static Func<Vector3d, double> Ropes()
     {
         double Under(Vector3d p) => Math.Min(Torso(p), Mantle(p));
@@ -209,10 +217,13 @@ public static class BellRingerBody
         var end = On(Robe, 0.20, 0.72, 0.022);
         lines.Add((0.013, new[] { knot, On(Robe, 0.20, 0.86, 0.024), end }));
         lines.Add((0.026, new[] { end, end + new Vector3d(0, 0.006, -0.075) }));
+        // a rope whose box is further off than the nearest one found cannot be nearer: the same distances, far sooner
+        var boxed = lines.Select(l => (l.Thick, l.Along, Box: Around(l.Along, l.Thick))).ToArray();
         return p =>
         {
             double d = double.MaxValue;
-            foreach (var (thick, along) in lines) d = Math.Min(d, Cord(p, thick, along));
+            foreach (var (thick, along, box) in boxed)
+                if (d > 0 && box.Distance(p) < d || box.Contains(p)) d = Math.Min(d, Cord(p, thick, along));
             return d;
         };
     }
