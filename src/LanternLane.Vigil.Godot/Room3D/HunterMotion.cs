@@ -14,24 +14,30 @@ public sealed class HunterMotion
     private double heading, lean, sink, look, lookWanted = double.NaN, tired;
     private HunterAct act = new(HunterState.Free, 0, 1, 0, 0, 0, 0);
     private Vector2d? aimed;
-    private bool fell;
+    private bool fell, strode;
+
+    private Striding? striding;
+    private Striding.Sway sway;
 
     public Gait Gait { get; }
+    /// <summary>Walking and running go by recordings when there are any.</summary>
+    public bool Recorded => striding != null;
     public HunterPose Pose => moves.Pose;
     public HunterState State => act.State;
     /// <summary>The turn of the head beyond that of the shoulders.</summary>
     public double Look => look;
 
-    public HunterMotion(Vector2d at)
+    public HunterMotion(Vector2d at, (Recorded Walk, Recorded Run)? recordings = null)
     {
+        if (recordings is { } r) striding = new Striding(r.Walk, r.Run, HunterRig.Bones);
         pos = at;
         Gait = new Gait(at, 0, 0.13);
     }
 
     // the body rises between two steps
-    public double Bob => vel.Length > 0.45 ? 0.04 * Math.Abs(Math.Sin(Gait.Phase * Math.PI * 2)) : 0;
+    public double Bob => strode ? sway.Bob : vel.Length > 0.45 ? 0.04 * Math.Abs(Math.Sin(Gait.Phase * Math.PI * 2)) : 0;
 
-    public HunterRig Rig => new(pos, heading, Pose, lean, sink, Bob);
+    public HunterRig Rig => new(pos, heading, strode ? Pose with { Hips = Pose.Hips + sway.Hips, Twist = Pose.Twist + sway.Shoulders } : Pose, lean, sink, Bob);
 
     public Vector3d Foot(int i)
     {
@@ -78,7 +84,10 @@ public sealed class HunterMotion
         if (fell && !air) Gait.Plant();
         fell = air;
         // falling, the feet are drawn up under the body and reach down again for the floor
-        if (act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 * Math.Sin(Math.PI * Math.Clamp(act.Time / 0.55, 0, 1)) : 0.11);
+        strode = striding != null && act.State == HunterState.Free && vel.Length > 0.6;
+        if (strode) sway = striding!.Step(dt, hips, vel, heading, Gait);
+        else striding?.Release();
+        if (!strode && act.State != HunterState.Down) Gait.Step(dt, hips, vel, heading, home, air || act.State == HunterState.Dodge, air ? 0.40 * Math.Sin(Math.PI * Math.Clamp(act.Time / 0.55, 0, 1)) : 0.11);
         // the hips come down at once as far as the legs need it, and go up again gently
         var rig = Rig;
         double need = 0;
