@@ -88,6 +88,9 @@ public sealed class HunterMoves
 
     public const double BladeLong = 1.02;
 
+    /// <summary>How long the body takes over a jump within a move.</summary>
+    private const double Jumped = 0.09;
+
     /// <summary>How long the crouch after a drop lasts.</summary>
     public const double LandTime = 0.45;
 
@@ -125,6 +128,7 @@ public sealed class HunterMoves
     private HunterState state = HunterState.Free;
     private double since, last, fade, clock;
     private int side = 1;
+    private (double Forward, double Right) way;
     // since the hunter came down from a ledge
     private double down = 10;
     private HunterPose pose;
@@ -228,6 +232,12 @@ public sealed class HunterMoves
                 _ => 0.14
             };
         }
+        // the same move, but the pose it asks for is suddenly another: a blow that lands takes the rules straight to its follow-through,
+        // and a dodge learns its way only with its first step. The body gets there in a few pictures, not in one
+        else if (act.State is HunterState.Strike or HunterState.Cut && act.Time - last > 2.5 * dt
+                 || act.State == HunterState.Dodge && Math.Abs(act.DodgeForward - way.Forward) + Math.Abs(act.DodgeRight - way.Right) > 0.5)
+            (left, since, fade) = (HunterPose.Between(pose, want), 0, Math.Max(Jumped, fade - since));
+        way = (act.DodgeForward, act.DodgeRight);
         side = act.Side;
         last = act.Time;
         since += dt;
