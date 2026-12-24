@@ -11,6 +11,9 @@ public class HunterFigureTests
     [Fact]
     public void The_stored_bell_ringer_is_what_the_code_makes() => Same("bellringer.bin", BellRingerBody.Build());
 
+    [Fact]
+    public void The_stored_witch_is_what_the_code_makes() => Same("witch.bin", WitchBody.Build());
+
     private static void Same(string name, List<HunterBody.Part> made)
     {
         using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, name));

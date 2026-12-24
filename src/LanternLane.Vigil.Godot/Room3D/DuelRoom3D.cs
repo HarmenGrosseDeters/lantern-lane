@@ -20,6 +20,9 @@ public partial class DuelRoom3D : Node3D
     private readonly List<(DuelGhost Ghost, Warden3D Show)> wardens = new();
     private readonly List<(DuelGhost Ghost, Lurker3D Show)> lurkers = new();
     private readonly List<(DuelGhost Ghost, BellRinger3D Show)> bellRingers = new();
+    // to look at the witch: --witch, --witch=walk, sweep or show (all in turn) puts her beside where the hunter starts
+    private string? witchShown;
+    private (Witch3D Show, Vector2d Home)? witch;
     private DuelEffects effects = null!;
     private ThrownStones thrown = null!;
     private DuelSounds sounds = null!;
@@ -108,6 +111,8 @@ public partial class DuelRoom3D : Node3D
             if (a.StartsWith("--dump-figure=")) File.WriteAllText(a[14..], HunterBody.Obj());
             if (a.StartsWith("--bake-figure=")) { using var file = File.Create(a[14..]); HunterBody.Write(file, HunterBody.Build()); GD.Print("figure stored"); }
             if (a.StartsWith("--bake-bellringer=")) { using var file = File.Create(a[18..]); HunterBody.Write(file, BellRingerBody.Build()); GD.Print("figure stored"); }
+            if (a.StartsWith("--witch")) witchShown = a.Length > 8 ? a[8..] : "idle";
+            if (a.StartsWith("--bake-witch=")) { using var file = File.Create(a[13..]); HunterBody.Write(file, WitchBody.Build()); GD.Print("figure stored"); }
             if (a == "--no-hunter") hidden = true;
             if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
@@ -265,6 +270,7 @@ public partial class DuelRoom3D : Node3D
         wardens.Clear();
         lurkers.Clear();
         bellRingers.Clear();
+        witch = null;
         leaving = 0;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         sim = Arrive() ?? (inCrypt
@@ -297,6 +303,11 @@ public partial class DuelRoom3D : Node3D
         hunter = Add(new Hunter3D(stone, brightGlow, sim.Hunter));
         hunter.Visible = !hidden;
         foreach (var g in sim.Ghosts) Show(g);
+        if (witchShown != null)
+        {
+            var home = sim.Hunter + new Vector2d(1.4, 0.7);
+            witch = (Add(new Witch3D(brightGlow, home, -Math.PI / 2)), home);
+        }
         effects = Add(new DuelEffects(stone));
         effects.On(sim.Loft == null ? null : Stage.Ground);
         thrown = Add(new ThrownStones(rock));
@@ -468,6 +479,13 @@ public partial class DuelRoom3D : Node3D
         hunter.Step(dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
         foreach (var (g, w) in wardens) if (g.Alive) w.Step(dt, g, sim.Hunter);
         foreach (var (g, b) in bellRingers) if (g.Alive) b.Step(dt, g);
+        if (witch is var (she, centre))
+        {
+            double round = steps * dt * 0.9;
+            var way = witchShown != "show" ? witchShown : steps * dt < 4 ? "idle" : steps * dt < 11 ? "walk" : "sweep";
+            if (way == "walk") she.Step(dt, centre + new Vector2d(Math.Cos(round), Math.Sin(round)) * 0.9, round + Math.PI / 2, false);
+            else she.Step(dt, centre, -Math.PI / 2 + turn, way == "sweep");
+        }
         foreach (var (g, l) in lurkers) if (g.Alive) l.Step(dt, g, sim.Light.IsLit(g.Position) || walks && walked!.Bright(sim));
         thrown.Step(dt, sim, g => wardens.Where(w => w.Ghost == g).Select(w => (Vector3d?)w.Show.Overhead).FirstOrDefault());
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
@@ -537,6 +555,7 @@ public partial class DuelRoom3D : Node3D
             if (g.Alive) w.Draw(g);
             w.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
+        witch?.Show.Draw();
         foreach (var (g, b) in bellRingers)
         {
             b.Visible = g.Alive;

@@ -10,6 +10,9 @@ public sealed partial class BellRinger3D
     private static readonly Color Oak = new(0.40f, 0.27f, 0.18f, 0), Hollow = new(0.03f, 0.02f, 0.04f, 0),
         Bronze = new(0.58f, 0.43f, 0.22f, 1), BronzeEdge = new(0.68f, 0.52f, 0.27f, 0), Iron = new(0.25f, 0.25f, 0.29f, 1), Mask = new(0.60f, 0.50f, 0.28f, 0);
 
+    private static readonly RobedBones Cut = new(BellRingerBody.Rest, BellRingerBody.LegL, BellRingerBody.LegR, BellRingerBody.SkirtUpper, BellRingerBody.SkirtLower,
+        BellRingerBody.Strips, BellRingerBody.Waist, BellRingerBody.Hem, BellRingerBody.WaistRound, BellRingerBody.HemRound, BellRingerBody.Wide, BellRingerBody.Deep, 1);
+
     private static List<(ArrayMesh Mesh, float Lift)>? shared;
     private SkinnedFigure body = null!;
     private readonly List<ShaderMaterial> cloths = new();
@@ -63,8 +66,8 @@ public sealed partial class BellRinger3D
             var (from, to) = BellRingerBody.Rest[b];
             body.Place(b, Carried(from), Carried(to), heading + twist * 0.5 * (b - BellRingerBody.Pelvis), true);
         }
-        Legs(waist);
-        SkirtBones(waist, waistZ);
+        Cut.Legs(body, gait, waist, heading);
+        Cut.Skirt(body, gait, waist, heading, vel, 0.20 * pose.Kneel);
 
         // little bells; they swing behind the walk
         var lag = new Vector3d(-vel.x, -vel.y, 0) * 0.10 + Turn(0, 0.05 * Math.Sin(clock * 9) * Math.Min(1, vel.Length), 0);
@@ -80,60 +83,6 @@ public sealed partial class BellRinger3D
 
         clothBin.Commit(clothMesh);
         glowBin.Commit(glowMesh);
-    }
-
-    private (Vector3d Hip, Vector3d Knee, Vector3d Ankle) Leg(int i, Vector3d waist)
-    {
-        int s = i == 0 ? -1 : 1;
-        var foot = gait[i];
-        var hip = waist + Turn(0, -0.095 * s, -0.06);
-        var ankle = new Vector3d(foot.At.x, foot.At.y, BellRingerBody.Ankle(s).z + foot.Lift);
-        double thigh = (BellRingerBody.Knee(s) - BellRingerBody.Hip(s)).Length, shin = (BellRingerBody.Ankle(s) - BellRingerBody.Knee(s)).Length;
-        return (hip, Hunter3D.Bend(hip, ankle, thigh, shin, hip + Turn(1, -0.1 * s, -0.4)), ankle);
-    }
-
-    private void Legs(Vector3d waist)
-    {
-        for (int i = 0; i < 2; i++)
-        {
-            int first = i == 0 ? BellRingerBody.LegL : BellRingerBody.LegR;
-            var (hip, knee, ankle) = Leg(i, waist);
-            var toe = new Vector3d(Math.Cos(gait[i].Heading), Math.Sin(gait[i].Heading), 0);
-            body.Place(first, hip, knee, heading, true);
-            body.Place(first + 1, knee, ankle, gait[i].Heading, true);
-            body.Place(first + 2, ankle, ankle + toe * 0.15 - new Vector3d(0, 0, 0.05), gait[i].Heading);
-        }
-    }
-
-    /// <summary>The skirt hangs on six strips of two bones; it trails behind the walk and a leg carries the cloth in front of it along.</summary>
-    private void SkirtBones(Vector3d waist, double waistZ)
-    {
-        var legs = new[] { Leg(0, waist), Leg(1, waist) };
-        var f = new Vector2d(Math.Cos(heading), Math.Sin(heading));
-        var r = new Vector2d(f.y, -f.x);
-        double hemZ = BellRingerBody.Hem * waistZ / BellRingerBody.Waist;
-        for (int s = 0; s < BellRingerBody.Strips.Length; s++)
-        {
-            var p = new Vector3d[3];
-            for (int k = 0; k < 3; k++)
-            {
-                double t = k / 2.0, z = waistZ - (waistZ - hemZ) * t, a = BellRingerBody.Strips[s] * Math.PI;
-                Vector2d at = waist.xy - vel * (0.07 * t * t), way = r * (Math.Sin(a) * BellRingerBody.Wide) - f * (Math.Cos(a) * BellRingerBody.Deep);
-                double far = BellRingerBody.WaistRound + (BellRingerBody.HemRound - BellRingerBody.WaistRound + 0.20 * pose.Kneel) * t, push = 0;
-                foreach (var (hip, knee, foot) in legs)
-                {
-                    Vector3d q = z > knee.z ? knee + (hip - knee) * Math.Clamp((z - knee.z) / Math.Max(0.05, hip.z - knee.z), 0, 1)
-                                            : foot + (knee - foot) * Math.Clamp((z - foot.z) / Math.Max(0.05, knee.z - foot.z), 0, 1);
-                    var d = q.xy - at;
-                    double along = d.Dot(way), beside = Math.Abs(d.DotPerp(way));
-                    push = Math.Max(push, (along + 0.09 - far) * Math.Clamp(1.8 - beside / 0.13, 0, 1));
-                }
-                var o = at + way * (far + Math.Min(push, 0.28) * t);
-                p[k] = new Vector3d(o.x, o.y, z);
-            }
-            body.Place(BellRingerBody.SkirtUpper + s, p[0], p[1], heading, true);
-            body.Place(BellRingerBody.SkirtLower + s, p[1], p[2], heading, true);
-        }
     }
 
     /// <summary>The blind mask of bronze inside the hood.</summary>

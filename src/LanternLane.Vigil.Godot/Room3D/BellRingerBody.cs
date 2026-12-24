@@ -65,7 +65,7 @@ public static class BellRingerBody
     private static double Egg(Vector3d p, Vector3d c, double rx, double ry, double rz) => HunterBody.Egg(p, c, rx, ry, rz);
 
     /// <summary>Points and notches, -1 to 1, one to each whole turn of x: the edge of torn cloth.</summary>
-    private static double Torn(double x) => 4 * Math.Abs(x / (Math.PI * 2) - Math.Floor(x / (Math.PI * 2) + 0.5)) - 1;
+    internal static double Torn(double x) => 4 * Math.Abs(x / (Math.PI * 2) - Math.Floor(x / (Math.PI * 2) + 0.5)) - 1;
 
     private static double Torso(Vector3d p)
     {
@@ -172,7 +172,7 @@ public static class BellRingerBody
     }
 
     /// <summary>Where the surface of <paramref name="on"/> is, going out from the spine at height z in the direction a (0 in front).</summary>
-    private static Vector3d On(Func<Vector3d, double> on, double a, double z, double proud)
+    internal static Vector3d On(Func<Vector3d, double> on, double a, double z, double proud)
     {
         var way = new Vector3d(Math.Sin(a), Math.Cos(a), 0);
         double far = 0.45;
@@ -180,7 +180,7 @@ public static class BellRingerBody
         return way * (far + proud) + new Vector3d(0, 0, z);
     }
 
-    private static AxisAlignedBox3d Around(Vector3d[] along, double thick)
+    internal static AxisAlignedBox3d Around(Vector3d[] along, double thick)
     {
         var box = AxisAlignedBox3d.Empty;
         foreach (var v in along) box.Contain(v);
