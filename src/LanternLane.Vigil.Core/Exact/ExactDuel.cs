@@ -41,7 +41,7 @@ public sealed class Fighter
 /// </summary>
 public sealed class ExactDuel
 {
-    public const double Dt = 1.0 / 60.0, FullHp = 160, Forth = 1.1, Back = 0.95, Closest = 0.75, HalfRoom = 3.2;
+    public const double Dt = 1.0 / 60.0, FullHp = 160, Forth = 1.1, Back = 0.95, Closest = 0.95, HalfRoom = 3.2;
     /// <summary>How fast the knees bend and the blade goes into a guard.</summary>
     public const double DuckTime = 0.22, GuardTime = 0.16;
     public const double Lunge = 3.0, HurtFor = 6, ReelHit = 0.45, ReelClash = 0.85;

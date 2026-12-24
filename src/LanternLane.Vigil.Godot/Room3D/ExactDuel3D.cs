@@ -100,7 +100,7 @@ public sealed partial class ExactDuel3D : Node3D
             ui.AddChild(life[i] = new ColorRect { Position = new Vector2(i == 0 ? 40 : 840, 40), Size = new Vector2(400, 14), Color = i == 0 ? new Color(0.85f, 0.62f, 0.3f) : new Color(0.35f, 0.5f, 0.9f) });
         }
         Text(new Vector2(40, 58), 18, "Du");
-        Text(new Vector2(1160, 58), 18, "Dein Schatten");
+        Text(new Vector2(1128, 58), 18, "Dein Schatten");
     }
 
     /// <summary>How high on the fighters' plane the mouse points.</summary>
