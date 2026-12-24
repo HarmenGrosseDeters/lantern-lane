@@ -73,6 +73,7 @@ public static class WardenPlate
 
     // set for the plate being built on this thread: a helper's iron is dull, without tabard
     [ThreadStatic] private static bool plain;
+    public static bool Plain => plain;
 
     private static Color Iron(Vector2d p, double bright)
     {
