@@ -13,6 +13,7 @@ public sealed partial class ThrownStones : Node3D
 {
     private sealed class Block
     {
+        public double From = 2.8;
         public required LooseStone Stone;
         public required Node3D Node;
         public required MeshInstance3D Rim;
@@ -115,7 +116,7 @@ public sealed partial class ThrownStones : Node3D
             {
                 double u = Math.Clamp(fly.Age / fly.Flight, 0, 1);
                 var p = fly.From + (fly.To - fly.From) * u;
-                double from = 2.35, to = fly.Into == null ? Rests : 1.2;
+                double from = b.From, to = fly.Into == null ? Rests : 1.2;
                 b.At = new Vector3d(p.x, p.y, from + (to - from) * u + 3.0 * u * (1 - u));
                 b.Rim.Visible = true;
                 b.Turn = new Quaternion(MeshBin.ToGodot((fly.To - fly.From).Normalized.Perp), (float)(-u * 5.5));
@@ -133,6 +134,8 @@ public sealed partial class ThrownStones : Node3D
             {
                 double u = b.Lifted * b.Lifted * (3 - 2 * b.Lifted);
                 b.At += (up - b.At) * u;
+                // the throw starts where his hands had it
+                if (b.Lifted > 0) b.From = b.At.z;
             }
         }
         foreach (var c in chips)

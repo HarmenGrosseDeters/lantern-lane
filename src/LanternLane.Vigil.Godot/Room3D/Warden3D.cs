@@ -30,6 +30,7 @@ public sealed partial class Warden3D : Node3D
     }
 
     private readonly KusterMotion motion;
+    private readonly bool helper;
     private int plateVersion = -1;
     /// <summary>What it wore at first: some helpers of the verger have a closed bell.</summary>
     private GeneralPolygon2d? uncut;
@@ -57,7 +58,7 @@ public sealed partial class Warden3D : Node3D
     public Vector3d Tip => tip;
 
     /// <summary>The middle of a block that it holds over its head.</summary>
-    public Vector3d Overhead => At(0.02 + pose.LeanForward * 0.5, 0, 2.80 + pose.Rise);
+    public Vector3d Overhead => At(0.02 + pose.LeanForward * 0.5, 0, (helper ? 2.32 : 2.80) + pose.Rise);
 
     public Warden3D(Material stone, Material glow, DuelGhost g)
     {
@@ -67,16 +68,22 @@ public sealed partial class Warden3D : Node3D
         AddChild(Mesh(eyeMesh, glow));
         AddChild(tools = Mesh(ironMesh, beatenIron = Stage.Shade("iron")));
         AddChild(plate = Mesh(plateMesh, beatenIron));
-        ((ShaderMaterial)beatenIron).SetShaderParameter("lift", 0.18f);
-        ((ShaderMaterial)beatenIron).SetShaderParameter("rusting", 0.12f);
-        ((ShaderMaterial)beatenIron).SetShaderParameter("moon", 1.1f);
-        ((ShaderMaterial)beatenIron).SetShaderParameter("rim", 0.55f);
+        helper = g.Helper;
+        var metal = (ShaderMaterial)beatenIron;
+        metal.SetShaderParameter("lift", helper ? 0.06f : 0.18f);
+        metal.SetShaderParameter("rim", helper ? 0.35f : 0.55f);
+        if (!helper)
+        {
+            metal.SetShaderParameter("rusting", 0.12f);
+            metal.SetShaderParameter("moon", 1.1f);
+        }
         Beat(g);
         PutOn(wait: true);
         pos = g.Position;
         heading = g.Heading;
         motion = new KusterMotion(g);
         Place();
+        if (helper) Sew();
         for (int i = 0; i < 160; i++) Step(1 / 60.0, g, g.Position + g.Facing * 4);
     }
 
@@ -90,11 +97,12 @@ public sealed partial class Warden3D : Node3D
     private void Place()
     {
         double sway = Math.Sin(clock * 1.3);
-        skull = At(0.12 + pose.LeanForward * 0.45 + 0.08 * motion.Pose.Nod, pose.LeanLeft * 0.45 + 0.012 * sway, 2.10 + Up + 0.015 * Math.Sin(clock * 2.1));
+        skull = helper ? At(0.10 + pose.LeanForward * 0.45, pose.LeanLeft * 0.45 + 0.02 * sway, 1.66 + pose.Rise + 0.03 * Math.Sin(clock * 2.1))
+            : At(0.12 + pose.LeanForward * 0.45 + 0.08 * motion.Pose.Nod, pose.LeanLeft * 0.45 + 0.012 * sway, 2.10 + Up + 0.015 * Math.Sin(clock * 2.1));
     }
 
     // how far the whole of the iron is above or below where it stands at rest
-    private double Up => pose.Rise - Math.Max(0, motion.Hip(0).z + motion.Hip(1).z < 2 * KusterMotion.HipHigh ? KusterMotion.HipHigh - (motion.Hip(0).z + motion.Hip(1).z) / 2 : 0);
+    private double Up => helper ? pose.Rise : pose.Rise - Math.Max(0, motion.Hip(0).z + motion.Hip(1).z < 2 * KusterMotion.HipHigh ? KusterMotion.HipHigh - (motion.Hip(0).z + motion.Hip(1).z) / 2 : 0);
 
     public void Step(double dt, DuelGhost g, Vector2d hunter)
     {
@@ -114,8 +122,9 @@ public sealed partial class Warden3D : Node3D
         spirit.SetShaderParameter("glow", (float)(seen * (g.Flash > 0 ? 2.4 : g.Seal != null ? 1.5 : 1.0)));
         var hangs = new Vector3d(-vel.x, -vel.y, 0) * 0.10 + new Vector3d(Math.Sin(clock * 2.3), Math.Cos(clock * 1.9), 0) * 0.05;
         swing += (hangs - swing) * (1 - Math.Exp(-7 * dt));
-        motion.Step(dt, g);
+        if (!helper) motion.Step(dt, g);
         Place();
+        if (helper) Flutter(dt);
     }
 
     /// <summary>
@@ -180,7 +189,7 @@ public sealed partial class Warden3D : Node3D
         plate.MaterialOverride = breath < 0.8 ? spirit : beatenIron;
         tools.MaterialOverride = breath < 0.8 ? spirit : beatenIron;
         spirit.SetShaderParameter("breath", (float)breath);
-        plate.Position = MeshBin.ToGodot(new Vector3d(pos.x, pos.y, Up));
+        plate.Position = MeshBin.ToGodot(new Vector3d(pos.x, pos.y, helper ? pose.Rise - Stoop : Up));
         plate.Rotation = new Vector3(0, (float)heading, 0);
 
         veil.Clear();
@@ -188,6 +197,46 @@ public sealed partial class Warden3D : Node3D
         eyes.Clear();
         iron.Clear();
         float solid = (float)Math.Clamp(0.35 + 0.65 * seen, 0, 1);
+        if (helper) DrawHelper(g, solid);
+        else DrawVerger(g, solid);
+        veil.Commit(veilMesh);
+        dark.Commit(darkMesh);
+        eyes.Commit(eyeMesh);
+        iron.Commit(ironMesh);
+    }
+
+    /// <summary>The pole where the pose holds it, its foot and its head kept above the floor.</summary>
+    private (Vector3d Grip, Vector3d Dir, Vector3d Butt, Vector3d End) Held(double up)
+    {
+        var grip = At(pose.Grip.x, pose.Grip.y, pose.Grip.z + up);
+        var d = Turn(Math.Cos(pose.Yaw) * Math.Cos(pose.Pitch), Math.Sin(pose.Yaw) * Math.Cos(pose.Pitch), Math.Sin(pose.Pitch));
+        var end = grip + d * pose.Ahead;
+        if (end.z < 0.12) end = new Vector3d(end.x, end.y, 0.12);
+        d = (end - grip).Normalized;
+        var butt = grip - d * 0.75;
+        if (butt.z < 0.08) butt = grip - d * Math.Max(0.1, (grip.z - 0.08) / Math.Max(1e-3, Math.Abs(d.z)));
+        return (grip, d, butt, end);
+    }
+
+    /// <summary>Where a hand goes and which way its elbow bends: the free arm covers the eyes, both reach under a block.</summary>
+    private (Vector3d Hand, Vector3d Bend) Reach(double s, Vector3d shoulder, Vector3d hand, Vector3d eyesAt, Vector3d elbowOut)
+    {
+        var bend = shoulder + Turn(-0.2, 0.8 * s, -0.35);
+        if (s > 0 && cover > 0.01)
+        {
+            hand += (skull + eyesAt - hand) * cover;
+            bend += (skull + elbowOut - bend) * cover;
+        }
+        if (load > 0.01)
+        {
+            hand += (Overhead + Turn(0, 0.30 * s, -0.10) - hand) * load;
+            bend += (shoulder + Turn(0.1, 0.7 * s, 0.4) - bend) * load;
+        }
+        return (hand, bend);
+    }
+
+    private void DrawVerger(DuelGhost g, float solid)
+    {
         double up = Up;
         Within(up, solid);
         double front = 0.3;
@@ -204,39 +253,18 @@ public sealed partial class Warden3D : Node3D
             if (g.Armour?.Contains(new Vector2d(0.02, 0.55 * s)) == true) Pauldron(s, WardenPlate.Height(new Vector2d(0.02, 0.55 * s)) + up);
 
         // pole and arms
-        var grip = At(pose.Grip.x, pose.Grip.y, pose.Grip.z + 0.12 + up);
-        var d = Turn(Math.Cos(pose.Yaw) * Math.Cos(pose.Pitch), Math.Sin(pose.Yaw) * Math.Cos(pose.Pitch), Math.Sin(pose.Pitch));
-        var end = grip + d * pose.Ahead;
-        if (end.z < 0.12) end = new Vector3d(end.x, end.y, 0.12);
-        d = (end - grip).Normalized;
-        var butt = grip - d * 0.75;
-        if (butt.z < 0.08) butt = grip - d * Math.Max(0.1, (grip.z - 0.08) / Math.Max(1e-3, Math.Abs(d.z)));
+        var (grip, d, butt, end) = Held(0.12 + up);
         Pole(butt, end, d);
         if (g.Armour?.Contains(new Vector2d(0.42, 0.60)) == true) Keys(WardenPlate.Height(new Vector2d(0.42, 0.60)) + up);
         tip = end + d * 0.2;
         foreach (double s in new[] { 1.0, -1.0 })
         {
             var shoulder = At(0.04 + pose.LeanForward * 0.25, 0.58 * s, 1.50 + up);
-            var hand = grip + d * (s > 0 ? 0.24 : -0.22);
-            var bend = shoulder + Turn(-0.2, 0.8 * s, -0.35);
-            if (s > 0 && cover > 0.01)
-            {
-                hand += (skull + look(0.30, -0.16, 0.05) - hand) * cover;
-                bend += (skull + look(0.45, 0.60, -0.10) - bend) * cover;
-            }
-            if (load > 0.01)
-            {
-                hand += (Overhead + Turn(0, 0.30 * s, -0.10) - hand) * load;
-                bend += (shoulder + Turn(0.1, 0.7 * s, 0.4) - bend) * load;
-            }
+            var (hand, bend) = Reach(s, shoulder, grip + d * (s > 0 ? 0.24 : -0.22), look(0.30, -0.16, 0.05), look(0.45, 0.60, -0.10));
             var elbow = Hunter3D.Bend(shoulder, hand, 0.55, 0.55, bend);
             Arm(shoulder, elbow, hand, d);
         }
         Smoke(solid);
-        veil.Commit(veilMesh);
-        dark.Commit(darkMesh);
-        eyes.Commit(eyeMesh);
-        iron.Commit(ironMesh);
     }
 
     /// <summary>Height of the plate above a point at distance r from the middle: collar, shoulder, flank, rim.</summary>
@@ -256,11 +284,11 @@ public sealed partial class Warden3D : Node3D
         plateVersion = g.ArmourVersion;
         // a lesson or a later room may put a bigger one on him
         if (g.Armour != null && (uncut == null || g.Armour.Area > uncut.Area + 1e-6)) uncut = g.Armour;
-        var (armour, whole) = (g.Armour, uncut);
+        var (armour, whole, plain) = (g.Armour, uncut, helper);
         beaten = Task.Run(() =>
         {
             var bin = new MeshBin();
-            if (armour != null) WardenPlate.Build(bin, armour, whole!);
+            if (armour != null) WardenPlate.Build(bin, armour, whole!, plain);
             return bin;
         });
     }
