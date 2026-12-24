@@ -140,7 +140,7 @@ public class ExactDuelTests
         Body Blade(double yaw)
         {
             var b = new Body();
-            b.Set(new Pose(new Vector3d(0.2, 0.3, up), Pose.Way(yaw, 0)), at - 0.95, 1);
+            b.Set(new Pose(new Vector3d(0.2, 0.3, up), Pose.Way(yaw, 0)), at - 1.0, 1);
             return b;
         }
         return (still, Blade);

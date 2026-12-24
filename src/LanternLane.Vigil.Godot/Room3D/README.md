@@ -74,6 +74,13 @@ Space jumps, Shift rolls (towards A/D). Nothing protects in them: a blow misses 
 14 cm makes the next blow twice as fast. In the game the player counts a little slimmer than drawn, the shadow a little fuller,
 and a press up to 0.22 s too early still counts.
 
+The blade is a hunting sabre (`BladeShape.Sabre`; what is hit and what is drawn follow the same curve, `SabreDraw`). E takes
+the lantern's light on its edge for three blows. Where a blade went in, a line stays on the body and fades over 20 s (`Cut`):
+light on the shadow, shadow on the hunter. They are looks only.
+
+Open ideas, not built: a second cut across a glowing one taking more (tried: it did not change which blows are wise to choose),
+a shadow wound dimming the lantern until it fades, other blade shapes.
+
 ## The courtyard and the checks
 
 A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file and the

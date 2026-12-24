@@ -65,6 +65,25 @@ public sealed partial class SkinnedFigure : Skeleton3D
         SetBonePoseScale(bone, new Vector3(1, stretch ? (float)((tail - head).Length / (t0 - h0).Length) : 1, 1));
     }
 
+    /// <summary>
+    /// A closed hand, turned about its own bone so that what it holds (which runs forward in the resting figure) lies
+    /// along <paramref name="grip"/>, as nearly as the bone's direction allows.
+    /// </summary>
+    public void PlaceHand(int bone, Vector3d head, Vector3d tail, double heading, Vector3d grip)
+    {
+        var (h0, t0) = rest[bone];
+        var turned = new Basis(Vector3.Up, (float)(heading - Math.PI / 2));
+        var from = (turned * MeshBin.ToGodot(t0 - h0)).Normalized();
+        var to = (MeshBin.ToGodot(tail) - MeshBin.ToGodot(head)).Normalized();
+        var aim = new Basis(new Quaternion(from, to));
+        var held = (aim * (turned * MeshBin.ToGodot(Vector3d.AxisY))).Slide(to);
+        var wanted = MeshBin.ToGodot(grip).Slide(to);
+        if (held.LengthSquared() > 1e-4f && wanted.LengthSquared() > 1e-4f) aim = new Basis(to, held.SignedAngleTo(wanted, to)) * aim;
+        SetBonePosePosition(bone, MeshBin.ToGodot(head));
+        SetBonePoseRotation(bone, (aim * turned * RestOf(bone).Basis).GetRotationQuaternion());
+        SetBonePoseScale(bone, Vector3.One);
+    }
+
     // flat facets; soft, from 0 to 1, turns their normals towards the smooth surface under them
     public static ArrayMesh Facets(HunterBody.Part part) => Facets(part, 0.0);
 

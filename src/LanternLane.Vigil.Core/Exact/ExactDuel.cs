@@ -4,7 +4,7 @@ namespace LanternLane.Vigil.Core.Exact;
 
 /// <summary>What one fighter wants in this step. Blow, Roll and Jump are presses, the others are held. Walk is 1 towards the other, -1 away.</summary>
 public readonly record struct Intent(double Walk = 0, bool Duck = false, GuardKind Guard = GuardKind.None, BlowKind Blow = BlowKind.None,
-    bool Roll = false, bool Jump = false);
+    bool Roll = false, bool Jump = false, bool Kindle = false);
 
 public enum FighterState { Ready, Windup, Strike, Recovery, Reel, Down, Roll, Jump }
 
@@ -36,6 +36,11 @@ public sealed class Fighter
     /// <summary>How much of that reward is left, in seconds.</summary>
     public double Quick;
     internal double Haste = 1, Nearest, Way;
+    /// <summary>How many more blows carry the lantern's light on the edge, and whether the one under way does.</summary>
+    public int Lit;
+    public bool Bright;
+    /// <summary>Where blades have gone in, while it can still be seen.</summary>
+    public readonly List<Cut> Cuts = new();
     internal Intent Wanted;
     internal double WantedFor;
     public Pose Pose = Moves.Guard;
@@ -69,6 +74,8 @@ public sealed class ExactDuel
     public const double Remembered = 0.22;
     /// <summary>A miss by less than this pays, and for how long.</summary>
     public const double NearMiss = 0.14, QuickFor = 1.2;
+    /// <summary>How many blows one touch of the lantern lights.</summary>
+    public const int LitBlows = 3;
 
     public readonly Fighter[] Fighters;
     public readonly List<ExactEvent> Events = new();
@@ -109,6 +116,8 @@ public sealed class ExactDuel
         var data = f.Blow == BlowKind.None ? null : Moves.Of(f.Blow);
         double slower = f.ArmHurt > 0 ? 1.35 : 1;
         f.Quick = Math.Max(0, f.Quick - Dt);
+        for (int k = 0; k < f.Cuts.Count; k++) f.Cuts[k] = f.Cuts[k] with { Age = f.Cuts[k].Age + Dt };
+        f.Cuts.RemoveAll(c => c.Age > Cut.Lasts);
         if (want.Blow != BlowKind.None || want.Roll || want.Jump) (f.Wanted, f.WantedFor) = (want, Remembered);
         switch (f.State)
         {
@@ -134,6 +143,7 @@ public sealed class ExactDuel
         }
         var press = f.State == FighterState.Ready && f.WantedFor > 0 ? f.Wanted : default;
         f.WantedFor = f.State == FighterState.Ready ? 0 : f.WantedFor - Dt;
+        if (f.State == FighterState.Ready && want.Kindle) f.Lit = LitBlows;
         if (press.Roll || press.Jump)
         {
             // towards where one walks; a roll without a step goes forwards, a jump straight up
@@ -147,6 +157,8 @@ public sealed class ExactDuel
         else if (f.State == FighterState.Ready && press.Blow != BlowKind.None)
         {
             f.Haste = f.Quick > 0 ? 0.5 : 1;
+            f.Bright = f.Lit > 0;
+            f.Lit = Math.Max(0, f.Lit - 1);
             f.Quick = 0;
             f.Blow = press.Blow;
             f.Spent = false;
@@ -296,6 +308,8 @@ public sealed class ExactDuel
             var other = Fighters[1 - by];
             var open = Guarded(other, f);
             f.Spent = true;
+            // traced before the striker's blade is held where it touched
+            var cut = Cut.Trace(hits.Mesh(other.Next, at.Part, other.Girth), other.Next, at.Part, f.Body, f.Next, at) with { Bright = f.Bright };
             // the blade goes in and stays there: the striker is open as long as after a whole blow
             if (f.State == FighterState.Strike)
             {
@@ -308,6 +322,7 @@ public sealed class ExactDuel
             var region = Body.RegionOf(at.Part);
             double share = region switch { Region.Head => 1.5, Region.Torso => 1, _ => 0.6 };
             double damage = Moves.Of(blow).Damage * share;
+            other.Cuts.Add(cut);
             other.Hp -= damage;
             if (region == Region.Arm) other.ArmHurt = HurtFor;
             if (region == Region.Leg) other.LegHurt = HurtFor;
