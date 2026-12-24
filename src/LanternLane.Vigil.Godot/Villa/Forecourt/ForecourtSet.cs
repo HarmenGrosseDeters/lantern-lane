@@ -545,7 +545,7 @@ public partial class ForecourtSet : Node3D
         });
         // fog in layers, thickest near the ground: each layer makes what lies behind it paler
         Haze(new Vector2d(-8, north + 1.5), new Vector2d(24, north + 1.5), 0.34f);
-        Haze(new Vector2d(-8, north + 4.2), new Vector2d(24, north + 4.2), 0.42f);
+        Haze(new Vector2d(-8, north + 4.2), new Vector2d(24, north + 4.2), 0.30f);
     }
 
     /// <summary>A sheet of fog from a to b that thins out upwards.</summary>

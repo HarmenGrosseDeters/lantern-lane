@@ -15,7 +15,7 @@ public static class ForecourtLook
     /// <summary>The cold white of lightning.</summary>
     public static readonly Color Lightning = new(0.66f, 0.72f, 0.86f);
 
-    public const float FogBegin = 14, FogEnd = 110, FogCurve = 0.85f, SkylightEnergy = 0.35f, AmbientEnergy = 0.95f;
+    public const float FogBegin = 18, FogEnd = 125, FogCurve = 1.05f, SkylightEnergy = 0.35f, AmbientEnergy = 0.95f;
 
     public static readonly Color Stone = new(0.38f, 0.39f, 0.39f), Slate = new(0.46f, 0.44f, 0.43f), Iron = new(0.34f, 0.38f, 0.44f),
         Wood = new(0.22f, 0.20f, 0.20f), Brass = new(0.38f, 0.40f, 0.38f), Cobble = new(0.48f, 0.49f, 0.50f), Flag = new(0.45f, 0.46f, 0.47f),

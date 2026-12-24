@@ -106,7 +106,7 @@ public static class Library
     }
 
     /// <summary>Share of the damage they do here, see <see cref="DuelSimulation.Harm"/>.</summary>
-    public const double Harm = 0.6;
+    public const double Harm = 0.52;
 
     /// <summary>The fight from the first moment on the floor.</summary>
     public static DuelSimulation Fight(uint seed, DuelTeacher? lessons = null, DuelRoom? room = null)
