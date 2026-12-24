@@ -9,7 +9,7 @@ public sealed partial class Hunter3D
     private readonly HunterMotion motion;
     private HunterPose pose => motion.Pose;
     private bool raise;
-    private int charge;
+    private int charge = 1; // rooms without a fight never call Act: their lantern burns with one
     private double lifted;
 
     /// <summary>The shutter of the lantern is closed.</summary>
