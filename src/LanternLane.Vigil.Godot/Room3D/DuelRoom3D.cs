@@ -72,7 +72,8 @@ public partial class DuelRoom3D : Node3D
     private string? shot, show, smoke, poseMode;
     private const long Nursery = 8 << 20;
     private long cleaned;
-    private int from, shotAt = 60;
+    private int from, shotAt = 60, looks;
+    private HunterSeen? seen;
 
     public override void _Ready()
     {
@@ -141,6 +142,7 @@ public partial class DuelRoom3D : Node3D
             if (a == "--demo=stroll") { demo = Stroll; continue; }
             if (a == "--no-hunter") hidden = true;
             if (a.StartsWith("--turn=")) turn = double.Parse(a[7..], System.Globalization.CultureInfo.InvariantCulture) * Math.PI / 180;
+            if (a.StartsWith("--check-hunter=")) looks = int.Parse(a[15..]);
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--from=")) from = int.Parse(a[7..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
@@ -611,7 +613,7 @@ public partial class DuelRoom3D : Node3D
         hud.Paused = paused;
         ambience.Follow(sim, paused, delta);
         if (paused && drawn > 0) return;
-        if (shot == null)
+        if (shot == null && looks == 0)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
             while (accumulator >= DuelSimulation.Dt - 1e-6)
@@ -739,6 +741,15 @@ public partial class DuelRoom3D : Node3D
             }
             System.IO.File.WriteAllText(smoke, (sounds.Missing() is { Length: > 0 } silent ? $"SMOKE_FAILED no sound for {silent};" : "SMOKE_OK") + $" duel won={f.Won} lost={f.Lost} time={f.Time:0} attacks={f.Attacks} triangles={triangles} pieces={f.Pieces.Count} rooms={passed}/{DuelRooms.All.Count}\n");
             GetTree().Quit();
+        }
+        if (looks > 0 && drawn >= 4)
+        {
+            // one look, then on with the fight; at its end the next one begins
+            seen ??= new HunterSeen(this, looks);
+            if (seen.Look(hunter, cam, Stage.At(sim.Hunter, 0), steps, wardens.Select(w => (Node3D)w.Show).Concat(lurkers.Select(l => l.Show)).Concat(moths.Select(m => m.Show)).Concat(bellRingers.Select(b => b.Show)).Concat(drowned.Select(d => d.Show)), OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--keep="))?[7..])) { GetTree().Quit(); looks = 0; }
+            for (int i = 0; i < 45 && !sim.Won && !sim.Lost; i++) StepOnce();
+            if (sim.Won || sim.Lost) { seed++; Begin(); }
+            drawn = 1;
         }
         if (shot != null && drawn == 6)
         {

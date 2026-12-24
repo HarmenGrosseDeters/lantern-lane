@@ -48,7 +48,8 @@ public sealed partial class ConservatoryRoom : Node3D
     private Random demoDice = new(1);
     private Dictionary<string, double> demoNotes = new();
     private string? shot;
-    private int shotAt = 160;
+    private int shotAt = 160, looks;
+    private HunterSeen? seen;
     private bool stairShot, forceLightning, startInNave, noFighters;
 
     public override void _Ready()
@@ -58,6 +59,7 @@ public sealed partial class ConservatoryRoom : Node3D
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--shot=")) shot = a[7..];
+            if (a.StartsWith("--check-hunter=")) looks = int.Parse(a[15..]);
             if (a.StartsWith("--at=")) shotAt = int.Parse(a[5..]);
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a == "--stair-shot") stairShot = true;
@@ -375,7 +377,7 @@ public sealed partial class ConservatoryRoom : Node3D
         storm.UpdateAmbience(paused, delta, bolt);
         if (paused && drawn > 0) return;
 
-        if (shot == null)
+        if (shot == null && looks == 0)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
             while (accumulator >= DuelSimulation.Dt - 1e-6)
@@ -456,6 +458,15 @@ public sealed partial class ConservatoryRoom : Node3D
         eye.Aim(cam, look + shake, rise);
 
         drawn++;
+        if (looks > 0 && drawn >= 4)
+        {
+            // one look, then on with the fight; at its end the next one begins
+            seen ??= new HunterSeen(this, looks);
+            if (seen.Look(hunter, cam, Stage.At(sim.Hunter, 0), steps, lurkers.Select(l => (Node3D)l.Show).Concat(moths.Select(m => m.Show)), OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--keep="))?[7..])) { GetTree().Quit(); looks = 0; }
+            for (int i = 0; i < 45 && !sim.Won && !sim.Lost; i++) StepOnce();
+            if (sim.Won || sim.Lost) { seed++; Begin(); }
+            drawn = 1;
+        }
         if (shot != null && drawn == 10)
         {
             var drawCalls = RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame);
