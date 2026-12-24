@@ -179,7 +179,7 @@ public class DuelLessonTests
     public void AfterTheVictory_NoTipIsLeftOnTheScreen()
     {
         int told = 0;
-        for (uint seed = 1; seed <= 4; seed++)
+        for (uint seed = 1; seed <= 30; seed++) // about one fight in five ends with one
         {
             bool before = false;
             var s = EntranceHall.Fight(seed, new DuelLessons(onlyTips: true));

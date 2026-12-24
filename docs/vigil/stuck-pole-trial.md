@@ -61,4 +61,7 @@ the fight, was gone. So he answers what he has seen twice in the last three blow
 - **Dodging to one side.** He steps after it and swings to that side. The other side and the glare are free.
 - A blow that has read the hunter takes 34 instead of 22. With 30 one move alone won up to 47 %.
 - The pillars still cover whoever stands behind them, also from these blows.
+- Weak point: a steady change of dodge and glare (left, glare, left, glare) still wins 96 to 99 % with good timing and the short pole, against 40 to
+  56 % without the trick. He expects only what came twice in the last three blows. Whoever found the trick and changes the answers may win; whether
+  it is too easy is a question of feel.
 - Weak point: these players have perfect timing and no fear. How it feels to real players is open.

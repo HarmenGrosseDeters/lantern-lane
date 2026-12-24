@@ -313,9 +313,33 @@ public class StuckPoleTests(ITestOutputHelper output)
     {
         Assert.True(DuelSimulation.Shields(Expecting(Habit.Glare, 1.3).Ghosts[0]));
         Assert.False(DuelSimulation.Shields(Expecting(Habit.DodgeBack, 1.3).Ghosts[0]));
+        var walks = Expecting(Habit.Glare, 1.3).Ghosts[0];
+        walks.Mood = GhostMood.Hunt;
+        Assert.False(DuelSimulation.Shields(walks)); // a flash still blinds him between his blows
         var whole = Expecting(Habit.Glare, DuelSimulation.WholePole);
         Assert.False(DuelSimulation.Shields(whole.Ghosts[0]));
         Assert.Equal(0, HitsAgainst(whole, Habit.Glare));
+    }
+
+    /// <summary>The steps belong to the short pole: with the whole one he fights as he always did.</summary>
+    [Theory]
+    [InlineData(Habit.DodgeLeft, AttackShape.HookLeft, 2.65)]
+    [InlineData(Habit.DodgeRight, AttackShape.HookRight, 2.65)]
+    [InlineData(Habit.DodgeBack, AttackShape.Slam, 3.4)]
+    public void WithTheWholePoleHeDoesNotStepAfterADodge(Habit repeated, AttackShape blow, double reach)
+    {
+        (GhostAttack Blow, double Went) Strikes(double pole)
+        {
+            var s = Expecting(repeated, pole);
+            var (g, a) = (s.Ghosts[0], s.Ghosts[0].Attack!);
+            Until(s, () => g.Mood == GhostMood.Attack);
+            Until(s, () => g.Mood != GhostMood.Attack);
+            return (a, g.Position.Distance(g.BlowFrom));
+        }
+        var (whole, went) = Strikes(DuelSimulation.WholePole);
+        Assert.Equal((blow, reach), (whole.Shape, whole.Reach));
+        Assert.InRange(went, 0.1, 0.40);
+        Assert.InRange(Strikes(1.3).Went, 0.5, 2.5);
     }
 
     /// <summary>Goes for the pole and then does one thing only, with good timing: without the trick 0 to 32 %.</summary>
