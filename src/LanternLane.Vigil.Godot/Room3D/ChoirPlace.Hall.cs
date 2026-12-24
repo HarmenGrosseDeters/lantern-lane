@@ -31,6 +31,10 @@ public sealed partial class ChoirPlace
         HallEast();
         HallVault();
         HallThings();
+        // cold flames beside the clock and by the piers: from the floor the far wall is the darkest part of the room
+        Candles(new(10.4, FlightFace - 0.22, 0.05), 3, 1.3f, 3.0f);
+        Candles(new(7.1, FlightFace - 0.22, 0.05), 3, 1.1f, 2.6f);
+        Candles(new(17.4, 9.0, 0.05), 3, 1.2f, 3.0f);
         foreach (var (skin, bin) in hall)
             Put(bin, skin switch
             {
@@ -41,6 +45,7 @@ public sealed partial class ChoirPlace
         HallAir();
         HallFurniture();
         HallStains();
+        AddChild(cold);
     }
 
     /// <summary>What damp, smoke and time have done to the stone, sparingly.</summary>

@@ -10,8 +10,6 @@ uniform bool cutaway = false;
 // how much nearer than the figure stone must be to open, and the size of the opening: free up to the first distance, closed from the second
 uniform float clear_from = 0.7;
 uniform vec2 clear_size = vec2(0.55, 1.35);
-// how much of the stone goes there; the rest stays as single dots
-uniform float clear_most = 0.94;
 // the whole piece as a grid, 0 to 1
 uniform float open = 0.0;
 uniform float gloss = 0.35;
@@ -151,10 +149,10 @@ void fragment() {
 			float from = -VERTEX.z < 3.6 ? min(clear_from, 0.45) : clear_from;
 			if (figures[i].y > -50.0 && VERTEX.z > f.z + from) {
 				vec2 at = VERTEX.xy * (f.z / VERTEX.z);
-				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, distance(at, f.xy));
+				float near = 1.0 - smoothstep(clear_size.x, clear_size.y, length((at - f.xy) * vec2(1.0, 0.62)));
 				// right before the lens a post would fill the picture wherever the figure is
 				near = max(near, 1.0 - smoothstep(2.0, 3.6, -VERTEX.z));
-				if (near * clear_most > grid) {
+				if (near > grid) {
 					discard;
 				}
 			}

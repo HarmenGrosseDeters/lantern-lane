@@ -67,6 +67,29 @@ public class HoleRoomTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void AButtonStillHeldWhenTheLineClosesIsNoBlow()
+    {
+        var room = new HoleRoom();
+        var sim = room.Enter(1);
+        sim.Hunter = new Vector2d(4.5, HoleRoom.WallY - 0.8);
+        bool Swung(bool held, Vector2d? onWall)
+        {
+            sim.Step(room.Before(sim, new DuelInput(Vector2d.Zero, sim.Hunter + new Vector2d(0, 1), BladeHeld: held), onWall));
+            room.After(sim);
+            return sim.State != HunterState.Free;
+        }
+        // round the arch, with small steps, and on along the line after it has closed
+        var arch = HoleBot.Arch.Select(p => p + new Vector2d(4.5, 0)).ToList();
+        for (int lap = 0; lap < 2; lap++)
+            for (int i = 0; i < arch.Count; i++)
+                for (int k = 0; k < 10; k++) Assert.False(Swung(true, arch[i] + (arch[(i + 1) % arch.Count] - arch[i]) * (k / 10.0)));
+        Assert.Equal(1, room.Wall.Version);
+        // let go once, then the button is a blow again
+        Assert.False(Swung(false, null));
+        Assert.Contains(true, Enumerable.Range(0, 8).Select(_ => Swung(true, null)).ToList());
+    }
+
+    [Fact]
     public void AShieldBearsBlowsOnlyWhereItIsStone_AndBreaksInTheEnd()
     {
         var p = new WallPiece { Id = 1, Shape = CutWall.Box(-0.6, -1, 0.6, 1) };
