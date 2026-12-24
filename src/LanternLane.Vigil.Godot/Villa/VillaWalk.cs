@@ -37,7 +37,7 @@ public partial class VillaWalk : Node
         var above = new CanvasLayer { Layer = 20 };
         AddChild(above);
         above.AddChild(veil = new ColorRect { Color = Colors.Black, MouseFilter = Control.MouseFilterEnum.Ignore });
-        veil.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        veil.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         next = () => Yard(null);
         if (OS.GetCmdlineUserArgs().FirstOrDefault(a => a.StartsWith("--tour=")) is { } tour) AddChild(new VillaTour(this, tour[7..]));
     }

@@ -424,7 +424,7 @@ public partial class DuelRoom3D : Node3D
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
             if (e.Kind == DuelEventKind.GrilleTorn) place?.Tear();
-            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) Won?.Invoke();
+            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) { if (walks) walked!.Win(); Won?.Invoke(); }
             if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
                 leaving = 1e-9;

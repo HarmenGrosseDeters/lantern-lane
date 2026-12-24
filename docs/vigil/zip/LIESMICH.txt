@@ -23,9 +23,9 @@ Der Weg
   (linke Maustaste halten und quer über die Tür ziehen). Dahinter liegt die Halle.
   Zu helle Blitze: Esc, Zeile "Blitze".
   In der Halle rührt sich etwas unter der Uhr, wenn du näher kommst. Bis dahin steht die Kamera tief hinter dir,
-  W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: im Gewitter siehst du,
-  wer zwischen den Säulen wartet. Wer von dort zurückkommt, trifft in der Halle den Küster. Er flieht am Ende die Treppe hinauf
-  und verliert eine Platte. Heb sie auf: sie nimmt danach jedem Treffer einen Teil seiner Kraft.
+  W geht dorthin, wohin sie schaut. Ist es dort still, steht im Osten der Wintergarten offen: dort warten
+  zwei zwischen den Säulen. Wer von dort zurückkommt, trifft in der Halle den Küster. Er flieht am Ende die Treppe hinauf
+  und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft (bisher nur, bis du die Halle verlässt).
   "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
   Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
 

@@ -35,6 +35,8 @@ public sealed class YardRoom : WalkedRoom
     public override string? Through(DuelSimulation sim) => yard.Through(sim);
     public override bool Wake(DuelSimulation sim) => yard.Wake(sim);
     public override string Stirs => "Im Brunnen rührt sich etwas";
+    /// <summary>Until the hunter has gone through the door the yard begins again as it was: the door still has to be cut.</summary>
+    public override void Win() { }
     public override string Name(DuelGhost ghost) => "Der Geist aus dem Brunnen";
     public override bool Hides(DuelSimulation sim, DuelGhost ghost) => ghost.Asleep;
     public override global::Godot.Environment Air() => air = ForecourtSet.Air();

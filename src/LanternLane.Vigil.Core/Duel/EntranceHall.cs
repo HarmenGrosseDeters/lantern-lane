@@ -91,11 +91,13 @@ public static class EntranceHall
         return sim;
     }
 
-    /// <summary>Wakes whoever sleeps here once the hunter is near one of them. True in the step in which that happens.</summary>
+    /// <summary>Wakes whoever sleeps here once the hunter is near one of them, or near the door the helper guards. True in the step in which that happens.</summary>
     public static bool Wake(DuelSimulation sim)
     {
         var sleepers = sim.Ghosts.Where(g => g is { Alive: true, Asleep: true } && g.Mood != GhostMood.Flee).ToList();
-        if (!sleepers.Any(g => g.Position.Distance(sim.Hunter) <= WakesAt)) return false;
+        // the helper guards the way to the conservatory: along the south wall one would slip past him
+        bool past = sleepers.Any(g => g.Helper) && sim.Hunter.Distance(Doors[1].At) < 3;
+        if (!past && !sleepers.Any(g => g.Position.Distance(sim.Hunter) <= WakesAt)) return false;
         foreach (var g in sleepers) (g.Asleep, g.Knows, g.KnowsAge) = (false, sim.Hunter, 0);
         return true;
     }

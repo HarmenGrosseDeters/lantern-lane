@@ -43,6 +43,24 @@ public class VillaMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData(0.4)]
+    [InlineData(1.5)]
+    [InlineData(2.5)]
+    public void OnTheFirstVisit_NobodySlipsPastTheHelperIntoTheConservatory(double y)
+    {
+        var s = EntranceHall.Enter("front", 1, beaten: false, first: true);
+        bool woke = false;
+        for (int i = 0; i < 900 && EntranceHall.Through(s.Hunter) == null && !woke; i++)
+        {
+            var to = s.Hunter.x < 15 ? new Vector2d(s.Hunter.x < 2.5 ? 3 : 16, y) : new Vector2d(19, 2.5);
+            s.Step(new DuelInput((to - s.Hunter).Normalized, to));
+            woke = EntranceHall.Wake(s);
+        }
+        Assert.True(woke, $"at {s.Hunter}");
+        Assert.All(s.Ghosts, g => Assert.False(g.Asleep));
+    }
+
     [Fact]
     public void Conservatory_SleepsUntilTheHunterReachesTheNave_AndThenFightsAsAlways()
     {

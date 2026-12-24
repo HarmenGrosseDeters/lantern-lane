@@ -17,8 +17,10 @@ public abstract class WalkedRoom
 {
     /// <summary>The door the hunter comes in by. Null: the fight starts at once, as when the room is chosen by itself.</summary>
     public string? Door { get; init; }
-    /// <summary>Its fight was won in an earlier visit.</summary>
-    public bool Beaten { get; init; }
+    /// <summary>Its fight was won, in an earlier visit or in this one: whoever begins the room again finds it quiet.</summary>
+    public bool Beaten { get; set; }
+    /// <summary>Its fight has just been won.</summary>
+    public virtual void Win() => Beaten = true;
 
     /// <summary>The rules of the room with the hunter at the door. <paramref name="again"/>: the fight had begun and the hunter lost it.</summary>
     public abstract DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons);
@@ -60,7 +62,8 @@ public sealed class HallRoom : WalkedRoom
     /// <summary>The first visit: a helper and a shade, not yet the Küster.</summary>
     public bool First { get; init; }
     /// <summary>The Küster has torn the grille at the foot of the stair.</summary>
-    public bool Torn { get; init; }
+    public bool Torn { get; set; }
+    public override void Win() => (Beaten, Torn) = (true, Torn || !First);
 
     public override DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons) =>
         // beaten by him the hunter starts again in front of him, not at the door
