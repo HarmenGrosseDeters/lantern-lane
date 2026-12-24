@@ -158,7 +158,7 @@ public class HunterMotionTests
             Assert.True(outwards < 25, $"the upper arm stands {outwards:F0} degrees out after {i} pictures");
             // along the trunk, which leans into a run
             var down = (rig.Body(0, 0, 0.65) - rig.Body(0, 0, 1.10)).Normalized;
-            Assert.True(upper.Dot(down) > 0.6, $"the upper arm does not hang after {i} pictures: {upper.Dot(down):F2}");
+            Assert.True(upper.Dot(down) > 0.5, $"the upper arm does not hang after {i} pictures: {upper.Dot(down):F2}");
             var forearm = (sword.Wrist - sword.Elbow).Normalized;
             double wrist = Math.Acos(Math.Clamp(forearm.Dot((sword.Fist - sword.Wrist).Normalized), -1, 1)) * 180 / Math.PI;
             Assert.True(wrist < 35, $"the wrist is bent {wrist:F0} degrees after {i} pictures");

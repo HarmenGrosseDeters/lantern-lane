@@ -113,7 +113,7 @@ public sealed class HunterMotion
         bool striking = act.State is HunterState.Strike or HunterState.Cut;
         double turn = Math.IEEERemainder(Math.Atan2(aim.y, aim.x) - heading, Math.PI * 2);
         heading += turn * (1 - Math.Exp(-(striking ? 45 : 14) * dt));
-        lean += (Math.Min(0.22, vel.Length * 0.045) - lean) * (1 - Math.Exp(-8 * dt));
+        lean += (Math.Min(0.10, vel.Length * 0.022) - lean) * (1 - Math.Exp(-8 * dt));
 
         Span<Vector2d> home = stackalloc Vector2d[2];
         HunterRig.Stance(act.State, home);

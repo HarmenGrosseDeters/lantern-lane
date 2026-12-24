@@ -103,7 +103,7 @@ public sealed partial class Hunter3D : Node3D
     {
         get
         {
-            double swung = 0.22 * Math.Sin(motion.LanternArm);
+            double swung = 0.09 * Math.Sin(motion.LanternArm);
             return new Vector3d(Math.Cos(heading) * swung, Math.Sin(heading) * swung, 0.8 * motion.Bob);
         }
     }
