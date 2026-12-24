@@ -62,7 +62,7 @@ public static class Furnishing
                 arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
                 arrays[(int)Mesh.ArrayType.Color] = colours.ToArray();
                 var mesh = new ArrayMesh();
-                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+                MeshBin.Put(mesh, arrays);
                 parent.AddChild(new MeshInstance3D
                 {
                     Mesh = mesh,
@@ -106,7 +106,7 @@ public static class Furnishing
             arrays[(int)Mesh.ArrayType.Normal] = normals;
             arrays[(int)Mesh.ArrayType.Color] = colours;
             var mesh = new ArrayMesh();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+            MeshBin.Put(mesh, arrays);
             parts[i] = (mesh, Surfaces.Of(skin));
         }
         return parts;

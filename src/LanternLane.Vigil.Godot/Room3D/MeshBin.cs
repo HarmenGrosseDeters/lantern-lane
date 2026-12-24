@@ -92,6 +92,19 @@ public sealed class MeshBin
         middles.Clear();
     }
 
+    private static readonly global::Godot.Collections.Array<global::Godot.Collections.Array> noShapes = [];
+    private static readonly global::Godot.Collections.Dictionary noDistances = [];
+
+    /// <summary>Hands a list of triangles to the engine. The engine gets only the addresses of its lists, so all three, the two empty
+    /// ones included, have to stay alive until it is back: a clean-up of memory in between emptied them, and the mesh was missing or
+    /// the game crashed.</summary>
+    public static void Put(ArrayMesh mesh, global::Godot.Collections.Array arrays, Mesh.ArrayFormat format = 0)
+    {
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, noShapes, noDistances, format);
+        System.GC.KeepAlive(arrays);
+        System.GC.KeepAlive(mesh);
+    }
+
     public void Commit(ArrayMesh mesh)
     {
         mesh.ClearSurfaces();
@@ -102,7 +115,7 @@ public sealed class MeshBin
         arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = colours.ToArray();
         if (middles.Count == verts.Count) arrays[(int)Mesh.ArrayType.TexUV] = middles.ToArray();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        Put(mesh, arrays);
     }
 
     public MeshInstance3D Node(Material material, bool castsShadow = false)

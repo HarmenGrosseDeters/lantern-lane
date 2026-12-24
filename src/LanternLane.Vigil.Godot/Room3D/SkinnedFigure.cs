@@ -101,7 +101,7 @@ public sealed partial class SkinnedFigure : Skeleton3D
         var mesh = new ArrayMesh();
         var format = (global::Godot.Mesh.ArrayFormat)(((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom0Shift)
             | ((long)global::Godot.Mesh.ArrayCustomFormat.RgbFloat << (int)global::Godot.Mesh.ArrayFormat.FormatCustom1Shift));
-        mesh.AddSurfaceFromArrays(global::Godot.Mesh.PrimitiveType.Triangles, arrays, flags: format);
+        MeshBin.Put(mesh, arrays, format);
         return (mesh, Skin(part));
     }
 
