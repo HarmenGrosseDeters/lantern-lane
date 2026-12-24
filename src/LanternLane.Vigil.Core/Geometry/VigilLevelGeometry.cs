@@ -80,6 +80,11 @@ public sealed class VigilLevelGeometry
     public IReadOnlyList<(Vector2d A, Vector2d B)> WallSegments { get; private set; } = Array.Empty<(Vector2d, Vector2d)>();
     public int RebuildVersion { get; private set; }
 
+    /// <summary>Smaller parts are crumbs between stones, where nobody stands.</summary>
+    private const double SmallestRegion = 1;
+    private List<GeneralPolygon2d> sideRegions = new();
+    private readonly Dictionary<int, Visibility2d> sideSolvers = new();
+
     private int nextShardId = 1;
 
     public VigilLevelGeometry(Polygon2d outerBoundary, IEnumerable<LevelObstacle> obstacles, double agentRadius = 0.48)
@@ -160,6 +165,23 @@ public sealed class VigilLevelGeometry
         var mainRegion = PickLargestRegion(freeRegions);
         VisibilityMesh = TriangulateGeneralPolygon(mainRegion);
         VisibilitySolver = new Visibility2d(VisibilityMesh);
+        // a gallery behind a wall without a door is a region of its own: whoever carries a lantern there has to be found as well
+        sideRegions = freeRegions.Where(r => !ReferenceEquals(r, mainRegion) && Math.Abs(r.Area) > SmallestRegion).ToList();
+        sideSolvers.Clear();
+    }
+
+    /// <summary>What is seen from a place, in whichever part of the room it lies.</summary>
+    public Visibility2dResult SeenFrom(Vector2d eye)
+    {
+        var seen = VisibilitySolver.Compute(eye);
+        if (seen.Status != Visibility2dStatus.EyeOutside) return seen;
+        for (int i = 0; i < sideRegions.Count; i++)
+        {
+            if (!sideRegions[i].Contains(eye)) continue;
+            if (!sideSolvers.TryGetValue(i, out var solver)) sideSolvers[i] = solver = new Visibility2d(TriangulateGeneralPolygon(sideRegions[i]));
+            return solver.Compute(eye);
+        }
+        return seen;
     }
 
     private void RebuildWalkableNavMesh()

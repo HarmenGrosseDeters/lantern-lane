@@ -77,6 +77,7 @@ public sealed partial class DuelEffects : Node3D
                 Burst(e.At, 1.7, 30, White, 4, 0.4);
                 break;
             case DuelEventKind.HunterHurt: Burst(e.At, 0.9, 22, new Color(1f, 0.16f, 0.10f), 4, 0.5); break;
+            case DuelEventKind.Landed: motes.Struck(e.At, 0.02, 0.8, splinters: false); break;
             case DuelEventKind.GrilleTorn: motes.Struck(e.At, 0.3, 1.4); break;
             case DuelEventKind.LanternCharged: rings.Add((e.At, 0, 0.9, Glow)); break;
             case DuelEventKind.LanternFlash:

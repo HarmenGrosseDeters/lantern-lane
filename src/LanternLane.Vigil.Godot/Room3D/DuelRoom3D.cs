@@ -452,7 +452,7 @@ public partial class DuelRoom3D : Node3D
         shaking *= Math.Exp(-9 * dt);
         shake = new Vector2d(Math.Sin(steps * 1.9), Math.Cos(steps * 2.7)) * shaking;
         look += (Middle() - look) * (1 - Math.Exp(-3.0 * dt));
-        rise += (0.8 * Stage.Ground(sim.Hunter) - rise) * (1 - Math.Exp(-3.0 * dt));
+        rise += (0.8 * Feet - rise) * (1 - Math.Exp(-3.0 * dt));
         // each charge makes the lantern brighter; after the flash it burns low and recovers in the last second
         double burns = sim.ShutterClosed || sim.Lost ? 0 : sim.Sunk ? 0.04 : sim.Low > 0 ? 0.30 + 0.60 * Math.Max(0, 1 - sim.Low) : 0.90 + 0.13 * sim.Charge;
         lamp += (burns - lamp) * (1 - Math.Exp(-16 * dt));
@@ -469,6 +469,9 @@ public partial class DuelRoom3D : Node3D
         hud.Black = leaving > 0 ? Math.Min(1, leaving * 2.5) : Math.Max(0, hud.Black - dt * 2);
         if (leaving > 0 && (leaving += dt) > 0.5 && smoke == null) Go(room + 1);
     }
+
+    /// <summary>How high the hunter's feet are, also on the way down from a ledge.</summary>
+    private double Feet => sim.Aloft ?? Stage.Ground(sim.Hunter);
 
     /// <summary>The camera looks between the hunter and the nearest ghost, and stays with the room.</summary>
     private Vector2d Middle() => Middle(sim);
@@ -521,7 +524,7 @@ public partial class DuelRoom3D : Node3D
         place?.Animate();
         double stonework = clock.Elapsed.TotalMilliseconds - before;
         hunter.Draw();
-        hunter.Position = new Vector3(0, (float)Stage.Ground(sim.Hunter), 0);
+        hunter.Position = new Vector3(0, (float)Feet, 0);
         foreach (var (g, w) in wardens) w.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, l) in lurkers) l.Position = new Vector3(0, (float)Stage.Ground(g.Position), 0);
         foreach (var (g, w) in wardens)
@@ -542,7 +545,7 @@ public partial class DuelRoom3D : Node3D
             l.SeenThrough = Stage.At(sim.Hunter, 0.7);
         }
         thrown.Draw();
-        if (quiet != null) quiet.Aim(cam, sim.Hunter, look + shake, paused ? 0 : delta); else eye.Aim(cam, look + shake, rise);
+        if (quiet != null) quiet.Aim(cam, sim.Hunter, look + shake, paused ? 0 : delta, rise); else eye.Aim(cam, look + shake, rise);
         if (close && (self || wardens.Count > 0))
         {
             // for pictures of the figure itself
@@ -570,9 +573,9 @@ public partial class DuelRoom3D : Node3D
         effects.Draw(sim);
 
         var lantern = sim.Eye;
-        halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + (sim.Loft?.Height(sim.Hunter) ?? 0));
-        cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + (sim.Loft?.Height(sim.Hunter) ?? 0)), Vector3.Up);
-        rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Stage.Ground(sim.Hunter));
+        halo.Position = cone.Position = MeshBin.ToGodot(lantern, hunter.Lantern.z + Feet);
+        cone.LookAt(MeshBin.ToGodot(lantern + sim.Aim * 5, 0.55 + Feet), Vector3.Up);
+        rim.Position = MeshBin.ToGodot(sim.Hunter - sim.Aim * 0.5 + new Vector2d(0, -0.5), 1.7 + Feet);
         halo.LightEnergy = (float)((!villa ? 1.9 : StrongLight.Runs ? 5.0 : 0.9) * lamp + 9 * flash);
         cone.LightEnergy = (float)((villa && !StrongLight.Runs ? 2.2 : 6) * lamp + 16 * glare);
         var lit = wardens.Select(w => w.Ghost).Concat(bellRingers.Select(b => b.Ghost)).Where(g => g.Alive && !Hidden(g)).MinBy(g => (g.Position - sim.Hunter).Length);

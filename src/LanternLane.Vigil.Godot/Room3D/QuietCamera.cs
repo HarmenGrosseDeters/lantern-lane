@@ -20,15 +20,17 @@ public sealed class QuietCamera(QuietView view, Eye fight)
     public double Share { get; private set; } = 1;
 
     /// <summary><paramref name="middle"/> is what the fight camera would look at.</summary>
-    public void Aim(Camera3D cam, Vector2d hunter, Vector2d middle, double seconds)
+    public void Aim(Camera3D cam, Vector2d hunter, Vector2d middle, double seconds, double rise = 0)
     {
         Share = Math.Clamp(Share + (On ? seconds : -seconds) / Change, 0, 1);
-        fight.Aim(cam, middle);
+        fight.Aim(cam, middle, rise);
         Vector3 farPlace = cam.Position;
         var farLook = cam.Basis.GetRotationQuaternion();
         var (eye, target) = view.Follow(hunter, seconds);
-        cam.Position = MeshBin.ToGodot(eye);
-        cam.LookAt(MeshBin.ToGodot(target), Vector3.Up);
+        // on a raised floor it goes up with the hunter
+        var up = Vector3.Up * (float)rise;
+        cam.Position = MeshBin.ToGodot(eye) + up;
+        cam.LookAt(MeshBin.ToGodot(target) + up, Vector3.Up);
         var nearLook = cam.Basis.GetRotationQuaternion();
         float s = (float)(Share * Share * (3 - 2 * Share));
         cam.Position = farPlace.Lerp(cam.Position, s);
