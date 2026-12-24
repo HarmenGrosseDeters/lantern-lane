@@ -16,7 +16,8 @@ public abstract class VillaTeacher : DuelTeacher
 
     protected VillaTeacher(params TaughtStep[] steps) => (this.steps, Current) = (steps, steps[0].Lesson);
 
-    internal void Stop() => (at, Current) = (steps.Length, Lesson.None);
+    /// <summary>Ends the lessons at once, for the automatic walk.</summary>
+    public void Stop() => (at, Current) = (steps.Length, Lesson.None);
 
     public override (string Key, string Text)? Shown(DuelSimulation s) =>
         Over || s.Won || s.Ghosts[0] is { Asleep: true } or { Alive: false } ? null : (steps[at].Key, Waiting ? steps[at].Now : steps[at].Text);
