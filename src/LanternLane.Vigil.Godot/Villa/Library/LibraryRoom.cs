@@ -66,7 +66,7 @@ public sealed class LibraryRoom : WalkedRoom
     }
 
     public override (ShaderMaterial, ShaderMaterial) Stone() =>
-        (Surfaces.Of("parquet", wet: 0.04f, slabs: true), Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.56f, 0.52f, 0.56f)));
+        (Surfaces.Of("parquet", wet: 0.04f, slabs: true), Surfaces.Of("wall-stone-plain", cutaway: true, tone: new Color(0.28f, 0.25f, 0.29f)));
 
     private ChoirPlace place = null!;
     public override Node3D Build(RoomKit k) => place = new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true, library: true, unbolted: Beaten);
