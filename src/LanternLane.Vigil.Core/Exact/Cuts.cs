@@ -35,7 +35,8 @@ public sealed record Cut(Part Part, Vector3d[] Line, double Age)
             var point = Enter(surface, striker, next, t);
             if (point is { } at) Add(at);
         }
-        if (line.Count == 0) Add(contact.Point);
+        // no moment of it met the surface (the step ended deep inside): the spot of the surface next to the contact
+        if (line.Count == 0) Add(surface.Vertices().MinBy(v => (v - contact.Point).LengthSquared));
         return new Cut(part, line.ToArray(), 0);
 
         void Add(Vector3d at)

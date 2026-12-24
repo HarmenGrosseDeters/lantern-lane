@@ -15,7 +15,7 @@ public static class Moves
     private static g3.Vector3d V(double right, double forward, double up) => new(right, forward, up);
     private static g3.Vector3d Way(double yaw, double pitch) => Pose.Way(yaw, pitch);
 
-    /// <summary>At ease the blade hangs low beside the hip, out of every line: it only stops a blow when it is held there.</summary>
+    /// <summary>At ease the sword arm hangs by the body and the blade points low ahead: in the way of no blow that would reach.</summary>
     public static readonly Pose Guard = new(V(0.30, 0.05, 0.80), Pose.Towards(0.15, 0.72, -0.66));
 
     /// <summary>Rolled up, the blade along the back.</summary>

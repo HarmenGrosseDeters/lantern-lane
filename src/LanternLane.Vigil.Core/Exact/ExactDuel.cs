@@ -42,7 +42,7 @@ public sealed class Fighter
     /// <summary>Where blades have gone in, while it can still be seen.</summary>
     public readonly List<Cut> Cuts = new();
     internal Intent Wanted;
-    internal double WantedFor;
+    internal double WantedFor, KindleFor;
     public Pose Pose = Moves.Guard;
     internal Pose From = Moves.Guard;
     internal Pose Before = Moves.Guard;
@@ -143,7 +143,9 @@ public sealed class ExactDuel
         }
         var press = f.State == FighterState.Ready && f.WantedFor > 0 ? f.Wanted : default;
         f.WantedFor = f.State == FighterState.Ready ? 0 : f.WantedFor - Dt;
-        if (f.State == FighterState.Ready && want.Kindle) f.Lit = LitBlows;
+        // like the other presses, the lantern's is remembered until one is free
+        f.KindleFor = want.Kindle ? Remembered : f.KindleFor - Dt;
+        if (f.State == FighterState.Ready && f.KindleFor > 0) (f.Lit, f.KindleFor) = (LitBlows, 0);
         if (press.Roll || press.Jump)
         {
             // towards where one walks; a roll without a step goes forwards, a jump straight up

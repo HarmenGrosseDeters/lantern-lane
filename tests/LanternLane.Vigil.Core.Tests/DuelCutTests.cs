@@ -69,4 +69,26 @@ public class DuelCutTests
         }
         Assert.Equal(new[] { true, true, true, false, false }, bright.ToArray());
     }
+
+    // a blow that ends deep in a ducked head still leaves its mark on the skin, not inside
+    [Fact]
+    public void A_cut_is_never_inside_the_part()
+    {
+        var d = new ExactDuel(1.79);
+        for (int i = 0; i < 120 && d.Fighters[1].Cuts.Count == 0; i++) d.Step(new Intent(Blow: i == 0 ? BlowKind.Chop : BlowKind.None), new Intent(Duck: true));
+        var cut = Assert.Single(d.Fighters[1].Cuts);
+        var (head, tail) = d.Fighters[1].Body.Bones[(int)cut.Part];
+        Assert.All(cut.On(d.Fighters[1].Body), p => Assert.True(Math.Sqrt(new Segment3d(head, tail).DistanceSquared(p)) > 0.5 * Body.Radius[(int)cut.Part].To));
+    }
+
+    [Fact]
+    public void A_press_of_the_lantern_just_before_one_is_free_counts()
+    {
+        var d = new ExactDuel(3);
+        d.Step(new Intent(Blow: BlowKind.High), new());
+        for (int i = 0; i < 75; i++) d.Step(new(), new());
+        d.Step(new Intent(Kindle: true), new());
+        for (int i = 0; i < 30; i++) d.Step(new(), new());
+        Assert.Equal(ExactDuel.LitBlows, d.Fighters[0].Lit);
+    }
 }
