@@ -71,9 +71,17 @@ public static class WardenPlate
         return new Vector3d(p.x, p.y, Height(p)) + n * over;
     }
 
+    // set for the plate being built on this thread: a helper's iron is dull, without tabard
+    [ThreadStatic] private static bool plain;
+
     private static Color Iron(Vector2d p, double bright)
     {
         double r = p.Length, k = bright * (1 + 0.14 * StoneMason.Noise(p.x * 9, p.y * 9, 4)) * (1.10 - 0.22 * Math.Clamp((r - 0.4) / 0.4, 0, 1));
+        if (plain)
+        {
+            double eaten = Math.Clamp(1.6 * StoneMason.Noise(p.x * 5 + 9, p.y * 5, 2) + 2.4 * (r - 0.66), 0, 0.75);
+            return new Color((float)(k * (0.40 + 0.06 * eaten)), (float)(k * (0.42 - 0.12 * eaten)), (float)(k * (0.47 - 0.24 * eaten)), bright > 1 ? 0 : 1);
+        }
         // the tabard lies over the breast with its cross; painted on the iron, so a cut goes through both
         if (p.x > 0.16 && Math.Abs(p.y) < 0.23)
         {
@@ -85,8 +93,9 @@ public static class WardenPlate
         return new Color((float)(k * (0.66 + 0.02 * rust)), (float)(k * (0.70 - 0.14 * rust)), (float)(k * (0.79 - 0.30 * rust)), bright > 1 ? 0 : 1);
     }
 
-    public static void Build(MeshBin bin, GeneralPolygon2d armour, GeneralPolygon2d whole)
+    public static void Build(MeshBin bin, GeneralPolygon2d armour, GeneralPolygon2d whole, bool dull = false)
     {
+        plain = dull;
         Sheet(bin, armour, whole, 0, 0.035, 0.0022, 1);
         foreach (var band in Bands)
             foreach (var part in Clipper2Polygons.Intersection(new[] { band }, new[] { armour }).Polygons)
