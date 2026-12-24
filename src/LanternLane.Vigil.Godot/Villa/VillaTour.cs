@@ -120,6 +120,7 @@ public sealed partial class VillaTour(VillaWalk walk, string folder) : Node
                 Picture("in again");
                 GD.Print($"tour: {(sim.Ghosts.Count == 0 ? "he stays gone" : "he is back")}, {number} pictures in {time:0} s");
                 if (sim.Ghosts.Count > 0) GD.PushError("tour: he is back");
+                if (sim.ArmourShare == 0) GD.PushError("tour: his plate stayed behind in the hall");
                 GetTree().Quit();
                 break;
         }

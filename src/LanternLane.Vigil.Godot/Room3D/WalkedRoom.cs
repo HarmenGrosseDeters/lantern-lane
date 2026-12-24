@@ -2,6 +2,7 @@ using Godot;
 using g3;
 using LanternLane.Vigil.Core;
 using LanternLane.Vigil.Core.Duel;
+using LanternLane.Vigil.Core.Villa;
 
 namespace LanternLane.Vigil.Godot.Room3D;
 
@@ -17,6 +18,8 @@ public abstract class WalkedRoom
 {
     /// <summary>The door the hunter comes in by. Null: the fight starts at once, as when the room is chosen by itself.</summary>
     public string? Door { get; init; }
+    /// <summary>What the hunter brings along from the other rooms, and takes on from here.</summary>
+    public VillaMemory Memory { get; init; } = new();
     /// <summary>Its fight was won, in an earlier visit or in this one: whoever begins the room again finds it quiet.</summary>
     public bool Beaten { get; set; }
     /// <summary>Its fight has just been won.</summary>

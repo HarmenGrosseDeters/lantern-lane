@@ -88,6 +88,17 @@ public class VillaMemoryTests
     }
 
     [Fact]
+    public void APieceOfPlate_GoesAlongIntoTheNextRoom_AndTheBestOneCounts()
+    {
+        var memory = new VillaMemory();
+        Assert.Equal(0, memory.Dress(Conservatory.WalkIn(1, beaten: true)).ArmourShare);
+        memory.Wear(0.15);
+        memory.Wear(0.08);
+        Assert.Equal(0.15, memory.Dress(Conservatory.WalkIn(1, beaten: true)).ArmourShare);
+        Assert.Equal(0, new VillaMemory().Armour);
+    }
+
+    [Fact]
     public void QuietCamera_AtBothDoors_KeepsItsDistance()
     {
         var view = Conservatory.Quiet();

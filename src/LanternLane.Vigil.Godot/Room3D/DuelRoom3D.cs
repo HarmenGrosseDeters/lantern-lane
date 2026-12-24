@@ -268,6 +268,7 @@ public partial class DuelRoom3D : Node3D
         sim = Arrive() ?? (inCrypt
             ? DuelSimulation.LowCrypt(seed: seed, withLurker: !cryptSolo)
             : room < DuelRooms.All.Count ? DuelRooms.All[room].Enter(seed) : new DuelSimulation(loft ? DuelRoom.ChoirWithLoft() : null, seed, lessons: demo == null || demo == DuelBots.Newcomer ? new DuelLessons(onlyTips: !teach) : null));
+        walked?.Memory.Dress(sim);
         Stage.Loft = sim.Loft;
         Stage.Stair = walked?.Ground;
         if (show != null) DuelShow.Place(show, sim);
@@ -424,7 +425,8 @@ public partial class DuelRoom3D : Node3D
             if (steps > from * 2) sounds.Tell(e, sim.Hunter);
             hud.Tell(e);
             if (e.Kind == DuelEventKind.GrilleTorn) place?.Tear();
-            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) { if (walks) walked!.Win(); Won?.Invoke(); }
+            if (e.Kind == DuelEventKind.PlateTaken) walked?.Memory.Wear(sim.ArmourShare);
+            if (e.Kind == DuelEventKind.Fled || e.Kind == DuelEventKind.Won) { if (walks && sim.Ghosts.Count > 0) walked!.Win(); Won?.Invoke(); }
             if (e.Kind == DuelEventKind.Won && sim.Door != null)
             {
                 leaving = 1e-9;
