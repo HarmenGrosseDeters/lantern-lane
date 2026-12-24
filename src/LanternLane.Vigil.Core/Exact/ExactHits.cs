@@ -33,15 +33,15 @@ public sealed class ExactHits
     }
 
     /// <summary>The mesh of one part where the body has it: x and y across the bone, z along it.</summary>
-    public DMesh3 Mesh(Body body, Part part)
+    public DMesh3 Mesh(Body body, Part part, double girth = 1)
     {
         var mesh = new DMesh3(parts[(int)part]);
-        var at = Placed(body, (int)part);
+        var at = Placed(body, (int)part, girth);
         for (int i = 0; i < at.Length; i++) mesh.SetVertex(i, at[i]);
         return mesh;
     }
 
-    private Vector3d[] Placed(Body body, int p)
+    private Vector3d[] Placed(Body body, int p, double girth)
     {
         var (head, tail) = body.Bones[p];
         var z = (tail - head).Normalized;
@@ -49,29 +49,32 @@ public sealed class ExactHits
         if (x.Length < 0.2) x = new Vector3d(1, 0, 0) - z * z.x;
         x.Normalize();
         var y = z.Cross(x);
-        return local[p].Select(v => head + x * v.x + y * v.y + z * v.z).ToArray();
+        return local[p].Select(v => head + x * (v.x * girth) + y * (v.y * girth) + z * v.z).ToArray();
     }
 
-    /// <summary>The first part of <paramref name="to"/> that the blade of <paramref name="from"/> meets while both move.</summary>
-    public Contact? Blow(Body from, Body fromNext, Body to, Body toNext)
+    /// <summary>
+    /// The first part of <paramref name="to"/> that the blade of <paramref name="from"/> meets while both move.
+    /// <paramref name="girth"/> makes the parts it can hit slimmer or fuller than drawn.
+    /// </summary>
+    public Contact? Blow(Body from, Body fromNext, Body to, Body toNext, double girth = 1)
     {
         from.BladePoints(bladeFrom);
         fromNext.BladePoints(bladeTo);
         Contact? first = null;
         for (int p = 0; p < Body.Parts; p++)
         {
-            double r = Math.Max(Body.Radius[p].From, Body.Radius[p].To) + Body.BladeHalfWidth;
+            double r = girth * Math.Max(Body.Radius[p].From, Body.Radius[p].To) + Body.BladeHalfWidth;
             if (Meet(from.BladeBase, from.BladeTip, fromNext.BladeBase, fromNext.BladeTip,
                      to.Bones[p].Head, to.Bones[p].Tail, toNext.Bones[p].Head, toNext.Bones[p].Tail, r) == null) continue;
             // a blade that starts deep inside crosses nothing: the sweep would not see it
             var (near, onBone) = Closest(from.BladeBase, from.BladeTip, to.Bones[p].Head, to.Bones[p].Tail);
-            if ((near - onBone).Length < 0.7 * Math.Min(Body.Radius[p].From, Body.Radius[p].To))
+            if ((near - onBone).Length < 0.7 * girth * Math.Min(Body.Radius[p].From, Body.Radius[p].To))
             {
                 if (first is not { Time: <= 0 }) first = new Contact(0, (Part)p, near);
                 continue;
             }
-            var start = Placed(to, p);
-            var end = Placed(toNext, p);
+            var start = Placed(to, p, girth);
+            var end = Placed(toNext, p, girth);
             var part = parts[p];
             for (int i = 0; i < start.Length; i++) part.SetVertex(i, start[i]);
             for (int i = 0; i < bladeFrom.Length; i++) blade.SetVertex(i, bladeFrom[i]);
@@ -87,6 +90,24 @@ public sealed class ExactHits
             first = new Contact(t, (Part)p, Closest(a, b, bone.P0, bone.P1).On1);
         }
         return first;
+    }
+
+    /// <summary>The room between the blade and the nearest part, over a step; below zero it is inside.</summary>
+    public static double Clearance(Body from, Body fromNext, Body to, Body toNext, double girth)
+    {
+        double least = double.MaxValue;
+        for (int i = 1; i <= 4; i++)
+        {
+            double t = i / 4.0;
+            var (a, b) = (Vector3d.Lerp(from.BladeBase, fromNext.BladeBase, t), Vector3d.Lerp(from.BladeTip, fromNext.BladeTip, t));
+            for (int p = 0; p < Body.Parts; p++)
+            {
+                var on = Closest(a, b, Vector3d.Lerp(to.Bones[p].Head, toNext.Bones[p].Head, t), Vector3d.Lerp(to.Bones[p].Tail, toNext.Bones[p].Tail, t));
+                double radius = girth * (Body.Radius[p].From + Body.Radius[p].To) / 2;
+                least = Math.Min(least, (on.On0 - on.On1).Length - radius - Body.BladeHalfWidth);
+            }
+        }
+        return least;
     }
 
     /// <summary>Do the two blades cross within the step? Blades are thin and straight, so two rounded lines are their shape.</summary>

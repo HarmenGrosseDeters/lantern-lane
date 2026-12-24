@@ -20,10 +20,13 @@ public sealed class DuelMind
     /// <summary>The one answer it knows; none for the right one.</summary>
     public GuardKind OnlyGuard { get; init; }
     public bool Defends { get; init; } = true;
+    /// <summary>Practice players of the roll: rolls whenever it can, or answers every blow by rolling.</summary>
+    public bool Tumbles { get; init; }
+    public int RollsBack { get; init; }
     public bool Attacks { get; init; } = true;
 
     private uint state;
-    private int wait, seen, answerAt, lot;
+    private int wait, seen, answerAt, lot, tumble;
     private BlowKind answering;
     private bool gives;
 
@@ -48,6 +51,7 @@ public sealed class DuelMind
         var self = duel.Fighters[me];
         var other = duel.Fighters[1 - me];
         if (wait > 0) wait--;
+        if (tumble > 0) tumble--;
         // a blow coming
         bool coming = other.State is FighterState.Windup or FighterState.Strike && !other.Spent;
         if (coming)
@@ -60,11 +64,22 @@ public sealed class DuelMind
                 gives = Next() < Mistakes;
                 lot = (int)(Next() * 4);
             }
-            if (++seen >= answerAt && Defends) return Answer(gives ? (BlowKind)(1 + lot) : other.Blow);
+            if (++seen >= answerAt && Defends)
+            {
+                if (RollsBack == 0) return Answer(gives ? (BlowKind)(1 + lot) : other.Blow);
+                // rolls as the blow is about to leave its wind-up, away or through as it pleases
+                if (seen == answerAt + 6) return new Intent(Walk: RollsBack > 0 ? -1 : 1, Roll: true);
+                return new Intent();
+            }
         }
         else answering = BlowKind.None;
 
         if (!Attacks || self.State != FighterState.Ready) return new Intent(Guard: OnlyGuard);
+        if (Tumbles && tumble == 0 && duel.Apart < 1.7)
+        {
+            tumble = 50;
+            return new Intent(Walk: Next() < 0.5 ? -1 : 1, Roll: true);
+        }
         // close to striking distance, and strike when the other is open or it has waited long enough
         bool open = other.State is FighterState.Recovery or FighterState.Reel;
         if (duel.Apart > Reach + 0.1) return new Intent(Walk: 1, Guard: OnlyGuard);

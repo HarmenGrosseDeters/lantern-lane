@@ -18,18 +18,25 @@ public static class Moves
     /// <summary>At ease the blade hangs low beside the hip, out of every line: it only stops a blow when it is held there.</summary>
     public static readonly Pose Guard = new(V(0.34, 0.06, 0.82), Way(-2.6, -0.75));
 
+    /// <summary>Rolled up, the blade along the back.</summary>
+    public static readonly Pose Curled = new(V(0.30, 0.10, 0.86), Way(Math.PI, 0.3), Crouch: 1, Lean: 0.42, FootL: 0.22, FootR: -0.02, Tuck: 0.35);
+
+    /// <summary>In the air, the blade held back and high.</summary>
+    public static readonly Pose Aloft = new(V(0.38, -0.02, 1.20), Way(Math.PI, 0.35), Crouch: 0.35, Lean: 0.08, FootL: 0.20, FootR: -0.06);
+
+    // each wind-up is its own outline from the side: level behind the neck, down behind the legs, drawn back, up behind the head
     public static readonly BlowData High = new(0.60, 0.20, 0.55, 30,
-        new Pose(V(0.42, -0.02, 1.38), Way(-2.0, 0.05)),
+        new Pose(V(0.30, -0.10, 1.38), Way(Math.PI, 0.20)),
         new Pose(V(0.20, 0.45, 1.36), Way(0.0, 0.0), Lean: 0.10, FootL: 0.34),
         new Pose(V(-0.10, 0.36, 1.32), Way(1.8, -0.05), Lean: 0.08, FootL: 0.34));
 
     public static readonly BlowData Low = new(0.60, 0.20, 0.55, 30,
-        new Pose(V(0.45, -0.05, 0.82), Way(-2.0, -0.45), Crouch: 0.25),
+        new Pose(V(0.36, -0.08, 0.80), Way(Math.PI, -0.50), Crouch: 0.30),
         new Pose(V(0.20, 0.45, 0.78), Way(0.0, -0.66), Crouch: 0.35, Lean: 0.14, FootL: 0.36),
         new Pose(V(-0.12, 0.36, 0.80), Way(1.8, -0.55), Crouch: 0.30, Lean: 0.10, FootL: 0.36));
 
     public static readonly BlowData Thrust = new(0.55, 0.14, 0.60, 34,
-        new Pose(V(0.22, -0.12, 1.10), Way(0.0, 0.02), Lean: -0.06),
+        new Pose(V(0.24, -0.18, 1.05), Way(0.0, 0.02), Lean: -0.06),
         new Pose(V(0.16, 0.34, 1.16), Way(0.0, 0.0), Lean: 0.16, FootL: 0.40),
         new Pose(V(0.10, 0.62, 1.18), Way(0.0, 0.0), Crouch: 0.10, Lean: 0.26, FootL: 0.55));
 
