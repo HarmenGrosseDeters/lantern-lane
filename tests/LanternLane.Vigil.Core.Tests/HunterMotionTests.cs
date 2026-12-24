@@ -1,3 +1,4 @@
+using LanternLane.Vigil.Core.Geometry;
 using g3;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Godot.Room3D;
@@ -137,5 +138,40 @@ public class HunterMotionTests
             });
         // the blow itself crosses the body in six pictures
         Assert.True(worst < 0.35, $"the hand jumped {worst:F2} m in one picture");
+    }
+
+    [Fact]
+    public void Off_a_ledge_the_feet_come_up_and_the_knees_take_the_landing()
+    {
+        var wall = VigilLevelGeometry.CreateObstacle(1, "rail", ObstacleKind.SolidWall, new Vector2d[] { new(15.4, 1), new(16, 1), new(16, 13), new(15.4, 13) }, 2.8);
+        var outer = new Polygon2d(new Vector2d[] { new(0, 0), new(20, 0), new(20, 14), new(0, 14) });
+        var room = new DuelRoom(outer, new[] { wall }, new Vector2d(17, 7), new Vector2d(3, 3)) { Ledge = new Ledge(new Segment2d(new Vector2d(16, 6), new Vector2d(16, 8)), -Vector2d.AxisX, 1.6, 1.5) };
+        var sim = new DuelSimulation(room, 1, Array.Empty<DuelGhost>());
+        var body = new HunterMotion(sim.Hunter);
+        double Belt() => (body.Rig.Hip(0).z + body.Rig.Hip(1).z) / 2;
+        void Step(Vector2d move)
+        {
+            sim.Step(new DuelInput { Move = move, Aim = sim.Hunter - Vector2d.AxisX * 3 });
+            body.Act(sim);
+            body.Step(DuelSimulation.Dt, sim.Hunter, sim.HunterVelocity, sim.Aim);
+        }
+        double standing = Belt(), tucked = 0, lowest = 10;
+        bool fell = false;
+        for (int i = 0; i < 120 && !(fell && sim.State != HunterState.Drop); i++)
+        {
+            Step(-Vector2d.AxisX);
+            fell |= sim.State == HunterState.Drop;
+            if (sim.State == HunterState.Drop) tucked = Math.Max(tucked, Math.Min(body.Foot(0).z, body.Foot(1).z) - HunterRig.Ankle);
+        }
+        Assert.True(fell, "never went over the edge");
+        for (int i = 0; i < 90; i++)
+        {
+            Step(Vector2d.Zero);
+            if (i < 20) lowest = Math.Min(lowest, Belt());
+        }
+        Assert.InRange(tucked, 0.15, 0.30);
+        Assert.True(standing - lowest > 0.15, $"the belt gave only {standing - lowest:F2} m");
+        Assert.InRange(Belt(), standing - 0.04, standing + 0.04);
+        for (int f = 0; f < 2; f++) Assert.InRange(body.Foot(f).z, HunterRig.Ankle - 1e-9, HunterRig.Ankle + 0.005);
     }
 }
