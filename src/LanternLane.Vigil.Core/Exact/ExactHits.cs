@@ -1,0 +1,159 @@
+using g3;
+
+namespace LanternLane.Vigil.Core.Exact;
+
+/// <summary>Where and when in a step a blade met something.</summary>
+public readonly record struct Contact(double Time, Part Part, Vector3d Point);
+
+/// <summary>
+/// Does the blade meet a part of the body within one step? Two stages: a rounded shape around each part says which parts the
+/// blade can have reached, and only for those the blade's strip is swept against the part's own mesh with geometry3Sharp.
+/// Between the two ends of a step every point moves in a straight line. One instance per fight; it is not thread safe.
+/// </summary>
+public sealed class ExactHits
+{
+    private readonly DMesh3 blade = Strip();
+    private readonly Vector3d[] bladeFrom = new Vector3d[2 * (Body.BladePieces + 1)], bladeTo = new Vector3d[2 * (Body.BladePieces + 1)];
+    private readonly DMesh3[] parts = new DMesh3[Body.Parts];
+    private readonly Vector3d[][] local = new Vector3d[Body.Parts][];
+
+    /// <summary>How often a part's mesh was swept, to watch the cost.</summary>
+    public int Sweeps { get; private set; }
+
+    public ExactHits()
+    {
+        var one = new Body();
+        one.Set(Moves.Guard, 0, 1);
+        for (int p = 0; p < Body.Parts; p++)
+        {
+            var (from, to) = Body.Radius[p];
+            parts[p] = Tapered((one.Bones[p].Tail - one.Bones[p].Head).Length, from, to);
+            local[p] = parts[p].Vertices().ToArray();
+        }
+    }
+
+    /// <summary>The mesh of one part where the body has it: x and y across the bone, z along it.</summary>
+    public DMesh3 Mesh(Body body, Part part)
+    {
+        var mesh = new DMesh3(parts[(int)part]);
+        var at = Placed(body, (int)part);
+        for (int i = 0; i < at.Length; i++) mesh.SetVertex(i, at[i]);
+        return mesh;
+    }
+
+    private Vector3d[] Placed(Body body, int p)
+    {
+        var (head, tail) = body.Bones[p];
+        var z = (tail - head).Normalized;
+        var x = body.Right - z * body.Right.Dot(z);
+        if (x.Length < 0.2) x = new Vector3d(1, 0, 0) - z * z.x;
+        x.Normalize();
+        var y = z.Cross(x);
+        return local[p].Select(v => head + x * v.x + y * v.y + z * v.z).ToArray();
+    }
+
+    /// <summary>The first part of <paramref name="to"/> that the blade of <paramref name="from"/> meets while both move.</summary>
+    public Contact? Blow(Body from, Body fromNext, Body to, Body toNext)
+    {
+        from.BladePoints(bladeFrom);
+        fromNext.BladePoints(bladeTo);
+        Contact? first = null;
+        for (int p = 0; p < Body.Parts; p++)
+        {
+            double r = Math.Max(Body.Radius[p].From, Body.Radius[p].To) + Body.BladeHalfWidth;
+            if (Meet(from.BladeBase, from.BladeTip, fromNext.BladeBase, fromNext.BladeTip,
+                     to.Bones[p].Head, to.Bones[p].Tail, toNext.Bones[p].Head, toNext.Bones[p].Tail, r) == null) continue;
+            var start = Placed(to, p);
+            var end = Placed(toNext, p);
+            var part = parts[p];
+            for (int i = 0; i < start.Length; i++) part.SetVertex(i, start[i]);
+            for (int i = 0; i < bladeFrom.Length; i++) blade.SetVertex(i, bladeFrom[i]);
+            var sweep = new MeshSweepCollision(blade, bladeTo, part, end) { Parallel = false };
+            Sweeps++;
+            var status = sweep.Compute();
+            if (status == MeshSweepStatus.InvalidInput) throw new InvalidOperationException("the sweep refused its input");
+            if (status == MeshSweepStatus.NoCollision) continue;
+            double t = Math.Clamp(sweep.EarliestTimeOfImpact, 0, 1);
+            if (first is { } f && f.Time <= t) continue;
+            var (a, b) = (Vector3d.Lerp(from.BladeBase, fromNext.BladeBase, t), Vector3d.Lerp(from.BladeTip, fromNext.BladeTip, t));
+            var bone = new Segment3d(Vector3d.Lerp(to.Bones[p].Head, toNext.Bones[p].Head, t), Vector3d.Lerp(to.Bones[p].Tail, toNext.Bones[p].Tail, t));
+            first = new Contact(t, (Part)p, Closest(a, b, bone.P0, bone.P1).On1);
+        }
+        return first;
+    }
+
+    /// <summary>Do the two blades cross within the step? Blades are thin and straight, so two rounded lines are their shape.</summary>
+    public static (double Time, Vector3d Point)? Clash(Body a, Body aNext, Body b, Body bNext)
+    {
+        const double both = 2 * Body.BladeHalfWidth;
+        if (Meet(a.BladeBase, a.BladeTip, aNext.BladeBase, aNext.BladeTip, b.BladeBase, b.BladeTip, bNext.BladeBase, bNext.BladeTip, both) is not { } t) return null;
+        var on = Closest(Vector3d.Lerp(a.BladeBase, aNext.BladeBase, t), Vector3d.Lerp(a.BladeTip, aNext.BladeTip, t),
+                         Vector3d.Lerp(b.BladeBase, bNext.BladeBase, t), Vector3d.Lerp(b.BladeTip, bNext.BladeTip, t));
+        return (t, (on.On0 + on.On1) * 0.5);
+    }
+
+    /// <summary>The first time two moving lines come within <paramref name="radius"/>, by stepping as far as they are sure to be apart.</summary>
+    private static double? Meet(Vector3d a0, Vector3d a1, Vector3d an0, Vector3d an1, Vector3d b0, Vector3d b1, Vector3d bn0, Vector3d bn1, double radius)
+    {
+        double speed = Math.Max((an0 - a0).Length, (an1 - a1).Length) + Math.Max((bn0 - b0).Length, (bn1 - b1).Length);
+        double t = 0;
+        for (int i = 0; i < 64; i++)
+        {
+            var (p, q) = Closest(Vector3d.Lerp(a0, an0, t), Vector3d.Lerp(a1, an1, t), Vector3d.Lerp(b0, bn0, t), Vector3d.Lerp(b1, bn1, t));
+            double apart = (p - q).Length - radius;
+            if (apart <= 0.001) return t;
+            if (speed < 1e-12) return null;
+            t += apart / speed;
+            if (t > 1) return null;
+        }
+        return t; // still creeping closer: let the exact stage decide
+    }
+
+    private static (Vector3d On0, Vector3d On1) Closest(Vector3d p0, Vector3d p1, Vector3d q0, Vector3d q1)
+    {
+        var d1 = p1 - p0;
+        var d2 = q1 - q0;
+        var r = p0 - q0;
+        double a = d1.LengthSquared, e = d2.LengthSquared, f = d2.Dot(r), c = d1.Dot(r), b = d1.Dot(d2), den = a * e - b * b;
+        double s = den > 1e-12 ? Math.Clamp((b * f - c * e) / den, 0, 1) : 0, t = (b * s + f) / e;
+        if (t < 0) (t, s) = (0, Math.Clamp(-c / a, 0, 1));
+        else if (t > 1) (t, s) = (1, Math.Clamp((b - c) / a, 0, 1));
+        return (p0 + d1 * s, q0 + d2 * t);
+    }
+
+    private static DMesh3 Strip()
+    {
+        var m = new DMesh3();
+        for (int i = 0; i < 2 * (Body.BladePieces + 1); i++) m.AppendVertex(new Vector3d(i % 2, i / 2, 0));
+        for (int i = 0; i < Body.BladePieces; i++)
+        {
+            m.AppendTriangle(2 * i, 2 * i + 1, 2 * i + 3);
+            m.AppendTriangle(2 * i, 2 * i + 3, 2 * i + 2);
+        }
+        return m;
+    }
+
+    /// <summary>A closed rounded shape along z from 0 to <paramref name="length"/>, about a hundred triangles.</summary>
+    private static DMesh3 Tapered(double length, double from, double to)
+    {
+        const int around = 10;
+        var m = new DMesh3();
+        var rings = new List<int[]>();
+        int bottom = m.AppendVertex(new Vector3d(0, 0, -from));
+        foreach (var (z, r) in new[] { (-from * 0.7, from * 0.72), (0.0, from), (length * 0.5, (from + to) / 2), (length, to), (length + to * 0.7, to * 0.72) })
+            rings.Add(Enumerable.Range(0, around).Select(j => m.AppendVertex(new Vector3d(r * Math.Cos(2 * Math.PI * j / around), r * Math.Sin(2 * Math.PI * j / around), z))).ToArray());
+        int top = m.AppendVertex(new Vector3d(0, 0, length + to));
+        for (int j = 0; j < around; j++)
+        {
+            int k = (j + 1) % around;
+            m.AppendTriangle(bottom, rings[0][k], rings[0][j]);
+            m.AppendTriangle(top, rings[^1][j], rings[^1][k]);
+            for (int i = 0; i + 1 < rings.Count; i++)
+            {
+                m.AppendTriangle(rings[i][j], rings[i][k], rings[i + 1][k]);
+                m.AppendTriangle(rings[i][j], rings[i + 1][k], rings[i + 1][j]);
+            }
+        }
+        return m;
+    }
+}

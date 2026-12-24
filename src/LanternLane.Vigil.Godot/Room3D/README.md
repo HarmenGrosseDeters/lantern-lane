@@ -57,6 +57,14 @@ After `--`: `--room=1` to `9` chooses the room, `--demo=pupil` plays the small o
 
 Ghosts and rooms still to be built: [`docs/vigil/design-sheets.md`](../../../docs/vigil/design-sheets.md).
 
+## The exact duel (a trial)
+
+`res://Room3D/ExactDuel3D.tscn` (or `-- --exact` from the fight room): a slow duel seen from the side, where a blow counts where the blade
+meets the body. Rules in `LanternLane.Vigil.Core/Exact`: `Body` (17 rigid parts per fighter), `ExactHits` (a rounded line around each
+part first, then geometry3Sharp's `MeshSweepCollision` of the blade against that part), `Moves`, `ExactDuel`, `DuelMind` (the opponent
+and the practice players of `ExactDuelTests`). The display only draws what the rules say. `-- --demo` lets the rules play both, `--seed=N`,
+`--shot=file.png --at=N`; H shows the shapes that count.
+
 ## The courtyard and the checks
 
 A Windows zip that starts straight into this room: `tools/vigil/export_windows.sh <godot>` (the text file and the

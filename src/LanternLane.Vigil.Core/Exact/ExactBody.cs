@@ -1,0 +1,149 @@
+using g3;
+
+namespace LanternLane.Vigil.Core.Exact;
+
+/// <summary>The rigid parts of a fighter. The names are those of the drawn figure's bones; left is the fighter's own left.</summary>
+public enum Part
+{
+    Pelvis, Belly, Chest, Neck, Head,
+    UpperArmL, ForearmL, HandL, UpperArmR, ForearmR, HandR,
+    ThighL, ShinL, FootL, ThighR, ShinR, FootR,
+}
+
+/// <summary>What a blow struck, as far as it matters to the rules.</summary>
+public enum Region { Head, Torso, Arm, Leg }
+
+/// <summary>
+/// A posture as few numbers, in the fighter's own (right, forward, up): where the sword hand is and where the blade points from it,
+/// how deep the knees are bent, how far the shoulders lean forward and where the two feet stand before or behind the hips.
+/// </summary>
+public readonly record struct Pose(Vector3d Hand, Vector3d Blade, double Crouch = 0, double Lean = 0, double FootL = 0.18, double FootR = -0.12)
+{
+    public static Pose Mix(in Pose a, in Pose b, double t)
+    {
+        var blade = a.Blade * (1 - t) + b.Blade * t;
+        return new(Vector3d.Lerp(a.Hand, b.Hand, t), blade.Length > 1e-6 ? blade.Normalized : b.Blade,
+            a.Crouch + (b.Crouch - a.Crouch) * t, a.Lean + (b.Lean - a.Lean) * t,
+            a.FootL + (b.FootL - a.FootL) * t, a.FootR + (b.FootR - a.FootR) * t);
+    }
+
+    public static Vector3d Towards(double right, double forward, double up) => new Vector3d(right, forward, up).Normalized;
+
+    /// <summary>A direction from yaw (to the left of straight ahead) and pitch.</summary>
+    public static Vector3d Way(double yaw, double pitch) => new(-Math.Sin(yaw) * Math.Cos(pitch), Math.Cos(yaw) * Math.Cos(pitch), Math.Sin(pitch));
+}
+
+/// <summary>
+/// The body of a fighter in one posture: where every part is, in the world. The duel runs along x; a fighter faces +x or -x.
+/// The parts are what a blade can hit, and what the display draws, so a blow counts where it is seen.
+/// </summary>
+public sealed class Body
+{
+    public const int Parts = 17;
+    /// <summary>The blade, from just above the fist to the point.</summary>
+    public const double BladeFrom = 0.07, BladeLong = 1.02, BladeHalfWidth = 0.022;
+    public const int BladePieces = 8;
+
+    /// <summary>Radius of each part at its near and far end, from the drawn hunter.</summary>
+    public static readonly (double From, double To)[] Radius =
+    {
+        (0.150, 0.135), (0.125, 0.130), (0.140, 0.150), (0.062, 0.058), (0.092, 0.085),
+        (0.072, 0.064), (0.064, 0.048), (0.044, 0.036), (0.072, 0.064), (0.064, 0.048), (0.044, 0.036),
+        (0.100, 0.075), (0.080, 0.055), (0.060, 0.048), (0.100, 0.075), (0.080, 0.055), (0.060, 0.048),
+    };
+
+    private const double Hips = 0.79, UpperArm = 0.238, Forearm = 0.248, Hand = 0.11, Thigh = 0.342, Shin = 0.366, Ankle = 0.085;
+
+    /// <summary>Head and tail of every part, in the world.</summary>
+    public readonly (Vector3d Head, Vector3d Tail)[] Bones = new (Vector3d, Vector3d)[Parts];
+    public Vector3d BladeBase { get; private set; }
+    public Vector3d BladeTip { get; private set; }
+    /// <summary>Across the blade, to give it width.</summary>
+    public Vector3d BladeSide { get; private set; }
+    public Vector3d Right { get; private set; }
+
+    public void Set(in Pose pose, double x, int facing)
+    {
+        Right = new Vector3d(0, -facing, 0);
+        double crouch = pose.Crouch, drop = 0.36 * crouch, lean = pose.Lean + 0.22 * crouch;
+        Vector3d At(double right, double forward, double up) => new(x + facing * forward, -facing * right, up);
+        // the torso bows forward from the hips; lower when ducking
+        Vector3d Torso(double right, double up) => At(right, lean * Math.Max(0, up - Hips) / 0.45, up - drop - 0.08 * crouch * Math.Max(0, up - Hips) / 0.6);
+        Bones[(int)Part.Pelvis] = (Torso(0, 0.74), Torso(0, 0.937));
+        Bones[(int)Part.Belly] = (Torso(0, 0.937), Torso(0, 1.06));
+        Bones[(int)Part.Chest] = (Torso(0, 1.06), Torso(0, 1.24));
+        Bones[(int)Part.Neck] = (Torso(0, 1.28), Torso(0, 1.355));
+        Bones[(int)Part.Head] = (Torso(0, 1.375), Torso(0, 1.45));
+
+        var hand = At(pose.Hand.x, pose.Hand.y, pose.Hand.z - drop);
+        var shoulderR = Torso(0.19, 1.23);
+        var wrist = Arm(Part.UpperArmR, shoulderR, hand, Right * 0.6 - new Vector3d(0, 0, 1));
+        var shoulderL = Torso(-0.19, 1.23);
+        Arm(Part.UpperArmL, shoulderL, At(-0.30, 0.12, 0.82 - drop), -Right - new Vector3d(facing, 0, 0));
+
+        for (int side = 0; side < 2; side++)
+        {
+            double s = side == 0 ? -1 : 1, foot = side == 0 ? pose.FootL : pose.FootR;
+            var hip = At(0.085 * s, 0, Hips - drop);
+            var ankle = At(0.14 * s, foot, Ankle);
+            var knee = Bend(hip, ankle, Thigh, Shin, At(0.14 * s, foot + 1, 0.5));
+            int i = side == 0 ? (int)Part.ThighL : (int)Part.ThighR;
+            Bones[i] = (hip, knee);
+            Bones[i + 1] = (knee, knee + (ankle - knee).Normalized * Shin);
+            Bones[i + 2] = (Bones[i + 1].Tail, Bones[i + 1].Tail + new Vector3d(facing * 0.15, 0, -0.04));
+        }
+
+        var way = (At(pose.Blade.x, pose.Blade.y, pose.Blade.z) - At(0, 0, 0)).Normalized;
+        BladeBase = wrist + way * BladeFrom;
+        BladeTip = wrist + way * BladeLong;
+        var across = way.Cross(new Vector3d(0, 0, 1));
+        if (across.Length < 0.2) across = way.Cross(Right);
+        BladeSide = across.Normalized;
+    }
+
+    private Vector3d Arm(Part upper, Vector3d shoulder, Vector3d target, Vector3d hint)
+    {
+        var to = target - shoulder;
+        double reach = (UpperArm + Forearm) * 0.995;
+        if (to.Length > reach) target = shoulder + to.Normalized * reach;
+        var elbow = Bend(shoulder, target, UpperArm, Forearm, shoulder + hint);
+        var wrist = elbow + (target - elbow).Normalized * Forearm;
+        Bones[(int)upper] = (shoulder, elbow);
+        Bones[(int)upper + 1] = (elbow, wrist);
+        Bones[(int)upper + 2] = (wrist, wrist + (wrist - elbow).Normalized * Hand * 0.6);
+        return wrist;
+    }
+
+    /// <summary>Two bones in space: the joint bends towards <paramref name="hint"/>.</summary>
+    private static Vector3d Bend(Vector3d root, Vector3d end, double l1, double l2, Vector3d hint)
+    {
+        var d = end - root;
+        double len = Math.Clamp(d.Length, Math.Abs(l1 - l2) + 0.01, (l1 + l2) * 0.999);
+        d.Normalize();
+        double c = Math.Clamp((l1 * l1 + len * len - l2 * l2) / (2 * l1 * len), -1, 1);
+        var h = hint - root;
+        h -= d * h.Dot(d);
+        if (h.Length < 1e-6) h = d.Cross(new Vector3d(0, 1, 0));
+        h.Normalize();
+        return root + d * (c * l1) + h * (Math.Sqrt(1 - c * c) * l1);
+    }
+
+    /// <summary>The points of the blade's strip, two for each of its cross sections.</summary>
+    public void BladePoints(Vector3d[] into)
+    {
+        for (int i = 0; i <= BladePieces; i++)
+        {
+            var p = Vector3d.Lerp(BladeBase, BladeTip, (double)i / BladePieces);
+            into[2 * i] = p - BladeSide * BladeHalfWidth;
+            into[2 * i + 1] = p + BladeSide * BladeHalfWidth;
+        }
+    }
+
+    public static Region RegionOf(Part p) => p switch
+    {
+        Part.Head or Part.Neck => Region.Head,
+        Part.Pelvis or Part.Belly or Part.Chest => Region.Torso,
+        >= Part.ThighL => Region.Leg,
+        _ => Region.Arm
+    };
+}
