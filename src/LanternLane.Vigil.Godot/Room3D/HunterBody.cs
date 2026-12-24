@@ -160,7 +160,7 @@ public static class HunterBody
     private static double Cape(Vector3d p)
     {
         double around = Math.Atan2(p.x, p.y), t = Math.Clamp((1.215 - p.z) / 0.215, 0, 1.3);
-        double wx = 0.085 + 0.218 * Math.Sqrt(t), wy = 0.075 + 0.075 * Math.Sqrt(t) + 0.008 * t * Math.Sin(7 * around);
+        double wx = 0.085 + 0.192 * Math.Sqrt(t), wy = 0.075 + 0.075 * Math.Sqrt(t) + 0.008 * t * Math.Sin(7 * around);
         double far = Math.Sqrt(p.x * p.x / (wx * wx) + p.y * p.y / (wy * wy));
         double sheet = Math.Abs(far - 1) * Math.Min(wx, wy) - 0.011;
         double hem = 1.000 - 0.020 * Math.Pow(Math.Cos(around), 2) - 0.010 * Math.Sin(5 * around + 0.6) + 0.035 * Math.Pow(Math.Sin(around), 2);
@@ -175,39 +175,59 @@ public static class HunterBody
         return Join(cape, collar, 0.015);
     }
 
+    // The limbs have a man's measures with the cloth on them: for this height a forearm narrows from 4 to under 3 cm in radius, a thigh
+    // from 7 cm to 5 at the knee. Thicker reads as balloons from the side.
     private static double Sleeve(Vector3d p, int s)
     {
         Vector3d sh = Shoulder(s), el = Elbow(s), way = ArmWay(s);
-        double d = Join(Rod(p, sh - way * 0.015, el, 0.074, 0.060), Rod(p, el, el + way * 0.200, 0.062, 0.050), 0.03);
-        // two folds in the crook of the elbow, on the inside of the arm
-        var front = new Vector3d(0, 0.052, 0);
+        double d = Join(Rod(p, sh + way * 0.012, el, 0.046, 0.043), Rod(p, el, el + way * 0.185, 0.043, 0.033), 0.02);
+        // the cloth sags behind and below the elbow, and lies in two folds in its crook
+        var back = new Vector3d(0, -0.022, 0);
+        d = Join(d, Rod(p, el - way * 0.050 + back, el + way * 0.060 + back * 1.3, 0.026, 0.020), 0.020);
+        var front = new Vector3d(0, 0.036, 0);
         foreach (double at in new[] { -0.020, 0.022 })
-            d = Join(d, Rod(p, el + way * at + front + new Vector3d(-0.035 * s, -0.012, 0), el + way * at + front + new Vector3d(0.030 * s, -0.012, 0), 0.015, 0.012), 0.006);
-        // the turned-up cuff
-        return Join(d, Rod(p, el + way * 0.145, el + way * 0.215, 0.060, 0.074), 0.008);
+            d = Join(d, Rod(p, el + way * at + front + new Vector3d(-0.028 * s, -0.008, 0), el + way * at + front + new Vector3d(0.022 * s, -0.008, 0), 0.011, 0.008), 0.005);
+        // the turned-back cuff, open and wider than the wrist in it
+        return Join(d, Rod(p, el + way * 0.170, el + way * 0.212, 0.043, 0.048), 0.003);
     }
 
+    /// <summary>A gloved hand closed round a grip that points ahead: the palm towards the thigh, four fingers curled under, the thumb in front.</summary>
     private static double Glove(Vector3d p, int s)
     {
-        Vector3d el = Elbow(s), way = ArmWay(s), fist = Fist(s);
-        double d = Rod(p, el + way * 0.195, fist - way * 0.02, 0.040, 0.036);
-        // the gauntlet, wide over the end of the sleeve
-        d = Join(d, Rod(p, el + way * 0.165, el + way * 0.225, 0.062, 0.046), 0.006);
-        d = Join(d, Egg(p, fist, 0.042, 0.046, 0.052), 0.02);
-        return Join(d, Rod(p, fist - way * 0.02 + new Vector3d(0, 0.02, 0), fist + new Vector3d(-0.030 * s, 0.050, -0.012), 0.022, 0.016), 0.012);
+        Vector3d el = Elbow(s), way = ArmWay(s), fist = Fist(s), inward = new(-s, 0, 0);
+        double d = Rod(p, el + way * 0.190, fist - way * 0.040, 0.026, 0.025);
+        d = Join(d, Egg(p, fist - way * 0.012 - inward * 0.008, 0.026, 0.041, 0.048), 0.012);
+        for (int i = 0; i < 4; i++)
+        {
+            var at = new Vector3d(0, 0.027 - 0.018 * i, 0);
+            var knuckle = fist + at + way * 0.022 - inward * 0.010;
+            var tip = fist + at + way * 0.026 + inward * 0.024;
+            double finger = Join(Rod(p, knuckle, tip, 0.015, 0.013), Rod(p, tip, tip - way * 0.024, 0.013, 0.012), 0.004);
+            d = Join(d, finger, 0.002);
+        }
+        var thumb = fist - way * 0.030 + new Vector3d(0, 0.030, 0);
+        var over = fist + way * 0.006 + inward * 0.026 + new Vector3d(0, 0.052, 0);
+        return Join(d, Rod(p, thumb, over, 0.019, 0.013), 0.005);
     }
 
     private static double Leg(Vector3d p, int s) =>
-        Join(Rod(p, Hip(s) + new Vector3d(0, 0, 0.02), Knee(s), 0.094, 0.070), Rod(p, Knee(s), Ankle(s) + new Vector3d(0, 0, 0.08), 0.066, 0.052), 0.02);
+        Join(Rod(p, Hip(s) + new Vector3d(0, 0, 0.02), Knee(s), 0.074, 0.050), Rod(p, Knee(s), Ankle(s) + new Vector3d(0, 0, 0.08), 0.049, 0.040), 0.02);
 
     private static double Boot(Vector3d p, int s)
     {
         Vector3d knee = Knee(s), ankle = Ankle(s), shin = ankle - knee;
-        double d = Rod(p, knee + shin * 0.30, ankle + new Vector3d(0, 0, 0.02), 0.076, 0.058);
+        // the shaft follows the calf down to a narrow ankle
+        double d = Join(Rod(p, knee + shin * 0.22, knee + shin * 0.42, 0.055, 0.058), Rod(p, knee + shin * 0.42, ankle + new Vector3d(0, 0, 0.012), 0.058, 0.040), 0.02);
         // a turned-down cuff that stands off the leg
-        d = Join(d, Rod(p, knee + shin * 0.12, knee + shin * 0.27, 0.114, 0.100), 0.004);
-        d = Join(d, Rod(p, ankle + new Vector3d(0, -0.020, -0.025), ankle + new Vector3d(0.008 * s, 0.135, -0.040), 0.064, 0.048), 0.025);
-        return Math.Max(d, 0.004 - p.z);
+        d = Join(d, Rod(p, knee + shin * 0.17, knee + shin * 0.29, 0.070, 0.064), 0.002);
+        // the foot with a rounded toe, on a heel and a sole with the arch open between them
+        var toe = new Vector3d(ankle.x + 0.008 * s, ankle.y + 0.118, 0.034);
+        d = Join(d, Rod(p, ankle + new Vector3d(0, -0.012, -0.030), toe, 0.042, 0.032), 0.022);
+        d = Join(d, Block(p, new(ankle.x, ankle.y - 0.026, 0.022), new(0.040, 0.036, 0.022), 0.008), 0.006);
+        var sole = new Vector3d(ankle.x + 0.006 * s, ankle.y + 0.094, 0.012);
+        d = Join(d, Block(p, sole, new(0.042, 0.056, 0.012), 0.010), 0.004);
+        d = Math.Max(d, -Block(p, new(ankle.x, ankle.y + 0.024, 0.000), new(0.070, 0.016, 0.017), 0.006));
+        return Math.Max(d, 0.002 - p.z);
     }
 
     private static double Skull(Vector3d p)
@@ -297,10 +317,10 @@ public static class HunterBody
 
     // ---------------------------------------------------------------- meshing
 
-    internal static DMesh3 Facets(Func<Vector3d, double> f, Vector3d low, Vector3d high, int triangles)
+    internal static DMesh3 Facets(Func<Vector3d, double> f, Vector3d low, Vector3d high, int triangles, double cell = Cell)
     {
         var box = new AxisAlignedBox3d(low - 0.02 * Vector3d.One, high + 0.02 * Vector3d.One);
-        var cubes = new MarchingCubes { Implicit = new Field(f, box), Bounds = box, CubeSize = Cell, RootMode = MarchingCubes.RootfindingModes.LerpSteps, ParallelCompute = false };
+        var cubes = new MarchingCubes { Implicit = new Field(f, box), Bounds = box, CubeSize = cell, RootMode = MarchingCubes.RootfindingModes.LerpSteps, ParallelCompute = false };
         cubes.Generate();
         var reducer = new Reducer(cubes.Mesh);
         reducer.ReduceToTriangleCount(triangles);
@@ -362,9 +382,9 @@ public static class HunterBody
                 var fist = Fist(s);
                 var shoulder = Shoulder(s);
                 Add("sleeve", "coat-leather", 0.58f, grey, () => Facets(p => Sleeve(p, s), new(Math.Min(shoulder.x, fist.x) - 0.09, -0.09, fist.z - 0.02), new(Math.Max(shoulder.x, fist.x) + 0.09, 0.09, 1.20), 520), Chest, arm, arm + 1);
-                Add("glove", "coat-leather", 0.36f, grey, () => Facets(p => Glove(p, s), fist - 0.17 * Vector3d.One, fist + 0.17 * Vector3d.One, 360), arm + 1, arm + 2);
+                Add("glove", "coat-leather", 0.36f, grey, () => Facets(p => Glove(p, s), fist - 0.14 * Vector3d.One, fist + 0.14 * Vector3d.One, 700, 0.005), arm + 1, arm + 2);
                 Add("leg", "trousers-cloth", 0.60f, grey, () => Facets(p => Leg(p, s), new(0.11 * s - 0.11, -0.11, 0.08), new(0.11 * s + 0.11, 0.12, 0.76), 420), Pelvis, leg, leg + 1);
-                Add("boot", "coat-leather", 0.46f, grey, () => Facets(p => Boot(p, s), new(0.12 * s - 0.12, -0.11, 0.0), new(0.12 * s + 0.12, 0.20, 0.45), 620), leg + 1, leg + 2);
+                Add("boot", "coat-leather", 0.46f, grey, () => Facets(p => Boot(p, s), new(0.12 * s - 0.12, -0.11, 0.0), new(0.12 * s + 0.12, 0.20, 0.45), 760, 0.006), leg + 1, leg + 2);
             }
             Add("bags", "coat-leather", 0.66f, grey, () => Facets(Bags, new(-0.22, -0.20, 0.56), new(0.22, 0.16, 0.72), 560), Pelvis, Belly);
             Add("head", "hunter-face", 0.60f, grey, () => Facets(Skull, new(-0.11, -0.10, 1.12), new(0.11, 0.14, 1.46), 1100), Neck, Head);
