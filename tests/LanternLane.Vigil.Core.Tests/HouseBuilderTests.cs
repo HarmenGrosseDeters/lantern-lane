@@ -72,12 +72,12 @@ public class HouseBuilderTests
 
 public class VillageTests
 {
-    private static readonly Village.Plot[] Plots = { new("cottage", 0, 0, 0, 30), new("farmhouse", 20, 0, -2, -20), new("hall", 40, 0, 0, 0) };
+    private static readonly Geometry.Village.Plot[] Plots = { new("cottage", 0, 0, 0, 30), new("farmhouse", 20, 0, -2, -20), new("hall", 40, 0, 0, 0) };
 
     [Fact]
     public void TheSameSeedLaysTheSameVillage()
     {
-        static List<HouseFacet> All(int seed) => Village.Lay(Plots, seed).SelectMany(h => h.Facets).ToList();
+        static List<HouseFacet> All(int seed) => Geometry.Village.Lay(Plots, seed).SelectMany(h => h.Facets).ToList();
         Assert.Equal(All(5), All(5));
         Assert.NotEqual(All(5), All(6));
     }
@@ -85,7 +85,7 @@ public class VillageTests
     [Fact]
     public void HousesDifferAndSomeWindowsAreDark()
     {
-        var village = Village.Lay(Plots, 5);
+        var village = Geometry.Village.Lay(Plots, 5);
         var parts = village.SelectMany(h => h.Facets).Select(f => f.Part).ToHashSet();
         Assert.Contains(HousePart.Glass, parts);
         Assert.Contains(HousePart.DarkGlass, parts);
@@ -106,7 +106,7 @@ public class VillageTests
     [Fact]
     public void AFootprintIsTurnedAndSetDownWithItsHouse()
     {
-        var at = Village.Lay(new Village.Plot[] { new("cottage", 10, 5, 0, 90) }, 5)[0].Footprints.Single();
+        var at = Geometry.Village.Lay(new Geometry.Village.Plot[] { new("cottage", 10, 5, 0, 90) }, 5)[0].Footprints.Single();
         var box = new AxisAlignedBox2d(at[0]);
         foreach (var p in at) box.Contain(p);
         // the cottage is 8 by 5 metres, turned by a quarter
