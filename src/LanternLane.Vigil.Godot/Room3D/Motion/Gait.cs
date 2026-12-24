@@ -42,6 +42,12 @@ public sealed class Gait
     /// <paramref name="home"/> is where each foot belongs, as (right, forward) of the body: a lunge puts one forward and one back.
     /// <paramref name="high"/> is how high a walking foot is lifted.
     /// </summary>
+    /// <summary>Both feet stand where they are, as after a fall.</summary>
+    public void Plant()
+    {
+        for (int i = 0; i < 2; i++) (feet[i].Swing, feet[i].Lift) = (1, 0);
+    }
+
     public void Step(double dt, Vector2d at, Vector2d velocity, double heading, ReadOnlySpan<Vector2d> home, bool leap = false, double high = 0.11)
     {
         double speed = velocity.Length;
@@ -59,7 +65,8 @@ public sealed class Gait
             {
                 // both feet leave the ground and go along; they come down when the leap is over
                 f.At += (belongs - f.At) * Math.Min(1, 30 * dt);
-                (f.From, f.Heading, f.FromHeading, f.Swing, f.Long, f.Lift) = (f.At, heading, heading, 0, 0.07, high * 0.5);
+                // a foot caught in the middle of a step comes down to that height, it does not snap there
+                (f.From, f.Heading, f.FromHeading, f.Swing, f.Long, f.Lift) = (f.At, heading, heading, 0, 0.07, Math.Max(high * 0.5, f.Lift - 1.5 * dt));
                 continue;
             }
             if (f.Planted)
