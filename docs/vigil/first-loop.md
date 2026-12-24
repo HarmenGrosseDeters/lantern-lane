@@ -65,7 +65,7 @@ the library door, back in the hall. There the Küster stands. He flees up the st
   `DuelSimulation.Drowned.cs`.
 - **How hard each room is** (Harmen 2026-12-24: the first enemy was too hard): one new thing for each enemy, and small steps. The measure is
   `DuelBots.Slow`, a slow, inexact player at the first try. It wins against the drowned one 100 %, the guard in the hall 100 % (new: plate and
-  the light that opens it), the shades in the conservatory 80 % (new: they leap out of the shadow; one after the other), in the library 70 %
+  the light that opens it), the shades in the conservatory 80 % (new: they leap out of the shadow; one after the other), in the library about 65 %
   (both kinds together) and against the Küster 20 %. The early rooms hurt less (`DuelSimulation.Harm`).
 - **The locked door:** the front door in the east wall is cut open with one drawn stroke across it; a tap only leaves a notch. It teaches the cut
   that the Küster's armour asks for. It stays open afterwards.

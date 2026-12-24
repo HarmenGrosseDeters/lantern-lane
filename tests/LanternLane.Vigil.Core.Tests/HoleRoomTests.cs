@@ -1,3 +1,5 @@
+using LanternLane.Vigil.Core;
+using LanternLane.Vigil.Core.Geometry;
 using g3;
 using LanternLane.Vigil.Core.Duel;
 using Xunit;
@@ -155,6 +157,107 @@ public class HoleRoomTests(ITestOutputHelper output)
             Assert.Equal(holds, room.Bridge != null);
             Assert.Equal(!holds, room.Pieces[0].Gone);
         }
+    }
+
+    /// <summary>A room without its guard, the hunter with a piece in the hands.</summary>
+    private static (HoleRoom Room, DuelSimulation Sim, Action<DuelInput> Do) Carrying(GeneralPolygon2d shape, Vector2d at, bool guard = false)
+    {
+        var room = new HoleRoom();
+        var s = room.Enter(1);
+        if (!guard) s.Ghosts.Clear();
+        s.Hunter = at;
+        room.After(s);
+        room.Pieces.Add(new WallPiece { Id = 9, Shape = shape, At = at });
+        void Do(DuelInput i) { s.Step(room.Before(s, i, null)); room.After(s); }
+        var north = new DuelInput(Vector2d.Zero, at + new Vector2d(0, 3));
+        for (int i = 0; i < 30; i++) Do(north);
+        Do(north with { SaltHeld = true });
+        Assert.NotNull(room.Carried);
+        Do(north);
+        return (room, s, Do);
+    }
+
+    [Fact]
+    public void ABridgeNeedsStoneOnBothEdges_AndIsGoneWhenItIsTakenUp()
+    {
+        // a triangle: broad on the near edge, only its tip on the far one
+        var (room, s, act) = Carrying(new GeneralPolygon2d(new Polygon2d(new Vector2d[] { new(-0.6, -0.95), new(0.6, -0.95), new(0, 0.95) })), new Vector2d(4.5, 8.2));
+        var north = new DuelInput(Vector2d.Zero, s.Hunter + new Vector2d(0, 3));
+        act(north with { SaltHeld = true });
+        Assert.Null(room.Bridge);
+        Assert.True(room.Pieces[0].Gone);
+
+        (room, s, act) = Carrying(CutWall.Box(-0.4, -1, 0.4, 1), new Vector2d(4.5, 8.2));
+        act(north with { SaltHeld = true });
+        Assert.NotNull(room.Bridge);
+        act(north);
+        act(north with { SaltHeld = true });
+        Assert.NotNull(room.Carried);
+        for (int i = 0; i < 240; i++) act(north with { Move = new Vector2d(0, 1) });
+        Assert.InRange(s.Hunter.y, 8.4, HoleRoom.GapSouth);
+    }
+
+    [Fact]
+    public void WithBothHandsFullOneIsSlowAndCannotJumpAside()
+    {
+        double Way(bool carries, bool dodge)
+        {
+            var (_, s, act) = Carrying(CutWall.Box(-0.6, -1, 0.6, 1), new Vector2d(2, 6));
+            var north = new DuelInput(Vector2d.Zero, s.Hunter + new Vector2d(0, 3));
+            if (!carries) { act(north with { SaltHeld = true }); act(north); }
+            var from = s.Hunter;
+            for (int i = 0; i < 40; i++) act(new DuelInput(new Vector2d(1, 0), s.Hunter + new Vector2d(0, 3), Dodge: dodge && i == 5));
+            return s.Hunter.x - from.x;
+        }
+        Assert.InRange(Way(true, false) / Way(false, false), 0.6, 0.85);
+        Assert.Equal(Way(true, false), Way(true, true), 6);
+        Assert.True(Way(false, true) > Way(false, false) + 0.3);
+    }
+
+    [Fact]
+    public void ThePieceStopsBlowsFromTheFrontAndNotFromBehind()
+    {
+        foreach (bool behind in new[] { false, true })
+        {
+            var (room, s, act) = Carrying(CutWall.Box(-0.6, -1, 0.6, 1), new Vector2d(4.5, 5.6), guard: true);
+            var guard = s.Ghosts[0];
+            double hp = s.Hp;
+            int borne = 0;
+            for (int i = 0; i < 60 * 12 && s.Hp == hp && borne == 0; i++)
+            {
+                act(new DuelInput(Vector2d.Zero, behind ? s.Hunter * 2 - guard.Position : guard.Position));
+                borne += room.News.Count(n => n.What is "borne");
+            }
+            Assert.Equal(behind ? 0 : 1, borne);
+            Assert.Equal(behind, s.Hp < hp);
+        }
+    }
+
+    [Theory]
+    [InlineData(3.0, 1)]
+    [InlineData(5.4, -1)]
+    public void ItFallsAwayFromWhoeverCutIt_AsItStoodInTheWall(double from, int side)
+    {
+        var room = new HoleRoom();
+        var s = room.Enter(1);
+        s.Ghosts.Clear();
+        s.Hunter = new Vector2d(4.5, from);
+        room.After(s);
+        // broad at the foot and to the east
+        var shape = new Vector2d[] { new(4, 0.2), new(5.2, 0.2), new(5.2, 0.8), new(4.3, 1.8), new(4, 1.8) };
+        void Do(bool held, Vector2d? wall) { s.Step(room.Before(s, new DuelInput(Vector2d.Zero, new Vector2d(4.5, HoleRoom.WallY), BladeHeld: held), wall)); room.After(s); }
+        Do(false, null);
+        foreach (var p in shape) Do(true, p);
+        Do(false, null);
+        var piece = Assert.Single(room.Pieces);
+        Assert.Equal(side, piece.Side);
+        var lies = piece.OnFloor();
+        Assert.True((lies.Outer.Bounds.Center.y - HoleRoom.WallY) * side > 0.5);
+        Assert.Equal(new GeneralPolygon2d(new Polygon2d(shape)).Area, lies.Area, 3);
+        static double East(Polygon2d q) => VigilLevelGeometry.ComputeCentroid(q).x;
+        Assert.Equal(East(new Polygon2d(shape)), East(lies.Outer), 3);
+        // its foot stays next to the wall
+        Assert.True((VigilLevelGeometry.ComputeCentroid(lies.Outer).y - lies.Outer.Bounds.Center.y) * side < -0.02);
     }
 
     [Fact]

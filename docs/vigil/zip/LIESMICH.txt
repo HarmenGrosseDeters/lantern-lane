@@ -12,6 +12,9 @@ Starten
   5. Die niedrige Gruft mit der Glöcknerin startet "Gruft.bat". Ihr Hammer schickt eine Welle durch den Boden: ausweichen,
      wenn sie dich erreicht, oder hinter einen Pfeiler. Vor den Pfeilern bleiben Platten schräg stehen. Du bist darauf
      langsam und laut, und die Glöcknerin ist blind: Lock sie mit Lärm darüber, dann stolpert sie.
+  6. Zum Ausprobieren im Menü (Esc, Räume): der Heizkeller. Halte dort die linke Maustaste und zeichne eine Form auf die Ziegelwand.
+     Was du umfährst, fällt heraus. Durch das Loch kannst du gehen, die Platte hebst du mit E auf: Sie hält Schläge von vorn ab,
+     und über den Schacht gelegt ist sie eine Brücke.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
