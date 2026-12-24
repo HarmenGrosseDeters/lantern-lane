@@ -627,6 +627,7 @@ public sealed partial class DuelSimulation
         double dist = to.Length;
         // a lantern that burns low does not frighten it: it comes out of the shadow and leaps from anywhere
         bool lit = Light.IsLit(g.Position) && Low <= 0;
+        bool pack = hooks?.PackLurkers == true;
         switch (g.Mood)
         {
             case GhostMood.Stunned:
@@ -638,14 +639,17 @@ public sealed partial class DuelSimulation
             case GhostMood.Windup:
                 if (g.Timer > 0.2) NoteAnswer(g);
                 // it leans out of the shadow first: from here on light falls on it and the blade can touch it
-                if (g.Timer < g.Attack!.Windup * 0.6) Walk(g, g.Goal, 2.6);
+                if (g.Timer < g.Attack!.Windup * 0.6) Walk(g, pack ? Hunter : g.Goal, pack ? 3.2 : 2.6);
                 else g.Velocity *= 0.7;
                 if (g.Timer < g.Attack.Windup - GhostAttack.Lock)
                 {
                     var lead = to.Normalized;
-                    // it has learnt which way the hunter dodges and jumps a little to that side
-                    if (g.Expects == Habit.DodgeLeft) lead = Rotate(lead, 0.20);
-                    if (g.Expects == Habit.DodgeRight) lead = Rotate(lead, -0.20);
+                    if (!pack)
+                    {
+                        // it has learnt which way the hunter dodges and jumps a little to that side
+                        if (g.Expects == Habit.DodgeLeft) lead = Rotate(lead, 0.20);
+                        if (g.Expects == Habit.DodgeRight) lead = Rotate(lead, -0.20);
+                    }
                     g.AttackDir = lead;
                     Turn(g, Angle(lead), 9);
                 }
@@ -653,20 +657,34 @@ public sealed partial class DuelSimulation
                 g.Mood = GhostMood.Attack;
                 g.Timer = 0;
                 g.HasHit = false;
+                g.BlowFrom = g.Position;
                 Attacks++;
-                g.Velocity = g.AttackDir * 13;
+                bool hook = g.Attack.Shape is AttackShape.HookLeft or AttackShape.HookRight;
+                double launch = hook ? 4.2 : pack && g.Expects == Habit.DodgeBack ? 16.5 : 13;
+                g.Velocity = g.AttackDir * launch;
                 Tell(DuelEventKind.Leap, g.Position);
                 return;
 
             case GhostMood.Attack:
-                g.Velocity = g.AttackDir * (13 * (1 - 0.35 * g.Timer / g.Attack!.Active));
+                {
+                    bool hookAttack = g.Attack!.Shape is AttackShape.HookLeft or AttackShape.HookRight;
+                    double fly = hookAttack ? 4.2 : pack && g.Expects == Habit.DodgeBack ? 16.5 : 13;
+                    double drag = hookAttack ? 0.65 : 0.35;
+                    g.Velocity = g.AttackDir * (fly * (1 - drag * g.Timer / g.Attack.Active));
+                }
                 TryHit(g);
                 if (g.Timer < g.Attack.Active && !g.HasHit) return;
+                bool landed = g.HasHit;
+                bool readHabit = pack && g.Expects != Habit.None;
                 EndAttack(g);
                 g.Mood = GhostMood.Exposed;
-                g.Timer = lit ? -1.35 : -0.7;
+                g.Timer = pack
+                    ? (landed ? -0.35 : readHabit ? (lit ? -0.95 : -0.55) : (lit ? -1.70 : -0.90))
+                    : (lit ? -1.35 : -0.7);
                 g.Attack = null;
-                g.Cooldown = 2.2 + 1.2 * Roll();
+                g.Cooldown = pack
+                    ? (readHabit ? 0.90 + 0.45 * Roll() : 1.25 + 0.65 * Roll())
+                    : 2.2 + 1.2 * Roll();
                 return;
         }
 
@@ -676,7 +694,7 @@ public sealed partial class DuelSimulation
         {
             // the shadow has been pulled away from it
             g.Mood = GhostMood.Exposed;
-            g.Timer = -0.75;
+            g.Timer = pack ? -0.35 : -0.75;
             Tell(DuelEventKind.Caught, g.Position);
             return;
         }
@@ -688,24 +706,51 @@ public sealed partial class DuelSimulation
             g.DarkTime = 0;
             g.Goal = IsLargeLevel && dist > 12 ? g.Knows : ChooseSpot(g);
         }
-        Walk(g, g.Goal, lit ? 3.3 : 4.4);
+        Walk(g, g.Goal, lit ? (pack ? 4.6 : 3.3) : (pack ? 4.8 : 4.4));
 
         if (IsLargeLevel && dist > 12) return;
-        if (g.Cooldown > 0 || !MayStrike(g) || dist > 5.0 || dist < 0.8) return;
+        if (g.Cooldown > 0 || !MayStrike(g) || dist > (pack ? 5.4 : 5.0) || dist < 0.8) return;
         bool noShade = Light.Open && (Light.Dark.Count == 0 || Loft != null && noCover);
         var start = g.Position;
         if (Light.Open && !noShade && Low <= 0)
         {
-            if (lit) return;
-            var edge = Light.NearestBorder(g.Position);
-            if (edge == null || edge.Value.Distance > 0.75) return;
-            start = edge.Value.Point + (edge.Value.Point - g.Position).Normalized * 0.45;
+            if (lit)
+            {
+                if (!pack || dist > 3.2) return;
+            }
+            else
+            {
+                var edge = Light.NearestBorder(g.Position);
+                if (edge == null || edge.Value.Distance > (pack ? 1.25 : 0.75)) return;
+                var lean = (edge.Value.Point - g.Position).Normalized;
+                start = edge.Value.Point + lean * 0.45;
+                if (pack && (Blocked(start, Hunter) || !Level.HasLineOfSight(start, Hunter, 0.05)))
+                    start = edge.Value.Point + lean * 0.90;
+            }
         }
-        if (Blocked(start, Hunter) || !Level.HasLineOfSight(start, Hunter, 0.05)) return;
+        if (Blocked(start, Hunter) || !Level.HasLineOfSight(start, Hunter, 0.05))
+        {
+            if (!pack || !Level.HasLineOfSight(g.Position, Hunter, 0.05) || Blocked(g.Position, Hunter)) return;
+            start = g.Position;
+        }
         g.Goal = start;
         g.Expects = Memory.Expect;
-        Begin(g, noShade ? GhostAttack.Leap with { Windup = 0.95 } : GhostAttack.Leap, to);
-        if (g.Expects is Habit.DodgeLeft or Habit.DodgeRight) Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
+        var leap = GhostAttack.Leap;
+        if (pack)
+        {
+            leap = g.Expects switch
+            {
+                Habit.DodgeBack => leap with { Windup = 0.76, Active = 0.54, Damage = 34 },
+                Habit.DodgeLeft => new GhostAttack(AttackShape.HookLeft, 0.72, 0.34, 0.10, 3.6, 132, 62, 34),
+                Habit.DodgeRight => new GhostAttack(AttackShape.HookRight, 0.72, 0.34, 0.10, 3.6, 132, -62, 34),
+                Habit.Glare => leap with { Windup = 0.72, Active = 0.46, Reach = 1.02, Damage = 36 },
+                _ => leap with { Windup = noShade ? 0.85 : 0.74, Damage = 16 }
+            };
+        }
+        else if (noShade) leap = leap with { Windup = 0.95 };
+        Begin(g, leap, to);
+        if (g.Expects is Habit.DodgeLeft or Habit.DodgeRight || pack && g.Expects is Habit.DodgeBack or Habit.Glare)
+            Tell(DuelEventKind.LearnedHabit, g.Position, (int)g.Expects);
     }
 
     private static Vector2d Rotate(Vector2d v, double a) => new(v.x * Math.Cos(a) - v.y * Math.Sin(a), v.x * Math.Sin(a) + v.y * Math.Cos(a));

@@ -30,8 +30,16 @@ public abstract class WalkedRoom
     public virtual bool Wake(DuelSimulation sim) => false;
     /// <summary>What the screen says when the fight begins.</summary>
     public virtual string? Stirs => null;
+    /// <summary>Called after every step, also when nobody fights. What it gives back is written on the screen.</summary>
+    public virtual string? Step(DuelSimulation sim) => null;
+    /// <summary>Where the fight camera looks, for a room in which the usual rule would put a wall in front of the hunter.</summary>
+    public virtual Vector2d? Middle(DuelSimulation sim) => null;
+    /// <summary>For a moment every ghost is seen as if it stood in the light. The rules know nothing of it.</summary>
+    public virtual bool Bright(DuelSimulation sim) => false;
     /// <summary>A ghost the room draws itself, or that is not to be seen yet.</summary>
     public virtual bool Hides(DuelSimulation sim, DuelGhost ghost) => false;
+    /// <summary>What stands over a ghost's health, if not the name of its kind.</summary>
+    public virtual string? Name(DuelGhost ghost) => null;
     /// <summary>The two lines after the victory; null: nothing covers the picture.</summary>
     public virtual (string Title, string Next)? Won(DuelSimulation sim) => null;
 
@@ -49,15 +57,23 @@ public abstract class WalkedRoom
 /// <summary>The entrance hall.</summary>
 public sealed class HallRoom : WalkedRoom
 {
+    /// <summary>The first visit: a helper and a shade, not yet the Küster.</summary>
+    public bool First { get; init; }
+    /// <summary>The Küster has torn the grille at the foot of the stair.</summary>
+    public bool Torn { get; init; }
+
     public override DuelSimulation Enter(uint seed, bool again, DuelTeacher? lessons) =>
         // beaten by him the hunter starts again in front of him, not at the door
-        Door == null || again ? EntranceHall.Fight(seed, lessons) : EntranceHall.Enter(Door, seed, Beaten, lessons);
+        Door != null && !again ? EntranceHall.Enter(Door, seed, Beaten, lessons, First)
+        : First ? EntranceHall.FirstFight(seed, lessons) : EntranceHall.Fight(seed, lessons);
 
     public override QuietView Quiet() => EntranceHall.Quiet();
     public override string? Through(DuelSimulation sim) => EntranceHall.Through(sim.Hunter);
     public override bool Wake(DuelSimulation sim) => EntranceHall.Wake(sim);
-    public override string Stirs => "Der Küster hebt den Kopf";
-    public override (string, string)? Won(DuelSimulation sim) => ("Er ist nach oben geflohen", "Die Haustür führt zurück in den Hof");
+    public override string? Name(DuelGhost ghost) => ghost.Helper ? "Der Wächter" : null;
+    public override string Stirs => First ? "Etwas rührt sich unter der Uhr" : "Der Küster hebt den Kopf";
+    public override (string, string)? Won(DuelSimulation sim) =>
+        First ? ("In der Halle ist es still", "Im Osten steht der Wintergarten offen") : ("Er ist nach oben geflohen", "Die Haustür führt zurück in den Hof");
     public override Func<Vector2d, double> Ground => ChoirPlace.HallStair;
 
     public override (ShaderMaterial, ShaderMaterial) Stone()
@@ -72,7 +88,7 @@ public sealed class HallRoom : WalkedRoom
     public override Node3D Build(RoomKit k)
     {
         var place = new ChoirPlace(k.Sim, k.Rock, k.Slabs, k.Wall, k.Shine, k.Glow, k.Deep, villa: true);
-        if (Beaten) place.Tear(before: true);
+        if (Torn) place.Tear(before: true);
         return place;
     }
 }

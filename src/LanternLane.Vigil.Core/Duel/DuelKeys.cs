@@ -112,12 +112,14 @@ public sealed class DuelProfile
     public PictureLevel? Picture { get; set; }
     /// <summary>Whether the game goes on in the villa. Null: nobody has chosen yet, then the villa follows once the small rooms are done.</summary>
     public bool? Villa { get; set; }
+    /// <summary>Lightning as one slow, weak swell, for players whom flashes trouble.</summary>
+    public bool SoftFlashes { get; set; }
     public bool StartsInVilla => Villa ?? Farthest >= DuelRooms.All.Count;
 
     /// <summary>A room outside the villa was chosen: the game goes on there. Whoever has not finished the small rooms still finds the villa after them.</summary>
     public void LeaveVilla() => Villa = Farthest >= DuelRooms.All.Count ? false : null;
 
-    public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Picture = Picture?.ToString(), Villa }, new JsonSerializerOptions { WriteIndented = true });
+    public string ToJson() => JsonSerializer.Serialize(new { Version = 2, Keys = Keys.Save(), Keys.Hold, Room, Farthest, Picture = Picture?.ToString(), Villa, SoftFlashes }, new JsonSerializerOptions { WriteIndented = true });
 
     /// <summary>A damaged or foreign file never stops the game: whatever cannot be read stays as at the start.</summary>
     public static DuelProfile FromJson(string? json)
@@ -133,6 +135,7 @@ public sealed class DuelProfile
             return new DuelProfile
             {
                 Keys = keys, Room = Number("Room"), Farthest = far,
+                SoftFlashes = o.TryGetProperty("SoftFlashes", out var calm) && calm.ValueKind == JsonValueKind.True,
                 Villa = o.TryGetProperty("Villa", out var villa) && villa.ValueKind is JsonValueKind.True or JsonValueKind.False ? villa.GetBoolean() : null,
                 // files from before knew only "fine" or not
                 Picture = o.TryGetProperty("Picture", out var p) && p.ValueKind == JsonValueKind.String ? PictureLevels.Read(p.GetString())

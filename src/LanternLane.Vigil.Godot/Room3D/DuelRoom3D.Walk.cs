@@ -44,6 +44,7 @@ public partial class DuelRoom3D
         calm = 0;
         hud.WalksOn = walks;
         hud.Over = walks ? walked!.Won : null;
+        hud.Named = walks ? walked!.Name : null;
         if (!walks) { quiet = null; return; }
         quiet = new QuietCamera(walked!.Quiet(), eye) { On = Peace };
         quiet.Aim(cam, sim.Hunter, look, Peace ? 0 : 10, rise);
@@ -61,6 +62,7 @@ public partial class DuelRoom3D
             woke = true;
             if (walked.Stirs is { } stirs) hud.Say(stirs);
         }
+        if (walked.Step(sim) is { } word) hud.Say(word);
         // the end of a fight is seen from where it was fought
         calm = Peace ? calm + dt : 0;
         quiet.On = Peace && (sim.Ghosts.Count == 0 || sim.Ghosts.Any(g => g.Asleep) || calm > 2.5);
