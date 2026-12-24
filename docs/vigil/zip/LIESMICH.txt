@@ -23,6 +23,11 @@ Duell (Versuch)
   Am Anfang kommen Übungen, eine Hiebart nach der anderen (Tab überspringt sie). Eine Deckung auf der richtigen Höhe,
   die steht, bevor seine Klinge hell wird, hält immer.
 
+Lichtmagie (Versuch)
+  "Lichtmagie.bat" (oder LanternLaneVigil.exe -- --magic): ein kleiner Raum, ein Geist, und als Waffe nur die Form des
+  Lichts. WASD gehen. Linke Maustaste: der Spalt. Rechte: ein Lichtring um die Maus. Leertaste halten: Schatten zur Maus.
+  Vier kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".

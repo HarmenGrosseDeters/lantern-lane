@@ -1,0 +1,516 @@
+using g3;
+using g3.Clipper2;
+using LanternLane.Vigil.Core.Geometry;
+
+namespace LanternLane.Vigil.Core.Shutter;
+
+/// <summary>What the player holds down or presses in one step. Aim is the place the mouse points at.</summary>
+public readonly record struct ShutterInput(Vector2d Walk, Vector2d Aim, bool Slit, bool Ring, bool Shadow);
+
+public enum ShutterGhostState { Drift, Gather, Lunge, Reel, Inhale, Dead }
+
+public enum ShutterEventKind { SlitBurns, Cut, Slip, RingCast, Caught, Freed, ShadowBroke, Wail, Hurt, Blocked, Won, Lost }
+
+public readonly record struct ShutterEvent(ShutterEventKind Kind, Vector2d At, double Amount = 0);
+
+/// <summary>
+/// One ghost in one room, fought with the shape of the lantern's light and nothing else. The slit burns away exactly the part of the
+/// ghost it covers, a ring of light holds it while the ring is closed, and it cannot enter the wedge of shadow. All light starts at
+/// the lantern, so pillars cut into every shape and the place where the hunter stands matters.
+/// </summary>
+public sealed class ShutterFight
+{
+    public const double Dt = 1.0 / 60;
+    public const double HalfWidth = 7, HalfHeight = 4.5;
+    public const double HunterRadius = 0.28, HunterSpeed = 3.4, ShadowSlow = 0.6;
+    public const int Lives = 3;
+    public const double SlitWidth = 0.16, SlitReach = 9, SlitCharge = 0.28, SlitRest = 0.8;
+    public const double RingRadius = 1.5, RingBand = 0.28, RingLife = 3.6, RingThrow = 4.5, RingOil = 0.55, OilPerSecond = 0.12;
+    public const double ShadowHalfAngle = 40 * Math.PI / 180, ShadowReach = 9;
+    public const double GhostRadius = 0.85, LastShare = 0.15, Kept = 0.3, WaryShare = 0.55, HealPerSecond = 0.018;
+    public const double GatherTime = 0.85, LungeSpeed = 12, LungeLength = 6, ReelTime = 1.5, InhaleTime = 1.1, WailReach = 7;
+
+    private const int Corners = 48;
+
+    public VigilLevelGeometry Room { get; }
+    public IReadOnlyList<Polygon2d> Pillars { get; }
+
+    public Vector2d Hunter { get; private set; } = new(-4.5, 0);
+    public int Life { get; private set; } = Lives;
+    public double Oil { get; private set; } = 1;
+    public Polygon2d Seen { get; private set; } = null!;
+    public Vector2d Aim { get; private set; } = new(1, 0);
+
+    public bool Shading { get; private set; }
+    public Vector2d ShadowWay { get; private set; } = new(1, 0);
+
+    /// <summary>Seconds until the slit burns; 0 when none is charging.</summary>
+    public double Charging { get; private set; }
+    public Vector2d SlitFrom { get; private set; }
+    public Vector2d SlitWay { get; private set; }
+    /// <summary>The light of the slit that is forming or has just burnt.</summary>
+    public IReadOnlyList<GeneralPolygon2d> SlitShape { get; private set; } = Array.Empty<GeneralPolygon2d>();
+    private double slitRest, rounded;
+
+    public IReadOnlyList<GeneralPolygon2d> Ring { get; private set; } = Array.Empty<GeneralPolygon2d>();
+    public Vector2d RingAt { get; private set; }
+    public double RingLeft { get; private set; }
+    /// <summary>Where the ghost can go while the ring closes around it; null when it is free.</summary>
+    public GeneralPolygon2d? Cage { get; private set; }
+    public bool Held => Cage != null;
+    /// <summary>Badly cut, the ghost stops throwing itself at the hunter: it keeps away, cries from afar and slides out of every line.</summary>
+    public bool Wary => !Mercy && Share < WaryShare;
+
+    public ShutterGhostState State { get; private set; } = ShutterGhostState.Drift;
+    public double StateTime { get; private set; }
+    public Vector2d Ghost { get; private set; } = new(3.5, 0.5);
+    /// <summary>The ghost's outline around <see cref="Ghost"/>.</summary>
+    public Polygon2d Body { get; private set; } = null!;
+    public double FullArea { get; }
+    public double Share => (settle > 0 ? rounded : Body.Area) / FullArea;
+    public Vector2d LungeWay { get; private set; }
+
+    public bool Over => Life <= 0 || State == ShutterGhostState.Dead;
+    public bool Won => State == ShutterGhostState.Dead;
+    public double Time { get; private set; }
+    public List<ShutterEvent> Events { get; } = new();
+
+    /// <summary>What a lesson leaves out: a ghost that stands, does not slip, or does not attack.</summary>
+    public bool Stands { get; set; }
+    public bool Slips { get; set; } = true;
+    public bool Lunges { get; set; } = true;
+    public bool Wails { get; set; } = true;
+    public bool Mercy { get; set; }
+
+    private static readonly GeneralPolygon2d[] outerWalls =
+    {
+        Slab(-HalfWidth - 3, -HalfHeight - 3, -HalfWidth, HalfHeight + 3), Slab(HalfWidth, -HalfHeight - 3, HalfWidth + 3, HalfHeight + 3),
+        Slab(-HalfWidth, -HalfHeight - 3, HalfWidth, -HalfHeight), Slab(-HalfWidth, HalfHeight, HalfWidth, HalfHeight + 3)
+    };
+
+    private static GeneralPolygon2d Slab(double x0, double y0, double x1, double y1) =>
+        new(new Polygon2d(new Vector2d[] { new(x0, y0), new(x1, y0), new(x1, y1), new(x0, y1) }));
+
+    private ulong rng;
+    private double nextAttack = 2.5, lunged, slipFor, settle, turn = 1, turnFor, hurtRest;
+    private Vector2d slipWay;
+    private int attacks;
+    private Vector2d pace;
+    private bool slitHeld, ringHeld;
+
+    public ShutterFight(uint seed, IReadOnlyList<Polygon2d>? pillars = null)
+    {
+        rng = seed * 0x9E3779B97F4A7C15UL + 1;
+        Pillars = pillars ?? new[] { Block(-1.8, 1.6, 0.5), Block(1.2, -1.7, 0.55), Block(3.4, 1.9, 0.45), Block(-3.6, -2.2, 0.4), Block(1.0, 1.9, 0.35), Block(-1.6, -1.2, 0.35), Block(4.4, -1.4, 0.45) };
+        var outer = new Polygon2d(new Vector2d[] { new(-HalfWidth, -HalfHeight), new(HalfWidth, -HalfHeight), new(HalfWidth, HalfHeight), new(-HalfWidth, HalfHeight) });
+        Room = new VigilLevelGeometry(outer, Pillars.Select((p, i) =>
+            VigilLevelGeometry.CreateObstacle(i + 1, "pillar", ObstacleKind.SolidPillar, p.Vertices.ToArray())), HunterRadius);
+        Body = Blob(GhostRadius);
+        FullArea = Body.Area;
+        Look();
+    }
+
+    /// <summary>For tests: a scene set up by hand.</summary>
+    internal void Put(Vector2d hunter, Vector2d ghost, ShutterGhostState state = ShutterGhostState.Drift)
+    {
+        Hunter = hunter;
+        Ghost = ghost;
+        Look();
+        Enter(state);
+    }
+
+    public static Polygon2d Block(double x, double y, double half) => new(Enumerable.Range(0, 8)
+        .Select(i => new Vector2d(x, y) + new Vector2d(Math.Cos((i + 0.5) * Math.PI / 4), Math.Sin((i + 0.5) * Math.PI / 4)) * half * 1.15));
+
+    public static Polygon2d Circle(Vector2d at, double radius, int corners = Corners) => new(Enumerable.Range(0, corners)
+        .Select(i => at + new Vector2d(Math.Cos(i * 2 * Math.PI / corners), Math.Sin(i * 2 * Math.PI / corners)) * radius));
+
+    /// <summary>A ragged round of this size around the origin.</summary>
+    private Polygon2d Blob(double radius) => new(Enumerable.Range(0, 28).Select(i =>
+    {
+        double a = i * Math.PI / 14, r = radius * (1 + 0.09 * Math.Sin(3 * a + 1.3) + (i % 2 == 0 ? 0.05 : -0.05));
+        return new Vector2d(Math.Cos(a), Math.Sin(a)) * r;
+    }));
+
+    /// <summary>How far the ghost reaches from its middle.</summary>
+    public double Reach => Math.Sqrt(Body.Area / Math.PI);
+
+    public Polygon2d WorldBody() => new(Body.Vertices.Select(v => v + Ghost));
+
+    public double Random()
+    {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        return (rng >> 11) * (1.0 / (1UL << 53));
+    }
+
+    private void Tell(ShutterEventKind kind, Vector2d at, double amount = 0) => Events.Add(new ShutterEvent(kind, at, amount));
+
+    private void Look()
+    {
+        var seen = Room.SeenFrom(Hunter);
+        if (seen.Ok && seen.Polygon.VertexCount >= 3) Seen = seen.Polygon;
+        else Seen ??= Room.OuterBoundary;
+    }
+
+    private bool Stone(Vector2d p, double margin)
+    {
+        if (Math.Abs(p.x) > HalfWidth - margin || Math.Abs(p.y) > HalfHeight - margin) return true;
+        foreach (var pillar in Pillars)
+            if (pillar.Contains(p) || (margin > 0 && pillar.DistanceSquared(p) < margin * margin)) return true;
+        return false;
+    }
+
+    private Vector2d Walked(Vector2d from, Vector2d step, double margin)
+    {
+        if (!Stone(from + step, margin)) return from + step;
+        var x = from + new Vector2d(step.x, 0);
+        if (step.x != 0 && !Stone(x, margin)) return x;
+        var y = from + new Vector2d(0, step.y);
+        if (step.y != 0 && !Stone(y, margin)) return y;
+        // round a pillar's corner
+        foreach (double a in new[] { 0.7, -0.7, 1.35, -1.35 })
+        {
+            var side = from + new Vector2d(step.x * Math.Cos(a) - step.y * Math.Sin(a), step.x * Math.Sin(a) + step.y * Math.Cos(a));
+            if (!Stone(side, margin)) return side;
+        }
+        return from;
+    }
+
+    /// <summary>Whether stone stands between the two places.</summary>
+    public bool Clear(Vector2d a, Vector2d b)
+    {
+        var d = b - a;
+        int n = Math.Max(1, (int)(d.Length / 0.1));
+        for (int i = 1; i < n; i++)
+            foreach (var pillar in Pillars)
+                if (pillar.Contains(a + d * ((double)i / n))) return false;
+        return true;
+    }
+
+    /// <summary>Whether the shadow the hunter holds up lies over this place.</summary>
+    public bool Shaded(Vector2d p)
+    {
+        if (!Shading) return false;
+        var d = p - Hunter;
+        double far = d.Length;
+        return far > 1e-6 && d.Dot(ShadowWay) / far >= Math.Cos(ShadowHalfAngle);
+    }
+
+    public Polygon2d ShadowWedge() => new(new[] { Hunter }.Concat(Enumerable.Range(0, 13).Select(i =>
+    {
+        double a = Math.Atan2(ShadowWay.y, ShadowWay.x) - ShadowHalfAngle + i * ShadowHalfAngle / 6;
+        return Hunter + new Vector2d(Math.Cos(a), Math.Sin(a)) * ShadowReach;
+    })));
+
+    /// <summary>The light of a slit from <paramref name="from"/>, as far as the stone lets it.</summary>
+    public IReadOnlyList<GeneralPolygon2d> SlitLight(Vector2d from, Vector2d way)
+    {
+        var side = way.Perp * (SlitWidth / 2);
+        var quad = new Polygon2d(new[] { from - side, from + way * SlitReach - side, from + way * SlitReach + side, from + side });
+        if (quad.SignedArea < 0) quad.Reverse();
+        return Clipper2Polygons.Intersection(new[] { new GeneralPolygon2d(quad) }, new[] { new GeneralPolygon2d(Seen) }).Polygons;
+    }
+
+    /// <summary>The ring of light the lantern would throw around a place now.</summary>
+    public IReadOnlyList<GeneralPolygon2d> RingLight(Vector2d at)
+    {
+        var band = new GeneralPolygon2d(Circle(at, RingRadius));
+        var hole = Circle(at, RingRadius - RingBand);
+        hole.Reverse();
+        band.AddHole(hole, false, false);
+        return Clipper2Polygons.Intersection(new[] { band }, new[] { new GeneralPolygon2d(Seen) }).Polygons;
+    }
+
+    /// <summary>The floor the ghost can reach from <paramref name="from"/> without crossing that light or stone; null when it leads out.</summary>
+    public GeneralPolygon2d? CageOf(IReadOnlyList<GeneralPolygon2d> light, Vector2d at, Vector2d from)
+    {
+        const double Out = RingRadius + 0.5;
+        if ((from - at).Length > RingRadius - RingBand) return null;
+        var walls = light.Concat(Pillars.Select(p => new GeneralPolygon2d(p))).ToList();
+        foreach (var w in outerWalls) walls.Add(w);
+        var free = Clipper2Polygons.Difference(new[] { new GeneralPolygon2d(Circle(at, Out)) }, walls).Polygons;
+        foreach (var part in free)
+        {
+            if (!part.Contains(from)) continue;
+            foreach (var v in part.Outer.Vertices)
+                if ((v - at).Length > Out - 0.05) return null;
+            return part;
+        }
+        return null;
+    }
+
+    private bool InRingLight(Vector2d p) => RingLeft > 0 && Ring.Any(r => r.Contains(p));
+
+    /// <summary>A step of the ghost: it goes through neither stone nor ring light.</summary>
+    private bool MoveGhost(Vector2d step)
+    {
+        var to = Ghost + step;
+        if (Stone(to, 0.25)) return false;
+        if (Cage != null) { if (!Cage.Contains(to)) return false; }
+        else if (InRingLight(to)) return false;
+        Ghost = to;
+        return true;
+    }
+
+    private void Enter(ShutterGhostState state)
+    {
+        State = state;
+        StateTime = 0;
+    }
+
+    public void Step(in ShutterInput input)
+    {
+        Events.Clear();
+        if (Over) return;
+        Time += Dt;
+        StateTime += Dt;
+        hurtRest -= Dt;
+
+        var to = input.Aim - Hunter;
+        if (to.Length > 1e-6) Aim = to.Normalized;
+
+        Shading = input.Shadow;
+        if (Shading) ShadowWay = Aim;
+
+        var walk = input.Walk;
+        if (walk.Length > 1) walk = walk.Normalized;
+        var was = Hunter;
+        if (walk.Length > 0)
+        {
+            Hunter = Walked(Hunter, walk * HunterSpeed * (Shading ? ShadowSlow : 1) * Dt, HunterRadius);
+            Look();
+        }
+        pace = (Hunter - was) / Dt;
+
+        Lantern(input);
+        Ghost_();
+    }
+
+    private void Lantern(in ShutterInput input)
+    {
+        slitRest -= Dt;
+        // one shutter: while it forms the shadow it forms nothing else
+        if (Shading) Charging = 0;
+        else if (input.Slit && !slitHeld && Charging <= 0 && slitRest <= 0)
+        {
+            Charging = SlitCharge;
+            SlitWay = Aim;
+            // the line lies where it was drawn: what the hunter sees is what will burn
+            SlitFrom = Hunter;
+            SlitShape = SlitLight(SlitFrom, SlitWay);
+            Slip_();
+        }
+        slitHeld = input.Slit;
+        if (Charging > 0)
+        {
+            Charging -= Dt;
+            if (Charging <= 0) Burn();
+        }
+
+        if (input.Ring && !ringHeld && !Shading && Oil >= RingOil)
+        {
+            var d = input.Aim - Hunter;
+            RingAt = d.Length > RingThrow ? Hunter + d.Normalized * RingThrow : input.Aim;
+            Ring = RingLight(RingAt);
+            RingLeft = RingLife;
+            Oil -= RingOil;
+            Tell(ShutterEventKind.RingCast, RingAt);
+            Cage = CageOf(Ring, RingAt, Ghost);
+            if (Cage != null)
+            {
+                Tell(ShutterEventKind.Caught, Ghost);
+                if (State == ShutterGhostState.Lunge) Enter(ShutterGhostState.Reel);
+                // caught, it soon cries out: the ring is no safe place to cut from
+                nextAttack = 0.9;
+            }
+        }
+        ringHeld = input.Ring;
+        if (!input.Ring && RingLeft <= 0) Oil = Math.Min(1, Oil + OilPerSecond * Dt);
+        if (RingLeft > 0 && (RingLeft -= Dt) <= 0)
+        {
+            Ring = Array.Empty<GeneralPolygon2d>();
+            if (Cage != null) Tell(ShutterEventKind.Freed, Ghost);
+            Cage = null;
+        }
+    }
+
+    /// <summary>A free ghost sees the thin line form and slides out of it, to the side it is already on.</summary>
+    private void Slip_()
+    {
+        if (!Slips || Held || State is not (ShutterGhostState.Drift or ShutterGhostState.Inhale)) return;
+        var d = Ghost - Hunter;
+        double along = d.Dot(SlitWay), beside = d.Dot(SlitWay.Perp);
+        if (along <= 0 || Math.Abs(beside) > Reach + SlitWidth || !Clear(Hunter, Ghost)) return;
+        var side = SlitWay.Perp * (beside >= 0 ? 1 : -1);
+        if (Stone(Ghost + side * 1.3, 0.25) && !Stone(Ghost - side * 1.8, 0.25)) side = -side;
+        slipWay = side;
+        slipFor = SlitCharge;
+        Tell(ShutterEventKind.Slip, Ghost);
+    }
+
+    private void Burn()
+    {
+        slitRest = SlitRest;
+        Tell(ShutterEventKind.SlitBurns, SlitFrom);
+        var light = SlitShape;
+        if (light.Count == 0) return;
+        var left = Clipper2Polygons.Difference(new[] { new GeneralPolygon2d(WorldBody()) }, light).Polygons;
+        double before = Body.Area;
+        GeneralPolygon2d? most = null;
+        foreach (var part in left)
+            if (most == null || part.Outer.Area > most.Outer.Area) most = part;
+        double after = most?.Outer.Area ?? 0;
+        if (before - after < 1e-4) return;
+        // part of what was cut off flows back into it
+        double left_ = after + Kept * (before - after);
+        Tell(ShutterEventKind.Cut, Ghost, (before - left_) / FullArea);
+        if (most == null || left_ < LastShare * FullArea)
+        {
+            Body = most == null ? Body : new Polygon2d(most.Outer.Vertices.Select(v => v - Ghost));
+            Enter(ShutterGhostState.Dead);
+            Tell(ShutterEventKind.Won, Ghost);
+            return;
+        }
+        var middle = Middle(most.Outer);
+        Body = new Polygon2d(most.Outer.Vertices.Select(v => v - middle));
+        rounded = left_;
+        if (!Stone(middle, 0.1) && (Cage == null || Cage.Contains(middle))) Ghost = middle;
+        // the rest of it keeps the wound for a moment before it pulls itself together
+        settle = 0.7;
+    }
+
+    public static Vector2d Middle(Polygon2d p)
+    {
+        double area = 0;
+        var sum = Vector2d.Zero;
+        for (int i = 0; i < p.VertexCount; i++)
+        {
+            Vector2d a = p[i] - p[0], b = p[(i + 1) % p.VertexCount] - p[0];
+            double cross = a.x * b.y - a.y * b.x;
+            area += cross;
+            sum += (a + b) * cross;
+        }
+        return Math.Abs(area) < 1e-12 ? p[0] : p[0] + sum / (3 * area);
+    }
+
+    private void Ghost_()
+    {
+        if (State == ShutterGhostState.Dead) return;
+        if (settle > 0 && (settle -= Dt) <= 0)
+        {
+            var round = Blob(1);
+            double grow = Math.Sqrt(rounded / round.Area);
+            Body = new Polygon2d(round.Vertices.Select(v => v * grow));
+        }
+        // left alone it heals
+        if (!Held && State == ShutterGhostState.Drift && settle <= 0 && Share < 1)
+        {
+            double grow = Math.Sqrt(Math.Min(1, Share + HealPerSecond * Dt) / Share);
+            Body = new Polygon2d(Body.Vertices.Select(v => v * grow));
+        }
+
+        var to = Hunter - Ghost;
+        double far = to.Length;
+        var way = far > 1e-6 ? to / far : new Vector2d(1, 0);
+
+        if (slipFor > 0)
+        {
+            slipFor -= Dt;
+            // out of the line, and round a corner of stone if one is in the way
+            if (!MoveGhost(slipWay * 5.5 * Dt) && !MoveGhost((slipWay + SlitWay).Normalized * 5.5 * Dt) && !MoveGhost((slipWay - SlitWay).Normalized * 5.5 * Dt)) slipFor = 0;
+        }
+
+        switch (State)
+        {
+            case ShutterGhostState.Drift:
+                if (slipFor > 0) break;
+                Drift(way, far);
+                break;
+            case ShutterGhostState.Gather:
+                if (StateTime >= GatherTime)
+                {
+                    // it goes for where the hunter is walking to; only a turn or the shadow gets out of its way
+                    LungeWay = (Hunter + pace * (far / LungeSpeed) - Ghost).Normalized;
+                    lunged = 0;
+                    Enter(ShutterGhostState.Lunge);
+                }
+                break;
+            case ShutterGhostState.Lunge:
+                for (int k = 0; k < 4 && State == ShutterGhostState.Lunge; k++)
+                {
+                    double step = LungeSpeed * Dt / 4;
+                    var ahead = Ghost + LungeWay * Reach * 0.6;
+                    if (Shaded(ahead) || Shaded(Ghost + LungeWay * step))
+                    {
+                        Tell(ShutterEventKind.ShadowBroke, ahead);
+                        Enter(ShutterGhostState.Reel);
+                    }
+                    else if (!MoveGhost(LungeWay * step)) Enter(ShutterGhostState.Drift);
+                    else
+                    {
+                        lunged += step;
+                        if ((Hunter - Ghost).Length < HunterRadius + Reach * 0.7) { Hurt(); Enter(ShutterGhostState.Drift); }
+                        else if (lunged >= LungeLength) Enter(ShutterGhostState.Drift);
+                    }
+                }
+                break;
+            case ShutterGhostState.Reel:
+                if (StateTime >= ReelTime) { Enter(ShutterGhostState.Drift); nextAttack = 1.2; }
+                break;
+            case ShutterGhostState.Inhale:
+                if (StateTime < InhaleTime) break;
+                Tell(ShutterEventKind.Wail, Ghost);
+                if (far < WailReach && Clear(Ghost, Hunter))
+                {
+                    // the cry comes through the air: only the shadow held towards it swallows it
+                    if (Shading && ShadowWay.Dot(-way) >= Math.Cos(ShadowHalfAngle)) Tell(ShutterEventKind.Blocked, Hunter);
+                    else Hurt();
+                }
+                Enter(ShutterGhostState.Drift);
+                break;
+        }
+    }
+
+    private void Drift(Vector2d way, double far)
+    {
+        if (!Stands && settle <= 0)
+        {
+            if ((turnFor -= Dt) <= 0)
+            {
+                turnFor = 1 + 2 * Random();
+                turn = Random() < 0.5 ? -1 : 1;
+            }
+            double speed = 1.5 + 1.0 * (1 - Share);
+            var go = way.Perp * turn + way * Math.Clamp((far - (Wary ? 5 : 3.4)) * 0.8, -1, 1);
+            if (go.Length > 1) go = go.Normalized;
+            // it will not walk into the shadow
+            if (Shaded(Ghost + go * 0.3)) go = way.Perp * (way.Perp.Dot(ShadowWay) >= 0 ? 1 : -1) * 0.8;
+            if (!MoveGhost(go * speed * Dt))
+            {
+                turn = -turn;
+                if (!MoveGhost(go.Perp * speed * Dt)) MoveGhost(-go.Perp * speed * Dt);
+            }
+        }
+        if ((nextAttack -= Dt) > 0) return;
+        bool sight = Clear(Ghost, Hunter);
+        // it waits out a shadow that is already up: a lunge must be broken after it has begun
+        if (!sight || Shaded(Ghost)) return;
+        bool cry = Wails && (Held || !Lunges || Wary);
+        if (cry && far < WailReach) Enter(ShutterGhostState.Inhale);
+        else if (Lunges && !Held && !Wary && far < LungeLength) Enter(ShutterGhostState.Gather);
+        else return;
+        attacks++;
+        nextAttack = 1.8 + 1.4 * Random();
+    }
+
+    private void Hurt()
+    {
+        if (hurtRest > 0) return;
+        hurtRest = 1;
+        if (!Mercy) Life--;
+        Tell(ShutterEventKind.Hurt, Hunter);
+        if (Life <= 0) Tell(ShutterEventKind.Lost, Hunter);
+    }
+}
