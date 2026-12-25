@@ -26,6 +26,122 @@ public sealed class ManorTapTests
         pilot.Release(sim, sim.Player1);
     }
 
+    private static void TapDoor(ManorSimulation sim, TapPilot pilot, ManorLinkState link)
+    {
+        var box = DoorPlaces.Opening(sim.Layout, link, sim.Player1.RoomId);
+        // the food lifts share one shaft: its upper half goes up, its lower half down
+        bool up = sim.Rooms[link.OtherRoom(sim.Player1.RoomId)].FloorLevel > sim.Rooms[sim.Player1.RoomId].FloorLevel;
+        double y = link.Kind == "Dumbwaiter" ? (up ? box.Top - 0.3 : box.Bottom + 0.3) : (box.Bottom + box.Top) * 0.5;
+        TapAt(sim, pilot, (box.Left + box.Right) * 0.5, y);
+    }
+
+    /// <summary>Harmen's finding: a tap near a door, but not on it, led into the next room.</summary>
+    [Fact]
+    public void ATapBesideADoorOrOnTheFloor_NeverLeavesTheRoom_EvenTwice()
+    {
+        var probe = new ManorSimulation(seed: 19, nightNumber: 6);
+        int tried = 0;
+        foreach (var link in probe.Links)
+            foreach (int from in new[] { link.RoomA, link.RoomB })
+            {
+                if (!probe.IsRoomOpenThisNight(link.RoomA) || !probe.IsRoomOpenThisNight(link.RoomB)) continue;
+                double ex = link.EndpointX(from);
+                // on the floor in front of it (not the hatch, which is the floor), and high up beside it
+                foreach (var (x, y) in new[] { (ex, -0.9), (ex + 0.3, -1.2), (ex, 13.0), (Math.Clamp(ex, 3.0, 25.0), -0.7) })
+                {
+                    if (probe.Links.Any(l => l.ConnectsRoom(from) && DoorPlaces.Holds(probe.Layout, l, from, x, y))) continue;
+                    var sim = new ManorSimulation(seed: 19, nightNumber: 6);
+                    Put(sim, from, ex > 14.0 ? ex - 5.0 : ex + 5.0);
+                    var pilot = new TapPilot();
+                    for (int i = 0; i < 2; i++)
+                    {
+                        TapAt(sim, pilot, x, y);
+                        Run(sim, pilot, 5.0);
+                    }
+                    Assert.True(sim.Player1.RoomId == from, $"{link.Kind} {link.Id} seen from {from}: a tap at {x:F1}/{y:F1} left the room");
+                    tried++;
+                }
+            }
+        Assert.True(tried >= 90, $"{tried}");
+    }
+
+    [Fact]
+    public void NoWayOut_ReachesDownIntoTheFloor_ExceptTheHatch()
+    {
+        var sim = new ManorSimulation(seed: 22, nightNumber: 6);
+        foreach (var link in sim.Links)
+            foreach (int room in new[] { link.RoomA, link.RoomB })
+            {
+                if (link.Kind == "Trapdoor" && room == link.RoomA) continue;
+                for (double x = 0; x <= sim.Layout.RoomWidth; x += 0.25)
+                    Assert.False(DoorPlaces.Holds(sim.Layout, link, room, x, -0.05), $"{link.Kind} {link.Id} in room {room} at x={x}");
+            }
+    }
+
+    [Fact]
+    public void ALampLitByThePartner_DoesNotSendTheChildThroughTheStairsBesideIt()
+    {
+        var probe = new ManorSimulation(seed: 23, nightNumber: 6);
+        foreach (var lamp in probe.Lamps)
+        {
+            if (!probe.IsRoomOpenThisNight(lamp.RoomId) || lamp.RoomId == probe.Layout.BelfryGiftRoomId) continue;
+            var sim = new ManorSimulation(seed: 23, nightNumber: 6);
+            sim.Lamps[lamp.Id].Lit = false;
+            Put(sim, lamp.RoomId, Math.Clamp(lamp.X + (lamp.X > 14 ? -6.0 : 6.0), 2.0, 26.0));
+            var pilot = new TapPilot();
+            TapAt(sim, pilot, lamp.X, lamp.Y);
+            sim.Lamps[lamp.Id].Lit = true;
+            Run(sim, pilot, 4.0);
+            Assert.True(sim.Player1.RoomId == lamp.RoomId, $"lamp {lamp.Id}: the child went to room {sim.Player1.RoomId}");
+        }
+    }
+
+    [Fact]
+    public void OneTapWalksToTheDoorAndWaits_TheSecondGoesThrough_HoweverLate()
+    {
+        var sim = new ManorSimulation(seed: 20, nightNumber: 1);
+        var door = sim.Links.First(l => l.Kind == "SideDoor" && sim.IsRoomOpenThisNight(l.RoomA) && sim.IsRoomOpenThisNight(l.RoomB));
+        sim.Links[door.Id].IsOpen = true; // the worst case: walking into it goes through
+        Put(sim, door.RoomA, door.XA > 14 ? door.XA - 6 : door.XA + 6);
+        var pilot = new TapPilot();
+        TapDoor(sim, pilot, door);
+        Run(sim, pilot, 20.0);
+        Assert.Equal(door.RoomA, sim.Player1.RoomId);
+        Assert.InRange(Math.Abs(sim.Player1.X - door.XA), 0.0, 1.0);
+        Assert.Equal((door.RoomA, door.Id, true), pilot.Door);
+        TapDoor(sim, pilot, door);
+        Run(sim, pilot, 3.0);
+        Assert.Equal(door.RoomB, sim.Player1.RoomId);
+        Assert.Null(pilot.Door);
+    }
+
+    [Fact]
+    public void ADoubleTapGoesStraightThrough_AndATapElsewhereForgetsTheDoor()
+    {
+        var sim = new ManorSimulation(seed: 21, nightNumber: 1);
+        var door = sim.Links.First(l => l.Kind == "SideDoor" && sim.IsRoomOpenThisNight(l.RoomA) && sim.IsRoomOpenThisNight(l.RoomB));
+        double from = door.XA > 14 ? door.XA - 6 : door.XA + 6;
+        Put(sim, door.RoomA, from);
+        var pilot = new TapPilot();
+        TapDoor(sim, pilot, door);
+        TapAt(sim, pilot, 14.0, -0.8);
+        Assert.Null(pilot.Door);
+        TapDoor(sim, pilot, door);
+        Assert.True(pilot.Door!.Value.Waiting);
+        Run(sim, pilot, 5.0);
+        TapAt(sim, pilot, 14.0, -0.8);
+        TapDoor(sim, pilot, door);
+        Run(sim, pilot, 8.0);
+        Assert.Equal(door.RoomA, sim.Player1.RoomId);
+
+        Put(sim, door.RoomA, from);
+        pilot.Reset();
+        TapDoor(sim, pilot, door);
+        TapDoor(sim, pilot, door);
+        Run(sim, pilot, 4.0);
+        Assert.Equal(door.RoomB, sim.Player1.RoomId);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(3)]
@@ -46,11 +162,10 @@ public sealed class ManorTapTests
                 double ex = real.EndpointX(from);
                 Put(sim, from, ex > 14.0 ? ex - 6.0 : ex + 6.0);
                 var pilot = new TapPilot();
-                bool up = sim.Rooms[to].FloorLevel > sim.Rooms[from].FloorLevel;
-                // a closed secret or trapdoor: walk there, a tap opens it, a tap goes
+                // two taps; a closed secret or trapdoor: walk there, a tap opens it, a tap goes
                 for (int tap = 0; tap < 3 && sim.Player1.RoomId == from; tap++)
                 {
-                    TapAt(sim, pilot, ex, up ? 4.0 : 1.0);
+                    TapDoor(sim, pilot, real);
                     Run(sim, pilot, 6.0);
                 }
                 Assert.True(sim.Player1.RoomId == to, $"night {night}: {link.Kind} {from} -> {to} at x={ex}: child in room {sim.Player1.RoomId} at {sim.Player1.X:F1}");
@@ -177,7 +292,8 @@ public sealed class ManorTapTests
         spot.HasTrap = true;
         Put(sim, spot.RoomId, 9.0);
         var pilot = new TapPilot();
-        TapAt(sim, pilot, lift.EndpointX(spot.RoomId), 1.0);
+        TapDoor(sim, pilot, lift);
+        TapDoor(sim, pilot, lift);
         Run(sim, pilot, 6.0);
         Assert.NotEqual(spot.RoomId, sim.Player1.RoomId);
         Assert.True(spot.HasTrap);

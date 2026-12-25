@@ -373,6 +373,7 @@ public sealed partial class ManorGameRoot
         guestRound = view.Round;
         audio.ResetAudio(currentSeed);
         mainView.ResetEffects();
+        tap.Reset(); // a door chosen last night is forgotten
         showMap = showAlbum = showHelp = false;
         outcomeAge = view.OutcomeAge;
     }
