@@ -14,7 +14,7 @@ public sealed class TapPilot
 
     private const double GiveUpSec = 4.0;
 
-    private enum Kind { None, Walk, Link, Use, Trap, Jump }
+    private enum Kind { None, Walk, Door, Link, Use, Trap, Jump }
 
     private Kind kind;
     private int room, linkId;
@@ -28,6 +28,8 @@ public sealed class TapPilot
     public bool Shining => pressed && pressedSec >= HoldSec;
     /// <summary>Where the figure is going, for a mark on the floor.</summary>
     public (int Room, double X)? Goal => kind == Kind.None ? null : (room, goalX);
+    /// <summary>The way out that is chosen; <c>Waiting</c>: for a second tap on it.</summary>
+    public (int Room, int Link, bool Waiting)? Door => kind is Kind.Door or Kind.Link ? (room, linkId, kind == Kind.Door) : null;
 
     public void Reset()
     {
@@ -55,7 +57,11 @@ public sealed class TapPilot
         if (pressedSec < HoldSec) Tap(sim, me, fingerX, fingerY);
     }
 
-    /// <summary>What was tapped in the child's room, first the small things, then doors and stairs, else the floor.</summary>
+    /// <summary>
+    /// What was tapped in the child's room, first the small things, then doors and stairs, else the floor.
+    /// Only two taps on the same door or stair lead out of the room: the first walks there, the second goes through,
+    /// at any time later (a double tap does both at once).
+    /// </summary>
     public void Tap(ManorSimulation sim, ManorChildState me, double x, double y)
     {
         Listening = false;
@@ -84,8 +90,9 @@ public sealed class TapPilot
         {
             if (l.Kind == "SecretPassage" && !l.IsOpen && Math.Abs(me.X - l.EndpointX(me.RoomId)) > 2.2) continue; // not seen yet
             if (!l.ConnectsRoom(me.RoomId) || !sim.IsRoomOpenThisNight(l.OtherRoom(me.RoomId))) continue;
+            if (l.Kind == "Trapdoor" && !l.IsOpen && me.RoomId != l.RoomA) continue; // nothing to see from below
+            if (!DoorPlaces.Holds(layout, l, me.RoomId, x, y)) continue;
             double dx = Math.Abs(x - l.EndpointX(me.RoomId));
-            if (dx > 1.6) continue;
             bool goesUp = sim.Rooms[l.OtherRoom(me.RoomId)].FloorLevel > here.FloorLevel;
             double score = dx + (goesUp == y > 2.5 ? 0.0 : 0.5);
             if (score < bestScore) (best, bestScore) = (l, score);
@@ -99,12 +106,16 @@ public sealed class TapPilot
             }
         if (best != null)
         {
+            bool again = kind is Kind.Door or Kind.Link && room == me.RoomId && linkId == best.Id;
             linkId = best.Id;
-            Start(Kind.Link, me.RoomId, best.EndpointX(me.RoomId));
+            // opening a secret, a hatch or the gate does not leave the room: one tap is enough for that
+            again |= best.Kind is "SecretPassage" or "Trapdoor" or "BelfryGate" && !best.IsOpen;
+            // waiting before the door, a little away from the side walls: walking into an open one would go through
+            Start(again ? Kind.Link : Kind.Door, me.RoomId, again ? best.EndpointX(me.RoomId) : Math.Clamp(best.EndpointX(me.RoomId), 2.0, layout.RoomWidth - 2.0));
             return;
         }
 
-        Start(Kind.Walk, me.RoomId, Math.Clamp(x, 1.8, layout.RoomWidth - 1.8));
+        Start(Kind.Walk, me.RoomId, Math.Clamp(x, 2.0, layout.RoomWidth - 2.0));
     }
 
     /// <summary>Where to stand so that "use" means this lamp and not a door or a loose shelf beside it.</summary>
@@ -185,6 +196,12 @@ public sealed class TapPilot
         }
         if (Listening) return new VillaV2PlayerInput(InstrumentHeld: true);
         if (kind == Kind.None) return default;
+        if (kind == Kind.Door)
+        {
+            if (me.RoomId != room) { kind = Kind.None; return default; }
+            double to = goalX - me.X;
+            return Math.Abs(to) > 0.45 ? new VillaV2PlayerInput(MoveX: Math.Sign(to)) : default;
+        }
 
         // A goal that cannot be reached must not hold the figure for ever.
         if (me.RoomId != lastRoom || Math.Abs(me.X - lastX) > 0.05) (stuckSec, lastRoom, lastX) = (0, me.RoomId, me.X);
@@ -196,7 +213,8 @@ public sealed class TapPilot
             if (me.RoomId != room) { kind = Kind.None; return default; } // through
             if (Math.Abs(link.EndpointX(me.RoomId) - me.X) <= 1.25 && (link.Kind is "SecretPassage" or "Trapdoor" or "BelfryGate") && !link.IsOpen)
             {
-                kind = Kind.None; // one "use": it slides, unlatches, or the partner is sent to the lever
+                kind = Kind.Door; // one "use": it slides, unlatches, or the partner is sent to the lever; then tap again
+                goalX = me.X;
                 return new VillaV2PlayerInput(UsePressed: true);
             }
             return Through(sim, me, link);

@@ -27,4 +27,8 @@
     <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- where doors and stairs are painted: a tap leads out of a room only there -->
+    <EmbeddedResource Include="..\LanternLane.Hunt.Godot\Art\manor\portals.json" LogicalName="portals.json" />
+  </ItemGroup>
 </Project>

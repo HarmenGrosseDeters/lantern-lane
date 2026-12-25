@@ -123,6 +123,25 @@ public sealed partial class ManorGameRoot
         for (int i = 1; i <= 2; i++) c.DrawArc(m + new Vector2(10f, 0), 12f * i + 6f, -0.7f, 0.7f, 16, ManorUi.Cold, 4f, true);
     }
 
+    /// <summary>A frame around the chosen door or stairs; while it waits for the second tap it says so.</summary>
+    private void DrawTapDoor(CanvasItem c)
+    {
+        if (tap.Door is not { } door || door.Room != LocalChild.RoomId) return;
+        var view = sim.IsSplitScreen ? leftView : mainView;
+        var box = DoorPlaces.Opening(sim.Layout, sim.Links[door.Link], door.Room);
+        var a = view.RoomToScreen(box.Left, box.Top) + view.Position;
+        var b = view.RoomToScreen(box.Right, box.Bottom) + view.Position;
+        if (sim.IsSplitScreen && a.X >= BaseW * 0.5f) return;
+        var r = new Rect2(a, b - a);
+        float glow = 0.5f + 0.5f * (float)Math.Sin(uiTime * 5.0);
+        c.DrawRect(r, new Color(1f, 0.82f, 0.40f, 0.06f + 0.08f * glow), true);
+        for (int i = 3; i >= 0; i--)
+            c.DrawRect(r.Grow(i * 4f), new Color(1f, 0.82f, 0.40f, i == 0 ? 0.95f : (0.20f + 0.20f * glow) / i), false, 4f);
+        if (!door.Waiting) return;
+        float x = Math.Clamp(r.GetCenter().X, 150f, BaseW - 150f), y = Math.Max(r.Position.Y - 20f, 120f);
+        ManorUi.Text(c, new Vector2(x, y), "Nochmal tippen!", 34, ManorUi.Gold, true, outline: true);
+    }
+
     /// <summary>A mark on the floor where the figure is going.</summary>
     private void DrawTapGoal(CanvasItem c)
     {

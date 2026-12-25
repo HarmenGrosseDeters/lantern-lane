@@ -57,7 +57,7 @@ public sealed partial class ManorGameRoot
                 DrawRibbon(c, sim.GetGoalLineDe(), sim.GhostPhase == VillaGhostPhase.Hunting ? new Color(1f, 0.46f, 0.36f) : ManorUi.Gold, 1f);
             DrawRestartHold(c);
             if (!TapMode) DrawPointer(c);
-            else { DrawTapGoal(c); DrawTapSymbols(c); }
+            else { DrawTapGoal(c); DrawTapDoor(c); DrawTapSymbols(c); }
         }
 
         if (showHelp) DrawHelp(c);
@@ -294,7 +294,7 @@ public sealed partial class ManorGameRoot
 
         float ky = r.Position.Y + 672f;
         if (TapMode)
-            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "Tippe, wohin du gehen willst. Tippe auf Türen, Treppen, Lampen und Sterne.     Finger halten: die Laterne leuchtet.", 22, ManorUi.PaperInk, true, true);
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "Tippe, wohin du willst, auch auf Lampen und Sterne. Tür oder Treppe: zweimal antippen.     Finger halten: die Laterne leuchtet.", 22, ManorUi.PaperInk, true, true);
         else
             ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [Leertaste] springen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
         if (!TapMode)
