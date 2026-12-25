@@ -162,6 +162,10 @@ public sealed partial class ManorSimulation
     /// and each PC shows its own child full screen. Holding the ghost on the light rope stays player 1's part.
     /// </summary>
     public bool RemoteSecondPlayer { get; set; }
+    /// <summary>Player 1 plays by tapping: the ghost pulls more gently. Stays set over a reset.</summary>
+    public bool TapPlay { get; set; }
+    private string Say(string keys, string taps) => TapPlay ? taps : keys;
+    public double TugDurationSec => TapPlay ? Settings.TapTugDurationSec : Settings.TugDurationSec;
     public bool IsSplitScreen => !RemoteSecondPlayer && Player2Active && Player1.RoomId != Player2.RoomId;
 
     public ManorRoomDef[] Rooms => Layout.Rooms;
@@ -978,7 +982,7 @@ public sealed partial class ManorSimulation
         }
         if (bestSpot == null)
         {
-            SetFeedback("Hier ist kein Versteck. Geh ein Stück weiter, dann [T].", 2.5);
+            SetFeedback(Say("Hier ist kein Versteck. Geh ein Stück weiter, dann [T].", "Hier ist kein Versteck. Geh in einen Raum weiter."), 2.5);
             return;
         }
         ToggleOrStartTrapAtSpot(bestSpot);
@@ -1261,7 +1265,7 @@ public sealed partial class ManorSimulation
                     }
                     else
                     {
-                        SetFeedback("Die Falle steht! Jetzt den Geist von der anderen Seite mit [Linksklick] anleuchten.", 5.0);
+                        SetFeedback(Say("Die Falle steht! Jetzt den Geist von der anderen Seite mit [Linksklick] anleuchten.", "Die Falle steht! Jetzt von der anderen Seite: Finger auf den Geist halten."), 5.0);
                         SetPartnerSpeech("Die Falle steht!", 2.5);
                     }
                 }
@@ -1408,7 +1412,12 @@ public sealed partial class ManorSimulation
         }
         if (firstLinkId < 0) return default;
 
-        var link = Links[firstLinkId];
+        return SteerThroughLink(c, Links[firstLinkId]);
+    }
+
+    /// <summary>Walks to this end of the link in the child's room and goes through it.</summary>
+    public VillaV2PlayerInput SteerThroughLink(ManorChildState c, ManorLinkState link)
+    {
         double ex = link.EndpointX(c.RoomId);
         double dist = Math.Abs(ex - c.X);
         if (dist <= 1.25)
@@ -1576,11 +1585,11 @@ public sealed partial class ManorSimulation
         if (!GhostIsDoll || GhostPhase != VillaGhostPhase.Calm) return null;
         if (DollInLight && (Player1.RoomId == GhostRoomId || (Player2Active && Player2.RoomId == GhostRoomId)))
         {
-            if (Spots[CurrentSpotId].Neighbors.Any(n => Spots[n].HasTrap)) return "Da sitzt sie! Geh auf die andere Seite und leuchte sie mit [Linksklick] in die Falle.";
-            if (Spots.Any(s => s.HasTrap)) return "Da sitzt sie! Aber die Falle steht zu weit weg. Hol sie mit [T] und stell sie daneben.";
+            if (Spots[CurrentSpotId].Neighbors.Any(n => Spots[n].HasTrap)) return Say("Da sitzt sie! Geh auf die andere Seite und leuchte sie mit [Linksklick] in die Falle.", "Da sitzt sie! Geh auf die andere Seite und halte den Finger auf sie.");
+            if (Spots.Any(s => s.HasTrap)) return Say("Da sitzt sie! Aber die Falle steht zu weit weg. Hol sie mit [T] und stell sie daneben.", "Da sitzt sie! Aber die Falle steht zu weit weg. Tippe auf die Falle und stell sie daneben.");
             return Player2Active
-                ? "Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt mit [T] die Falle daneben."
-                : "Im Licht sitzt sie still. Zünde mit [E] eine Lampe bei ihr an, dann stell mit [T] die Falle daneben.";
+                ? Say("Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt mit [T] die Falle daneben.", "Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt die Falle daneben.")
+                : Say("Im Licht sitzt sie still. Zünde mit [E] eine Lampe bei ihr an, dann stell mit [T] die Falle daneben.", "Im Licht sitzt sie still. Tippe auf eine Lampe bei ihr, dann stell die Falle daneben.");
         }
         if (BroomSpotId < 0 || BroomAge > 25.0 || Spots[BroomSpotId].RoomId != Player1.RoomId || SettingTrapSpotId >= 0) return null;
         return "Nur der Besen ist noch da. Der Stiel zeigt nach " + (BroomDirY > 0 ? "oben." : BroomDirY < 0 ? "unten." : BroomDirX > 0 ? "rechts." : "links.");
@@ -2021,7 +2030,7 @@ public sealed partial class ManorSimulation
 
                 EmitAudioEvent(VillaV2Simulation.EventTrapSnap, dst.RoomId, dst.X, 1.0);
                 string rName = Rooms[dst.RoomId].NameDe;
-                SetFeedback(Player1.RoomId == dst.RoomId ? "Zugeschnappt! Halte ihn mit [Linksklick] fest!" : $"Zugeschnappt! Schnell, Raum: {rName}!", 5.0);
+                SetFeedback(Player1.RoomId == dst.RoomId ? Say("Zugeschnappt! Halte ihn mit [Linksklick] fest!", "Zugeschnappt! Halte den Finger auf ihn!") : $"Zugeschnappt! Schnell, Raum: {rName}!", 5.0);
                 SetPartnerSpeech("Er sitzt in der Falle!", 3.5);
             }
             else
@@ -2034,7 +2043,7 @@ public sealed partial class ManorSimulation
                     freeNoTrapWarningUsed = true;
                     GhostPhase = VillaGhostPhase.Calm;
                     ghostStayTimer = NextDouble(Settings.GhostStayMinSec * 0.8, Settings.GhostStayMaxSec);
-                    SetFeedback("Aufgescheucht! Aber es steht noch keine Falle. Stell sie zuerst mit [T] ans Versteck daneben.", 6.0);
+                    SetFeedback(Say("Aufgescheucht! Aber es steht noch keine Falle. Stell sie zuerst mit [T] ans Versteck daneben.", "Aufgescheucht! Aber es steht noch keine Falle. Stell sie zuerst ans Versteck daneben."), 6.0);
                     SetPartnerSpeech("Wir brauchen zuerst die Falle!", 3.5);
                     return;
                 }
@@ -2147,12 +2156,13 @@ public sealed partial class ManorSimulation
         else
         {
             bool countering = (p1In.MoveX * TugLungeDir) < -0.2;
-            double shift = countering ? Settings.TugLungeShiftUnits * 0.55 : Settings.TugLungeShiftUnits;
+            double shiftUnits = TapPlay ? Settings.TapTugLungeShiftUnits : Settings.TugLungeShiftUnits;
+            double shift = countering ? shiftUnits * 0.55 : shiftUnits;
             GhostX = MoveToward(GhostX, Math.Clamp(tugAnchorX + TugLungeDir * shift, 1.4, Layout.RoomWidth - 1.4), dt * 8.0);
             GhostY = MoveToward(GhostY, tugAnchorY + Math.Sin(Time * 18.0) * 0.22, dt * 5.0);
             if (Player1.RoomId == GhostRoomId)
             {
-                double pull = (countering ? 0.35 : 1.0) * Settings.TugPullStrength * TugLungeDir * dt;
+                double pull = (countering ? 0.35 : 1.0) * (TapPlay ? Settings.TapTugPullStrength : Settings.TugPullStrength) * TugLungeDir * dt;
                 Player1.X = Math.Clamp(Player1.X + pull, 1.2, Layout.RoomWidth - 1.2);
             }
             if (tugLungeTimer <= 0)
@@ -2167,11 +2177,11 @@ public sealed partial class ManorSimulation
             TugBeamLostTimer = 0.0;
             bool countering = TugLungeState == 2 && (p1In.MoveX * TugLungeDir) < -0.2;
             TugProgressSec += dt * (countering ? Settings.TugCounterBonus : 1.0);
-            if (TugProgressSec >= Settings.TugDurationSec && HoldsDone + 1 < HoldsNeeded)
+            if (TugProgressSec >= TugDurationSec && HoldsDone + 1 < HoldsNeeded)
             {
                 SlipOutOfTrap();
             }
-            else if (TugProgressSec >= Settings.TugDurationSec)
+            else if (TugProgressSec >= TugDurationSec)
             {
                 HoldsDone++;
                 GhostPhase = VillaGhostPhase.Caught;
@@ -2190,7 +2200,7 @@ public sealed partial class ManorSimulation
         else
         {
             TugBeamLostTimer += dt;
-            if (TugBeamLostTimer >= Settings.TugBeamGraceSec) BreakFreeFromTug();
+            if (TugBeamLostTimer >= (TapPlay ? Settings.TapTugBeamGraceSec : Settings.TugBeamGraceSec)) BreakFreeFromTug();
         }
     }
 
@@ -2233,7 +2243,7 @@ public sealed partial class ManorSimulation
             TugLungeState = 0;
             TrappedSpotId = -1;
             TrapsCarried = Math.Min(Settings.MaxTraps, TrapsCarried + 1);
-            SetFeedback("Losgerissen! Halte [Linksklick] fest und folge ihm mit der Maus.", 5.0, warning: true);
+            SetFeedback(Say("Losgerissen! Halte [Linksklick] fest und folge ihm mit der Maus.", "Losgerissen! Lass den Finger auf ihm und folge ihm."), 5.0, warning: true);
         }
     }
 
@@ -2615,27 +2625,27 @@ public sealed partial class ManorSimulation
     {
         if (FreeRoam)
             return BelfryGiftOpened
-                ? "Frohe Weihnachten! Lauft herum, so lange ihr wollt. [Esc] Menü"
+                ? Say("Frohe Weihnachten! Lauft herum, so lange ihr wollt. [Esc] Menü", "Frohe Weihnachten! Lauft herum, so lange ihr wollt.")
                 : "Frohe Weihnachten! Oben im Glockenturm wartet noch etwas auf euch.";
         if (Outcome == VillaRoundOutcome.Won) return $"{CurrentNight.GhostNameDe} ist gefangen!";
         if (Outcome == VillaRoundOutcome.Lost) return "Fast geschafft!";
         if (GhostPhase == VillaGhostPhase.TrappedTugOfWar)
         {
             if (Player1.RoomId != GhostRoomId) return $"Er sitzt in der Falle! Schnell zum Raum: {Rooms[GhostRoomId].NameDe}";
-            if (!GhostInBeam) return "[Linksklick] halten und auf den Geist zielen!";
-            return TugLungeState >= 1 ? (TugLungeDir > 0 ? "Er zieht nach rechts. Halte dagegen: [A]" : "Er zieht nach links. Halte dagegen: [D]") : "Gut so, weiter festhalten!";
+            if (!GhostInBeam) return Say("[Linksklick] halten und auf den Geist zielen!", "Halte den Finger auf den Geist!");
+            return TugLungeState >= 1 ? (TugLungeDir > 0 ? Say("Er zieht nach rechts. Halte dagegen: [A]", "Er zieht! Bleib mit dem Finger auf ihm.") : Say("Er zieht nach links. Halte dagegen: [D]", "Er zieht! Bleib mit dem Finger auf ihm.")) : "Gut so, weiter festhalten!";
         }
         if (GhostPhase == VillaGhostPhase.Fleeing) return "Er flieht!";
-        if (GhostPhase == VillaGhostPhase.Hunting) return "Er ist wütend! Stell dich unter eine brennende Lampe, [E] zündet sie an.";
+        if (GhostPhase == VillaGhostPhase.Hunting) return Say("Er ist wütend! Stell dich unter eine brennende Lampe, [E] zündet sie an.", "Er ist wütend! Stell dich unter eine brennende Lampe. Antippen zündet sie an.");
         if (SettingTrapSpotId >= 0) return "Die Falle wird aufgestellt ...";
-        if (Spots.Any(s => s.HasTrap)) return "Leuchte den Geist mit [Linksklick] an, sodass er in die Falle flieht.";
+        if (Spots.Any(s => s.HasTrap)) return Say("Leuchte den Geist mit [Linksklick] an, sodass er in die Falle flieht.", "Halte den Finger auf den Geist, sodass er in die Falle flieht.");
         return RecentColdStep switch
         {
-            >= 3 => "Eiskalt, er steckt hier! Stell die Falle mit [T] an ein Versteck daneben.",
-            2 => "Kalt, er ist ganz in der Nähe. Such weiter mit [Rechtsklick].",
+            >= 3 => Say("Eiskalt, er steckt hier! Stell die Falle mit [T] an ein Versteck daneben.", "Eiskalt, er steckt hier! Stell die Falle an ein Versteck daneben."),
+            2 => Say("Kalt, er ist ganz in der Nähe. Such weiter mit [Rechtsklick].", "Kalt, er ist ganz in der Nähe. Such weiter mit dem Ohr."),
             1 => "Nur kühl. Geh dorthin, wo das Hörrohr hinzeigt.",
             0 => "Hier ist es warm, der Geist ist weit weg. Folge dem Hörrohr.",
-            _ => "Wo steckt der Geist? Halte [Rechtsklick] und horche."
+            _ => Say("Wo steckt der Geist? Halte [Rechtsklick] und horche.", "Wo steckt der Geist? Tippe auf das Ohr und horche.")
         };
     }
 

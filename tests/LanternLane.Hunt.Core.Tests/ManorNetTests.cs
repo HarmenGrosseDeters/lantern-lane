@@ -102,7 +102,7 @@ public sealed class ManorNetTests
 
     // ---------------------------------------------------------------- the state that travels
 
-    private static readonly HashSet<string> NotSent = ["Settings", "Layout", "Rooms", "TickAudioEvents", "LastStepMs", "P1Visibility", "P2Visibility"];
+    private static readonly HashSet<string> NotSent = ["Settings", "Layout", "Rooms", "TickAudioEvents", "LastStepMs", "TapPlay", "P1Visibility", "P2Visibility"];
 
     private static void SameState(object a, object b, string path, int depth = 0)
     {

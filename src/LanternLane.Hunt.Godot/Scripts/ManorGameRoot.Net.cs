@@ -270,7 +270,7 @@ public sealed partial class ManorGameRoot
         StopHosting();
         // The host's album and nights are shown; the own save file stays as it is.
         ownSave = saveData;
-        saveData = new ManorSaveData { MasterVolume = ownSave.MasterVolume, GhostVolume = ownSave.GhostVolume, RoomVolume = ownSave.RoomVolume, MusicVolume = ownSave.MusicVolume };
+        saveData = new ManorSaveData { TapToPlay = ownSave.TapToPlay, MasterVolume = ownSave.MasterVolume, GhostVolume = ownSave.GhostVolume, RoomVolume = ownSave.RoomVolume, MusicVolume = ownSave.MusicVolume };
         ownGiftText = giftText;
         if (netGuest!.GiftText.Length > 0) giftText = netGuest.GiftText;
         inputLayer.LeavePlayer2();
@@ -325,7 +325,7 @@ public sealed partial class ManorGameRoot
         interpAlpha = hostHalted ? 1.0 : Math.Clamp(netAccumulator / fixedDt, 0.0, 1.0); // a standing picture stands
 
         // The own lantern follows the own mouse at once, without the way to the host and back.
-        if (netGuest.HasState && !inExterior && !paused && !hostHalted && !PageOpen && inputLayer.HasMouseMoved)
+        if (netGuest.HasState && !TapMode && !inExterior && !paused && !hostHalted && !PageOpen && inputLayer.HasMouseMoved)
         {
             var me = sim.Player2;
             double dx = mouseWorld.X - me.X, dy = mouseWorld.Y - (me.Y + 1.05);
@@ -336,7 +336,7 @@ public sealed partial class ManorGameRoot
         int page = OpenPageNumber;
         if (page != lastPageNumber) audio.Engine.PlayPageTurn();
         lastPageNumber = page;
-        var mouse = paused || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
+        var mouse = paused || TapMode || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
         if (Input.MouseMode != mouse) Input.MouseMode = mouse;
         RedrawAll(hostHalted ? 0.0 : Math.Clamp(delta, 0.0, 0.1));
     }
@@ -345,7 +345,8 @@ public sealed partial class ManorGameRoot
     {
         if (netBot) return BotIntent();
         if (paused || hostHalted || PageOpen) return new NetIntent(); // nothing is stored up for later
-        var p = keys.Player1; // the same keys and mouse as for a single player
+        // the same keys and mouse, or the same taps, as for a single player
+        var p = TapMode ? tap.Step(sim, sim.Player2, sim.Settings.FixedDt) : keys.Player1;
         var arrows = keys.Player2;
         return new NetIntent(
             MoveX: p.MoveX != 0 ? p.MoveX : arrows.MoveX,

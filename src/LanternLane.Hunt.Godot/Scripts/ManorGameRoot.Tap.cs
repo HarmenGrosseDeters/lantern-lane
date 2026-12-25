@@ -1,0 +1,134 @@
+using System;
+using Godot;
+using LanternLane.Hunt.Core;
+
+namespace LanternLane.Hunt.Godot;
+
+/// <summary>The second way to play: tap or click. The taps become intentions in <see cref="TapPilot"/>; here are only
+/// the symbols on the screen and the places they cover.</summary>
+public sealed partial class ManorGameRoot
+{
+    private readonly TapPilot tap = new();
+    private Button tapButton = null!;
+    private double exteriorGoal = double.NaN;
+
+    private static readonly Rect2 MenuSymbol = new(BaseW - 134f, 14f, 120f, 76f);
+    private static readonly Rect2 MapSymbol = new(BaseW - 268f, 14f, 120f, 76f);
+    private static readonly Rect2 AlbumSymbol = new(BaseW - 402f, 14f, 120f, 76f);
+    private static readonly Rect2 TrapSymbol = new(BaseW - 164f, BaseH - 164f, 148f, 148f);
+    private static readonly Rect2 EarSymbol = new(BaseW - 328f, BaseH - 164f, 148f, 148f);
+    private static readonly Rect2 TitleMenuLine = new(BaseW * 0.27f - 220f, 546f, 440f, 56f);
+
+    private bool TapMode => saveData.TapToPlay;
+
+    private static string TapButtonText(bool taps) => taps ? "Steuerung: Antippen" : "Steuerung: Tastatur und Maus";
+
+    private Button BuildTapButton() => tapButton = MakeBigButton(TapButtonText(TapMode), () =>
+    {
+        saveData.TapToPlay = !saveData.TapToPlay;
+        if (guestPlaying) ownSave.TapToPlay = saveData.TapToPlay;
+        tapButton.Text = TapButtonText(TapMode);
+        tap.Reset();
+        exteriorGoal = double.NaN;
+        PersistSave();
+    });
+
+    /// <summary>A click or touch while the game itself is on the screen (pages and menus take their own).</summary>
+    private void HandleTap(InputEvent @event)
+    {
+        if (@event is InputEventMouseMotion motion)
+        {
+            if (!inExterior) { var at = ViewPoint(motion.Position); tap.Drag(at.X, at.Y); }
+            return;
+        }
+        if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left } button) return;
+        var pos = button.Position;
+        if (!button.Pressed)
+        {
+            if (!inExterior) tap.Release(sim, LocalChild);
+            return;
+        }
+        if (MenuSymbol.HasPoint(pos)) { tap.Reset(); SetPaused(true); return; }
+        if (inExterior)
+        {
+            if (!guestPlaying) exteriorGoal = VillaExteriorRenderer.ToWorld(pos).X;
+            return;
+        }
+        nightCardAge = Math.Max(nightCardAge, 4.6);
+        if (MapSymbol.HasPoint(pos)) { tap.Reset(); showMap = true; overlayAge = 0; }
+        else if (AlbumSymbol.HasPoint(pos)) { tap.Reset(); OpenAlbum(); }
+        else if (TrapSymbol.HasPoint(pos)) tap.TrapSymbol(sim, LocalChild);
+        else if (EarSymbol.HasPoint(pos)) tap.EarSymbol();
+        else { var at = ViewPoint(pos); tap.Press(at.X, at.Y); }
+    }
+
+    private Vector2 ViewPoint(Vector2 screen)
+    {
+        var view = !sim.IsSplitScreen ? mainView : screen.X < BaseW * 0.5f ? leftView : secondView;
+        return view.ScreenToRoom(screen - view.Position);
+    }
+
+    /// <summary>A click on a room of the house plan sends the figure there.</summary>
+    private void TapOnPlan(Vector2 pos)
+    {
+        foreach (var r in sim.Rooms)
+            if (PlanCell(r).HasPoint(pos)) tap.GoTo(sim, r.Id, sim.Layout.RoomWidth * 0.5);
+    }
+
+    /// <summary>Player 1 as the taps want them; the second player's keys stay.</summary>
+    private VillaV2FrameInput WithTaps(VillaV2FrameInput keys)
+    {
+        VillaV2PlayerInput p1;
+        if (!inExterior) p1 = tap.Step(sim, sim.Player1, sim.Settings.FixedDt);
+        else
+        {
+            double goal = exteriorGoal, x = exterior.Player1.X;
+            bool door = Math.Abs(goal - VillaExteriorState.DoorX) <= VillaExteriorState.DoorInteractHalfWidth + 1.0;
+            if (door) goal = VillaExteriorState.DoorX;
+            p1 = double.IsNaN(goal) ? default
+                : Math.Abs(goal - x) > 0.4 ? new VillaV2PlayerInput(MoveX: Math.Sign(goal - x))
+                : new VillaV2PlayerInput(UpPressed: door);
+        }
+        return new VillaV2FrameInput(p1, keys.Player2, keys.Player2Active);
+    }
+
+    private void DrawTapSymbols(CanvasItem c)
+    {
+        void Button(Rect2 r, string label, bool on = false)
+        {
+            ManorUi.Panel(c, r, on ? new Color(0.45f, 0.32f, 0.12f, 0.95f) : new Color(0.10f, 0.09f, 0.14f, 0.85f), ManorUi.Gold, 18, 3);
+            ManorUi.Text(c, new Vector2(r.GetCenter().X, r.End.Y - 14f), label, 26, ManorUi.Cream, true);
+        }
+
+        Button(MenuSymbol, "Menü");
+        for (int i = 0; i < 3; i++)
+            c.DrawRect(new Rect2(MenuSymbol.GetCenter().X - 22f, MenuSymbol.Position.Y + 10f + i * 11f, 44f, 5f), ManorUi.Cream, true);
+        if (inExterior) return;
+
+        Button(MapSymbol, "Plan");
+        ManorUi.Panel(c, new Rect2(MapSymbol.GetCenter() - new Vector2(22f, 30f), new Vector2(44f, 32f)), ManorUi.Cream, ManorUi.PaperInk, 3, 3);
+        Button(AlbumSymbol, "Album");
+        ManorUi.Star(c, AlbumSymbol.GetCenter() + new Vector2(0, -14f), 17f, ManorUi.Gold);
+
+        Button(TrapSymbol, "Falle");
+        if (art.Get("trap_bellnet") is { } trap)
+            c.DrawTextureRect(trap, new Rect2(TrapSymbol.GetCenter() - new Vector2(52f, 66f), new Vector2(104f, 104f)), false);
+        Button(EarSymbol, "Horchen", tap.Listening);
+        // an ear trumpet: the bell, the tube and the waves it catches
+        var m = EarSymbol.GetCenter() + new Vector2(-6f, -18f);
+        c.DrawColoredPolygon([m + new Vector2(8f, -28f), m + new Vector2(8f, 28f), m + new Vector2(-22f, 5f), m + new Vector2(-22f, -5f)], ManorUi.Gold);
+        c.DrawLine(m + new Vector2(-20f, 0), m + new Vector2(-40f, 16f), ManorUi.Gold, 8f, true);
+        for (int i = 1; i <= 2; i++) c.DrawArc(m + new Vector2(10f, 0), 12f * i + 6f, -0.7f, 0.7f, 16, ManorUi.Cold, 4f, true);
+    }
+
+    /// <summary>A mark on the floor where the figure is going.</summary>
+    private void DrawTapGoal(CanvasItem c)
+    {
+        if (tap.Goal is not { } goal || sim.IsSplitScreen || goal.Room != LocalChild.RoomId) return;
+        var at = mainView.RoomToScreen(goal.X, 0.0) + mainView.Position;
+        float r = 22f + 4f * (float)Math.Sin(uiTime * 6.0);
+        c.DrawSetTransform(at, 0f, new Vector2(1f, 0.4f));
+        c.DrawArc(Vector2.Zero, r, 0, 6.2832f, 32, ManorUi.Gold, 6f, true);
+        c.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+    }
+}

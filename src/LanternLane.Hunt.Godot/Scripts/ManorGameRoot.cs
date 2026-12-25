@@ -325,6 +325,7 @@ public sealed partial class ManorGameRoot : Node2D
             else ShowNetMenu();
         });
         pauseMainBox.AddChild(netMenuButton);
+        pauseMainBox.AddChild(BuildTapButton());
 
         var actionRow = new HBoxContainer();
         actionRow.AddThemeConstantOverride("separation", 10);
@@ -537,6 +538,8 @@ public sealed partial class ManorGameRoot : Node2D
         sim.ApplySaveData(saveData);
         SyncObservedSaveState();
         victoryOverlayDismissed = false;
+        tap.Reset();
+        exteriorGoal = double.NaN;
         if (goToExterior)
         {
             exterior.Reset(currentSeed);
@@ -594,8 +597,12 @@ public sealed partial class ManorGameRoot : Node2D
         // While the address is typed, keys belong to the text field.
         if (netAddress != null && IsInstanceValid(netAddress) && netAddress.IsVisibleInTree() && netAddress.HasFocus() && key != Key.Escape) return;
 
+        var at = @event is InputEventMouseButton mouseButton ? mouseButton.Position : Vector2.Zero;
         if (!paused && PageOpen && key != Key.F11)
         {
+            // the title's menu line can be clicked; on the house plan a click on a room sends the figure there
+            if (click && showTitle && TitleMenuLine.HasPoint(at)) { SetPaused(true); return; }
+            if (click && TapMode && showMap && next) TapOnPlan(at);
             if (guestPlaying) HandleGuestPage(key, next, close);
             else HandlePageInput(key, next, close);
             if (@event is not InputEventMouseMotion) return;
@@ -610,6 +617,7 @@ public sealed partial class ManorGameRoot : Node2D
             if (key is Key.Space or Key.E or Key.Enter) nightCardAge = Math.Max(nightCardAge, 4.6);
         }
 
+        if (TapMode && !paused && !PageOpen) HandleTap(@event);
         inputLayer.HandleEvent(@event);
         if (inputLayer.FullscreenRequested) { inputLayer.FullscreenRequested = false; ToggleFullscreen(); }
         if (inputLayer.PauseRequested) { inputLayer.PauseRequested = false; SetPaused(!paused); }
@@ -662,6 +670,8 @@ public sealed partial class ManorGameRoot : Node2D
         }
 
         if (netBot || netShotDir != null) StepNetRun(delta);
+        sim.TapPlay = TapMode;
+        if (PageOpen || paused) tap.Reset();
         PollHost();
         PollJoining();
         UpdateNetMenu();
@@ -704,7 +714,7 @@ public sealed partial class ManorGameRoot : Node2D
         if (sim.Player2Active && !sim.RemoteSecondPlayer && !sim.FreeRoam && sim.Player2.IdleTimer > 60.0) LeavePlayer2();
 
         // The system pointer would hide the lantern's aiming ring.
-        var mouse = paused || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
+        var mouse = paused || TapMode || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
         if (Input.MouseMode != mouse) Input.MouseMode = mouse;
 
         if (!halt || (inExterior && showTitle && !paused))
@@ -716,6 +726,7 @@ public sealed partial class ManorGameRoot : Node2D
             while (accumulator >= fixedDt && safety < 8)
             {
                 var frameInput = inputLayer.ConsumeFixedStepInput(mouseWorld.X, mouseWorld.Y);
+                if (TapMode) frameInput = WithTaps(frameInput);
                 if (showTitle) frameInput = default; // snow falls and the window glows behind the title
                 if (inExterior)
                 {
