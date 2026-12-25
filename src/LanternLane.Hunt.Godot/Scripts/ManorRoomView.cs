@@ -42,6 +42,8 @@ public sealed partial class ManorRoomView : Control
     private readonly List<(Vector2 P, double T)> trail = new();
 
     public bool ShowHints { get; set; } = true;
+    /// <summary>0: both children play on this screen. 1 or 2: a network game, and this screen belongs to that child.</summary>
+    public int LocalPlayer { get; set; }
     public double CatchAge => catchAge;
 
     private float Px => RoomPx / (float)sim.Layout.RoomWidth;
@@ -629,7 +631,8 @@ public sealed partial class ManorRoomView : Control
             if (!Here(h)) continue;
             bool lighter = h == sim.Player1;
             var o = LanternPos(h);
-            if (lighter)
+            // At their own PC the second player carries a lantern like the first one.
+            if (lighter || sim.RemoteSecondPlayer && sim.Player2Active)
             {
                 ManorUi.DrawGlow(c, o, (float)sim.Settings.WideGlowRadius * Px * 1.05f, Times(new Color(0.78f, 0.62f, 0.38f), Flick(50)));
                 float range = (float)(h.BeamHeld ? sim.Settings.BeamRange * 1.12 : 7.0) * Px;
@@ -671,6 +674,9 @@ public sealed partial class ManorRoomView : Control
             ManorUi.DrawGlow(c, p, 130f, Times(new Color(1f, 0.68f, 0.28f), 0.30f * Flick(l.Id)));
             ManorUi.DrawGlow(c, p + new Vector2(0, 6f), 22f, new Color(1f, 0.86f, 0.54f, 0.50f));
         }
+
+        if (sim.RemoteSecondPlayer && sim.Player2Active && Here(sim.Player2) && sim.Player2.BeamHeld)
+            ManorUi.DrawCone(c, LanternPos(sim.Player2), Aim(sim.Player2), (float)(sim.Settings.BeamRange * 1.1) * Px, (float)sim.Settings.BeamHalfAngleRad, new Color(1f, 0.82f, 0.50f, 0.30f));
 
         if (Here(sim.Player1))
         {
@@ -1210,8 +1216,17 @@ public sealed partial class ManorRoomView : Control
             DrawSigns(c);
             if (sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar) DrawTug(c);
             bool both = Here(sim.Player1) && Here(sim.Player2) && sim.Player2Active;
-            if (Here(sim.Player1)) DrawPrompts(c, sim.Player1, false, 0);
-            if (Here(sim.Player2) && sim.Player2Active) DrawPrompts(c, sim.Player2, true, both ? 1 : 0);
+            if (LocalPlayer != 0)
+            {
+                // Each PC shows only the keys of its own player, and both use the same ones.
+                var me = LocalPlayer == 2 ? sim.Player2 : sim.Player1;
+                if (Here(me)) DrawPrompts(c, me, false, 0);
+            }
+            else
+            {
+                if (Here(sim.Player1)) DrawPrompts(c, sim.Player1, false, 0);
+                if (Here(sim.Player2) && sim.Player2Active) DrawPrompts(c, sim.Player2, true, both ? 1 : 0);
+            }
             if (both)
             {
                 HeadTag(c, sim.Player1, "1", new Color(0.94f, 0.66f, 0.24f));
@@ -1298,7 +1313,7 @@ public sealed partial class ManorRoomView : Control
         float w = parts.Sum(s => ManorUi.RichWidth(s, size)) + (parts.Length - 1) * 26f + 72f;
         float x = KeepIn(P(ChildX(h), 0).X, w);
         // Below the floor line, so that the hints never cover a child. The second player's row sits under the first.
-        float y = GroundY + (sim.Player2Active && !sim.IsSplitScreen ? 36f : 47f) + row * 49f;
+        float y = GroundY + (sim.Player2Active && !sim.IsSplitScreen && LocalPlayer == 0 ? 36f : 47f) + row * 49f;
         ManorUi.Board(c, new Rect2(x - w * 0.5f, y - 26f, w, 52f), "sign_dark", p2 ? new Color(0.74f, 1.12f, 1.10f) : Colors.White);
         float cx = x - w * 0.5f + 36f;
         foreach (string s in parts)
@@ -1318,6 +1333,7 @@ public sealed partial class ManorRoomView : Control
         if (f > 0.005f) c.DrawArc(m, 122f, -1.5708f, -1.5708f + 6.2832f * f, 64, new Color(1f, 0.80f, 0.32f), 10f, true);
 
         string cue; Color col;
+        if (LocalPlayer == 2) { if (Here(sim.Player2)) Bubble(c, m + new Vector2(0, -168f), "Der andere hält ihn fest!", 26, new Color(0.70f, 0.94f, 0.66f), null); return; }
         if (!Here(sim.Player1)) return;
         if (!sim.GhostInBeam) (cue, col) = ("[Linksklick] halten und auf den Geist zielen", new Color(1f, 0.56f, 0.40f));
         else if (sim.TugLungeState >= 1) (cue, col) = (sim.TugLungeDir > 0 ? sim.ForGhost("Er zieht nach rechts! Halte [A]") : sim.ForGhost("Er zieht nach links! Halte [D]"), new Color(1f, 0.84f, 0.36f));
@@ -1359,7 +1375,7 @@ public sealed partial class ManorRoomView : Control
             }
         }
 
-        if (!Here(sim.Player2) || !(sim.Player1.InstrumentHeld || sim.PartnerWaiting && sim.EarReady)) return;
+        if (!Here(sim.Player2) || !(sim.Player1.InstrumentHeld || sim.PartnerWaiting && sim.EarReady || LocalPlayer == 2 && sim.Player2.InstrumentHeld)) return;
         var head = P(ChildX(sim.Player2), ChildY(sim.Player2)) + new Vector2(0, -HeroPx - 52f);
         if (!sim.EarReady || sim.EarReading == EarDirection.None)
         {

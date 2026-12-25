@@ -377,6 +377,18 @@ public sealed partial class ManorGameRoot
         nightCardAge += 1.0 / 60.0;
         showMap = tSec >= 24.0 && tSec < 28.0;
 
+        var input = BotPlays(tSec);
+
+        if (recordTwoPlayers) input = input with { Player2 = SecondPlayer(), Player2Active = true };
+        sim.StepFixed(input, computeRenderVisibility: false);
+        CheckSaveProgressTriggers();
+        UpdateMusicTrack();
+        audio.StepSimulationAudio(sim.BuildSoundFrameState());
+    }
+
+    /// <summary>A player 1 that plays the night by the book, for the recording and the unattended network run.</summary>
+    private VillaV2FrameInput BotPlays(double tSec)
+    {
         VillaV2FrameInput input = default;
         var gs = sim.Spots[sim.CurrentSpotId];
 
@@ -464,11 +476,7 @@ public sealed partial class ManorGameRoot
             }
         }
 
-        if (recordTwoPlayers) input = input with { Player2 = SecondPlayer(), Player2Active = true };
-        sim.StepFixed(input, computeRenderVisibility: false);
-        CheckSaveProgressTriggers();
-        UpdateMusicTrack();
-        audio.StepSimulationAudio(sim.BuildSoundFrameState());
+        return input;
     }
 
     /// <summary>Second player of the recording: searches the room next door, and comes to help once the ghost is caught.</summary>
