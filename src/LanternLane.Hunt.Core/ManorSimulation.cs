@@ -379,6 +379,7 @@ public sealed partial class ManorSimulation
         GiftLetterRequested = false;
         FireworksAge = -1.0;
         FreeRoam = false;
+        ResetToys();
         HoldsDone = 0;
         RecentColdStep = -1;
         recentColdTimer = 0.0;
@@ -745,6 +746,9 @@ public sealed partial class ManorSimulation
         // Update Ghost AI
         if (!FreeRoam) StepGhost(p1In, dt);
 
+        StepToys(dt);
+        StepTeaser(dt);
+
         // Update Instruments (Thermometer + Partner Ear Trumpet)
         if (!FreeRoam) UpdateInstruments();
         else { ThermometerStep = 0; EarReading = EarDirection.None; EarReady = false; }
@@ -1109,9 +1113,10 @@ public sealed partial class ManorSimulation
         }
 
         // 7. Unlit lamp in range: light it!
+        int toy = (c == Player1 || Player2Active) ? ToyFor(c, nearLink) : -1; // never the computer partner
         foreach (var l in Lamps)
         {
-            if (l.RoomId == c.RoomId && !l.Lit && Math.Abs(c.X - l.X) <= Settings.InteractRange)
+            if (l.RoomId == c.RoomId && !l.Lit && LampInReach(c, l, toy))
             {
                 l.Lit = true;
                 EmitAudioEvent(VillaV2Simulation.EventLampLit, l.RoomId, l.X, l.Y);
@@ -1121,7 +1126,14 @@ public sealed partial class ManorSimulation
             }
         }
 
-        // 8. Open link fallback via E (Dumbwaiter, Trapdoor, SecretPassage, Stairs, BackDoor)
+        // 8. Something to poke, for the fun of it (never for the computer partner)
+        if (toy >= 0)
+        {
+            PokeToy(c);
+            return;
+        }
+
+        // 9. Open link fallback via E (Dumbwaiter, Trapdoor, SecretPassage, Stairs, BackDoor)
         if (nearLink != null && nearLink.IsOpen && nearLink.IsUnlocked && c.PortalCooldown <= 0)
         {
             if (nearLink.Kind is "SecretPassage" or "Trapdoor" or "Dumbwaiter") SecretUseCount++;
@@ -2722,7 +2734,9 @@ public sealed partial class ManorSimulation
         if (near is { Kind: "SecretPassage", IsOpen: false } && Math.Abs(c.X - near.EndpointX(c.RoomId)) <= 2.2)
             return SlidingLinkId >= 0 ? null : "Hier ist etwas locker ...";
         if (near is { Kind: "SideDoor" }) return near.IsOpen ? "Tür zumachen" : "Tür aufmachen";
-        return Lamps.Any(l => l.RoomId == c.RoomId && !l.Lit && Math.Abs(c.X - l.X) <= Settings.InteractRange) ? "Lampe anzünden" : null;
+        int toy = ToyFor(c, near);
+        if (Lamps.Any(l => l.RoomId == c.RoomId && !l.Lit && LampInReach(c, l, toy))) return "Lampe anzünden";
+        return toy >= 0 ? "Anstupsen" : null;
     }
 
     private string? DescribeUpDown(ManorChildState c, ManorLinkState? near, bool up)

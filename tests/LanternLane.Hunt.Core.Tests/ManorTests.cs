@@ -499,7 +499,7 @@ public sealed class ManorTests
                 s2.Player2.RoomId = room; s2.Player2.X = x;
                 s2.StepFixed(default, computeRenderVisibility: false);
                 string Snap() => string.Join("|", s2.Player1.RoomId, s2.SettingTrapSpotId, s2.SlidingLinkId, s2.PartnerGoingToLever, s2.BelfryLeverHeldTimer > 0,
-                    s2.BelfryGiftOpened, s2.BelfryTrapCollected, string.Join("", s2.Links.Select(l => l.IsOpen ? 1 : 0)), string.Join("", s2.Lamps.Select(l => l.Lit ? 1 : 0)));
+                    s2.BelfryGiftOpened, s2.BelfryTrapCollected, s2.ActiveToy, string.Join("", s2.Links.Select(l => l.IsOpen ? 1 : 0)), string.Join("", s2.Lamps.Select(l => l.Lit ? 1 : 0)));
                 string before = Snap();
                 s2.StepFixed(P1(new VillaV2PlayerInput(
                     UsePressed: p.Key == ManorPromptKey.Use, UpPressed: p.Key == ManorPromptKey.Up,

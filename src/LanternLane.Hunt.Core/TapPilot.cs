@@ -116,6 +116,14 @@ public sealed class TapPilot
             return;
         }
 
+        // something to poke: walk up to it and "use" it
+        for (int i = 0; i < sim.ToyCount; i++)
+            if (sim.Toy(i) is { } toy && toy.Room == me.RoomId && Math.Abs(x - toy.X) <= 1.3 && Math.Abs(y - toy.Y) <= 1.5)
+            {
+                Start(Kind.Use, me.RoomId, toy.X);
+                return;
+            }
+
         Start(Kind.Walk, me.RoomId, Math.Clamp(x, 2.0, layout.RoomWidth - 2.0));
     }
 
