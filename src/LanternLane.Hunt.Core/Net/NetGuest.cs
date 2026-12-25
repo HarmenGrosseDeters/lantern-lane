@@ -19,7 +19,7 @@ public sealed class NetGuest : IDisposable
     private readonly INetLink link;
     private readonly string version;
     private readonly IPEndPoint host;
-    private readonly uint nonce = BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4));
+    private readonly uint nonce = OperatingSystem.IsBrowser() ? (uint)Random.Shared.NextInt64() : BitConverter.ToUInt32(RandomNumberGenerator.GetBytes(4));
     private readonly double startedAt;
     private double lastHello = -1e9, lastHeard;
     private ulong token;

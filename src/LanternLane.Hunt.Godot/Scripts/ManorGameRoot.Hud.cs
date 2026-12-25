@@ -45,8 +45,8 @@ public sealed partial class ManorGameRoot
             DrawSoundDirection(c);
             bool tug = sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar;
             bool card = nightCardAge < 5.0 && sim.Outcome == VillaRoundOutcome.InProgress;
-            if (guestPlaying && hostPaused) DrawRibbon(c, "Der andere PC macht eine Pause.", ManorUi.Gold, 1f);
-            else if (guestPlaying && hostHalted && !inExterior) DrawRibbon(c, "Der andere PC liest noch.", ManorUi.Gold, 1f);
+            if (guestPlaying && hostPaused) DrawRibbon(c, Web ? "Das andere Gerät macht eine Pause." : "Der andere PC macht eine Pause.", ManorUi.Gold, 1f);
+            else if (guestPlaying && hostHalted && !inExterior) DrawRibbon(c, Web ? "Das andere Gerät liest noch." : "Der andere PC liest noch.", ManorUi.Gold, 1f);
             else if (card) DrawNightCard(c);
             // One line for everything: fresh news replace the standing hint for a moment.
             else if (sim.LastFeedbackTimer > 0.05 && !tug && !string.IsNullOrEmpty(sim.LastFeedbackDe))
@@ -110,7 +110,8 @@ public sealed partial class ManorGameRoot
         if (!TapMode) // the symbols stand there for whoever taps
             ManorUi.Rich(c, new Vector2(BaseW - 24f - ManorUi.RichWidth(keys, 20), 38f), keys, 20, new Color(0.92f, 0.90f, 0.84f, 0.95f));
         if (netHost is { HasGuest: false })
-            ManorUi.Text(c, new Vector2(24f, BaseH - 20f), "Netzwerkspiel offen, wartet auf den zweiten PC. Adresse: " + (ownAddress ??= NetFinder.OwnAddresses().FirstOrDefault() ?? "keine"), 20, ManorUi.Cream, outline: true);
+            ManorUi.Text(c, new Vector2(24f, BaseH - 20f), Web ? "Netzwerkspiel offen, wartet auf das zweite Gerät. Adresse: " + WebLink.Address
+                : "Netzwerkspiel offen, wartet auf den zweiten PC. Adresse: " + (ownAddress ??= NetFinder.OwnAddresses().FirstOrDefault() ?? "keine"), 20, ManorUi.Cream, outline: true);
     }
 
     private void DrawRibbon(CanvasItem c, string text, Color edge, float a)
@@ -205,7 +206,7 @@ public sealed partial class ManorGameRoot
     private void Continue(CanvasItem c, Vector2 mid, string text, string key = "Leertaste")
     {
         // The pages about the night are turned on the hosting PC.
-        string s = guestPlaying && !showHelp && !showMap && !showAlbum && !GiftPage ? "Der andere PC blättert weiter" : TapMode ? text : $"{text}   [{key}]";
+        string s = guestPlaying && !showHelp && !showMap && !showAlbum && !GiftPage ? (Web ? "Das andere Gerät blättert weiter" : "Der andere PC blättert weiter") : TapMode ? text : $"{text}   [{key}]";
         float w = ManorUi.RichWidth(s, 27) + 64f;
         float grow = 2f * (float)Math.Sin(uiTime * 3.4);
         ManorUi.Panel(c, new Rect2(mid.X - w * 0.5f, mid.Y - 32f, w, 64f).Grow(grow), new Color(0.36f, 0.17f, 0.12f), new Color(0.16f, 0.07f, 0.05f), 16, 4);
