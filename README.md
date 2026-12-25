@@ -47,6 +47,10 @@ dotnet test LanternLane.sln -c Release
 
 The first PC runs the rules and the ghost and turns the night pages. If the connection drops, the computer partner takes over. The game listens only while a game is open, on UDP port 47810, and accepts only local network addresses. It is meant for a home network you trust: the traffic is not encrypted.
 
+## The villa ghost hunt by tapping or clicking
+
+A second way to play, chosen in the menu under "Steuerung": tap where the figure shall go, tap doors, stairs, lamps and stars, tap the symbols for the trap, the ear trumpet and the house plan, and keep the finger down to shine. It needs one button only. The ghost pulls more gently on the rope in this way of playing.
+
 ## Run on Desktop (Godot 4.8 .NET)
 
 Requires **Godot 4.8 .NET** and the **.NET 10 SDK**. Open `src/LanternLane.Godot/project.godot`, or run:

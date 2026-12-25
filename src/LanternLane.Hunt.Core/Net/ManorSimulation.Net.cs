@@ -115,7 +115,8 @@ public sealed partial class ManorSimulation
         LastSoundMood = s.E(LastSoundMood);
         PartnerSpeechDe = s.S(PartnerSpeechDe);
         PartnerSpeechTimer = s.D(PartnerSpeechTimer);
-        LastFeedbackDe = s.S(LastFeedbackDe);
+        feedback = s.S(feedback);
+        GentleRope = s.B(GentleRope);
         LastFeedbackTimer = s.D(LastFeedbackTimer);
         LastFeedbackWarning = s.B(LastFeedbackWarning);
 

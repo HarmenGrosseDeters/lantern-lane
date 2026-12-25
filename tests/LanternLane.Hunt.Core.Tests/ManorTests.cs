@@ -9,6 +9,12 @@ using Xunit.Abstractions;
 
 namespace LanternLane.Hunt.Core.Tests;
 
+/// <summary>Stands between the hint bot's wishes and the game: a slower or otherwise steering player.</summary>
+internal interface IBotHands
+{
+    VillaV2PlayerInput Do(ManorSimulation sim, VillaV2PlayerInput wish, (int Room, double X) walking);
+}
+
 public sealed class ManorTests
 {
     private readonly ITestOutputHelper output;
@@ -459,8 +465,15 @@ public sealed class ManorTests
     }
 
     // Strict sensor-only hint bot (reads ONLY ManorSensorView, uses dedicated T-key TrapPressed!)
-    internal static bool RunHintBotRound(ManorSimulation sim, double maxSeconds, Action<ManorSimulation>? afterStep = null)
+    internal static bool RunHintBotRound(ManorSimulation sim, double maxSeconds, Action<ManorSimulation>? afterStep = null, IBotHands? hands = null)
     {
+        (int Room, double X) walking = default;
+        VillaV2PlayerInput Walk(ManorSimulation s, int t, int targetRoom, double targetX)
+        {
+            walking = (targetRoom, targetX);
+            return SteerPulse(s, t, targetRoom, targetX);
+        }
+
         var spots = sim.Spots;
         var openSpotIds = spots.Where(s => sim.IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToArray();
         var scores = new double[spots.Length];
@@ -487,7 +500,7 @@ public sealed class ManorTests
             {
                 if (view.P1RoomId != view.VisibleGhostRoomId)
                 {
-                    p1 = SteerPulse(sim, tick, view.VisibleGhostRoomId, view.VisibleGhostX);
+                    p1 = Walk(sim, tick, view.VisibleGhostRoomId, view.VisibleGhostX);
                 }
                 else
                 {
@@ -507,7 +520,7 @@ public sealed class ManorTests
                 state = 0; stateTimer = 0;
                 p1 = atLamp
                     ? new VillaV2PlayerInput(UsePressed: !view.LitLampIds.Contains(safeLamp.Id) && tick % 15 == 0)
-                    : SteerPulse(sim, tick, safeLamp.RoomId, safeLamp.X);
+                    : Walk(sim, tick, safeLamp.RoomId, safeLamp.X);
             }
             else if (view.IsSettingTrap)
             {
@@ -619,7 +632,7 @@ public sealed class ManorTests
                             }
                             else
                             {
-                                var stp = SteerPulse(sim, tick, b.RoomId, b.X);
+                                var stp = Walk(sim, tick, b.RoomId, b.X);
                                 p1 = stp with { InstrumentHeld = tick % 90 < 28 };
                             }
                         }
@@ -639,7 +652,7 @@ public sealed class ManorTests
                         if (view.P1RoomId == old.RoomId && Math.Abs(view.P1X - old.X) <= 1.6)
                             p1 = new VillaV2PlayerInput(TrapPressed: tick % 8 == 0);
                         else
-                            p1 = SteerPulse(sim, tick, old.RoomId, old.X);
+                            p1 = Walk(sim, tick, old.RoomId, old.X);
                     }
                 }
                 else if (state == 3)
@@ -653,7 +666,7 @@ public sealed class ManorTests
                         if (view.P1RoomId == ts.RoomId && Math.Abs(view.P1X - ts.X) <= 1.2)
                             p1 = new VillaV2PlayerInput(TrapPressed: tick % 10 == 0);
                         else
-                            p1 = SteerPulse(sim, tick, ts.RoomId, ts.X);
+                            p1 = Walk(sim, tick, ts.RoomId, ts.X);
                     }
                 }
                 else // state == 4: flank & shine beam!
@@ -669,11 +682,12 @@ public sealed class ManorTests
                     }
                     else
                     {
-                        p1 = SteerPulse(sim, tick, tgt.RoomId, approachX);
+                        p1 = Walk(sim, tick, tgt.RoomId, approachX);
                     }
                 }
             }
 
+            if (hands != null) p1 = hands.Do(sim, p1, walking);
             sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: false);
             afterStep?.Invoke(sim);
         }

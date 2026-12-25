@@ -67,6 +67,12 @@ public sealed class ManorSettings
     public double TugPullStrength { get; set; } = 1.8;
     public double TugCounterBonus { get; set; } = 1.55;
 
+    // A gentler rope for whoever plays by tapping: the figure cannot step against the pull while the finger shines.
+    public double TapTugDurationSec { get; set; } = 5.0;
+    public double TapTugBeamGraceSec { get; set; } = 3.5;
+    public double TapTugLungeShiftUnits { get; set; } = 1.0;
+    public double TapTugPullStrength { get; set; } = 0.6;
+
     public double PartnerFollowDistance { get; set; } = 2.4;
     public double PartnerStuckHopSec { get; set; } = 2.8;
     public double RoomFadeSec { get; set; } = 0.22;
@@ -189,6 +195,7 @@ public sealed class ManorSaveData
     public double GhostVolume { get; set; } = 1.0;
     public double RoomVolume { get; set; } = 1.0;
     public double MusicVolume { get; set; } = 0.72;
+    public bool TapToPlay { get; set; } // the second way to play: taps instead of keys
 
     public bool IsNightCompleted(int n) => CompletedNights.Contains(n);
     public int CaughtGhostCount => CompletedNights.Distinct().Count();

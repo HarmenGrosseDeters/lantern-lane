@@ -17,7 +17,8 @@ public sealed partial class ManorGameRoot
         {
             Shade(c, 0.55f);
             ManorUi.Text(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f), "Verbunden. Gleich geht es los …", 54, ManorUi.Gold, true, ManorUi.Title, outline: true);
-            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f + 70f), "[Esc] Menü", 24, ManorUi.Cream, centered: true);
+            if (TapMode) DrawTapSymbols(c); // only the menu out here
+            else ManorUi.Rich(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f + 70f), "[Esc] Menü", 24, ManorUi.Cream, centered: true);
             return;
         }
         if (inExterior)
@@ -25,8 +26,9 @@ public sealed partial class ManorGameRoot
             if (showTitle) DrawTitle(c);
             else if (showGreetingLetter) DrawLetter(c, greetingText, "Los geht's!", gift: false);
             else if (!exterior.EnteringDoor && !exterior.NearDoor)
-                DrawRibbon(c, "Geht mit [A] und [D] zur Haustür. Die Maus lenkt die Laterne.", ManorUi.Gold, 1f);
-            DrawPointer(c);
+                DrawRibbon(c, TapMode ? "Tippt auf die Haustür." : "Geht mit [A] und [D] zur Haustür. Die Maus lenkt die Laterne.", ManorUi.Gold, 1f);
+            if (!TapMode) DrawPointer(c);
+            else if (!showTitle && !showGreetingLetter) DrawTapSymbols(c);
             return;
         }
 
@@ -54,7 +56,8 @@ public sealed partial class ManorGameRoot
             else if (outcomeAge < 0.1 || sim.FreeRoam || sim.Outcome == VillaRoundOutcome.Won)
                 DrawRibbon(c, sim.GetGoalLineDe(), sim.GhostPhase == VillaGhostPhase.Hunting ? new Color(1f, 0.46f, 0.36f) : ManorUi.Gold, 1f);
             DrawRestartHold(c);
-            DrawPointer(c);
+            if (!TapMode) DrawPointer(c);
+            else { DrawTapGoal(c); DrawTapSymbols(c); }
         }
 
         if (showHelp) DrawHelp(c);
@@ -103,7 +106,8 @@ public sealed partial class ManorGameRoot
         ManorUi.Text(c, new Vector2(x + 25f, 48f), $"{sim.CollectedStars.Count(v => v)}/{sim.Rooms.Length}", 24, ManorUi.Cream, outline: true);
 
         const string keys = "[Tab] Karte   [B] Album   [H] Hilfe";
-        ManorUi.Rich(c, new Vector2(BaseW - 24f - ManorUi.RichWidth(keys, 20), 38f), keys, 20, new Color(0.92f, 0.90f, 0.84f, 0.95f));
+        if (!TapMode) // the symbols stand there for whoever taps
+            ManorUi.Rich(c, new Vector2(BaseW - 24f - ManorUi.RichWidth(keys, 20), 38f), keys, 20, new Color(0.92f, 0.90f, 0.84f, 0.95f));
         if (netHost is { HasGuest: false })
             ManorUi.Text(c, new Vector2(24f, BaseH - 20f), "Netzwerkspiel offen, wartet auf den zweiten PC. Adresse: " + (ownAddress ??= NetFinder.OwnAddresses().FirstOrDefault() ?? "keine"), 20, ManorUi.Cream, outline: true);
     }
@@ -167,7 +171,7 @@ public sealed partial class ManorGameRoot
         float vy = here ? 0f : vertical > 0 ? -1f : vertical < 0 ? 1f : 0f;
         var dir = new Vector2(hx, vy);
         float right = sim.IsSplitScreen ? BaseW * 0.5f : BaseW;
-        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? 190f : vy > 0 ? BaseH - 230f : BaseH * 0.48f);
+        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? 190f : vy > 0 ? BaseH - (TapMode ? 340f : 230f) /* above the symbols */ : BaseH * 0.48f);
         float ang = dir == Vector2.Zero ? 0f : dir.Angle();
         for (int k = 0; k < 3; k++)
         {
@@ -200,7 +204,7 @@ public sealed partial class ManorGameRoot
     private void Continue(CanvasItem c, Vector2 mid, string text, string key = "Leertaste")
     {
         // The pages about the night are turned on the hosting PC.
-        string s = guestPlaying && !showHelp && !showMap && !showAlbum && !GiftPage ? "Der andere PC blättert weiter" : $"{text}   [{key}]";
+        string s = guestPlaying && !showHelp && !showMap && !showAlbum && !GiftPage ? "Der andere PC blättert weiter" : TapMode ? text : $"{text}   [{key}]";
         float w = ManorUi.RichWidth(s, 27) + 64f;
         float grow = 2f * (float)Math.Sin(uiTime * 3.4);
         ManorUi.Panel(c, new Rect2(mid.X - w * 0.5f, mid.Y - 32f, w, 64f).Grow(grow), new Color(0.36f, 0.17f, 0.12f), new Color(0.16f, 0.07f, 0.05f), 16, 4);
@@ -217,7 +221,7 @@ public sealed partial class ManorGameRoot
         int night = currentNightNumber;
         string start = saveData.CaughtGhostCount == 0 ? "Los geht's" : saveData.CaughtGhostCount >= sim.Layout.Nights.Length ? "Noch einmal spuken" : $"Weiter mit Nacht {night}";
         Continue(c, new Vector2(m.X, 500f), start);
-        ManorUi.Rich(c, new Vector2(m.X, 572f), "[Esc] Menü und Nächte", 22, new Color(0.94f, 0.92f, 0.86f), centered: true);
+        ManorUi.Rich(c, new Vector2(m.X, 572f), TapMode ? "Menü und Nächte (hier tippen)" : "[Esc] Menü und Nächte", 22, new Color(0.94f, 0.92f, 0.86f), centered: true);
 
         // Ghosts that were already caught float over the garden.
         for (int i = 0; i < KnownNights; i++)
@@ -262,8 +266,14 @@ public sealed partial class ManorGameRoot
         ManorUi.Text(c, new Vector2(BaseW * 0.5f, r.Position.Y + 92f), "So fangt ihr einen Geist", 66, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
 
         string[] heads = ["1. Suchen", "2. Falle stellen", "3. Erschrecken", "4. Festhalten"];
-        string[] texts =
-        [
+        string[] texts = TapMode
+        ? [
+            "Tippe auf das Ohr. Das Thermometer zeigt, wie nah er ist. Das Hörrohr zeigt, in welche Richtung.",
+            "Eiskalt? Dann tippe auf die Falle. Er darf nicht gleich daneben sitzen: nimm das Versteck nebenan.",
+            "Geh auf die andere Seite und halte den Finger auf ihn. Er flieht vor dir, mitten in die Falle.",
+            "Halte den Finger auf ihm, bis der Kreis voll ist."
+        ]
+        : [
             "Halte [Rechtsklick]. Das Thermometer zeigt, wie nah er ist. Das Hörrohr zeigt, in welche Richtung.",
             "Eiskalt? Dann stell die Falle mit [T] an ein Versteck daneben, nicht auf ihn drauf.",
             "Geh auf die andere Seite und leuchte mit [Linksklick]. Er flieht vor dir, mitten in die Falle.",
@@ -283,8 +293,12 @@ public sealed partial class ManorGameRoot
         }
 
         float ky = r.Position.Y + 672f;
-        ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [Leertaste] springen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
-        ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), LocalPlayer != 0 ? "Im Netzwerk spielen beide mit denselben Tasten und der Maus. Festhalten kann nur, wer das Spiel eröffnet hat."
+        if (TapMode)
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "Tippe, wohin du gehen willst. Tippe auf Türen, Treppen, Lampen und Sterne.     Finger halten: die Laterne leuchtet.", 22, ManorUi.PaperInk, true, true);
+        else
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [Leertaste] springen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
+        if (!TapMode)
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), LocalPlayer != 0 ? "Im Netzwerk spielen beide mit denselben Tasten und der Maus. Festhalten kann nur, wer das Spiel eröffnet hat."
             : "Zu zweit:  [←] [→] laufen     [↑] [↓] Treppen     [Enter] benutzen     [N] Falle     [Strg] rechts: springen", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
         ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 100f), "Ist der Geist wütend, stellt euch unter eine brennende Lampe. Dort kann er euch nichts tun.", 22, ManorUi.PaperInk, true, true);
         Continue(c, new Vector2(BaseW * 0.5f, r.End.Y - 58f), "Alles klar");
@@ -340,6 +354,12 @@ public sealed partial class ManorGameRoot
         c.DrawRect(r, new Color(0.30f, 0.19f, 0.10f), false, 4f);
     }
 
+    private const float PlanCellW = 320f, PlanCellH = 172f, PlanGapY = 34f;
+
+    /// <summary>Where a room stands on the house plan.</summary>
+    private static Rect2 PlanCell(ManorRoomDef r) =>
+        new(BaseW * 0.5f - 640f + 170f + r.MapX * (PlanCellW + 44f), 40f + 104f + (3 - r.MapY) * (PlanCellH + PlanGapY), PlanCellW, PlanCellH);
+
     private void DrawMap(CanvasItem c)
     {
         Shade(c, 0.62f);
@@ -347,9 +367,9 @@ public sealed partial class ManorGameRoot
         ManorUi.Paper(c, paper);
         ManorUi.Text(c, new Vector2(paper.GetCenter().X, paper.Position.Y + 76f), "Plan der Villa", 58, new Color(0.46f, 0.12f, 0.10f), true, ManorUi.Title);
 
-        const float cw = 320f, ch = 172f, gx = 44f, gy = 34f;
-        float ox = paper.Position.X + 170f, oy = paper.Position.Y + 104f;
-        Rect2 Cell(ManorRoomDef r) => new(ox + r.MapX * (cw + gx), oy + (3 - r.MapY) * (ch + gy), cw, ch);
+        const float cw = PlanCellW, ch = PlanCellH, gy = PlanGapY;
+        float oy = paper.Position.Y + 104f;
+        Rect2 Cell(ManorRoomDef r) => PlanCell(r);
         string[] floors = ["Dach", "Oben", "Unten", "Keller"];
         for (int i = 0; i < 4; i++)
             ManorUi.Text(c, new Vector2(paper.Position.X + 92f, oy + i * (ch + gy) + ch * 0.5f + 9f), floors[i], 30, new Color(0.42f, 0.29f, 0.17f), true, ManorUi.Title);
@@ -400,7 +420,7 @@ public sealed partial class ManorGameRoot
             c.DrawCircle(p, 15.5f, col);
             ManorUi.Text(c, p + new Vector2(0, 8f), n, 22, new Color(0.10f, 0.07f, 0.05f), true);
         }
-        ManorUi.Rich(c, new Vector2(paper.GetCenter().X, paper.End.Y - 44f), sim.ForGhost("Den Geist zeigt der Plan nicht.") + "   [Tab] schließen", 23, ManorUi.PaperInk, true, true);
+        ManorUi.Rich(c, new Vector2(paper.GetCenter().X, paper.End.Y - 44f), sim.ForGhost("Den Geist zeigt der Plan nicht.") + (TapMode ? "   Tippe auf einen Raum, um hinzugehen." : "   [Tab] schließen"), 23, ManorUi.PaperInk, true, true);
     }
 
     private void DrawAlbum(CanvasItem c)
