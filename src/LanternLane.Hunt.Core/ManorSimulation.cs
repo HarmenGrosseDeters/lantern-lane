@@ -62,7 +62,7 @@ public sealed class ManorSpotState
     public double ColdTimer { get; set; }  // Lingering Frostglock cold trail for Thermometer!
 }
 
-public enum ManorPromptKey { Use, Up, Down, Trap, Jump }
+public enum ManorPromptKey { Use, Up, Down, Trap }
 
 /// <summary>One key and what it does at this place, eg (Use, "Lampe anzünden").</summary>
 public readonly record struct ManorPrompt(ManorPromptKey Key, string TextDe);
@@ -90,8 +90,6 @@ public sealed class ManorChildState
     public bool Grounded { get; set; } = true;
     public bool BeamHeld { get; set; }
     public bool InstrumentHeld { get; set; }
-    public double CoyoteTimer { get; set; }
-    public double JumpBufferTimer { get; set; }
     public double PortalCooldown { get; set; }
     public double StillTimer { get; set; }
     public double RoomFadeTimer { get; set; }
@@ -564,7 +562,7 @@ public sealed partial class ManorSimulation
         c.RoomId = roomId; c.X = x; c.Y = 0.0; c.Vx = 0.0; c.Vy = 0.0;
         c.Facing = facing; c.Grounded = true; c.AimAngleRad = 0.0;
         c.BeamHeld = false; c.InstrumentHeld = false;
-        c.CoyoteTimer = 0; c.JumpBufferTimer = 0; c.PortalCooldown = 0; c.StillTimer = 0;
+        c.PortalCooldown = 0; c.StillTimer = 0;
         c.RoomFadeTimer = 0; c.DoorPushTimer = 0; c.IdleTimer = 0; c.FrightPoseTimer = 0; c.CheerTimer = 0; c.StepPhase = 0;
         c.PrevRoomId = roomId; c.PrevX = x; c.PrevY = 0.0; c.PrevAim = 0.0;
     }
@@ -689,7 +687,7 @@ public sealed partial class ManorSimulation
         var p2In = input.Player2;
 
         // Drop-in 2P join
-        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.JumpPressed || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
+        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
         {
             Player2Active = true;
             Player2.IdleTimer = 0.0;
@@ -700,7 +698,7 @@ public sealed partial class ManorSimulation
                 SetFeedback(RemoteSecondPlayer ? "Spieler 2 ist dabei! Jetzt jagt ihr zu zweit."
                     : "Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
                 // The first key only signs on. It must not send the second child up a staircase at once.
-                p2In = p2In with { JumpPressed = false, UsePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
+                p2In = p2In with { UsePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
             }
         }
 
@@ -714,7 +712,7 @@ public sealed partial class ManorSimulation
         // A player 2 who walked away from the keyboard hands the figure back to the computer partner.
         if (Player2Active)
         {
-            bool any = Math.Abs(p2In.MoveX) > 0.1 || p2In.JumpPressed || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed;
+            bool any = p2In.InstrumentHeld || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed;
             Player2.IdleTimer = any ? 0.0 : Player2.IdleTimer + dt;
         }
 
@@ -811,7 +809,7 @@ public sealed partial class ManorSimulation
     private void StepChild(ManorChildState c, in VillaV2PlayerInput inp, double dt, bool isPlayer1)
     {
         if (c.PortalCooldown > 0) c.PortalCooldown = Math.Max(0, c.PortalCooldown - dt);
-        c.BeamHeld = (isPlayer1 || RemoteSecondPlayer && Player2Active) && inp.BeamHeld;
+        c.BeamHeld = isPlayer1 && inp.BeamHeld;
         c.InstrumentHeld = inp.InstrumentHeld;
 
         double maxSpd = c.BeamHeld ? Settings.FocusMoveSpeed : Settings.MoveSpeed;
@@ -837,20 +835,6 @@ public sealed partial class ManorSimulation
         else
         {
             c.AimAngleRad = c.Facing >= 0 ? 0.08 : Math.PI - 0.08;
-        }
-
-        if (c.Grounded) c.CoyoteTimer = Settings.CoyoteSec;
-        else c.CoyoteTimer = Math.Max(0, c.CoyoteTimer - dt);
-
-        if (inp.JumpPressed) c.JumpBufferTimer = Settings.JumpBufferSec;
-        else c.JumpBufferTimer = Math.Max(0, c.JumpBufferTimer - dt);
-
-        if (c.JumpBufferTimer > 0 && c.CoyoteTimer > 0)
-        {
-            c.Vy = Settings.JumpSpeed;
-            c.Grounded = false;
-            c.CoyoteTimer = 0;
-            c.JumpBufferTimer = 0;
         }
 
         c.Vy = Math.Max(-Settings.MaxFallSpeed, c.Vy - Settings.Gravity * dt);
@@ -977,10 +961,21 @@ public sealed partial class ManorSimulation
             HandleUseAction(c);
     }
 
+    /// <summary>
+    /// Two children share the work: the lighter child has the lantern and the thermometer, the tinkerer the ear trumpet
+    /// and the traps. Whoever plays alone does everything, the computer partner listens.
+    /// </summary>
+    public bool MaySetTraps(ManorChildState c) => !Player2Active || c == Player2;
+
     private void HandleTrapAction(ManorChildState c)
     {
         if (FreeRoam) return;
         if (GhostPhase == VillaGhostPhase.TrappedTugOfWar) return;
+        if (!MaySetTraps(c))
+        {
+            SetFeedback("Die Falle stellt das Tüftlerkind.", 2.5);
+            return;
+        }
         ManorSpotState? bestSpot = null;
         double bestSpotDist = Settings.InteractRange;
         foreach (var s in Spots)
@@ -1210,7 +1205,7 @@ public sealed partial class ManorSimulation
     {
         if (CollectedStars[c.RoomId]) return;
         var r = Rooms[c.RoomId];
-        if (Math.Abs(c.X - r.StarX) <= 1.3 && Math.Abs((c.Y + 1.1) - r.StarY) <= 1.15)
+        if (Math.Abs(c.X - r.StarX) <= 1.0)
         {
             CollectedStars[c.RoomId] = true;
             EmitAudioEvent(VillaSoundEngine.EventStar, c.RoomId, r.StarX, r.StarY);
@@ -1471,15 +1466,6 @@ public sealed partial class ManorSimulation
             return;
         }
 
-        // A second player at their own PC frightens him with their beam too.
-        if (GhostPhase == VillaGhostPhase.Calm && FrightCooldown <= 0 && Player2.BeamHeld && Player2.RoomId == GhostRoomId
-            && IsPointInNarrowBeam(Player2, GhostX, GhostY, Settings.GhostRadius + 0.65))
-        {
-            GhostInBeam = true;
-            TriggerFright(Player2);
-            return;
-        }
-
         if (GhostIsDoll && StepDoll(dt)) return;
 
         // Frostglock (Night 3) & Stillmoor (Night 5) chill their current spot continuously for the Thermometer!
@@ -1602,9 +1588,9 @@ public sealed partial class ManorSimulation
         if (DollInLight && (Player1.RoomId == GhostRoomId || (Player2Active && Player2.RoomId == GhostRoomId)))
         {
             if (Spots[CurrentSpotId].Neighbors.Any(n => Spots[n].HasTrap)) return Say("Da sitzt sie! Geh auf die andere Seite und leuchte sie mit [Linksklick] in die Falle.", "Da sitzt sie! Geh auf die andere Seite und halte den Finger auf sie.");
-            if (Spots.Any(s => s.HasTrap)) return Say("Da sitzt sie! Aber die Falle steht zu weit weg. Hol sie mit [T] und stell sie daneben.", "Da sitzt sie! Aber die Falle steht zu weit weg. Tippe auf die Falle und stell sie daneben.");
+            if (Spots.Any(s => s.HasTrap)) return Player2Active ? "Da sitzt sie! Das Tüftlerkind muss die Falle näher an sie stellen." : Say("Da sitzt sie! Aber die Falle steht zu weit weg. Hol sie mit [T] und stell sie daneben.", "Da sitzt sie! Aber die Falle steht zu weit weg. Tippe auf die Falle und stell sie daneben.");
             return Player2Active
-                ? Say("Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt mit [T] die Falle daneben.", "Im Licht sitzt sie still. Einer bleibt bei ihr, der andere stellt die Falle daneben.")
+                ? "Im Licht sitzt sie still. Das Tüftlerkind stellt die Falle daneben."
                 : Say("Im Licht sitzt sie still. Zünde mit [E] eine Lampe bei ihr an, dann stell mit [T] die Falle daneben.", "Im Licht sitzt sie still. Tippe auf eine Lampe bei ihr, dann stell die Falle daneben.");
         }
         if (BroomSpotId < 0 || BroomAge > 25.0 || Spots[BroomSpotId].RoomId != Player1.RoomId || SettingTrapSpotId >= 0) return null;
@@ -1705,7 +1691,8 @@ public sealed partial class ManorSimulation
         bool hiding = !GhostIsMovingCalm;
 
         // Who listens quietly gets an answer.
-        bool listening = Player1.InstrumentHeld && Math.Abs(Player1.Vx) < 0.5;
+        bool listening = Player1.InstrumentHeld && Math.Abs(Player1.Vx) < 0.5
+            || Player2Active && Player2.InstrumentHeld && Math.Abs(Player2.Vx) < 0.5;
         ghostListenedTimer = listening ? ghostListenedTimer + dt : 0.0;
         if (hiding && ghostListenedTimer > 1.8 && ghostAnswerCooldown <= 0)
         {
@@ -2635,7 +2622,33 @@ public sealed partial class ManorSimulation
     /// The one next step, in plain German. Uses only what the players have seen or measured, never the hidden ghost.
     /// Keys are written in square brackets; the host draws them as key caps.
     /// </summary>
-    public string GetGoalLineDe() => Worded(DollGoalLineDe() ?? ForGhost(GoalLineDe()));
+    /// <param name="me">The child in front of this screen; null when one screen is shared, then the line names who is meant.</param>
+    public string GetGoalLineDe(ManorChildState? me = null) =>
+        Worded(DollGoalLineDe() ?? ForGhost(Player2Active && SharedWorkLineDe(me) is { } line ? line : GoalLineDe()));
+
+    /// <summary>Two play: the next step belongs to one of them, and the other hears what to wait for.</summary>
+    private string? SharedWorkLineDe(ManorChildState? me)
+    {
+        if (FreeRoam || Outcome != VillaRoundOutcome.InProgress) return null;
+        bool lantern = me == Player1, tinker = me == Player2;
+        if (GhostPhase == VillaGhostPhase.TrappedTugOfWar)
+            return tinker ? "Er sitzt in der Falle! Das Laternenkind muss ihn festhalten." : null;
+        if (GhostPhase is VillaGhostPhase.Fleeing or VillaGhostPhase.Hunting || SettingTrapSpotId >= 0) return null;
+        if (Spots.Any(s => s.HasTrap))
+            return lantern ? Say("Die Falle steht. Leuchte ihn mit [Linksklick] an, sodass er hineinflieht.", "Die Falle steht. Halte den Finger auf ihn, sodass er hineinflieht.")
+                : tinker ? "Die Falle steht. Jetzt muss das Laternenkind ihn anleuchten."
+                : "Die Falle steht. Laternenkind, leuchte ihn hinein!";
+        if (RecentColdStep >= 3)
+            return lantern ? "Eiskalt! Sag dem Tüftlerkind: Falle daneben stellen!"
+                : tinker ? "Eiskalt! Stell die Falle an ein Versteck daneben."
+                : "Eiskalt! Tüftlerkind, stell die Falle daneben.";
+        if (lantern)
+            return RecentColdStep < 0
+                ? Say("Miss mit [Rechtsklick], wie nah er ist. Wohin, hört das Tüftlerkind.", "Tippe auf das Thermometer. Wohin ihr müsst, hört das Tüftlerkind.")
+                : "Noch nicht eiskalt. Frag das Tüftlerkind, wohin ihr müsst.";
+        if (tinker) return Say("Horche mit [Rechtsklick] und sag dem Laternenkind, wohin.", "Tippe auf das Ohr und sag dem Laternenkind, wohin.");
+        return "Tüftlerkind, horche wohin. Laternenkind, miss wie nah.";
+    }
 
     private string GoalLineDe()
     {
@@ -2684,17 +2697,13 @@ public sealed partial class ManorSimulation
             if (go != null) list.Add(new ManorPrompt(up ? ManorPromptKey.Up : ManorPromptKey.Down, go));
         }
 
-        if (!FreeRoam && SettingTrapSpotId < 0)
+        if (!FreeRoam && SettingTrapSpotId < 0 && MaySetTraps(c))
         {
             var spot = Spots.Where(s => s.RoomId == c.RoomId && Math.Abs(c.X - s.X) <= Settings.InteractRange)
                 .OrderBy(s => Math.Abs(c.X - s.X)).FirstOrDefault();
             if (spot is { HasTrap: true }) list.Add(new ManorPrompt(ManorPromptKey.Trap, "Falle einstecken"));
             else if (spot != null && TrapsCarried > 0) list.Add(new ManorPrompt(ManorPromptKey.Trap, "Falle stellen"));
         }
-
-        var room = Rooms[c.RoomId];
-        if (!CollectedStars[c.RoomId] && Math.Abs(c.X - room.StarX) <= 1.6 && c.Grounded)
-            list.Add(new ManorPrompt(ManorPromptKey.Jump, "Springen"));
         return list;
     }
 

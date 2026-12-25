@@ -108,6 +108,7 @@ public sealed partial class ManorGameRoot : Node2D
         ApplySavedAudioVolumes();
         var layout = ManorDataLoader.LoadLayout();
         saveData.UnlockNewNights(layout.Nights.Length);
+        if (OS.HasFeature("web") && DisplayServer.IsTouchscreenAvailable()) saveData.TapToPlay = true; // spike: an iPad has no keyboard
         if (currentNightNumber <= 0)
             currentNightNumber = Math.Clamp(saveData.HighestUnlockedNight, 1, layout.Nights.Length);
 

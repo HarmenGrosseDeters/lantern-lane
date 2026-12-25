@@ -82,7 +82,7 @@ public sealed class NetHost : IDisposable
                 {
                     guest = from;
                     guestNonce = nonce;
-                    token = BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
+                    token = OperatingSystem.IsBrowser() ? (ulong)Random.Shared.NextInt64() : BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(8));
                     anyInput = false;
                     inputSeq = 0;
                     latest = default;

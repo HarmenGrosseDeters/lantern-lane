@@ -117,6 +117,7 @@ internal static class NetWire
 
     public static byte[] Deflate(byte[] raw)
     {
+        if (OperatingSystem.IsBrowser()) return raw; // the web build has no zlib; both sides are browsers
         var m = new MemoryStream();
         using (var z = new DeflateStream(m, CompressionLevel.Fastest, leaveOpen: true)) z.Write(raw);
         return m.ToArray();
@@ -125,7 +126,7 @@ internal static class NetWire
     /// <summary>Unpacks at most <see cref="MaxBodyBytes"/>; a datagram that claims more is refused.</summary>
     public static byte[] Inflate(Stream packed)
     {
-        using var z = new DeflateStream(packed, CompressionMode.Decompress);
+        using Stream z = OperatingSystem.IsBrowser() ? packed : new DeflateStream(packed, CompressionMode.Decompress);
         var m = new MemoryStream();
         var chunk = new byte[4096];
         int n;

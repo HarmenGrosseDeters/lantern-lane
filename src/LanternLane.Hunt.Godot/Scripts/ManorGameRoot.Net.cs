@@ -37,6 +37,8 @@ public sealed partial class ManorGameRoot
     private Button netMenuButton = null!;
     private readonly List<Control> hostOnlyMenu = new();
 
+    private static bool Web => OS.HasFeature("web");
+
     private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
     /// <summary>Both PCs need the same build: the two module ids change with every change of the code.</summary>
@@ -76,7 +78,21 @@ public sealed partial class ManorGameRoot
         head.AddThemeColorOverride("font_color", ManorUi.Gold);
         netBox.AddChild(head);
 
-        if (netHost != null)
+        if (netHost != null && Web)
+        {
+            netBox.AddChild(MakeText("Das Spiel ist offen. Öffnet auf dem zweiten Gerät diese Adresse und wählt: Mitspielen.", 24));
+
+            netBox.AddChild(netStatus = MakeText("", 22));
+            netBox.AddChild(MakeText("Lasst diese Seite offen und sichtbar, sonst bleibt das Spiel stehen.", 18));
+            netBox.AddChild(MakeBigButton("Weiterspielen", () => SetPaused(false)));
+            netBox.AddChild(MakeBigButton("Netzwerkspiel schließen", () => { StopHosting(); ShowNetMenu(); }));
+        }
+        else if (netGuest != null && Web)
+        {
+            netBox.AddChild(netStatus = MakeText(netMessage, 24));
+            netBox.AddChild(MakeBigButton("Zurück", () => { CancelJoining(); ShowNetMenu(); }));
+        }
+        else if (netHost != null)
         {
             var own = NetFinder.OwnAddresses();
             netBox.AddChild(MakeText("Das Spiel ist offen. Wählt auf dem anderen PC: Mitspielen.", 24));
@@ -104,9 +120,9 @@ public sealed partial class ManorGameRoot
         }
         else
         {
-            netBox.AddChild(MakeText("Beide PCs brauchen dasselbe Spiel und müssen im selben Netzwerk (WLAN) sein.", 22));
-            netBox.AddChild(MakeBigButton("Spiel eröffnen (auf diesem PC)", StartHosting));
-            netBox.AddChild(MakeBigButton("Mitspielen (beim anderen PC)", () => { netMessage = ""; StartSearching(); ShowNetMenu(); }));
+            netBox.AddChild(MakeText(Web ? "Erst auf einem Gerät das Spiel eröffnen, dann auf dem anderen mitspielen." : "Beide PCs brauchen dasselbe Spiel und müssen im selben Netzwerk (WLAN) sein.", 22));
+            netBox.AddChild(MakeBigButton(Web ? "Spiel eröffnen" : "Spiel eröffnen (auf diesem PC)", StartHosting));
+            netBox.AddChild(MakeBigButton(Web ? "Mitspielen" : "Mitspielen (beim anderen PC)", () => { netMessage = ""; if (Web) Join(WebLink.Host); else StartSearching(); ShowNetMenu(); }));
             if (netMessage.Length > 0) netBox.AddChild(MakeText(netMessage, 22));
             netBox.AddChild(MakeBigButton("Zurück", () => { netBox.Visible = false; pauseMainBox.Visible = true; }));
         }
@@ -116,7 +132,7 @@ public sealed partial class ManorGameRoot
 
     private void StartHosting()
     {
-        try { netHost = new NetHost(new UdpLink(NetHost.DefaultPort), GameVersion, System.Environment.MachineName, giftText); }
+        try { netHost = new NetHost(Web ? new WebLink(hosting: true) : new UdpLink(NetHost.DefaultPort), GameVersion, System.Environment.MachineName, giftText); }
         catch (SocketException)
         {
             netMessage = "Das hat nicht geklappt: Auf diesem PC ist wohl schon ein Spiel offen.";
@@ -200,7 +216,7 @@ public sealed partial class ManorGameRoot
     private void Join(System.Net.IPEndPoint address)
     {
         netGuest?.Dispose();
-        netGuest = new NetGuest(new UdpLink(0), GameVersion, address, Now);
+        netGuest = new NetGuest(Web ? new WebLink(hosting: false) : new UdpLink(0), GameVersion, address, Now);
         SetNetMessage("Verbinde …");
     }
 
@@ -222,8 +238,8 @@ public sealed partial class ManorGameRoot
         if (!pauseLayer.Visible || !netBox.Visible) return;
         if (netHost != null && netStatus != null)
             netStatus.Text = netHost.HasGuest ? "Verbunden! Ihr jagt jetzt zu zweit."
-                : netHost.RefusedOtherVersion != null ? "Ein PC wollte mitspielen, hat aber eine andere Version. Bitte auf beiden PCs dieselbe Zip-Datei entpacken."
-                : "Wartet auf den zweiten PC …";
+                : netHost.RefusedOtherVersion != null ? Web ? "Das andere Gerät hat eine andere Version. Bitte auf beiden die Seite neu laden." : "Ein PC wollte mitspielen, hat aber eine andere Version. Bitte auf beiden PCs dieselbe Zip-Datei entpacken."
+                : Web ? "Wartet auf das zweite Gerät …\n" + WebLink.Address : "Wartet auf den zweiten PC …";
         if (netFinder == null || netGameList == null) return;
         netFinder.Poll(Now);
         string now = string.Join("|", netFinder.Games.Select(g => $"{g.Name} {g.Address} {g.SameVersion} {g.Full}"));
@@ -253,7 +269,7 @@ public sealed partial class ManorGameRoot
                     : "Die beiden PCs haben verschiedene Versionen des Spiels. Bitte auf beiden dieselbe Zip-Datei entpacken.");
                 break;
             case NetGuestState.NoAnswer:
-                SetNetMessage("Keine Antwort. Stimmt die Adresse, und hat der andere PC „Spiel eröffnen“ gewählt? Fragt Windows dort nach der Firewall, erlaubt den Zugriff.");
+                SetNetMessage(Web ? "Keine Antwort. Ist auf dem anderen Gerät „Spiel eröffnen“ gewählt und seine Seite sichtbar?" : "Keine Antwort. Stimmt die Adresse, und hat der andere PC „Spiel eröffnen“ gewählt? Fragt Windows dort nach der Firewall, erlaubt den Zugriff.");
                 break;
             default:
                 return;
@@ -304,7 +320,7 @@ public sealed partial class ManorGameRoot
         netGuest!.Poll(Now);
         if (netGuest.State != NetGuestState.Connected)
         {
-            StopGuest(netGuest.State == NetGuestState.HostClosed ? "Der andere PC hat das Spiel beendet." : "Die Verbindung zum anderen PC ist weg.");
+            StopGuest(netGuest.State == NetGuestState.HostClosed ? (Web ? "Das andere Gerät hat das Spiel beendet." : "Der andere PC hat das Spiel beendet.") : (Web ? "Die Verbindung zum anderen Gerät ist weg." : "Die Verbindung zum anderen PC ist weg."));
             return;
         }
 

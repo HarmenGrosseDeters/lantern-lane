@@ -14,7 +14,7 @@ public sealed class TapPilot
 
     private const double GiveUpSec = 4.0;
 
-    private enum Kind { None, Walk, Door, Link, Use, Trap, Jump }
+    private enum Kind { None, Walk, Door, Link, Use, Trap }
 
     private Kind kind;
     private int room, linkId;
@@ -71,7 +71,7 @@ public sealed class TapPilot
 
         if (!sim.CollectedStars[me.RoomId] && Math.Abs(x - here.StarX) <= 1.0 && Math.Abs(y - here.StarY) <= 1.0)
         {
-            Start(Kind.Jump, me.RoomId, here.StarX);
+            Start(Kind.Walk, me.RoomId, here.StarX); // walking under a star picks it up
             return;
         }
         foreach (var l in sim.Lamps)
@@ -239,7 +239,6 @@ public sealed class TapPilot
         {
             Kind.Use => new VillaV2PlayerInput(UsePressed: true),
             Kind.Trap => new VillaV2PlayerInput(TrapPressed: true),
-            Kind.Jump => new VillaV2PlayerInput(JumpPressed: true, JumpHeld: true),
             _ => default
         };
     }

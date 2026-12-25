@@ -57,7 +57,7 @@ public sealed partial class ManorGameRoot
         nightCardAge = Math.Max(nightCardAge, 4.6);
         if (MapSymbol.HasPoint(pos)) { tap.Reset(); showMap = true; overlayAge = 0; }
         else if (AlbumSymbol.HasPoint(pos)) { tap.Reset(); OpenAlbum(); }
-        else if (TrapSymbol.HasPoint(pos)) tap.TrapSymbol(sim, LocalChild);
+        else if (TrapSymbol.HasPoint(pos) && sim.MaySetTraps(LocalChild)) tap.TrapSymbol(sim, LocalChild);
         else if (EarSymbol.HasPoint(pos)) tap.EarSymbol();
         else if (ViewPoint(pos) is { } at) tap.Press(at.X, at.Y);
     }
@@ -112,9 +112,23 @@ public sealed partial class ManorGameRoot
         Button(AlbumSymbol, "Album");
         ManorUi.Star(c, AlbumSymbol.GetCenter() + new Vector2(0, -14f), 17f, ManorUi.Gold);
 
-        Button(TrapSymbol, "Falle");
-        if (art.Get("trap_bellnet") is { } trap)
-            c.DrawTextureRect(trap, new Rect2(TrapSymbol.GetCenter() - new Vector2(52f, 66f), new Vector2(104f, 104f)), false);
+        if (sim.MaySetTraps(LocalChild))
+        {
+            Button(TrapSymbol, "Falle");
+            if (art.Get("trap_bellnet") is { } trap)
+                c.DrawTextureRect(trap, new Rect2(TrapSymbol.GetCenter() - new Vector2(52f, 66f), new Vector2(104f, 104f)), false);
+        }
+        if (sim.Player2Active && LocalChild == sim.Player1)
+        {
+            // the lighter child measures: a thermometer instead of the ear trumpet
+            Button(EarSymbol, "Messen", tap.Listening);
+            var at = EarSymbol.GetCenter() + new Vector2(0, -20f);
+            ManorUi.Panel(c, new Rect2(at.X - 10f, at.Y - 40f, 20f, 66f), ManorUi.Cream, ManorUi.PaperInk, 10, 3);
+            c.DrawRect(new Rect2(at.X - 4f, at.Y - 12f, 8f, 40f), ManorUi.Cold, true);
+            c.DrawCircle(at + new Vector2(0, 30f), 16f, ManorUi.PaperInk);
+            c.DrawCircle(at + new Vector2(0, 30f), 12f, ManorUi.Cold);
+            return;
+        }
         Button(EarSymbol, "Horchen", tap.Listening);
         // an ear trumpet: the bell, the tube and the waves it catches
         var m = EarSymbol.GetCenter() + new Vector2(-6f, -18f);

@@ -187,8 +187,6 @@ public sealed partial class ManorSimulation
         c.Grounded = s.B(c.Grounded);
         c.BeamHeld = s.B(c.BeamHeld);
         c.InstrumentHeld = s.B(c.InstrumentHeld);
-        c.CoyoteTimer = s.D(c.CoyoteTimer);
-        c.JumpBufferTimer = s.D(c.JumpBufferTimer);
         c.PortalCooldown = s.D(c.PortalCooldown);
         c.StillTimer = s.D(c.StillTimer);
         c.RoomFadeTimer = s.D(c.RoomFadeTimer);
