@@ -54,7 +54,8 @@ public sealed partial class ManorGameRoot
             else if (guestPlaying && tug && sim.Player2.RoomId != sim.GhostRoomId) DrawRibbon(c, $"Er sitzt in der Falle! Komm zum Raum: {sim.Rooms[sim.GhostRoomId].NameDe}", ManorUi.Gold, 1f);
             else if (tug && (guestPlaying || sim.Player1.RoomId == sim.GhostRoomId)) { } // the advice stands right at the ghost
             else if (outcomeAge < 0.1 || sim.FreeRoam || sim.Outcome == VillaRoundOutcome.Won)
-                DrawRibbon(c, sim.GetGoalLineDe(), sim.GhostPhase == VillaGhostPhase.Hunting ? new Color(1f, 0.46f, 0.36f) : ManorUi.Gold, 1f);
+                DrawRibbon(c, sim.GetGoalLineDe(LocalPlayer == 0 ? null : LocalChild), sim.GhostPhase == VillaGhostPhase.Hunting ? new Color(1f, 0.46f, 0.36f) : ManorUi.Gold, 1f);
+            if (!card) DrawRoles(c);
             DrawRestartHold(c);
             if (!TapMode) DrawPointer(c);
             else { DrawTapGoal(c); DrawTapDoor(c); DrawTapSymbols(c); }
@@ -171,7 +172,7 @@ public sealed partial class ManorGameRoot
         float vy = here ? 0f : vertical > 0 ? -1f : vertical < 0 ? 1f : 0f;
         var dir = new Vector2(hx, vy);
         float right = sim.IsSplitScreen ? BaseW * 0.5f : BaseW;
-        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? 190f : vy > 0 ? BaseH - (TapMode ? 340f : 230f) /* above the symbols */ : BaseH * 0.48f);
+        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? (sim.Player2Active ? 300f : 190f) /* below the cards */ : vy > 0 ? BaseH - (TapMode ? 340f : 230f) /* above the symbols */ : BaseH * 0.48f);
         float ang = dir == Vector2.Zero ? 0f : dir.Angle();
         for (int k = 0; k < 3; k++)
         {
@@ -296,11 +297,12 @@ public sealed partial class ManorGameRoot
         if (TapMode)
             ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "Tippe, wohin du willst, auch auf Lampen und Sterne. Tür oder Treppe: zweimal antippen.     Finger halten: die Laterne leuchtet.", 22, ManorUi.PaperInk, true, true);
         else
-            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [Leertaste] springen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
         if (!TapMode)
-            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), LocalPlayer != 0 ? "Im Netzwerk spielen beide mit denselben Tasten und der Maus. Festhalten kann nur, wer das Spiel eröffnet hat."
-            : "Zu zweit:  [←] [→] laufen     [↑] [↓] Treppen     [Enter] benutzen     [N] Falle     [Strg] rechts: springen", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), LocalPlayer != 0 ? "Im Netzwerk spielen beide mit denselben Tasten und der Maus."
+            : "Zu zweit (Tüftlerkind):  [←] [→] laufen     [↑] [↓] Treppen     [Enter] benutzen     [N] Falle     [Strg] rechts: horchen", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
         ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 100f), "Ist der Geist wütend, stellt euch unter eine brennende Lampe. Dort kann er euch nichts tun.", 22, ManorUi.PaperInk, true, true);
+        ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 140f), "Zu zweit: Das Laternenkind leuchtet und misst. Das Tüftlerkind horcht und stellt die Falle.", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
         Continue(c, new Vector2(BaseW * 0.5f, r.End.Y - 58f), "Alles klar");
     }
 

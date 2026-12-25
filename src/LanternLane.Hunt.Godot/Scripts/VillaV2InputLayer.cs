@@ -170,6 +170,7 @@ public sealed class VillaV2InputLayer
             DownPressed: latchP2Down,
             JumpPressed: latchP2Jump,
             JumpHeld: p2JumpHeld,
+            InstrumentHeld: p2JumpHeld, // the villa's second child listens with this key; nobody jumps there
             UsePressed: latchP2Use,
             HookPressed: latchP2Hook,
             TrapPressed: latchP2Trap);

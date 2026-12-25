@@ -403,21 +403,6 @@ public sealed class ManorNetTests
 
     // ---------------------------------------------------------------- what is new in the rules
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void SecondPlayersBeam_FrightensTheGhost_OnlyAtTheirOwnPc(bool ownPc)
-    {
-        var sim = new ManorSimulation(seed: 40, nightNumber: 1) { RemoteSecondPlayer = ownPc };
-        sim.Player2.RoomId = sim.GhostRoomId;
-        sim.Player2.X = sim.GhostX - 4;
-        sim.Player1.RoomId = (sim.GhostRoomId + 1) % 4;
-        var aim = new VillaV2PlayerInput(HasAim: true, AimX: sim.GhostX, AimY: sim.GhostY, BeamHeld: true);
-        for (int i = 0; i < 3; i++) sim.StepFixed(new VillaV2FrameInput(default, aim, Player2Active: true), computeRenderVisibility: false);
-        Assert.Equal(ownPc ? 1 : 0, sim.FrightCount);
-        Assert.Equal(ownPc, sim.Player2.BeamHeld);
-    }
-
     [Fact]
     public void TwoPcs_ShowOneChildEach_NeverTheSplitScreen()
     {

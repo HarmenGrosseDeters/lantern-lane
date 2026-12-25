@@ -401,17 +401,66 @@ public sealed class ManorTests
     }
 
     [Fact]
-    public void Star_NeedsAJump_AndThePromptSaysSo()
+    public void Star_IsPickedUpByWalkingUnderIt_NobodyJumps()
     {
         var sim = new ManorSimulation(seed: 41, nightNumber: 1);
-        sim.Player1.X = sim.Rooms[0].StarX;
-        for (int t = 0; t < 30; t++) sim.StepFixed(default, computeRenderVisibility: false);
+        sim.Player1.X = sim.Rooms[0].StarX - 2.0;
+        sim.StepFixed(P1(new VillaV2PlayerInput(JumpPressed: true, JumpHeld: true)), computeRenderVisibility: false);
+        Assert.Equal(0.0, sim.Player1.Y);
         Assert.False(sim.CollectedStars[0]);
-        Assert.Contains(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Jump);
-        for (int t = 0; t < 60; t++)
-            sim.StepFixed(P1(new VillaV2PlayerInput(JumpPressed: t == 0, JumpHeld: true)), computeRenderVisibility: false);
+        for (int t = 0; t < 120 && !sim.CollectedStars[0]; t++)
+            sim.StepFixed(P1(new VillaV2PlayerInput(MoveX: 1.0)), computeRenderVisibility: false);
         Assert.True(sim.CollectedStars[0]);
-        Assert.DoesNotContain(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Jump);
+        Assert.InRange(sim.Player1.X, sim.Rooms[0].StarX - 1.0, sim.Rooms[0].StarX + 1.0);
+    }
+
+    [Fact]
+    public void TwoChildren_OnlyTheSecondSetsTraps_ThePartnerOfOneChildDoesNot()
+    {
+        var sim = new ManorSimulation(seed: 41, nightNumber: 1);
+        var spot = sim.Spots.First(s => s.RoomId == 0);
+        sim.Player1.X = sim.Player2.X = spot.X;
+        Assert.Contains(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Trap); // alone: the lighter child does everything
+
+        sim.StepFixed(new VillaV2FrameInput(default, default, Player2Active: true), computeRenderVisibility: false);
+        Assert.DoesNotContain(sim.BuildPrompts(sim.Player1), p => p.Key == ManorPromptKey.Trap);
+        Assert.Contains(sim.BuildPrompts(sim.Player2), p => p.Key == ManorPromptKey.Trap);
+        sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(TrapPressed: true), default, Player2Active: true), computeRenderVisibility: false);
+        Assert.Equal(-1, sim.SettingTrapSpotId);
+        Assert.Contains("Tüftlerkind", sim.LastFeedbackDe);
+        sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(TrapPressed: true), Player2Active: true), computeRenderVisibility: false);
+        Assert.Equal(spot.Id, sim.SettingTrapSpotId);
+
+        sim.LeavePlayer2();
+        Assert.True(sim.MaySetTraps(sim.Player1));
+    }
+
+    [Fact]
+    public void TwoChildren_TheNextStepSaysWhoseItIs()
+    {
+        var sim = new ManorSimulation(seed: 41, nightNumber: 1);
+        string alone = sim.GetGoalLineDe();
+        sim.StepFixed(new VillaV2FrameInput(default, default, Player2Active: true), computeRenderVisibility: false);
+        Assert.NotEqual(alone, sim.GetGoalLineDe());
+        Assert.Contains("Tüftlerkind", sim.GetGoalLineDe(sim.Player1));
+        Assert.Contains("Laternenkind", sim.GetGoalLineDe(sim.Player2));
+        Assert.Contains("Tüftlerkind", sim.GetGoalLineDe());
+        Assert.Contains("Laternenkind", sim.GetGoalLineDe());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSecondChild_HasNoBeam(bool ownScreen)
+    {
+        var sim = new ManorSimulation(seed: 41, nightNumber: 1) { RemoteSecondPlayer = ownScreen };
+        var spot = sim.Spots[sim.CurrentSpotId];
+        sim.Player2.RoomId = spot.RoomId;
+        sim.Player2.X = spot.X > 14 ? spot.X - 3 : spot.X + 3;
+        for (int t = 0; t < 120; t++)
+            sim.StepFixed(new VillaV2FrameInput(default, new VillaV2PlayerInput(AimX: sim.GhostX, AimY: sim.GhostY, HasAim: true, BeamHeld: true), Player2Active: true), computeRenderVisibility: false);
+        Assert.False(sim.Player2.BeamHeld);
+        Assert.Equal(VillaGhostPhase.Calm, sim.GhostPhase);
     }
 
     [Fact]
@@ -445,7 +494,6 @@ public sealed class ManorTests
             sim.StepFixed(default, computeRenderVisibility: false);
             foreach (var p in sim.BuildPrompts(sim.Player1))
             {
-                if (p.Key is ManorPromptKey.Jump) continue;
                 var s2 = new ManorSimulation(seed: 61, nightNumber: 5);
                 s2.Player1.RoomId = room; s2.Player1.X = x;
                 s2.Player2.RoomId = room; s2.Player2.X = x;

@@ -13,9 +13,6 @@ public sealed class ManorSettings
     public double FocusMoveSpeed { get; set; } = 4.8;
     public double GroundAccel { get; set; } = 60.0;
     public double AirAccel { get; set; } = 36.0;
-    public double JumpSpeed { get; set; } = 11.8;
-    public double CoyoteSec { get; set; } = 0.12;
-    public double JumpBufferSec { get; set; } = 0.12;
     public double PlayerHalfWidth { get; set; } = 0.42;
     public double PlayerHeight { get; set; } = 1.65;
     public double WideGlowRadius { get; set; } = 5.6;

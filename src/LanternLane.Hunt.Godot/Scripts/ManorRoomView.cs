@@ -634,7 +634,7 @@ public sealed partial class ManorRoomView : Control
             if (!Here(h)) continue;
             bool lighter = h == sim.Player1;
             var o = LanternPos(h);
-            // At their own PC the second player carries a lantern like the first one.
+            // At their own PC the second player needs light to see by; only the lighter child's lantern can be focused.
             if (lighter || sim.RemoteSecondPlayer && sim.Player2Active)
             {
                 ManorUi.DrawGlow(c, o, (float)sim.Settings.WideGlowRadius * Px * 1.05f, Times(new Color(0.78f, 0.62f, 0.38f), Flick(50)));
@@ -677,9 +677,6 @@ public sealed partial class ManorRoomView : Control
             ManorUi.DrawGlow(c, p, 130f, Times(new Color(1f, 0.68f, 0.28f), 0.30f * Flick(l.Id)));
             ManorUi.DrawGlow(c, p + new Vector2(0, 6f), 22f, new Color(1f, 0.86f, 0.54f, 0.50f));
         }
-
-        if (sim.RemoteSecondPlayer && sim.Player2Active && Here(sim.Player2) && sim.Player2.BeamHeld)
-            ManorUi.DrawCone(c, LanternPos(sim.Player2), Aim(sim.Player2), (float)(sim.Settings.BeamRange * 1.1) * Px, (float)sim.Settings.BeamHalfAngleRad, new Color(1f, 0.82f, 0.50f, 0.30f));
 
         if (Here(sim.Player1))
         {
@@ -1303,7 +1300,7 @@ public sealed partial class ManorRoomView : Control
         ManorPromptKey.Up => p2 ? "↑" : "W",
         ManorPromptKey.Down => p2 ? "↓" : "S",
         ManorPromptKey.Trap => p2 ? "N" : "T",
-        _ => p2 ? "Strg" : "Leertaste"
+        _ => "?"
     };
 
     private void DrawPrompts(CanvasItem c, ManorChildState h, bool p2, int row)
@@ -1353,7 +1350,10 @@ public sealed partial class ManorRoomView : Control
     private void DrawInstruments(CanvasItem c)
     {
         if (sim.FreeRoam || sim.Outcome != VillaRoundOutcome.InProgress) return;
-        if (Here(sim.Player1) && sim.Player1.InstrumentHeld)
+        // on the other screen the number stays with whoever measures
+        if (LocalPlayer == 2 && Here(sim.Player1) && sim.Player1.InstrumentHeld)
+            Bubble(c, P(ChildX(sim.Player1), ChildY(sim.Player1)) + new Vector2(0, -HeroPx - 52f), "misst …", 22, new Color(0.80f, 0.84f, 0.92f), null);
+        if (LocalPlayer != 2 && Here(sim.Player1) && sim.Player1.InstrumentHeld)
         {
             int step = Math.Clamp(sim.ThermometerStep, 0, 3);
             string word = step switch { 3 => "Eiskalt!", 2 => "Kalt", 1 => "Kühl", _ => "Warm" };
@@ -1378,9 +1378,11 @@ public sealed partial class ManorRoomView : Control
             }
         }
 
-        if (!Here(sim.Player2) || !(sim.Player1.InstrumentHeld || sim.PartnerWaiting && sim.EarReady || LocalPlayer == 2 && sim.Player2.InstrumentHeld)) return;
+        // Two play: the tinkerer listens with a key of their own, and only their screen says from where.
+        bool hears = sim.Player2Active ? sim.Player2.InstrumentHeld : sim.Player1.InstrumentHeld || sim.PartnerWaiting && sim.EarReady;
+        if (!Here(sim.Player2) || !hears) return;
         var head = P(ChildX(sim.Player2), ChildY(sim.Player2)) + new Vector2(0, -HeroPx - 52f);
-        if (!sim.EarReady || sim.EarReading == EarDirection.None)
+        if (!sim.EarReady || sim.EarReading == EarDirection.None || sim.Player2Active && LocalPlayer == 1)
         {
             Bubble(c, head, "horcht" + new string('.', 1 + (int)(t * 3) % 3), 22, new Color(0.80f, 0.84f, 0.92f), null);
             return;
