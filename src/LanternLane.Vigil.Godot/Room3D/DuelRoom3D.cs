@@ -98,6 +98,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/ExactDuel3D.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--armour"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/Armour/ArmourRoom.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--magic"))
         {
             SetProcess(false);

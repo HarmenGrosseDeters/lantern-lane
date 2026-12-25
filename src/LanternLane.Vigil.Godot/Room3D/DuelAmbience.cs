@@ -96,9 +96,15 @@ public sealed partial class DuelAmbience : Node
             double near = Math.Clamp(1.5 - (g.Position - s.Hunter).Length / 6, 0, 1), awake = g.Mood is GhostMood.Windup or GhostMood.Attack ? 1 : g.Mood is GhostMood.Stunned || g.Seal != null ? 0.3 : 0.65;
             danger = Math.Max(danger, near * awake);
         }
-        double low = over || s.Lost ? 0 : Math.Clamp(1 - s.Hp / (0.35 * DuelSimulation.FullHp), 0, 1), calm = paused ? 0.35 : 1;
+        Follow(over, s.Lost, danger, s.Hp / DuelSimulation.FullHp, paused, dt);
+    }
+
+    /// <summary>The same for a fight with other rules: how near danger is and how much health the hunter has left, both 0 to 1.</summary>
+    public void Follow(bool over, bool lost, double danger, double health, bool paused, double dt)
+    {
+        double low = over || lost ? 0 : Math.Clamp(1 - health / 0.35, 0, 1), calm = paused ? 0.35 : 1;
         Set("wind", 0.30 * calm, 1.5);
-        Set("ground", (s.Lost ? 0.10 : 0.26) * calm, 1.2);
+        Set("ground", (lost ? 0.10 : 0.26) * calm, 1.2);
         Set("danger", 0.40 * danger * calm, danger > 0.6 ? 2.5 : 0.7);
         Set("rest", over ? 0.32 * calm : 0, 1.0);
         Set("beat", 0.9 * low * calm, 2.0);

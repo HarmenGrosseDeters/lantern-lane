@@ -6,7 +6,8 @@ Paused on 24 December 2026, because the library comes first. Everything is merge
 
 Eight small teaching rooms and the choir, then the villa: yard with the ghost from the well, hall with the armoured guard, conservatory with the shade and the moths, library
 from its gallery, the Küster in the hall. After his flight up the stair the villa ends: the front door leads back to the yard. By themselves: the crypt with the bell-ringer, the cellar
-with the cut-out wall, the duel with exact hits (`Duell.bat`), rolling and jumping (`Rolle.bat`) and the light magic (`Lichtmagie.bat`). `docs/vigil/zip/LIESMICH.txt` says how.
+with the cut-out wall, the duel with exact hits (`Duell.bat`), rolling and jumping (`Rolle.bat`), the light magic (`Lichtmagie.bat`)
+and the faster fight with a camera behind the hunter and armour that breaks (`Ruestung.bat`, `docs/vigil/armour-trial.md`). `docs/vigil/zip/LIESMICH.txt` says how.
 
 ## What was liked, and what was not
 

@@ -16,6 +16,11 @@ public sealed class ExactHits
     private readonly Vector3d[] bladeFrom = new Vector3d[2 * (Body.BladePieces + 1)], bladeTo = new Vector3d[2 * (Body.BladePieces + 1)];
     private readonly DMesh3[] parts = new DMesh3[Body.Parts];
     private readonly Vector3d[][] local = new Vector3d[Body.Parts][];
+    // how far each part reaches from its bone at most, and how far at least
+    private readonly double[] outer = new double[Body.Parts], inner = new double[Body.Parts];
+
+    /// <summary>Parts a blade goes through as if they were not there.</summary>
+    public IReadOnlySet<Part>? Air { get; init; }
 
     /// <summary>How often a part's mesh was swept, to watch the cost.</summary>
     public int Sweeps { get; private set; }
@@ -29,6 +34,25 @@ public sealed class ExactHits
             var (from, to) = Body.Radius[p];
             parts[p] = Tapered((one.Bones[p].Tail - one.Bones[p].Head).Length, from, to);
             local[p] = parts[p].Vertices().ToArray();
+            (outer[p], inner[p]) = (Math.Max(from, to), Math.Min(from, to));
+        }
+    }
+
+    /// <summary>
+    /// For a figure with shapes of its own, in the measure of a body of size 1: x and y across the bone, z along it. What is hit is then the
+    /// mesh that is drawn.
+    /// </summary>
+    public ExactHits(IReadOnlyList<DMesh3> shapes)
+    {
+        var one = new Body();
+        one.Set(Moves.Guard, 0, 1);
+        for (int p = 0; p < Body.Parts; p++)
+        {
+            parts[p] = new DMesh3(shapes[p]);
+            local[p] = parts[p].Vertices().ToArray();
+            var bone = new Segment3d(Vector3d.Zero, new Vector3d(0, 0, (one.Bones[p].Tail - one.Bones[p].Head).Length));
+            outer[p] = local[p].Max(v => Math.Sqrt(bone.DistanceSquared(v)));
+            inner[p] = Math.Min(Body.Radius[p].From, Body.Radius[p].To);
         }
     }
 
@@ -42,11 +66,12 @@ public sealed class ExactHits
     }
 
     /// <summary>A part's own axes where the body has it: from its near end, x and y across it, z along it.</summary>
-    internal static (Vector3d Head, Vector3d X, Vector3d Y, Vector3d Z, double Length) Frame(Body body, int p)
+    public static (Vector3d Head, Vector3d X, Vector3d Y, Vector3d Z, double Length) Frame(Body body, int p)
     {
         var (head, tail) = body.Bones[p];
         var z = (tail - head).Normalized;
-        var x = body.Right - z * body.Right.Dot(z);
+        var right = body.RightOf((Part)p);
+        var x = right - z * right.Dot(z);
         if (x.Length < 0.2) x = new Vector3d(1, 0, 0) - z * z.x;
         x.Normalize();
         return (head, x, z.Cross(x), z, (tail - head).Length);
@@ -55,7 +80,7 @@ public sealed class ExactHits
     private Vector3d[] Placed(Body body, int p, double girth)
     {
         var (head, x, y, z, _) = Frame(body, p);
-        return local[p].Select(v => head + x * (v.x * girth) + y * (v.y * girth) + z * v.z).ToArray();
+        return local[p].Select(v => head + x * (v.x * girth * body.Size) + y * (v.y * girth * body.Size) + z * (v.z * body.Size)).ToArray();
     }
 
     /// <summary>
@@ -69,13 +94,14 @@ public sealed class ExactHits
         Contact? first = null;
         for (int p = 0; p < Body.Parts; p++)
         {
+            if (Air != null && Air.Contains((Part)p)) continue;
             // the curve stands off the chord from guard to point by at most a quarter of its bend
-            double r = girth * Math.Max(Body.Radius[p].From, Body.Radius[p].To) + from.Shape.HalfWidth + from.Shape.Curve / 4;
+            double r = girth * to.Size * outer[p] + from.Shape.HalfWidth + from.Shape.Curve / 4;
             if (Meet(from.BladeBase, from.BladeTip, fromNext.BladeBase, fromNext.BladeTip,
                      to.Bones[p].Head, to.Bones[p].Tail, toNext.Bones[p].Head, toNext.Bones[p].Tail, r) == null) continue;
             // a blade that starts deep inside crosses nothing: the sweep would not see it
             var (near, onBone) = Closest(from.BladeBase, from.BladeTip, to.Bones[p].Head, to.Bones[p].Tail);
-            if ((near - onBone).Length < 0.7 * girth * Math.Min(Body.Radius[p].From, Body.Radius[p].To))
+            if ((near - onBone).Length < 0.7 * girth * to.Size * inner[p])
             {
                 if (first is not { Time: <= 0 }) first = new Contact(0, (Part)p, near);
                 continue;

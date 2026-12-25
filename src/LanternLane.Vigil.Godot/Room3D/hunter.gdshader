@@ -43,8 +43,20 @@ uniform float edge_strength = 1.7;
 uniform float own = 0.20;
 // shoulders and the hat catch a little more light than the rest: the eye finds the figure by them
 uniform float crown = 0.35;
+// for a hunter whose wounds are the only sign of how they are: how far coat and cape are torn, 0 to 1, and where blades went through the cloth
+// (place on the resting body and half the length, the way the blade lay, the way out of the body)
+uniform float torn = 0.0;
+uniform int cuts = 0;
+uniform vec4 cut_at[10];
+uniform vec3 cut_along[10];
+uniform vec3 cut_out[10];
 varying vec3 rest;
 varying vec3 side;
+
+float ragged(float x) {
+	float i = floor(x), f = fract(x);
+	return mix(fract(sin(i * 12.99) * 43758.5), fract(sin((i + 1.0) * 12.99) * 43758.5), f * f * (3.0 - 2.0 * f));
+}
 
 void vertex() {
 	rest = CUSTOM0.xyz;
@@ -112,6 +124,24 @@ void fragment() {
 		colour *= rest.z < 0.030 ? 0.35 : 1.0;
 	} else if (cut == 4) {
 		worn = smoothstep(0.015, 0.0, abs(rest.z - 0.655) - 0.012);
+	}
+	if (torn > 0.0) {
+		float strip = ragged(around * 5.0 + 3.0), thread = ragged(around * 31.0);
+		float hem = cut == 1 ? 0.135 + torn * (0.40 * strip * strip + 0.05 * thread) : cut == 2 ? 1.020 + torn * (0.12 * strip + 0.02 * thread) : -1.0;
+		if (rest.z < hem) {
+			discard;
+		}
+		worn = max(worn, 1.0 - smoothstep(hem, hem + 0.025, rest.z));
+	}
+	for (int i = 0; i < cuts; i++) {
+		vec3 off = rest - cut_at[i].xyz;
+		float along = dot(off, cut_along[i]) / cut_at[i].w, high = abs(dot(off, cross(cut_out[i], cut_along[i])));
+		if (abs(along) < 1.0 && dot(off, cut_out[i]) > -0.10) {
+			// the shirt shows through the slit, and blood in its middle
+			float open = (1.0 - along * along) * (0.013 + 0.008 * ragged(rest.x * 90.0 + rest.z * 70.0));
+			colour = mix(colour, colour * 0.45, 1.0 - smoothstep(open, open + 0.014, high));
+			colour = mix(colour, high < open * 0.55 ? vec3(0.20, 0.010, 0.008) : vec3(0.42, 0.33, 0.25), 1.0 - smoothstep(open - 0.002, open, high));
+		}
 	}
 	colour = mix(colour, colour * 1.35 + vec3(0.012, 0.010, 0.008), worn);
 	// relief from the brightness of the picture, without tangents
