@@ -20,7 +20,11 @@ var addresses = NetworkInterface.GetAllNetworkInterfaces()
 var builder = WebApplication.CreateBuilder();
 builder.Logging.ClearProviders();
 var certificate = Certificate(addresses);
-builder.WebHost.ConfigureKestrel(o => o.ListenAnyIP(Port, l => l.UseHttps(certificate)));
+builder.WebHost.ConfigureKestrel(o =>
+{
+    o.Limits.MaxRequestBodySize = 1 << 20; // also for a request that names no length
+    o.ListenAnyIP(Port, l => l.UseHttps(certificate));
+});
 var app = builder.Build();
 app.Use((context, next) =>
 {
@@ -51,7 +55,8 @@ app.MapPost("/net", async (HttpContext c, string role, string id) =>
         // A page that joins anew must not get what was meant for the one before it.
         ref string page = ref role == "host" ? ref hostPage : ref guestPage;
         if (page != id) { page = id; mail[mine].Clear(); }
-        foreach (var packet in body.Split('\n', StringSplitOptions.RemoveEmptyEntries)) mail[theirs].Enqueue(packet);
+        foreach (var packet in body.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            if (packet.Length <= 1 << 18) mail[theirs].Enqueue(packet); // the game's own are far smaller
         while (mail[theirs].Count > 240) mail[theirs].Dequeue();
     }
     for (int wait = 0; wait < 4; wait++)
