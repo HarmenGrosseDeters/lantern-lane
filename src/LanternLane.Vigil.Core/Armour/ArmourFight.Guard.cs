@@ -62,6 +62,7 @@ public sealed partial class ArmourFight
                 break;
             case SwiftState.Ready:
                 if (Habits.Forgets()) Tell(SwiftEventKind.Forgot, 1, f.Body.Bones[(int)Part.Head].Head);
+                if (Habits.New is { Habit: SwiftHabit.Place } && !Armed) Habits.Drop();
                 if (Habits.New != null && !Lost)
                 {
                     Habits.Take();

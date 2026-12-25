@@ -33,12 +33,57 @@ public class ArmourFightTests
     [InlineData(SwiftHabit.Right)]
     [InlineData(SwiftHabit.Back)]
     [InlineData(SwiftHabit.Glare)]
-    public void One_answer_again_and_again_loses(SwiftHabit habit) => Assert.InRange(Wins(40, s => ArmourBots.Always(s, habit)), 0, 22);
+    public void One_answer_again_and_again_loses(SwiftHabit habit) => Assert.InRange(Wins(100, s => ArmourBots.Always(s, habit)), 0, 40);
 
     [Theory]
     [InlineData(1.40)]
     [InlineData(0.50)]
     public void Hammering_one_place_loses(double height) => Assert.InRange(Wins(30, s => ArmourBots.Hammer(s, height)), 0, 6);
+
+    [Theory]
+    [InlineData(1.40)]
+    [InlineData(1.72)]
+    [InlineData(0.50)]
+    public void Striking_one_place_loses_however_well_one_answers(double height) =>
+        Assert.InRange(Enumerable.Range(1, 24).AsParallel().Count(i => ArmourBots.Play((uint)i, s => ArmourBots.SamePlace(s, height), limit: 120).Won), 0, 9);
+
+    [Theory]
+    [InlineData(SwiftHabit.Left)]
+    [InlineData(SwiftHabit.Right)]
+    [InlineData(SwiftHabit.Back)]
+    [InlineData(SwiftHabit.Glare)]
+    public void He_does_not_attack_more_often_once_he_has_learned(SwiftHabit habit)
+    {
+        // the time from the beginning of one attack to the next, where he knew the same all the while; the moment of understanding would only slow him
+        List<double> before = new(), after = new();
+        // what he does not know yet he shows best against a player who varies
+        foreach (var player in new Func<uint, ArmourBots>[] { ArmourBots.Varied, s => ArmourBots.Always(s, habit) })
+        for (uint seed = 1; seed <= 40; seed++)
+        {
+            double from = -1;
+            bool knew = false;
+            ArmourBots.Play(seed, player, watch: s =>
+            {
+                bool knows = s.Habits.Expects != SwiftHabit.None;
+                if (knows != knew) (from, knew) = (-1, knows);
+                // light in his eyes costs him time that he gets back by covering them: only his own pace is compared
+                if (s.Events.Any(e => e.Kind == SwiftEventKind.Dazzled)) from = -1;
+                if (!s.Events.Any(e => e.Kind == SwiftEventKind.Windup && e.Who == 1)) return;
+                if (from >= 0) (knows ? after : before).Add(s.Time - from);
+                from = s.Time;
+            });
+        }
+        Assert.True(before.Count > 40 && after.Count > 40, $"{before.Count} and {after.Count} attacks");
+        double Mean(List<double> l) => l.Sum() / l.Count;
+        Assert.True(Mean(after) > 0.93 * Mean(before), $"{Mean(before):0.00} s before, {Mean(after):0.00} s after");
+    }
+
+    [Fact]
+    public void Every_seed_plays()
+    {
+        // the one seed whose number came out as nothing
+        Assert.True(ArmourBots.Play(4050964655, ArmourBots.Varied).Attacks > 0);
+    }
 
     [Fact]
     public void His_attacks_never_change_their_time_whatever_he_has_learned()

@@ -40,22 +40,23 @@ The first two can be measured in part, the third and whether it is fun only by p
 
 | Player | Wins | Goal |
 |---|---|---|
-| varies, used | 85 % | 65 to 90 % |
-| varies, slow, 30 % mistakes | 57 % | 50 to 80 % |
-| always dodges left / right | 24 % / 36 % | at most 40 % |
+| varies, used | 86 % | 65 to 90 % |
+| varies, slow, 30 % mistakes | 61 % | 50 to 80 % |
+| always dodges left / right | 20 % / 33 % | at most 40 % |
 | always back / always past him / always dazzles | 0 % | at most 40 % |
 | hammers breast or legs without a pause | 0 % | at most 40 % |
 | answers well, but strikes only breast, legs or helm | 0 % | at most 40 % |
-| left and right in turn | 88 % | none set |
-| left and dazzle in turn | 55 % | none set |
+| left and right in turn | 92 % | none set |
+| left and dazzle in turn | 48 % | none set |
 
-He begins 27 to 30 attacks a minute against every one of them. A fight of a practice player lasts 30 to 40 seconds; a person will need longer.
+He begins 27 to 31 attacks a minute against every one of them. A fight of a practice player lasts 30 to 40 seconds; a person will need longer.
 
 Decided on the way, to be judged by playing:
 
 - The dot in the middle of the picture decides the height of a blow. Tab keeps the view on him; it is off at first.
 - A part whose light is gone is air once its plate is off, so a blade passes through to what is behind. Otherwise the arms swallowed most blows.
 - A plate that comes off makes him reel only if he has not begun a blow. Otherwise hammering won.
+- Whoever dazzles him holds him up. Once he covers his eyes, he strikes again at his own pace, which stays the same.
 - The light dazzles in the last 0.48 seconds of a wind-up. For his quick cuts that is nearly all of it.
 - The movements are computed from postures, as in the exact duel. The free recorded movements (Quaternius) were not tried.
 

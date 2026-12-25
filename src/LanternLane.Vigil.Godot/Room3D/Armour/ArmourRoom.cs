@@ -196,8 +196,10 @@ public sealed partial class ArmourRoom : Node3D
 
     /// <summary>How far away the guard is, but never so near that the view would swing round him.</summary>
     private double Apart => Math.Max(1.5, fight.Hunter.Position.Distance(fight.Guard.Position));
-    /// <summary>The camera looks past the shoulder: the hunter's own direction to what is in the middle of the picture, at the guard's distance.</summary>
-    private double Look => yaw - Math.Asin(Beside / Apart);
+    /// <summary>The camera looks past the shoulder: the hunter's own direction to what is in the middle of the picture, at the guard's true distance.</summary>
+    private double Look => yaw - Math.Asin(Math.Min(0.9, Beside / fight.Hunter.Position.Distance(fight.Guard.Position)));
+    /// <summary>How far in front of the shoulder the line of sight is as far from the hunter as the guard.</summary>
+    private double Along => Math.Sqrt(Math.Max(0.25, fight.Hunter.Position.DistanceSquared(fight.Guard.Position) - Beside * Beside));
     /// <summary>Where the camera has to look for this place to be in the middle.</summary>
     private double Towards(Vector2d at) => Math.Atan2(at.y - fight.Hunter.Position.y, at.x - fight.Hunter.Position.x) + Math.Asin(Beside / Apart);
 
@@ -209,8 +211,9 @@ public sealed partial class ArmourRoom : Node3D
             (Input.IsPhysicalKeyPressed(plus) || Input.IsPhysicalKeyPressed(plus2) ? 1 : 0) - (Input.IsPhysicalKeyPressed(minus) || Input.IsPhysicalKeyPressed(minus2) ? 1 : 0);
         var move = Ahead * Way(Key.W, Key.Up, Key.S, Key.Down) + new Vector2d(Ahead.y, -Ahead.x) * Way(Key.D, Key.Right, Key.A, Key.Left);
         // the height at which the middle of the picture meets the guard
-        double aim = PivotHigh + Math.Tan(pitch) * Apart;
-        var i = new SwiftInput(move, Look, aim, strike, heavy, dodge, glare);
+        double aim = PivotHigh + Math.Tan(pitch) * Along;
+        var to = fight.Guard.Position - fight.Hunter.Position;
+        var i = new SwiftInput(move, locked ? Math.Atan2(to.y, to.x) : Look, aim, strike, heavy, dodge, glare);
         strike = heavy = dodge = glare = false;
         return i;
     }
@@ -226,7 +229,7 @@ public sealed partial class ArmourRoom : Node3D
             input = bot.Act(fight);
             // the camera of a practice player follows as a hand would
             yaw += Math.IEEERemainder(input.Look + Math.Asin(Beside / Apart) - yaw, Math.PI * 2) * (1 - Math.Exp(-10 * dt));
-            pitch += (Math.Clamp(Math.Atan2(input.AimAt - PivotHigh, Apart), -0.6, 0.4) - pitch) * (1 - Math.Exp(-6 * dt));
+            pitch += (Math.Clamp(Math.Atan2(input.AimAt - PivotHigh, Along), -0.6, 0.4) - pitch) * (1 - Math.Exp(-6 * dt));
         }
         else
         {
@@ -347,7 +350,8 @@ public sealed partial class ArmourRoom : Node3D
         visit.Hunter = fight.Hunter.Position;
         place.Refresh();
         place.Animate();
-        Aim(film != null || menu.Paused ? 0 : delta);
+        // the pause holds the picture still
+        if (!menu.Paused || drawn == 0 || film != null) Aim(film != null ? 0 : delta);
         hunter.Draw(fight, cam.Position);
         guard.Draw(fight);
         // only when he really stands between the camera and the hunter

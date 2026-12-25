@@ -53,7 +53,7 @@ public sealed partial class ArmourFight
 
     public ArmourFight(uint seed, SwiftRoom? room = null, Vector2d? hunter = null, Vector2d? guard = null)
     {
-        state = seed * 2654435761u + 1;
+        state = Math.Max(1, seed * 2654435761u + 1);
         Room = room ?? SwiftRoom.Hall();
         Vector2d h = hunter ?? new(9, 3.0), g = guard ?? new(9, 9.2);
         double towards = Math.Atan2((g - h).y, (g - h).x);
@@ -349,6 +349,7 @@ public sealed partial class ArmourFight
         if (Room.Stone(by.Next.BladeBase.xy, by.Next.BladeTip.xy) is { } far)
         {
             by.Spent = true;
+            if (who == 1) Habits.Answered(answer);
             (by.State, by.Timer, by.From) = (SwiftState.Recovery, who == 0 ? 0 : -0.55, by.Pose);
             Tell(SwiftEventKind.Stone, who, Vector3d.Lerp(by.Next.BladeBase, by.Next.BladeTip, far));
         }
@@ -381,8 +382,10 @@ public sealed partial class ArmourFight
         Tell(SwiftEventKind.HunterDown, 0, hit.Point);
     }
 
-    private static void Reel(SwiftFighter f, double seconds)
+    private void Reel(SwiftFighter f, double seconds)
     {
+        // whoever is thrown out of the first of two cuts does not go on with the second
+        if (f == Guard) follows = SwiftBlow.None;
         Enter(f, SwiftState.Reel);
         f.ReelFor = seconds;
     }

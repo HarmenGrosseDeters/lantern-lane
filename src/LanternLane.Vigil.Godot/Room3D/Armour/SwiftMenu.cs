@@ -157,7 +157,7 @@ public sealed partial class SwiftMenu : Control
         string[] keys =
         {
             "WASD oder Pfeile laufen     Maus schauen und zielen: Höhe zählt     Linke Maustaste Hieb     E oder vierte Maustaste schwerer Schnitt",
-            "Leertaste ausweichen     Rechte Maustaste blenden, kurz bevor er zuschlägt     Tab oder mittlere Maustaste Blick festhalten     R neu"
+            "Leertaste ausweichen     Rechte Maustaste blenden, kurz bevor er zuschlägt     Tab oder mittlere Maustaste Blick festhalten     R nach dem Ende neu"
         };
         for (int i = 0; i < 2; i++) Text(keys[i], new Vector2(middle.X, Top + rows.Count * High + 44 + 26 * i), 15, new Color(0.78f, 0.78f, 0.84f), 0.5f);
     }

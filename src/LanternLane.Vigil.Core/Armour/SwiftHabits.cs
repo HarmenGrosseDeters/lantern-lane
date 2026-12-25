@@ -33,6 +33,9 @@ public sealed class SwiftHabits
         if (most.Count() >= 4 && Expects is (SwiftHabit.None or SwiftHabit.Place) && New is not { Habit: not SwiftHabit.Place } && (Expects != SwiftHabit.Place || Place != most.Key)) New = (SwiftHabit.Place, most.Key);
     }
 
+    /// <summary>He cannot use it: without a sword no place can be held.</summary>
+    public void Drop() => New = null;
+
     /// <summary>He has shown that he understands, and from now on he acts on it.</summary>
     public void Take()
     {

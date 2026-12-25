@@ -31,7 +31,7 @@ public sealed class ArmourBots
     private SwiftState was;
     private int attack;
 
-    public ArmourBots(uint seed) => state = seed * 2654435761u + 7;
+    public ArmourBots(uint seed) => state = Math.Max(1, seed * 2654435761u + 7);
 
     /// <summary>A used player who varies, a slow beginner, and players who know one thing only.</summary>
     public static ArmourBots Varied(uint seed) => new(seed);
