@@ -18,6 +18,7 @@ public sealed class TapPilot
 
     private Kind kind;
     private int room, linkId;
+    private int lampId = -1;
     private double goalX;
     private bool pressed;
     private double pressedSec, fingerX, fingerY;
@@ -74,7 +75,7 @@ public sealed class TapPilot
             return;
         }
         foreach (var l in sim.Lamps)
-            if (l.RoomId == me.RoomId && !l.Lit && Math.Abs(x - l.X) <= 1.0 && Math.Abs(y - l.Y) <= 1.2) { Start(Kind.Use, me.RoomId, LampStand(sim, me, l)); return; } // high up: first, so a gift below does not take the tap
+            if (l.RoomId == me.RoomId && !l.Lit && Math.Abs(x - l.X) <= 1.0 && Math.Abs(y - l.Y) <= 1.2) { Start(Kind.Use, me.RoomId, LampStand(sim, me, l)); lampId = l.Id; return; } // high up: first, so a gift below does not take the tap
         if (me.RoomId == layout.BelfryGiftRoomId)
         {
             if (sim.BelfryTrapWaiting && Math.Abs(x - layout.BelfryRewardTrapX) <= 1.2) { Start(Kind.Use, me.RoomId, layout.BelfryRewardTrapX); return; }
@@ -164,6 +165,7 @@ public sealed class TapPilot
         (kind, room, goalX) = (what, targetRoom, x);
         stuckSec = 0;
         lastRoom = -1;
+        lampId = -1;
     }
 
     private static VillaV2PlayerInput Through(ManorSimulation sim, ManorChildState me, ManorLinkState link)
@@ -231,6 +233,8 @@ public sealed class TapPilot
 
         var arrived = kind;
         kind = Kind.None;
+        // the partner was quicker: "use" would now mean the stairs beside the lamp
+        if (arrived == Kind.Use && lampId >= 0 && sim.Lamps[lampId].Lit) return default;
         return arrived switch
         {
             Kind.Use => new VillaV2PlayerInput(UsePressed: true),

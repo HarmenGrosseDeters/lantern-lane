@@ -66,6 +66,37 @@ public sealed class ManorTapTests
     }
 
     [Fact]
+    public void NoWayOut_ReachesDownIntoTheFloor_ExceptTheHatch()
+    {
+        var sim = new ManorSimulation(seed: 22, nightNumber: 6);
+        foreach (var link in sim.Links)
+            foreach (int room in new[] { link.RoomA, link.RoomB })
+            {
+                if (link.Kind == "Trapdoor" && room == link.RoomA) continue;
+                for (double x = 0; x <= sim.Layout.RoomWidth; x += 0.25)
+                    Assert.False(DoorPlaces.Holds(sim.Layout, link, room, x, -0.05), $"{link.Kind} {link.Id} in room {room} at x={x}");
+            }
+    }
+
+    [Fact]
+    public void ALampLitByThePartner_DoesNotSendTheChildThroughTheStairsBesideIt()
+    {
+        var probe = new ManorSimulation(seed: 23, nightNumber: 6);
+        foreach (var lamp in probe.Lamps)
+        {
+            if (!probe.IsRoomOpenThisNight(lamp.RoomId) || lamp.RoomId == probe.Layout.BelfryGiftRoomId) continue;
+            var sim = new ManorSimulation(seed: 23, nightNumber: 6);
+            sim.Lamps[lamp.Id].Lit = false;
+            Put(sim, lamp.RoomId, Math.Clamp(lamp.X + (lamp.X > 14 ? -6.0 : 6.0), 2.0, 26.0));
+            var pilot = new TapPilot();
+            TapAt(sim, pilot, lamp.X, lamp.Y);
+            sim.Lamps[lamp.Id].Lit = true;
+            Run(sim, pilot, 4.0);
+            Assert.True(sim.Player1.RoomId == lamp.RoomId, $"lamp {lamp.Id}: the child went to room {sim.Player1.RoomId}");
+        }
+    }
+
+    [Fact]
     public void OneTapWalksToTheDoorAndWaits_TheSecondGoesThrough_HoweverLate()
     {
         var sim = new ManorSimulation(seed: 20, nightNumber: 1);

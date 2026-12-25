@@ -131,14 +131,15 @@ public sealed partial class ManorGameRoot
         var box = DoorPlaces.Opening(sim.Layout, sim.Links[door.Link], door.Room);
         var a = view.RoomToScreen(box.Left, box.Top) + view.Position;
         var b = view.RoomToScreen(box.Right, box.Bottom) + view.Position;
-        if (sim.IsSplitScreen && a.X >= BaseW * 0.5f) return;
-        var r = new Rect2(a, b - a);
+        float edge = sim.IsSplitScreen ? BaseW * 0.5f : BaseW;
+        if (a.X >= edge) return;
+        var r = new Rect2(a, new Vector2(Math.Min(b.X, edge - 16f) - a.X, b.Y - a.Y));
         float glow = 0.5f + 0.5f * (float)Math.Sin(uiTime * 5.0);
         c.DrawRect(r, new Color(1f, 0.82f, 0.40f, 0.06f + 0.08f * glow), true);
         for (int i = 3; i >= 0; i--)
             c.DrawRect(r.Grow(i * 4f), new Color(1f, 0.82f, 0.40f, i == 0 ? 0.95f : (0.20f + 0.20f * glow) / i), false, 4f);
         if (!door.Waiting) return;
-        float x = Math.Clamp(r.GetCenter().X, 150f, BaseW - 150f), y = Math.Max(r.Position.Y - 20f, 120f);
+        float x = Math.Clamp(r.GetCenter().X, 150f, edge - 150f), y = Math.Max(r.Position.Y - 20f, 120f);
         ManorUi.Text(c, new Vector2(x, y), "Nochmal tippen!", 34, ManorUi.Gold, true, outline: true);
     }
 

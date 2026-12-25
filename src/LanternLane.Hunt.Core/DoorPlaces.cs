@@ -50,8 +50,12 @@ public static class DoorPlaces
     /// <summary>Does a tap here mean this way out: on the opening, or on the board that says where it goes?</summary>
     public static bool Holds(ManorLayoutData layout, ManorLinkState link, int room, double x, double y)
     {
+        // the floor below the walking line is never a way out, only the hatch that lies in it
+        if (y < 0 && !(link.Kind == "Trapdoor" && room == link.RoomA)) return false;
         if (Opening(layout, link, room).Holds(x, y)) return true;
         if (link.Kind == "SecretPassage" && !link.IsOpen) return false; // no board yet
-        return Signs.TryGetValue((link.Id, room), out var s) && FromPicture(layout, s[0] - 120, s[1] - 30, s[0] + 120, s[1] + 70).Holds(x, y);
+        // boards beside a side wall are pushed into the picture, so their place reaches further inwards
+        return Signs.TryGetValue((link.Id, room), out var s)
+            && FromPicture(layout, Math.Min(s[0] - 120, PictureWidth - 320), s[1] - 30, Math.Max(s[0] + 120, 320), s[1] + 70).Holds(x, y);
     }
 }
