@@ -9,6 +9,13 @@ public sealed partial class ManorSimulation
 {
     private const int MaxFootprints = 400;
 
+    /// <summary>A guest goes back to their own game: drops what a reset would keep of the host's.</summary>
+    public void LeaveRemoteGame()
+    {
+        RemoteSecondPlayer = false;
+        Array.Clear(CollectedStars); // the own stars come back from the own save
+    }
+
     public void SyncState(NetSync s)
     {
         int night = s.I(CurrentNight.NightNumber);

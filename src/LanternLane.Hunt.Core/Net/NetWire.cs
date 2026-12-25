@@ -51,7 +51,8 @@ public sealed class UdpLink : INetLink
         {
             try
             {
-                if (socket.Available == 0) return false;
+                // Not Available: an empty datagram has none, and would stay at the head of the queue for ever.
+                if (!socket.Poll(0, SelectMode.SelectRead)) return false;
                 EndPoint sender = from;
                 int n = socket.ReceiveFrom(buffer, ref sender);
                 data = buffer.AsSpan(0, n).ToArray();
@@ -78,11 +79,11 @@ public readonly record struct NetIntent(
 /// <summary>What the host's screen shows around the game, so that the guest's screen can follow it.</summary>
 public readonly record struct NetHostView(
     bool Outside = false, bool Paused = false, bool VictoryDismissed = false, double NightCardAge = 99, double OutcomeAge = 0,
-    int Round = 0, int CompletedNights = 0, int HighestUnlockedNight = 1)
+    int Round = 0, int CompletedNights = 0, int HighestUnlockedNight = 1, bool Halted = false)
 {
     internal NetHostView Sync(NetSync s) => new(
         s.B(Outside), s.B(Paused), s.B(VictoryDismissed), s.D(NightCardAge), s.D(OutcomeAge),
-        s.I(Round), s.Range(CompletedNights, 0, 0xFFFF), s.Range(HighestUnlockedNight, 0, 99));
+        s.I(Round), s.Range(CompletedNights, 0, 0xFFFF), s.Range(HighestUnlockedNight, 0, 99), s.B(Halted));
 }
 
 /// <summary>Layout of the datagrams: 'S', 'V', protocol number, kind, then the content.</summary>

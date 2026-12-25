@@ -1333,7 +1333,7 @@ public sealed partial class ManorRoomView : Control
         if (f > 0.005f) c.DrawArc(m, 122f, -1.5708f, -1.5708f + 6.2832f * f, 64, new Color(1f, 0.80f, 0.32f), 10f, true);
 
         string cue; Color col;
-        if (LocalPlayer == 2) { if (Here(sim.Player2)) Bubble(c, m + new Vector2(0, -168f), "Der andere hält ihn fest!", 26, new Color(0.70f, 0.94f, 0.66f), null); return; }
+        if (LocalPlayer == 2) { if (Here(sim.Player2)) Bubble(c, m + new Vector2(0, -168f), sim.GhostInBeam ? "Der andere hält ihn fest!" : "Der andere muss ihn anleuchten!", 26, new Color(0.70f, 0.94f, 0.66f), null); return; }
         if (!Here(sim.Player1)) return;
         if (!sim.GhostInBeam) (cue, col) = ("[Linksklick] halten und auf den Geist zielen", new Color(1f, 0.56f, 0.40f));
         else if (sim.TugLungeState >= 1) (cue, col) = (sim.TugLungeDir > 0 ? sim.ForGhost("Er zieht nach rechts! Halte [A]") : sim.ForGhost("Er zieht nach links! Halte [D]"), new Color(1f, 0.84f, 0.36f));

@@ -20,7 +20,7 @@ public sealed partial class ManorGameRoot
     private NetGuest? netGuest;    // set as soon as joining starts
     private NetFinder? netFinder;  // only while the list of games is shown
     private bool guestPlaying;     // connected: the screen belongs to the host's game
-    private bool hostPaused;
+    private bool hostPaused, hostHalted; // halted: paused, or the host is on a page
     private bool giftDismissed;    // the guest closed the letter for themselves
     private int round;             // counts the nights begun, so that the guest notices a fresh start
     private int guestRound = -1;
@@ -159,10 +159,10 @@ public sealed partial class ManorGameRoot
         else if (!netHost.HasGuest && sim.RemoteSecondPlayer) GuestLeft();
     }
 
-    private NetHostView HostView()
+    private NetHostView HostView(bool halted)
     {
         int done = saveData.CompletedNights.Where(n => n is >= 1 and <= 16).Aggregate(0, (m, n) => m | 1 << (n - 1));
-        return new NetHostView(inExterior, paused, victoryOverlayDismissed, nightCardAge, outcomeAge, round, done, Math.Clamp(saveData.HighestUnlockedNight, 0, 99));
+        return new NetHostView(inExterior, paused, victoryOverlayDismissed, nightCardAge, outcomeAge, round, done, Math.Clamp(saveData.HighestUnlockedNight, 0, 99), halted);
     }
 
     /// <summary>Replaces player 2's keys of this PC by what the other PC asks for.</summary>
@@ -179,7 +179,7 @@ public sealed partial class ManorGameRoot
         if (netHost is not { HasGuest: true }) return;
         netAccumulator = Math.Min(netAccumulator + delta, 0.1);
         for (; netAccumulator >= sim.Settings.FixedDt; netAccumulator -= sim.Settings.FixedDt)
-            netHost.SendSnapshot(sim, HostView(), Now);
+            netHost.SendSnapshot(sim, HostView(halted: true), Now);
     }
 
     // ---------------------------------------------------------------- joining
@@ -277,7 +277,7 @@ public sealed partial class ManorGameRoot
         showTitle = showGreetingLetter = showHelp = showMap = showAlbum = false;
         inExterior = true; // until the first picture of the host's game is here
         guestRound = -1;
-        hostPaused = giftDismissed = false;
+        hostPaused = hostHalted = giftDismissed = false;
         netAccumulator = 0;
         SetPaused(false);
     }
@@ -291,7 +291,7 @@ public sealed partial class ManorGameRoot
         guestPlaying = false;
         saveData = ownSave;
         giftText = ownGiftText;
-        sim.RemoteSecondPlayer = false;
+        sim.LeaveRemoteGame();
         currentNightNumber = Math.Clamp(saveData.HighestUnlockedNight, 1, sim.Layout.Nights.Length);
         StartNight(currentNightNumber, keepHints: false, goToExterior: true);
         showTitle = true;
@@ -319,13 +319,13 @@ public sealed partial class ManorGameRoot
             var keys = inputLayer.ConsumeFixedStepInput(mouseWorld.X, mouseWorld.Y);
             netGuest.SendInput(GuestIntent(keys));
             if (netGuest.Step(sim)) FollowHost(netGuest.View);
-            if (netGuest.HasState && !hostPaused) audio.StepSimulationAudio(sim.BuildSoundFrameState(forPlayer2: true));
+            if (netGuest.HasState && !hostHalted) audio.StepSimulationAudio(sim.BuildSoundFrameState(forPlayer2: true));
             else audio.Engine.Hold();
         }
-        interpAlpha = Math.Clamp(netAccumulator / fixedDt, 0.0, 1.0);
+        interpAlpha = hostHalted ? 1.0 : Math.Clamp(netAccumulator / fixedDt, 0.0, 1.0); // a standing picture stands
 
         // The own lantern follows the own mouse at once, without the way to the host and back.
-        if (netGuest.HasState && !inExterior && !paused && !PageOpen && inputLayer.HasMouseMoved)
+        if (netGuest.HasState && !inExterior && !paused && !hostHalted && !PageOpen && inputLayer.HasMouseMoved)
         {
             var me = sim.Player2;
             double dx = mouseWorld.X - me.X, dy = mouseWorld.Y - (me.Y + 1.05);
@@ -338,13 +338,13 @@ public sealed partial class ManorGameRoot
         lastPageNumber = page;
         var mouse = paused || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
         if (Input.MouseMode != mouse) Input.MouseMode = mouse;
-        RedrawAll(hostPaused ? 0.0 : Math.Clamp(delta, 0.0, 0.1));
+        RedrawAll(hostHalted ? 0.0 : Math.Clamp(delta, 0.0, 0.1));
     }
 
     private NetIntent GuestIntent(in VillaV2FrameInput keys)
     {
         if (netBot) return BotIntent();
-        if (paused || PageOpen) return new NetIntent();
+        if (paused || hostHalted || PageOpen) return new NetIntent(); // nothing is stored up for later
         var p = keys.Player1; // the same keys and mouse as for a single player
         var arrows = keys.Player2;
         return new NetIntent(
@@ -358,6 +358,7 @@ public sealed partial class ManorGameRoot
     private void FollowHost(in NetHostView view)
     {
         hostPaused = view.Paused;
+        hostHalted = view.Paused || view.Halted;
         inExterior = view.Outside;
         nightCardAge = view.NightCardAge;
         outcomeAge = view.OutcomeAge;

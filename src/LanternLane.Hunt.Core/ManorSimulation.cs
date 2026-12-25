@@ -2549,7 +2549,7 @@ public sealed partial class ManorSimulation
             PartnerStairDir: 0,
             PartnerGrounded: other.Grounded,
             Player2Active: Player2Active,
-            InstrumentHeld: me.InstrumentHeld,
+            InstrumentHeld: !forPlayer2 && me.InstrumentHeld, // only player 1 carries the thermometer
             ThermometerStep: !forPlayer2 && me.InstrumentHeld ? ThermometerStep : -1,
             EarReady: EarReady,
             IsSettingTrap: SettingTrapSpotId >= 0,

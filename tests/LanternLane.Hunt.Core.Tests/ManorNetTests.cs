@@ -62,6 +62,7 @@ public sealed class ManorNetTests
         public readonly List<VillaAudioEvent> HostSounds = new(), GuestSounds = new();
         public VillaV2PlayerInput LastGuestInput;
         public int Uses, Traps;
+        public bool Halted;
 
         public Pair(int night = 1, int seed = 4012, double delay = 0, double jitter = 0, double loss = 0)
         {
@@ -86,7 +87,7 @@ public sealed class ManorNetTests
             HostSim.StepFixed(new VillaV2FrameInput(host, p2, Player2Active: Host.HasGuest), computeRenderVisibility: false);
             if (was && Host.HasGuest) HostSounds.AddRange(HostSim.TickAudioEvents);
             Host.AddEvents(HostSim.TickAudioEvents, Net.Now);
-            Host.SendSnapshot(HostSim, new NetHostView(Round: 3, OutcomeAge: HostSim.Time), Net.Now);
+            Host.SendSnapshot(HostSim, new NetHostView(Round: 3, OutcomeAge: HostSim.Time, Halted: Halted), Net.Now);
 
             Guest.Poll(Net.Now);
             Guest.SendInput(intent);
@@ -247,6 +248,19 @@ public sealed class ManorNetTests
     }
 
     [Fact]
+    public void Guest_LearnsThatTheHostStandsStill_AndRaisesNoThermometer()
+    {
+        var pair = new Pair();
+        pair.Run(60, new NetIntent(Instrument: true));
+        Assert.True(pair.GuestSim.Player2.InstrumentHeld);
+        Assert.False(pair.GuestSim.BuildSoundFrameState(forPlayer2: true).InstrumentHeld);
+        Assert.False(pair.Guest.View.Halted);
+        pair.Halted = true;
+        pair.Run(10);
+        Assert.True(pair.Guest.View.Halted);
+    }
+
+    [Fact]
     public void Leaving_AndClosing_TellTheOtherSideAtOnce()
     {
         var p = new Pair();
@@ -352,6 +366,39 @@ public sealed class ManorNetTests
         Assert.Equal(("Wohnzimmer", true), (game.Name, game.SameVersion));
         Assert.True(guestSim.Tick >= 60);
         Assert.Equal(1, guestSim.CurrentNight.NightNumber);
+    }
+
+    [Fact]
+    public void AGuestWhoLeaves_KeepsNothingOfTheHostsGame()
+    {
+        var host = new ManorSimulation(seed: 500, nightNumber: 2) { RemoteSecondPlayer = true };
+        for (int i = 0; i < host.CollectedStars.Length; i++) host.CollectedStars[i] = true;
+        var guest = new ManorSimulation(seed: 9, nightNumber: 1);
+        Copy(host, guest);
+
+        guest.LeaveRemoteGame();
+        guest.Reset(seed: 77, nightNumber: 1);
+
+        // what a reset keeps and the game would then write into the own save
+        Assert.All(guest.CollectedStars, Assert.False);
+        Assert.False(guest.RemoteSecondPlayer);
+    }
+
+    [Fact]
+    public void RealSockets_AnEmptyDatagramDoesNotBlockTheQueue()
+    {
+        using var link = new UdpLink(0);
+        using var other = new UdpLink(0);
+        var to = new IPEndPoint(IPAddress.Loopback, link.Port);
+        other.Send([], to);
+        other.Send([1, 2, 3], to);
+        var got = new List<int>();
+        for (int i = 0; i < 500 && !got.Contains(3); i++)
+        {
+            if (link.TryReceive(out var data, out _)) got.Add(data.Length);
+            else Thread.Sleep(2);
+        }
+        Assert.Contains(3, got);
     }
 
     // ---------------------------------------------------------------- what is new in the rules

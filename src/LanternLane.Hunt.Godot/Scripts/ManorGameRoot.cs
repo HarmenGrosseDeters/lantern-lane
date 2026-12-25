@@ -731,7 +731,7 @@ public sealed partial class ManorGameRoot : Node2D
                     UpdateMusicTrack();
                     audio.StepSimulationAudio(sim.BuildSoundFrameState());
                     netHost?.AddEvents(sim.TickAudioEvents, Now);
-                    netHost?.SendSnapshot(sim, HostView(), Now);
+                    netHost?.SendSnapshot(sim, HostView(halted: false), Now);
                 }
                 accumulator -= fixedDt;
                 safety++;

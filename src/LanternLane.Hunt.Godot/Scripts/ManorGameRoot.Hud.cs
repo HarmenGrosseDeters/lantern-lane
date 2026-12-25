@@ -44,6 +44,7 @@ public sealed partial class ManorGameRoot
             bool tug = sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar;
             bool card = nightCardAge < 5.0 && sim.Outcome == VillaRoundOutcome.InProgress;
             if (guestPlaying && hostPaused) DrawRibbon(c, "Der andere PC macht eine Pause.", ManorUi.Gold, 1f);
+            else if (guestPlaying && hostHalted && !inExterior) DrawRibbon(c, "Der andere PC liest noch.", ManorUi.Gold, 1f);
             else if (card) DrawNightCard(c);
             // One line for everything: fresh news replace the standing hint for a moment.
             else if (sim.LastFeedbackTimer > 0.05 && !tug && !string.IsNullOrEmpty(sim.LastFeedbackDe))
