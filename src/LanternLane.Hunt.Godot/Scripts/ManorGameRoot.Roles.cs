@@ -35,18 +35,18 @@ public sealed partial class ManorGameRoot
             ? TapMode ? "Thermometer: wie nah?" : "[Rechtsklick] messen, wie nah"
             : TapMode && !arrows ? "Stellt die Falle" : $"[{(arrows ? "N" : "T")}] stellt die Falle";
 
-        const int small = 20, big = 30;
+        const int small = 24, big = 34;
         float text = Math.Max(ManorUi.Width(ManorUi.Title, name, big), Math.Max(ManorUi.RichWidth(first, small), ManorUi.RichWidth(second, small)));
-        float w = text + 150f, h = 142f;
+        float w = text + 150f, h = 160f;
         var r = new Rect2(left ? 24f : BaseW - 24f - w, 94f, w, h);
         var tint = lantern ? new Color(1.16f, 1.02f, 0.82f) : new Color(0.76f, 1.12f, 1.10f);
         ManorUi.Board(c, r, "sign_dark", tint);
         if (art.Get(lantern ? "hero_lighter_idle" : "hero_tinkerer_idle") is { } hero)
             ManorUi.DrawStanding(c, hero, new Vector2(r.Position.X + 66f, r.End.Y - 18f), 106f, 0.5f, false, Colors.White);
         float x = r.Position.X + 118f;
-        ManorUi.Text(c, new Vector2(x, r.Position.Y + 45f), name, big, lantern ? ManorUi.Gold : ManorUi.Cold, font: ManorUi.Title, outline: true);
-        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 76f), first, small, ManorUi.Cream);
-        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 111f), second, small, ManorUi.Cream);
+        ManorUi.Text(c, new Vector2(x, r.Position.Y + 49f), name, big, lantern ? ManorUi.Gold : ManorUi.Cold, font: ManorUi.Title, outline: true);
+        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 86f), first, small, ManorUi.Cream);
+        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 126f), second, small, ManorUi.Cream);
 
         if (!own) return;
         var other = lantern ? sim.Player2 : sim.Player1;
@@ -54,7 +54,7 @@ public sealed partial class ManorGameRoot
         float dw = ManorUi.RichWidth(doing, small) + 40f;
         var d = new Rect2(r.Position.X + 12f, r.End.Y + 8f, dw, 40f);
         ManorUi.Board(c, d, "sign_dark", lantern ? new Color(0.76f, 1.12f, 1.10f) : new Color(1.16f, 1.02f, 0.82f));
-        ManorUi.Rich(c, d.GetCenter(), doing, small, ManorUi.Cream, centered: true);
+        ManorUi.Rich(c, d.GetCenter(), doing, small - 2, ManorUi.Cream, centered: true);
     }
 
     /// <summary>What the other child is busy with, and where.</summary>

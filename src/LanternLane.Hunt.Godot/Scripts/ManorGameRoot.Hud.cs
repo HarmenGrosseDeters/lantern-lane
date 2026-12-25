@@ -172,7 +172,7 @@ public sealed partial class ManorGameRoot
         float vy = here ? 0f : vertical > 0 ? -1f : vertical < 0 ? 1f : 0f;
         var dir = new Vector2(hx, vy);
         float right = sim.IsSplitScreen ? BaseW * 0.5f : BaseW;
-        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? (sim.Player2Active ? 300f : 190f) /* below the cards */ : vy > 0 ? BaseH - (TapMode ? 340f : 230f) /* above the symbols */ : BaseH * 0.48f);
+        var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? (sim.Player2Active ? 330f : 190f) /* below the cards */ : vy > 0 ? BaseH - (TapMode ? 340f : 230f) /* above the symbols */ : BaseH * 0.48f);
         float ang = dir == Vector2.Zero ? 0f : dir.Angle();
         for (int k = 0; k < 3; k++)
         {
