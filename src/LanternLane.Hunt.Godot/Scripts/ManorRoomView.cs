@@ -898,6 +898,8 @@ public sealed partial class ManorRoomView : Control
             ManorUi.Star(c, P(room.StarX, room.StarY + Math.Sin(t * 1.8) * 0.12), 25f, new Color(1f, 0.86f, 0.34f), (float)Math.Sin(t * 1.3) * 0.2f);
         if (sim.FreeRoam && roomId == 0) DrawParty(c);
 
+        DrawOrdinaryDoll(c);
+        DrawTeaser(c);
         DrawPeek(c);
         DrawRope(c);
         DrawGhost(c);
@@ -1234,6 +1236,7 @@ public sealed partial class ManorRoomView : Control
             }
             DrawInstruments(c);
             DrawSpeech(c);
+            DrawToy(c);
         }
         if (fade > 0.001)
         {

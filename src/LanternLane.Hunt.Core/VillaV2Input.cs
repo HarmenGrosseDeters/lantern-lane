@@ -16,7 +16,8 @@ public readonly record struct VillaV2PlayerInput(
     bool UsePressed = false,
     bool HookPressed = false,
     bool PartnerTogglePressed = false,
-    bool TrapPressed = false);
+    bool TrapPressed = false,
+    bool PokePressed = false); // a tap on a playful thing: does that and nothing else (villa)
 
 public readonly record struct VillaV2FrameInput(
     VillaV2PlayerInput Player1,

@@ -45,6 +45,10 @@ public sealed partial class ManorSimulation
         BelfryGiftOpened = s.B(BelfryGiftOpened);
         GiftLetterRequested = s.B(GiftLetterRequested);
         FireworksAge = s.D(FireworksAge);
+        ActiveToy = s.Range(ActiveToy, -1, Toys.Length);
+        ToyAge = s.D(ToyAge);
+        ToyLine = s.Range(ToyLine, 0, 9);
+        TeaserAge = s.D(TeaserAge);
         FreeRoam = s.B(FreeRoam);
         HoldsDone = s.Range(HoldsDone, 0, 99);
         RecentColdStep = s.Range(RecentColdStep, -1, 3);

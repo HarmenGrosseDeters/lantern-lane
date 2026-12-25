@@ -27,7 +27,7 @@ public sealed class NetHost : IDisposable
     private uint inputSeq;
     private bool anyInput;
     private NetIntent latest;
-    private readonly byte[] counts = new byte[6], taken = new byte[6];
+    private readonly byte[] counts = new byte[7], taken = new byte[7];
 
     private uint snapshotSeq, eventSeq;
     private readonly List<(uint Seq, double At, VillaAudioEvent Event)> events = new();
@@ -132,7 +132,7 @@ public sealed class NetHost : IDisposable
     public VillaV2PlayerInput TakeInput(double now)
     {
         if (guest == null || !anyInput) return default;
-        Span<bool> pressed = stackalloc bool[6];
+        Span<bool> pressed = stackalloc bool[7];
         for (int i = 0; i < counts.Length; i++)
         {
             pressed[i] = counts[i] != taken[i];
@@ -143,7 +143,7 @@ public sealed class NetHost : IDisposable
         return new VillaV2PlayerInput(
             MoveX: x.MoveX, UpHeld: x.UpHeld, UpPressed: pressed[0], DownHeld: x.DownHeld, DownPressed: pressed[1],
             JumpPressed: pressed[2], JumpHeld: x.JumpHeld, AimX: x.AimX, AimY: x.AimY, HasAim: x.HasAim,
-            BeamHeld: x.Beam, InstrumentHeld: x.Instrument, UsePressed: pressed[3], HookPressed: pressed[4], TrapPressed: pressed[5]);
+            BeamHeld: x.Beam, InstrumentHeld: x.Instrument, UsePressed: pressed[3], HookPressed: pressed[4], TrapPressed: pressed[5], PokePressed: pressed[6]);
     }
 
     /// <summary>Call after every step, so that no sound is missed. Each one is sent again for a second, against losses.</summary>
