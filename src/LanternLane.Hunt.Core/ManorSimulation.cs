@@ -163,9 +163,17 @@ public sealed partial class ManorSimulation
     /// </summary>
     public bool RemoteSecondPlayer { get; set; }
     /// <summary>Player 1 plays by tapping: the ghost pulls more gently. Stays set over a reset.</summary>
-    public bool TapPlay { get; set; }
-    private string Say(string keys, string taps) => TapPlay ? taps : keys;
-    public double TugDurationSec => TapPlay ? Settings.TapTugDurationSec : Settings.TugDurationSec;
+    public bool GentleRope { get; set; }
+    /// <summary>The player at this screen taps: texts name the finger, not keys. Not part of the rules.</summary>
+    public bool TapWords { get; set; }
+    // Both wordings travel together, so that each of two PCs shows its own.
+    private static string Say(string keys, string taps) => keys + '\u001f' + taps;
+    private string Worded(string s)
+    {
+        int i = s.IndexOf('\u001f');
+        return i < 0 ? s : TapWords ? s[(i + 1)..] : s[..i];
+    }
+    public double TugDurationSec => GentleRope ? Settings.TapTugDurationSec : Settings.TugDurationSec;
     public bool IsSplitScreen => !RemoteSecondPlayer && Player2Active && Player1.RoomId != Player2.RoomId;
 
     public ManorRoomDef[] Rooms => Layout.Rooms;
@@ -277,7 +285,8 @@ public sealed partial class ManorSimulation
     public string LastSoundLabelDe { get; private set; } = "";
     public string PartnerSpeechDe { get; private set; } = "";
     public double PartnerSpeechTimer { get; private set; }
-    public string LastFeedbackDe { get; private set; } = "";
+    private string feedback = "";
+    public string LastFeedbackDe => Worded(feedback);
     public double LastFeedbackTimer { get; private set; }
     public bool LastFeedbackWarning { get; private set; }
 
@@ -502,7 +511,7 @@ public sealed partial class ManorSimulation
             ? "Tipp: Die Falle muss NEBEN den Geist, nicht auf ihn drauf!"
             : $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}! {CurrentNight.HabitHintDe}";
         PartnerSpeechTimer = ExtraHints > 0 ? 7.0 : 0.0; // the host shows the night title card instead
-        LastFeedbackDe = $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}. {CurrentNight.HabitHintDe}";
+        feedback = $"Nacht {CurrentNight.NightNumber}: {CurrentNight.GhostNameDe}. {CurrentNight.HabitHintDe}";
         LastFeedbackTimer = 0.0;
         LastFeedbackWarning = false;
 
@@ -595,7 +604,7 @@ public sealed partial class ManorSimulation
 
     private void SetFeedback(string msgDe, double sec = 4.5, bool warning = false)
     {
-        LastFeedbackDe = ForGhost(msgDe);
+        feedback = ForGhost(msgDe);
         LastFeedbackTimer = sec;
         LastFeedbackWarning = warning;
     }
@@ -1371,6 +1380,13 @@ public sealed partial class ManorSimulation
                 : new VillaV2PlayerInput();
         }
 
+        var first = FirstLinkTowards(c.RoomId, targetRoomId, allowSecrets);
+        return first == null ? default : SteerThroughLink(c, first);
+    }
+
+    /// <summary>The first door or stair of the shortest way between two rooms, or null.</summary>
+    public ManorLinkState? FirstLinkTowards(int fromRoom, int targetRoomId, bool allowSecrets)
+    {
         // BFS to find first link toward targetRoomId
         int nRooms = Rooms.Length;
         var prevRoom = new int[nRooms];
@@ -1378,8 +1394,8 @@ public sealed partial class ManorSimulation
         Array.Fill(prevRoom, -1);
         Array.Fill(prevLink, -1);
         var q = new Queue<int>();
-        prevRoom[c.RoomId] = c.RoomId;
-        q.Enqueue(c.RoomId);
+        prevRoom[fromRoom] = fromRoom;
+        q.Enqueue(fromRoom);
 
         while (q.Count > 0)
         {
@@ -1400,19 +1416,19 @@ public sealed partial class ManorSimulation
             }
         }
 
-        if (prevRoom[targetRoomId] == -1) return default;
+        if (prevRoom[targetRoomId] == -1) return null;
 
-        // Backtrack to the link leaving c.RoomId
+        // Backtrack to the link leaving fromRoom
         int stepRoom = targetRoomId;
         int firstLinkId = -1;
-        while (stepRoom != c.RoomId)
+        while (stepRoom != fromRoom)
         {
             firstLinkId = prevLink[stepRoom];
             stepRoom = prevRoom[stepRoom];
         }
-        if (firstLinkId < 0) return default;
+        if (firstLinkId < 0) return null;
 
-        return SteerThroughLink(c, Links[firstLinkId]);
+        return Links[firstLinkId];
     }
 
     /// <summary>Walks to this end of the link in the child's room and goes through it.</summary>
@@ -2156,13 +2172,13 @@ public sealed partial class ManorSimulation
         else
         {
             bool countering = (p1In.MoveX * TugLungeDir) < -0.2;
-            double shiftUnits = TapPlay ? Settings.TapTugLungeShiftUnits : Settings.TugLungeShiftUnits;
+            double shiftUnits = GentleRope ? Settings.TapTugLungeShiftUnits : Settings.TugLungeShiftUnits;
             double shift = countering ? shiftUnits * 0.55 : shiftUnits;
             GhostX = MoveToward(GhostX, Math.Clamp(tugAnchorX + TugLungeDir * shift, 1.4, Layout.RoomWidth - 1.4), dt * 8.0);
             GhostY = MoveToward(GhostY, tugAnchorY + Math.Sin(Time * 18.0) * 0.22, dt * 5.0);
             if (Player1.RoomId == GhostRoomId)
             {
-                double pull = (countering ? 0.35 : 1.0) * (TapPlay ? Settings.TapTugPullStrength : Settings.TugPullStrength) * TugLungeDir * dt;
+                double pull = (countering ? 0.35 : 1.0) * (GentleRope ? Settings.TapTugPullStrength : Settings.TugPullStrength) * TugLungeDir * dt;
                 Player1.X = Math.Clamp(Player1.X + pull, 1.2, Layout.RoomWidth - 1.2);
             }
             if (tugLungeTimer <= 0)
@@ -2200,7 +2216,7 @@ public sealed partial class ManorSimulation
         else
         {
             TugBeamLostTimer += dt;
-            if (TugBeamLostTimer >= (TapPlay ? Settings.TapTugBeamGraceSec : Settings.TugBeamGraceSec)) BreakFreeFromTug();
+            if (TugBeamLostTimer >= (GentleRope ? Settings.TapTugBeamGraceSec : Settings.TugBeamGraceSec)) BreakFreeFromTug();
         }
     }
 
@@ -2619,7 +2635,7 @@ public sealed partial class ManorSimulation
     /// The one next step, in plain German. Uses only what the players have seen or measured, never the hidden ghost.
     /// Keys are written in square brackets; the host draws them as key caps.
     /// </summary>
-    public string GetGoalLineDe() => DollGoalLineDe() ?? ForGhost(GoalLineDe());
+    public string GetGoalLineDe() => Worded(DollGoalLineDe() ?? ForGhost(GoalLineDe()));
 
     private string GoalLineDe()
     {

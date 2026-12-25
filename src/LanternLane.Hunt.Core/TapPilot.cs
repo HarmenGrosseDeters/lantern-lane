@@ -67,8 +67,6 @@ public sealed class TapPilot
             Start(Kind.Jump, me.RoomId, here.StarX);
             return;
         }
-        foreach (var s in sim.Spots)
-            if (s.RoomId == me.RoomId && s.HasTrap && Math.Abs(x - s.X) <= 1.2 && y <= 2.5) { Start(Kind.Trap, me.RoomId, s.X); return; }
         foreach (var l in sim.Lamps)
             if (l.RoomId == me.RoomId && !l.Lit && Math.Abs(x - l.X) <= 1.0 && Math.Abs(y - l.Y) <= 1.2) { Start(Kind.Use, me.RoomId, LampStand(sim, me, l)); return; } // high up: first, so a gift below does not take the tap
         if (me.RoomId == layout.BelfryGiftRoomId)
@@ -84,6 +82,7 @@ public sealed class TapPilot
         double bestScore = double.MaxValue;
         foreach (var l in sim.Links)
         {
+            if (l.Kind == "SecretPassage" && !l.IsOpen && Math.Abs(me.X - l.EndpointX(me.RoomId)) > 2.2) continue; // not seen yet
             if (!l.ConnectsRoom(me.RoomId) || !sim.IsRoomOpenThisNight(l.OtherRoom(me.RoomId))) continue;
             double dx = Math.Abs(x - l.EndpointX(me.RoomId));
             if (dx > 1.6) continue;
@@ -91,6 +90,13 @@ public sealed class TapPilot
             double score = dx + (goesUp == y > 2.5 ? 0.0 : 0.5);
             if (score < bestScore) (best, bestScore) = (l, score);
         }
+        double door = best == null ? double.MaxValue : Math.Abs(x - best.EndpointX(me.RoomId));
+        foreach (var spot in sim.Spots)
+            if (spot.RoomId == me.RoomId && spot.HasTrap && Math.Abs(x - spot.X) <= Math.Min(1.2, door) && y <= 2.5)
+            {
+                Start(Kind.Trap, me.RoomId, spot.X);
+                return;
+            }
         if (best != null)
         {
             linkId = best.Id;
@@ -149,6 +155,16 @@ public sealed class TapPilot
         lastRoom = -1;
     }
 
+    private static VillaV2PlayerInput Through(ManorSimulation sim, ManorChildState me, ManorLinkState link)
+    {
+        double end = link.EndpointX(me.RoomId), half = sim.Layout.RoomWidth * 0.5;
+        // A door in a side wall is walked into, as with the keys: it swings open, no "up" can take the lift next to it,
+        // and no "use" is repeated while the picture of the other PC is still on its way.
+        if (link.Kind == "SideDoor" && (end > half ? me.X >= end - 1.25 : me.X <= end + 1.25))
+            return new VillaV2PlayerInput(MoveX: Math.Sign(end - half));
+        return sim.SteerThroughLink(me, link);
+    }
+
     /// <summary>The intentions of this step.</summary>
     public VillaV2PlayerInput Step(ManorSimulation sim, ManorChildState me, double dt)
     {
@@ -178,25 +194,19 @@ public sealed class TapPilot
         {
             var link = sim.Links[linkId];
             if (me.RoomId != room) { kind = Kind.None; return default; } // through
-            var through = sim.SteerThroughLink(me, link);
-            double end = link.EndpointX(me.RoomId), half = sim.Layout.RoomWidth * 0.5;
-            bool there = Math.Abs(end - me.X) <= 1.25;
-            // A door in a side wall is walked into, as with the keys: it swings open, and no "up" can take the lift next to it.
-            if (link.Kind == "SideDoor" && (end > half ? me.X >= end - 1.25 : me.X <= end + 1.25))
-                return new VillaV2PlayerInput(MoveX: Math.Sign(end - half));
-            if (there && (link.Kind is "SecretPassage" or "Trapdoor" or "BelfryGate") && !link.IsOpen)
+            if (Math.Abs(link.EndpointX(me.RoomId) - me.X) <= 1.25 && (link.Kind is "SecretPassage" or "Trapdoor" or "BelfryGate") && !link.IsOpen)
             {
                 kind = Kind.None; // one "use": it slides, unlatches, or the partner is sent to the lever
                 return new VillaV2PlayerInput(UsePressed: true);
             }
-            return through;
+            return Through(sim, me, link);
         }
 
         if (me.RoomId != room)
         {
-            var way = sim.SteerChildTo(me, room, goalX, allowSecrets: true);
-            if (way == default) kind = Kind.None;
-            return way;
+            var next = sim.FirstLinkTowards(me.RoomId, room, allowSecrets: true);
+            if (next == null) { kind = Kind.None; return default; }
+            return Through(sim, me, next);
         }
         double dx = goalX - me.X;
         if (Math.Abs(dx) > 0.45) return new VillaV2PlayerInput(MoveX: Math.Sign(dx));

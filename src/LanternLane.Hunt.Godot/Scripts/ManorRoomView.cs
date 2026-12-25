@@ -1312,7 +1312,7 @@ public sealed partial class ManorRoomView : Control
         var list = sim.BuildPrompts(h);
         if (list.Count == 0) return;
         const int size = 22;
-        var parts = list.Select(p => sim.TapPlay && !p2 ? p.TextDe : $"[{KeyName(p.Key, p2)}] {p.TextDe}").ToArray();
+        var parts = list.Select(p => sim.TapWords && !p2 ? p.TextDe : $"[{KeyName(p.Key, p2)}] {p.TextDe}").ToArray();
         float w = parts.Sum(s => ManorUi.RichWidth(s, size)) + (parts.Length - 1) * 26f + 72f;
         float x = KeepIn(P(ChildX(h), 0).X, w);
         // Below the floor line, so that the hints never cover a child. The second player's row sits under the first.
@@ -1338,8 +1338,8 @@ public sealed partial class ManorRoomView : Control
         string cue; Color col;
         if (LocalPlayer == 2) { if (Here(sim.Player2)) Bubble(c, m + new Vector2(0, -168f), sim.GhostInBeam ? "Der andere hält ihn fest!" : "Der andere muss ihn anleuchten!", 26, new Color(0.70f, 0.94f, 0.66f), null); return; }
         if (!Here(sim.Player1)) return;
-        if (!sim.GhostInBeam) (cue, col) = (sim.TapPlay ? "Finger auf den Geist halten" : "[Linksklick] halten und auf den Geist zielen", new Color(1f, 0.56f, 0.40f));
-        else if (sim.TugLungeState >= 1 && !sim.TapPlay) (cue, col) = (sim.TugLungeDir > 0 ? sim.ForGhost("Er zieht nach rechts! Halte [A]") : sim.ForGhost("Er zieht nach links! Halte [D]"), new Color(1f, 0.84f, 0.36f));
+        if (!sim.GhostInBeam) (cue, col) = (sim.TapWords ? "Finger auf den Geist halten" : "[Linksklick] halten und auf den Geist zielen", new Color(1f, 0.56f, 0.40f));
+        else if (sim.TugLungeState >= 1 && !sim.TapWords) (cue, col) = (sim.TugLungeDir > 0 ? sim.ForGhost("Er zieht nach rechts! Halte [A]") : sim.ForGhost("Er zieht nach links! Halte [D]"), new Color(1f, 0.84f, 0.36f));
         else (cue, col) = ("Festhalten!", new Color(0.70f, 0.94f, 0.66f));
         Bubble(c, m + new Vector2(0, -168f), cue, 26, col, null);
         if (sim.HoldsNeeded > 1)

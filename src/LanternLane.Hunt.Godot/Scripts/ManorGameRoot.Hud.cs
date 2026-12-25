@@ -17,7 +17,8 @@ public sealed partial class ManorGameRoot
         {
             Shade(c, 0.55f);
             ManorUi.Text(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f), "Verbunden. Gleich geht es los …", 54, ManorUi.Gold, true, ManorUi.Title, outline: true);
-            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f + 70f), "[Esc] Menü", 24, ManorUi.Cream, centered: true);
+            if (TapMode) DrawTapSymbols(c); // only the menu out here
+            else ManorUi.Rich(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f + 70f), "[Esc] Menü", 24, ManorUi.Cream, centered: true);
             return;
         }
         if (inExterior)

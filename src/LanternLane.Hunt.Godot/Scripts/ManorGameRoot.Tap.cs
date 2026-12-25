@@ -38,7 +38,7 @@ public sealed partial class ManorGameRoot
     {
         if (@event is InputEventMouseMotion motion)
         {
-            if (!inExterior) { var at = ViewPoint(motion.Position); tap.Drag(at.X, at.Y); }
+            if (!inExterior && ViewPoint(motion.Position) is { } to) tap.Drag(to.X, to.Y);
             return;
         }
         if (@event is not InputEventMouseButton { ButtonIndex: MouseButton.Left } button) return;
@@ -59,12 +59,14 @@ public sealed partial class ManorGameRoot
         else if (AlbumSymbol.HasPoint(pos)) { tap.Reset(); OpenAlbum(); }
         else if (TrapSymbol.HasPoint(pos)) tap.TrapSymbol(sim, LocalChild);
         else if (EarSymbol.HasPoint(pos)) tap.EarSymbol();
-        else { var at = ViewPoint(pos); tap.Press(at.X, at.Y); }
+        else if (ViewPoint(pos) is { } at) tap.Press(at.X, at.Y);
     }
 
-    private Vector2 ViewPoint(Vector2 screen)
+    /// <summary>The place in player 1's room, or null on the second player's half of a split screen.</summary>
+    private Vector2? ViewPoint(Vector2 screen)
     {
-        var view = !sim.IsSplitScreen ? mainView : screen.X < BaseW * 0.5f ? leftView : secondView;
+        if (sim.IsSplitScreen && screen.X >= BaseW * 0.5f) return null;
+        var view = sim.IsSplitScreen ? leftView : mainView;
         return view.ScreenToRoom(screen - view.Position);
     }
 

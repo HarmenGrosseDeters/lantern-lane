@@ -47,8 +47,8 @@ public sealed class ManorTapTests
                 Put(sim, from, ex > 14.0 ? ex - 6.0 : ex + 6.0);
                 var pilot = new TapPilot();
                 bool up = sim.Rooms[to].FloorLevel > sim.Rooms[from].FloorLevel;
-                // a closed secret or trapdoor takes one tap to open and a second one to go
-                for (int tap = 0; tap < 2 && sim.Player1.RoomId == from; tap++)
+                // a closed secret or trapdoor: walk there, a tap opens it, a tap goes
+                for (int tap = 0; tap < 3 && sim.Player1.RoomId == from; tap++)
                 {
                     TapAt(sim, pilot, ex, up ? 4.0 : 1.0);
                     Run(sim, pilot, 6.0);
@@ -67,7 +67,7 @@ public sealed class ManorTapTests
         var probe = new ManorSimulation(seed: 70 + night, nightNumber: night);
         foreach (var lamp in probe.Lamps)
         {
-            // the belfry lamp hangs beside the gift: "use" means the gift there, with the keys too
+            // the belfry lamp hangs beside the gift: a tap means the gift (the ghost never enters the belfry)
             if (!probe.IsRoomOpenThisNight(lamp.RoomId) || lamp.RoomId == probe.Layout.BelfryGiftRoomId) continue;
             foreach (double side in new[] { -5.0, 5.0 })
             {
@@ -161,10 +161,60 @@ public sealed class ManorTapTests
             int won = 0;
             for (int i = 0; i < rounds; i++)
             {
-                var sim = new ManorSimulation(seed: 7000 + night * 1000 + i, nightNumber: night) { TapPlay = true };
+                var sim = new ManorSimulation(seed: 7000 + night * 1000 + i, nightNumber: night) { GentleRope = true };
                 if (ManorTests.RunHintBotRound(sim, 420, hands: new PracticeChild(taps: true, reactionSec: 1.5, seed: i))) won++;
             }
             Assert.True(won >= rounds * 8 / 10, $"night {night}: {won}/{rounds}");
         }
+    }
+
+    [Fact]
+    public void APlacedTrap_DoesNotTakeTheTapMeantForTheDoorBesideIt()
+    {
+        var sim = new ManorSimulation(seed: 15, nightNumber: 5);
+        var spot = sim.Spots[22]; // beside the dumbwaiter of the clock loft
+        var lift = sim.Links[17];
+        spot.HasTrap = true;
+        Put(sim, spot.RoomId, 9.0);
+        var pilot = new TapPilot();
+        TapAt(sim, pilot, lift.EndpointX(spot.RoomId), 1.0);
+        Run(sim, pilot, 6.0);
+        Assert.NotEqual(spot.RoomId, sim.Player1.RoomId);
+        Assert.True(spot.HasTrap);
+    }
+
+    [Fact]
+    public void TheHousePlanRoute_OpensASideDoorOnce_EvenOnADelayedPicture()
+    {
+        var sim = new ManorSimulation(seed: 16, nightNumber: 1);
+        var door = sim.Links.First(l => l.Kind == "SideDoor" && sim.IsRoomOpenThisNight(l.RoomA) && sim.IsRoomOpenThisNight(l.RoomB));
+        Put(sim, door.RoomA, door.XA > 14 ? door.XA - 5 : door.XA + 5);
+        var pilot = new TapPilot();
+        pilot.GoTo(sim, door.RoomB, 14.0);
+        for (int i = 0; i < 600 && sim.Player1.RoomId == door.RoomA; i++)
+        {
+            var p1 = pilot.Step(sim, sim.Player1, sim.Settings.FixedDt);
+            Assert.False(p1.UsePressed); // "use" toggles a door, and the other PC would send it several times
+            sim.StepFixed(new VillaV2FrameInput(p1, default), computeRenderVisibility: false);
+        }
+        Assert.Equal(door.RoomB, sim.Player1.RoomId);
+    }
+
+    [Fact]
+    public void Texts_NameKeysOrTheFinger_AsThisScreenPlays()
+    {
+        var sim = new ManorSimulation(seed: 17, nightNumber: 1);
+        Assert.Contains("[Rechtsklick]", sim.GetGoalLineDe());
+        sim.TapWords = true;
+        Assert.DoesNotContain("[", sim.GetGoalLineDe());
+        var guest = new ManorSimulation(seed: 18, nightNumber: 1);
+        var m = new MemoryStream();
+        Put(sim, sim.Player1.RoomId, 1.5);
+        sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(TrapPressed: true), default), computeRenderVisibility: false);
+        sim.SyncState(new NetSync(new BinaryWriter(m)));
+        m.Position = 0;
+        guest.SyncState(new NetSync(new BinaryReader(m)));
+        Assert.Contains("[T]", guest.LastFeedbackDe); // sent with both wordings
+        Assert.DoesNotContain('\u001f', guest.LastFeedbackDe);
     }
 }

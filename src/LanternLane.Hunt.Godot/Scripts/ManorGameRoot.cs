@@ -263,7 +263,7 @@ public sealed partial class ManorGameRoot : Node2D
         AddChild(viewLayer);
 
         exteriorCanvas = new PaneCanvas { Size = new Vector2(BaseW, BaseH), ClipContents = true, MouseFilter = Control.MouseFilterEnum.Ignore };
-        exteriorCanvas.OnDraw += c => exteriorRenderer.Draw(c, exterior, interpAlpha, showHints: !showTitle && !showGreetingLetter && !paused);
+        exteriorCanvas.OnDraw += c => exteriorRenderer.Draw(c, exterior, interpAlpha, showHints: !showTitle && !showGreetingLetter && !paused && !TapMode);
         viewLayer.AddChild(exteriorCanvas);
 
         mainView = new ManorRoomView { Visible = false };
@@ -670,7 +670,8 @@ public sealed partial class ManorGameRoot : Node2D
         }
 
         if (netBot || netShotDir != null) StepNetRun(delta);
-        sim.TapPlay = TapMode;
+        sim.TapWords = TapMode;
+        if (!guestPlaying) sim.GentleRope = TapMode; // the guest gets the host's rules with the picture
         if (PageOpen || paused) tap.Reset();
         PollHost();
         PollJoining();
