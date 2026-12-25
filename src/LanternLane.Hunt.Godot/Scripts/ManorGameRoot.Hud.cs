@@ -8,10 +8,18 @@ namespace LanternLane.Hunt.Godot;
 /// <summary>Everything that lies over the picture: status, the one line that says what to do next, map, album, letters.</summary>
 public sealed partial class ManorGameRoot
 {
+    private string? ownAddress;
     private static readonly string[] NightWords = ["Erste", "Zweite", "Dritte", "Vierte", "Fünfte", "Sechste"];
 
     private void DrawHud(CanvasItem c)
     {
+        if (guestPlaying && inExterior)
+        {
+            Shade(c, 0.55f);
+            ManorUi.Text(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f), "Verbunden. Gleich geht es los …", 54, ManorUi.Gold, true, ManorUi.Title, outline: true);
+            ManorUi.Rich(c, new Vector2(BaseW * 0.5f, BaseH * 0.5f + 70f), "[Esc] Menü", 24, ManorUi.Cream, centered: true);
+            return;
+        }
         if (inExterior)
         {
             if (showTitle) DrawTitle(c);
@@ -35,11 +43,14 @@ public sealed partial class ManorGameRoot
             DrawSoundDirection(c);
             bool tug = sim.GhostPhase == VillaGhostPhase.TrappedTugOfWar;
             bool card = nightCardAge < 5.0 && sim.Outcome == VillaRoundOutcome.InProgress;
-            if (card) DrawNightCard(c);
+            if (guestPlaying && hostPaused) DrawRibbon(c, "Der andere PC macht eine Pause.", ManorUi.Gold, 1f);
+            else if (guestPlaying && hostHalted && !inExterior) DrawRibbon(c, "Der andere PC liest noch.", ManorUi.Gold, 1f);
+            else if (card) DrawNightCard(c);
             // One line for everything: fresh news replace the standing hint for a moment.
             else if (sim.LastFeedbackTimer > 0.05 && !tug && !string.IsNullOrEmpty(sim.LastFeedbackDe))
                 DrawRibbon(c, sim.LastFeedbackDe, sim.LastFeedbackWarning ? new Color(1f, 0.52f, 0.40f) : new Color(0.62f, 0.90f, 0.70f), 1f);
-            else if (tug && sim.Player1.RoomId == sim.GhostRoomId) { } // the advice stands right at the ghost
+            else if (guestPlaying && tug && sim.Player2.RoomId != sim.GhostRoomId) DrawRibbon(c, $"Er sitzt in der Falle! Komm zum Raum: {sim.Rooms[sim.GhostRoomId].NameDe}", ManorUi.Gold, 1f);
+            else if (tug && (guestPlaying || sim.Player1.RoomId == sim.GhostRoomId)) { } // the advice stands right at the ghost
             else if (outcomeAge < 0.1 || sim.FreeRoam || sim.Outcome == VillaRoundOutcome.Won)
                 DrawRibbon(c, sim.GetGoalLineDe(), sim.GhostPhase == VillaGhostPhase.Hunting ? new Color(1f, 0.46f, 0.36f) : ManorUi.Gold, 1f);
             DrawRestartHold(c);
@@ -49,7 +60,7 @@ public sealed partial class ManorGameRoot
         if (showHelp) DrawHelp(c);
         else if (showMap) DrawMap(c);
         else if (showAlbum) DrawAlbum(c);
-        else if (sim.GiftLetterRequested) DrawLetter(c, giftText, "Schön!", gift: true);
+        else if (GiftPage) DrawLetter(c, giftText, "Schön!", gift: true);
         else if (VictoryPageOpen) DrawVictory(c);
         else if (LossPageOpen) DrawLoss(c);
 
@@ -63,7 +74,7 @@ public sealed partial class ManorGameRoot
     {
         if (IsScripted || paused || showTitle) return;
         var m = inputLayer.MouseScreenPos;
-        bool beam = !inExterior && sim.Player1.BeamHeld;
+        bool beam = !inExterior && LocalChild.BeamHeld;
         c.DrawArc(m, beam ? 13f : 10f, 0, 6.2832f, 28, new Color(0.05f, 0.04f, 0.04f, 0.8f), 5f, true);
         c.DrawArc(m, beam ? 13f : 10f, 0, 6.2832f, 28, beam ? new Color(1f, 0.86f, 0.44f) : ManorUi.Cream, 2.5f, true);
         c.DrawCircle(m, 2.6f, ManorUi.Cream);
@@ -93,6 +104,8 @@ public sealed partial class ManorGameRoot
 
         const string keys = "[Tab] Karte   [B] Album   [H] Hilfe";
         ManorUi.Rich(c, new Vector2(BaseW - 24f - ManorUi.RichWidth(keys, 20), 38f), keys, 20, new Color(0.92f, 0.90f, 0.84f, 0.95f));
+        if (netHost is { HasGuest: false })
+            ManorUi.Text(c, new Vector2(24f, BaseH - 20f), "Netzwerkspiel offen, wartet auf den zweiten PC. Adresse: " + (ownAddress ??= NetFinder.OwnAddresses().FirstOrDefault() ?? "keine"), 20, ManorUi.Cream, outline: true);
     }
 
     private void DrawRibbon(CanvasItem c, string text, Color edge, float a)
@@ -139,9 +152,19 @@ public sealed partial class ManorGameRoot
         float a = (float)Math.Clamp(1.3 * (1.0 - age / 2.6), 0, 1);
         var col = snd.Kind == VillaSignKind.DoorSlam ? new Color(1f, 0.62f, 0.44f, a) : snd.Kind == VillaSignKind.LampBlowout ? new Color(1f, 0.82f, 0.44f, a) : new Color(0.68f, 0.92f, 1f, a);
 
-        bool here = snd.RoomIndex == sim.Player1.RoomId;
-        float hx = snd.Pan < -0.05 ? -1f : snd.Pan > 0.05 ? 1f : 0f;
-        float vy = here ? 0f : sim.LastSoundVertical > 0 ? -1f : sim.LastSoundVertical < 0 ? 1f : 0f;
+        bool here = snd.RoomIndex == LocalChild.RoomId;
+        double pan = snd.Pan;
+        int vertical = sim.LastSoundVertical;
+        if (guestPlaying)
+        {
+            // The game notes the direction as player 1 hears it; work it out again from where player 2 stands.
+            var (mx, my) = sim.ToGlobalPos(sim.Player2.RoomId, sim.Player2.X, sim.Player2.Y);
+            var (sx, sy) = sim.ToGlobalPos(snd.RoomIndex, sim.GhostRoomId == snd.RoomIndex ? sim.GhostX : sim.Layout.RoomWidth * 0.5, 0);
+            pan = Math.Clamp((sx - mx) / 28.0, -1.0, 1.0);
+            vertical = sy - my > 3.0 ? 1 : sy - my < -3.0 ? -1 : 0;
+        }
+        float hx = pan < -0.05 ? -1f : pan > 0.05 ? 1f : 0f;
+        float vy = here ? 0f : vertical > 0 ? -1f : vertical < 0 ? 1f : 0f;
         var dir = new Vector2(hx, vy);
         float right = sim.IsSplitScreen ? BaseW * 0.5f : BaseW;
         var m = new Vector2(right * 0.5f + hx * (right * 0.5f - 120f), vy < 0 ? 190f : vy > 0 ? BaseH - 230f : BaseH * 0.48f);
@@ -176,7 +199,8 @@ public sealed partial class ManorGameRoot
 
     private void Continue(CanvasItem c, Vector2 mid, string text, string key = "Leertaste")
     {
-        string s = $"{text}   [{key}]";
+        // The pages about the night are turned on the hosting PC.
+        string s = guestPlaying && !showHelp && !showMap && !showAlbum && !GiftPage ? "Der andere PC blättert weiter" : $"{text}   [{key}]";
         float w = ManorUi.RichWidth(s, 27) + 64f;
         float grow = 2f * (float)Math.Sin(uiTime * 3.4);
         ManorUi.Panel(c, new Rect2(mid.X - w * 0.5f, mid.Y - 32f, w, 64f).Grow(grow), new Color(0.36f, 0.17f, 0.12f), new Color(0.16f, 0.07f, 0.05f), 16, 4);
@@ -260,7 +284,8 @@ public sealed partial class ManorGameRoot
 
         float ky = r.Position.Y + 672f;
         ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky), "[A] [D] laufen     [W] [S] Treppen     [Leertaste] springen     [E] Türen und Lampen     [Q] Partner wartet oder folgt", 22, ManorUi.PaperInk, true, true);
-        ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), "Zu zweit:  [←] [→] laufen     [↑] [↓] Treppen     [Enter] benutzen     [N] Falle     [Strg] rechts: springen", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
+        ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 50f), LocalPlayer != 0 ? "Im Netzwerk spielen beide mit denselben Tasten und der Maus. Festhalten kann nur, wer das Spiel eröffnet hat."
+            : "Zu zweit:  [←] [→] laufen     [↑] [↓] Treppen     [Enter] benutzen     [N] Falle     [Strg] rechts: springen", 22, new Color(0.10f, 0.32f, 0.32f), true, true);
         ManorUi.Rich(c, new Vector2(BaseW * 0.5f, ky + 100f), "Ist der Geist wütend, stellt euch unter eine brennende Lampe. Dort kann er euch nichts tun.", 22, ManorUi.PaperInk, true, true);
         Continue(c, new Vector2(BaseW * 0.5f, r.End.Y - 58f), "Alles klar");
     }

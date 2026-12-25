@@ -143,6 +143,10 @@ public sealed partial class ManorGameRoot : Node2D
             else if (arg.StartsWith("--capture-manor=", StringComparison.Ordinal)) captureDir = arg[16..];
             else if (arg.StartsWith("--record-manor=", StringComparison.Ordinal)) recordDir = arg[15..];
             else if (arg == "--record-two-players") recordTwoPlayers = true;
+            else if (arg == "--net-bot") netBot = true;
+            else if (arg == "--net-host") netAutoHost = true;
+            else if (arg.StartsWith("--net-join=", StringComparison.Ordinal)) netAutoJoin = arg[11..];
+            else if (arg.StartsWith("--net-shots=", StringComparison.Ordinal)) netShotDir = arg[12..];
             else if (arg.StartsWith("--record-seconds=", StringComparison.Ordinal) && int.TryParse(arg[17..], out int rs)) recordSeconds = Math.Clamp(rs, 15, 600);
         }
     }
@@ -162,11 +166,12 @@ public sealed partial class ManorGameRoot : Node2D
         if (smokeTest || captureDir != null || recordDir != null) return;
         try
         {
-            saveData.MasterVolume = audio.Engine.MasterVolume;
-            saveData.GhostVolume = audio.Engine.GhostVolume;
-            saveData.RoomVolume = audio.Engine.RoomVolume;
-            saveData.MusicVolume = audio.Engine.MusicVolume;
-            saveData.SaveToFile(GetSavePath());
+            var mine = guestPlaying ? ownSave : saveData;
+            mine.MasterVolume = audio.Engine.MasterVolume;
+            mine.GhostVolume = audio.Engine.GhostVolume;
+            mine.RoomVolume = audio.Engine.RoomVolume;
+            mine.MusicVolume = audio.Engine.MusicVolume;
+            mine.SaveToFile(GetSavePath());
         }
         catch
         {
@@ -314,6 +319,13 @@ public sealed partial class ManorGameRoot : Node2D
 
         pauseMainBox.AddChild(MakeBigButton("Weiterspielen", () => SetPaused(false)));
 
+        netMenuButton = MakeBigButton("Zu zweit über das Netzwerk", () =>
+        {
+            if (guestPlaying) StopGuest("");
+            else ShowNetMenu();
+        });
+        pauseMainBox.AddChild(netMenuButton);
+
         var actionRow = new HBoxContainer();
         actionRow.AddThemeConstantOverride("separation", 10);
         var bRestart = MakeBigButton("Nacht neu beginnen", () => StartNight(currentNightNumber, keepHints: false, goToExterior: false));
@@ -341,6 +353,7 @@ public sealed partial class ManorGameRoot : Node2D
             nightRow.AddChild(nb);
         }
         pauseMainBox.AddChild(nightRow);
+        hostOnlyMenu.AddRange([actionRow, nightHdr, nightRow]);
         RefreshNightButtons();
 
         leaveP2Btn = MakeBigButton("Spieler 2 hört auf (der Computer übernimmt)", () => { LeavePlayer2(); SetPaused(false); });
@@ -382,6 +395,8 @@ public sealed partial class ManorGameRoot : Node2D
         pauseMainBox.AddChild(bottomRow);
         if (showDebug) // the old grey test rooms and the listening test are for grown-ups
             pauseMainBox.AddChild(MakeBigButton("Hörtest / Grautest", () => GetTree().ChangeSceneToFile("res://Scenes/VillaV2Main.tscn")));
+
+        BuildNetMenu(rootBox);
 
         // Quit confirmation (Block G #31: Quitting always asks first!)
         quitConfirmBox = new VBoxContainer { Visible = false };
@@ -473,12 +488,12 @@ public sealed partial class ManorGameRoot : Node2D
         sim.LeavePlayer2();
     }
 
-    private bool PageOpen => showTitle || showGreetingLetter || showHelp || showAlbum || showMap || (!inExterior && (sim.GiftLetterRequested || VictoryPageOpen || LossPageOpen));
+    private bool PageOpen => showTitle || showGreetingLetter || showHelp || showAlbum || showMap || (!inExterior && (GiftPage || VictoryPageOpen || LossPageOpen));
     private bool VictoryPageOpen => sim.Outcome == VillaRoundOutcome.Won && !victoryOverlayDismissed && outcomeAge > 2.8;
     private bool LossPageOpen => sim.Outcome == VillaRoundOutcome.Lost && outcomeAge > 1.2;
     private double outcomeAge;
     private int lastPageNumber;
-    private int OpenPageNumber => showGreetingLetter ? 1 : showHelp ? 2 : showAlbum ? 3 : showMap ? 4 : inExterior ? 0 : sim.GiftLetterRequested ? 5 : VictoryPageOpen ? 6 : LossPageOpen ? 7 : 0;
+    private int OpenPageNumber => showGreetingLetter ? 1 : showHelp ? 2 : showAlbum ? 3 : showMap ? 4 : inExterior ? 0 : GiftPage ? 5 : VictoryPageOpen ? 6 : LossPageOpen ? 7 : 0;
 
     private void OpenAlbum() { showAlbum = true; showMap = showHelp = false; overlayAge = 0; UpdateMusicTrack(); }
     private void OpenHelp() { showHelp = true; showMap = showAlbum = false; overlayAge = 0; helpSeen = true; }
@@ -491,7 +506,7 @@ public sealed partial class ManorGameRoot : Node2D
         sim.RecomputeVisibility();
         UpdateMusicTrack();
         // The very first time, four pictures explain how a ghost is caught.
-        if (!helpSeen && !saveData.IsNightCompleted(1) && !IsScripted) OpenHelp();
+        if (!helpSeen && !saveData.IsNightCompleted(1) && !IsScripted && netHost == null) OpenHelp();
     }
 
     private bool IsScripted => smokeTest || captureDir != null || recordDir != null;
@@ -502,7 +517,12 @@ public sealed partial class ManorGameRoot : Node2D
         pauseLayer.Visible = paused;
         pauseMainBox.Visible = true;
         quitConfirmBox.Visible = false;
-        leaveP2Btn.Visible = sim.Player2Active;
+        leaveP2Btn.Visible = sim.Player2Active && !sim.RemoteSecondPlayer && !guestPlaying;
+        netBox.Visible = false;
+        if (netGuest == null || guestPlaying) { netFinder?.Dispose(); netFinder = null; }
+        else CancelJoining();
+        netMenuButton.Text = guestPlaying ? "Netzwerkspiel verlassen" : "Zu zweit über das Netzwerk";
+        foreach (var c in hostOnlyMenu) c.Visible = !guestPlaying;
         RefreshNightButtons();
         UpdateMusicTrack();
         if (paused) inputLayer.ClearLatches();
@@ -511,6 +531,7 @@ public sealed partial class ManorGameRoot : Node2D
     private void StartNight(int nightNumber, bool keepHints, bool goToExterior)
     {
         currentNightNumber = Math.Clamp(nightNumber, 1, sim.Layout.Nights.Length);
+        round++;
         if (!keepHints) currentSeed = (currentSeed + 17) & 0x7FFF;
         sim.Reset(currentSeed, nightNumber: currentNightNumber, keepExtraHints: keepHints);
         sim.ApplySaveData(saveData);
@@ -556,7 +577,8 @@ public sealed partial class ManorGameRoot : Node2D
     public override void _Notification(int what)
     {
         // Somebody clicked beside the window or Windows opened a dialog: wait for them.
-        if (what == NotificationWMWindowFocusOut && !IsScripted && pauseLayer != null && !inExterior && !paused && !PageOpen)
+        // With a second PC nothing pauses by itself: somebody else is playing.
+        if (what == NotificationWMWindowFocusOut && !IsScripted && pauseLayer != null && !inExterior && !paused && !PageOpen && LocalPlayer == 0)
             SetPaused(true);
     }
 
@@ -569,9 +591,13 @@ public sealed partial class ManorGameRoot : Node2D
         bool next = overlayAge > 0.35 && (click || key is Key.Space or Key.Enter or Key.KpEnter or Key.E);
         bool close = next || key == Key.Escape;
 
+        // While the address is typed, keys belong to the text field.
+        if (netAddress != null && IsInstanceValid(netAddress) && netAddress.IsVisibleInTree() && netAddress.HasFocus() && key != Key.Escape) return;
+
         if (!paused && PageOpen && key != Key.F11)
         {
-            HandlePageInput(key, next, close);
+            if (guestPlaying) HandleGuestPage(key, next, close);
+            else HandlePageInput(key, next, close);
             if (@event is not InputEventMouseMotion) return;
         }
 
@@ -580,7 +606,7 @@ public sealed partial class ManorGameRoot : Node2D
             if (key == Key.Tab) { showMap = true; overlayAge = 0; return; }
             if (key == Key.B) { OpenAlbum(); return; }
             if (key == Key.H) { OpenHelp(); return; }
-            if (key == Key.Backspace && sim.Player2Active) { LeavePlayer2(); return; }
+            if (key == Key.Backspace && sim.Player2Active && !sim.RemoteSecondPlayer && !guestPlaying) { LeavePlayer2(); return; }
             if (key is Key.Space or Key.E or Key.Enter) nightCardAge = Math.Max(nightCardAge, 4.6);
         }
 
@@ -635,13 +661,20 @@ public sealed partial class ManorGameRoot : Node2D
             fpsDisplay = 1000.0 / Math.Max(0.1, frameMsAvg);
         }
 
+        if (netBot || netShotDir != null) StepNetRun(delta);
+        PollHost();
+        PollJoining();
+        UpdateNetMenu();
+        if (guestPlaying) { ProcessGuest(delta); return; }
+
         if (smokeTest) { RunSmokeTest(); return; }
         if (captureDir != null) { StepCaptureMode(); return; }
         if (recordDir != null) { StepRecordMode(); RedrawAll(0.05); return; }
 
         uiTime += delta;
         overlayAge += delta;
-        bool halt = paused || PageOpen;
+        // With a guest, map, album and help do not stop the other one's game.
+        bool halt = paused || (netHost is { HasGuest: true } ? showTitle || showGreetingLetter || (!inExterior && (GiftPage || VictoryPageOpen || LossPageOpen)) : PageOpen);
         if (!inExterior && !paused)
         {
             if (!PageOpen) nightCardAge += delta;
@@ -668,7 +701,7 @@ public sealed partial class ManorGameRoot : Node2D
         restartHold = holdR ? restartHold + delta : 0;
         if (restartHold > 1.1) StartNight(currentNightNumber, keepHints: false, goToExterior: false);
 
-        if (sim.Player2Active && !sim.FreeRoam && sim.Player2.IdleTimer > 60.0) LeavePlayer2();
+        if (sim.Player2Active && !sim.RemoteSecondPlayer && !sim.FreeRoam && sim.Player2.IdleTimer > 60.0) LeavePlayer2();
 
         // The system pointer would hide the lantern's aiming ring.
         var mouse = paused || (PageOpen && !inExterior) ? Input.MouseModeEnum.Visible : Input.MouseModeEnum.Hidden;
@@ -693,10 +726,12 @@ public sealed partial class ManorGameRoot : Node2D
                 }
                 else
                 {
-                    sim.StepFixed(frameInput, computeRenderVisibility: false);
+                    sim.StepFixed(netBot ? WithGuest(BotPlays(100.0)) : WithGuest(frameInput), computeRenderVisibility: false);
                     CheckSaveProgressTriggers();
                     UpdateMusicTrack();
                     audio.StepSimulationAudio(sim.BuildSoundFrameState());
+                    netHost?.AddEvents(sim.TickAudioEvents, Now);
+                    netHost?.SendSnapshot(sim, HostView(halted: false), Now);
                 }
                 accumulator -= fixedDt;
                 safety++;
@@ -704,6 +739,7 @@ public sealed partial class ManorGameRoot : Node2D
             if (!inExterior) sim.RecomputeVisibility();
             interpAlpha = Math.Clamp(accumulator / fixedDt, 0.0, 1.0);
         }
+        else SendWhileHalted(delta);
 
         RedrawAll(halt ? 0.0 : Math.Clamp(delta, 0.0, 0.1));
     }
@@ -720,7 +756,8 @@ public sealed partial class ManorGameRoot : Node2D
         if (inExterior) exteriorCanvas.QueueRedraw();
         else
         {
-            mainView.Frame(sim.Player1, dt, interpAlpha);
+            mainView.LocalPlayer = leftView.LocalPlayer = secondView.LocalPlayer = LocalPlayer;
+            mainView.Frame(LocalChild, dt, interpAlpha);
             leftView.Frame(sim.Player1, dt, interpAlpha);
             secondView.Frame(sim.Player2, dt, interpAlpha);
         }

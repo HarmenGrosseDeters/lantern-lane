@@ -37,6 +37,16 @@ dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out/web
 dotnet test LanternLane.sln -c Release
 ```
 
+## The villa ghost hunt on two PCs (`LanternLane.Hunt.Godot`)
+
+"Die Spukvilla" can be played by two people on two PCs in the same home network. Each has a full screen and mouse.
+
+1. Both PCs run the same build of the game.
+2. First PC: `Esc`, "Zu zweit über das Netzwerk", "Spiel eröffnen". If Windows asks about the firewall, allow private networks.
+3. Second PC: the same menu, "Mitspielen", then pick the game from the list or type the address the first PC shows.
+
+The first PC runs the rules and the ghost and turns the night pages. If the connection drops, the computer partner takes over. The game listens only while a game is open, on UDP port 47810, and accepts only local network addresses. It is meant for a home network you trust: the traffic is not encrypted.
+
 ## Run on Desktop (Godot 4.8 .NET)
 
 Requires **Godot 4.8 .NET** and the **.NET 10 SDK**. Open `src/LanternLane.Godot/project.godot`, or run:

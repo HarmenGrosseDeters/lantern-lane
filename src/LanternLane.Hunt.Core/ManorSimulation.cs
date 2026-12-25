@@ -147,7 +147,7 @@ public readonly record struct ManorSensorView(
 /// kitchen trapdoor, 3-floor dumbwaiter, 2 secret passages, harmless critters, dedicated T-key traps,
 /// save/load persistence, split-screen 2P, and 32-voice spatial audio.
 /// </summary>
-public sealed class ManorSimulation
+public sealed partial class ManorSimulation
 {
     public ManorSettings Settings { get; }
     public ManorLayoutData Layout { get; }
@@ -157,7 +157,12 @@ public sealed class ManorSimulation
     public ManorChildState Player2 { get; } = new();
     public bool Player2Active { get; private set; }
     public bool PartnerWaiting { get; private set; }
-    public bool IsSplitScreen => Player2Active && Player1.RoomId != Player2.RoomId;
+    /// <summary>
+    /// Player 2 sits at a PC of their own (network game). Their lantern has a beam that frightens the ghost like player 1's,
+    /// and each PC shows its own child full screen. Holding the ghost on the light rope stays player 1's part.
+    /// </summary>
+    public bool RemoteSecondPlayer { get; set; }
+    public bool IsSplitScreen => !RemoteSecondPlayer && Player2Active && Player1.RoomId != Player2.RoomId;
 
     public ManorRoomDef[] Rooms => Layout.Rooms;
     public ManorLampState[] Lamps { get; private set; } = Array.Empty<ManorLampState>();
@@ -536,8 +541,9 @@ public sealed class ManorSimulation
     {
         Player2Active = false;
         PartnerWaiting = false;
+        Player2.BeamHeld = false;
         SetPartnerSpeech("Ich folge dir wieder!", 2.5);
-        SetFeedback("Spieler 2 macht Pause. Eine Pfeiltaste holt Spieler 2 zurück.", 4.0);
+        SetFeedback(RemoteSecondPlayer ? "Spieler 2 ist weg. Der Computer hilft dir wieder." : "Spieler 2 macht Pause. Eine Pfeiltaste holt Spieler 2 zurück.", 4.0);
     }
 
     private static void InitChild(ManorChildState c, int roomId, double x, int facing)
@@ -678,7 +684,8 @@ public sealed class ManorSimulation
             PartnerGoingToLever = false;
             if (Time > 1.0) // not again when a signed-on player 2 enters the next night
             {
-                SetFeedback("Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
+                SetFeedback(RemoteSecondPlayer ? "Spieler 2 ist dabei! Jetzt jagt ihr zu zweit."
+                    : "Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
                 // The first key only signs on. It must not send the second child up a staircase at once.
                 p2In = p2In with { JumpPressed = false, UsePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
             }
@@ -791,7 +798,7 @@ public sealed class ManorSimulation
     private void StepChild(ManorChildState c, in VillaV2PlayerInput inp, double dt, bool isPlayer1)
     {
         if (c.PortalCooldown > 0) c.PortalCooldown = Math.Max(0, c.PortalCooldown - dt);
-        c.BeamHeld = isPlayer1 && inp.BeamHeld;
+        c.BeamHeld = (isPlayer1 || RemoteSecondPlayer && Player2Active) && inp.BeamHeld;
         c.InstrumentHeld = inp.InstrumentHeld;
 
         double maxSpd = c.BeamHeld ? Settings.FocusMoveSpeed : Settings.MoveSpeed;
@@ -1435,7 +1442,16 @@ public sealed class ManorSimulation
 
         if (GhostPhase == VillaGhostPhase.Calm && GhostInBeam && FrightCooldown <= 0)
         {
-            TriggerFright();
+            TriggerFright(Player1);
+            return;
+        }
+
+        // A second player at their own PC frightens him with their beam too.
+        if (GhostPhase == VillaGhostPhase.Calm && FrightCooldown <= 0 && Player2.BeamHeld && Player2.RoomId == GhostRoomId
+            && IsPointInNarrowBeam(Player2, GhostX, GhostY, Settings.GhostRadius + 0.65))
+        {
+            GhostInBeam = true;
+            TriggerFright(Player2);
             return;
         }
 
@@ -1747,7 +1763,7 @@ public sealed class ManorSimulation
         ghostPauseTimer -= dt;
         if (GhostPeekRoomId >= 0)
         {
-            bool seen = Player1.RoomId == GhostPeekRoomId && Player1.BeamHeld && IsPointInNarrowBeam(Player1, there, 1.5, 0.9);
+            bool seen = new[] { Player1, Player2 }.Any(c => c.RoomId == GhostPeekRoomId && c.BeamHeld && IsPointInNarrowBeam(c, there, 1.5, 0.9));
             bool blocked = new[] { Player1, Player2 }.Any(c => c.RoomId == GhostPeekRoomId && Math.Abs(c.X - there) < 2.6);
             if (seen || blocked) return TurnBack(seen ? "Dein Licht hat ihn verjagt! Er nimmt einen anderen Weg." : "Du stehst ihm im Weg! Er kehrt um.");
         }
@@ -1911,7 +1927,7 @@ public sealed class ManorSimulation
         ghostPathStep = 0;
     }
 
-    private void TriggerFright()
+    private void TriggerFright(ManorChildState by)
     {
         FrightCount++;
         FrightCooldown = Settings.GhostFrightCooldownSec;
@@ -1921,7 +1937,7 @@ public sealed class ManorSimulation
 
         int anchorId = FindNearestSpotInRoom(GhostRoomId, GhostX);
         var anchor = Spots[anchorId];
-        var (p1gx, p1gy) = ToGlobalPos(Player1.RoomId, Player1.X, Player1.Y);
+        var (p1gx, p1gy) = ToGlobalPos(by.RoomId, by.X, by.Y);
         var (agx, agy) = ToGlobalPos(anchor.RoomId, anchor.X, anchor.Y);
         double awayX = agx - p1gx;
         double awayY = agy - p1gy;
@@ -1941,10 +1957,10 @@ public sealed class ManorSimulation
         }
 
         // In Easy Mode, reward trapping a neighboring escape spot cleanly — even near room edges!
-        // Only refuse a trapped neighbor if Player 1 is standing directly on top of that trapped spot.
+        // Only refuse a trapped neighbor if the child with the light is standing directly on top of that trapped spot.
         var trappedAway = unblockedAway.Where(id => Spots[id].HasTrap).ToList();
         var trappedUnblocked = unblocked.Where(id => Spots[id].HasTrap &&
-            !(Player1.RoomId == Spots[id].RoomId && Math.Abs(Player1.X - Spots[id].X) < 2.2)).ToList();
+            !(by.RoomId == Spots[id].RoomId && Math.Abs(by.X - Spots[id].X) < 2.2)).ToList();
         if (Settings.EasyMode && trappedAway.Count > 0)
             fleeTargetSpotId = trappedAway[0];
         else if (Settings.EasyMode && trappedUnblocked.Count > 0)
@@ -2327,6 +2343,8 @@ public sealed class ManorSimulation
         }
         if (Player2Active && Player2.RoomId == roomId && Math.Abs(x - Player2.X) <= Settings.WideGlowRadius)
             return true;
+        if (Player2.BeamHeld && Player2.RoomId == roomId && IsPointInNarrowBeam(Player2, x, y, 0.9))
+            return true;
         return false;
     }
 
@@ -2485,12 +2503,15 @@ public sealed class ManorSimulation
         return direct == null || !direct.IsOpen;
     }
 
-    public VillaSoundFrameState BuildSoundFrameState()
+    /// <param name="forPlayer2">The second PC of a network game hears from where player 2 stands.</param>
+    public VillaSoundFrameState BuildSoundFrameState(bool forPlayer2 = false)
     {
-        var (p1gx, p1gy) = ToGlobalPos(Player1.RoomId, Player1.X, Player1.Y);
-        var (p2gx, p2gy) = ToGlobalPos(Player2.RoomId, Player2.X, Player2.Y);
+        var me = forPlayer2 ? Player2 : Player1;
+        var other = forPlayer2 ? Player1 : Player2;
+        var (p1gx, p1gy) = ToGlobalPos(me.RoomId, me.X, me.Y);
+        var (p2gx, p2gy) = ToGlobalPos(other.RoomId, other.X, other.Y);
         var (ggx, ggy) = ToGlobalPos(GhostRoomId, GhostX, GhostY);
-        var r1 = Rooms[Player1.RoomId];
+        var r1 = Rooms[me.RoomId];
         int ambIdx = r1.Ambience switch
         {
             "clock" => 0,
@@ -2507,7 +2528,7 @@ public sealed class ManorSimulation
         double sx = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wx : 0;
         double sy = SettingTrapSpotId >= 0 ? ToGlobalPos(Spots[SettingTrapSpotId].RoomId, Spots[SettingTrapSpotId].X, 0).wy : 0;
         int ghostRoomSnapshot = GhostRoomId;
-        int p1RoomSnapshot = Player1.RoomId;
+        int p1RoomSnapshot = me.RoomId;
 
         return new VillaSoundFrameState(
             Time: Time,
@@ -2516,20 +2537,20 @@ public sealed class ManorSimulation
             ListenerX: p1gx,
             ListenerY: p1gy,
             ListenerRoomIndex: ambIdx,
-            ListenerMoving: Player1.Grounded && Math.Abs(Player1.Vx) > 0.35,
+            ListenerMoving: me.Grounded && Math.Abs(me.Vx) > 0.35,
             ListenerOnStair: false,
             ListenerStairDir: 0,
-            ListenerGrounded: Player1.Grounded,
+            ListenerGrounded: me.Grounded,
             PartnerLayer: 0,
             PartnerX: p2gx,
             PartnerY: p2gy,
-            PartnerMoving: Player2.Grounded && Math.Abs(Player2.Vx) > 0.35,
+            PartnerMoving: other.Grounded && Math.Abs(other.Vx) > 0.35,
             PartnerOnStair: false,
             PartnerStairDir: 0,
-            PartnerGrounded: Player2.Grounded,
+            PartnerGrounded: other.Grounded,
             Player2Active: Player2Active,
-            InstrumentHeld: Player1.InstrumentHeld,
-            ThermometerStep: Player1.InstrumentHeld ? ThermometerStep : -1,
+            InstrumentHeld: !forPlayer2 && me.InstrumentHeld, // only player 1 carries the thermometer
+            ThermometerStep: !forPlayer2 && me.InstrumentHeld ? ThermometerStep : -1,
             EarReady: EarReady,
             IsSettingTrap: SettingTrapSpotId >= 0,
             TrapSetProgress: SettingTrapSpotId >= 0 ? Math.Clamp(SettingTrapTimer / Math.Max(0.1, Settings.TrapSetSec), 0.0, 1.0) : 0.0,
@@ -2544,7 +2565,7 @@ public sealed class ManorSimulation
             TickEvents: TickAudioEvents,
             AmbienceClip: VillaSoundEngine.AmbienceClipFor(r1.Ambience),
             ListenerFloor: FloorOf(r1),
-            PartnerFloor: FloorOf(Rooms[Player2.RoomId]),
+            PartnerFloor: FloorOf(Rooms[other.RoomId]),
             GhostVoicePitch: CurrentNight.VoicePitch,
             ManorVoices: true);
     }

@@ -459,7 +459,7 @@ public sealed class ManorTests
     }
 
     // Strict sensor-only hint bot (reads ONLY ManorSensorView, uses dedicated T-key TrapPressed!)
-    private static bool RunHintBotRound(ManorSimulation sim, double maxSeconds, Action<ManorSimulation>? afterStep = null)
+    internal static bool RunHintBotRound(ManorSimulation sim, double maxSeconds, Action<ManorSimulation>? afterStep = null)
     {
         var spots = sim.Spots;
         var openSpotIds = spots.Where(s => sim.IsRoomOpenThisNight(s.RoomId)).Select(s => s.Id).ToArray();
