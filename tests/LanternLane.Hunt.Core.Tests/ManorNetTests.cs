@@ -100,6 +100,19 @@ public sealed class ManorNetTests
         }
     }
 
+    [Fact]
+    public void ThePoke_OfTheSecondDevice_ArrivesAndAnswersOnBoth()
+    {
+        var p = new Pair();
+        p.Run(60);
+        var toy = ManorSimulation.Toys[0];
+        (p.HostSim.Player2.RoomId, p.HostSim.Player2.X) = (toy.Room, toy.X);
+        p.Step(new NetIntent(Poke: true));
+        p.Run(10);
+        Assert.Equal(0, p.HostSim.ActiveToy);
+        Assert.Equal(0, p.GuestSim.ActiveToy);
+    }
+
     // ---------------------------------------------------------------- the state that travels
 
     private static readonly HashSet<string> NotSent = ["Settings", "Layout", "Rooms", "TickAudioEvents", "LastStepMs", "TapWords", "P1Visibility", "P2Visibility"];

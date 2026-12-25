@@ -70,10 +70,6 @@ public sealed partial class ManorSimulation
         return id;
     }
 
-    /// <summary>A lamp within reach, unless the child stands right at something to poke.</summary>
-    private bool LampInReach(ManorChildState c, ManorLampState lamp, int toy) =>
-        Math.Abs(c.X - lamp.X) <= Settings.InteractRange && (toy < 0 || Math.Abs(c.X - Toy(toy)!.X) > 0.6 || Math.Abs(c.X - lamp.X) < Math.Abs(c.X - Toy(toy)!.X));
-
     private void PokeToy(ManorChildState c)
     {
         int id = ToyAt(c.RoomId, c.X);
@@ -82,7 +78,7 @@ public sealed partial class ManorSimulation
         ActiveToy = id;
         ToyAge = 0;
         ToyLine = toyPokes[id]++ % toy.Lines.Length;
-        EmitAudioEvent(VillaSoundEngine.EventGhostTouch, toy.Room, toy.X, toy.Y, Math.Max(0, TouchKindIndex(toy.Sound)));
+        EmitAudioEvent(VillaSoundEngine.EventGhostTouch, toy.Room, toy.X, toy.Y, VillaSoundEngine.TouchKinds.Count + Math.Max(0, TouchKindIndex(toy.Sound)));
         if (ToyLine == toy.Lines.Length - 1) EmitAudioEvent(VillaSoundEngine.EventStar, toy.Room, toy.X, toy.Y);
     }
 

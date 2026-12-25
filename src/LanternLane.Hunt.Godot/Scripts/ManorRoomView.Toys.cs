@@ -46,7 +46,7 @@ public sealed partial class ManorRoomView
     /// Every screen shows it in the room it looks at, so both children see it.</summary>
     private void DrawTeaser(CanvasItem c)
     {
-        if (sim.TeaserAge < 0 || roomId == sim.GhostRoomId /* never beside tonight's ghost */ || sim.TeaserGhostKey is not { } key || art.Get("ghost_" + key) is not { } tex) return;
+        if (sim.TeaserAge < 0 || sim.TeaserGhostKey is not { } key || art.Get("ghost_" + key) is not { } tex) return;
         double[][] windows = [[11.2, 8.0], [25.2, 8.6], [10.2, 8.0], [13.8, 8.6], [13.8, 9.0], [9.2, 7.0], [14.0, 7.0], [14.0, 8.0], [20.0, 7.0]];
         var at = windows[Math.Clamp(roomId, 0, windows.Length - 1)];
         float f = (float)(sim.TeaserAge / ManorSimulation.TeaserSec);

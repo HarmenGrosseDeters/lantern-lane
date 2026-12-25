@@ -369,7 +369,7 @@ public sealed partial class ManorGameRoot
             UpHeld: p.UpHeld, DownHeld: p.DownHeld, JumpHeld: p.JumpHeld, Beam: p.BeamHeld, Instrument: p.InstrumentHeld,
             HasAim: p.HasAim, AimX: p.AimX, AimY: p.AimY,
             Up: p.UpPressed || arrows.UpPressed, Down: p.DownPressed || arrows.DownPressed, Jump: p.JumpPressed,
-            Use: p.UsePressed, Trap: p.TrapPressed);
+            Use: p.UsePressed, Trap: p.TrapPressed, Poke: p.PokePressed);
     }
 
     private void FollowHost(in NetHostView view)

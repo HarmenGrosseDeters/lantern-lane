@@ -13,8 +13,9 @@ public sealed class TapPilot
     public const double TugAimAssist = 2.5;
 
     private const double GiveUpSec = 4.0;
+    private const double ToyTapX = 0.9, ToyTapY = 1.0;
 
-    private enum Kind { None, Walk, Door, Link, Use, Trap }
+    private enum Kind { None, Walk, Door, Link, Use, Trap, Poke }
 
     private Kind kind;
     private int room, linkId;
@@ -76,6 +77,15 @@ public sealed class TapPilot
         }
         foreach (var l in sim.Lamps)
             if (l.RoomId == me.RoomId && !l.Lit && Math.Abs(x - l.X) <= 1.0 && Math.Abs(y - l.Y) <= 1.2) { Start(Kind.Use, me.RoomId, LampStand(sim, me, l)); lampId = l.Id; return; } // high up: first, so a gift below does not take the tap
+        // Something to poke, hit closely: before the gift, the lever and the signs of doors, some of which hang over it.
+        // A tap on it only pokes. A set trap on the floor goes first.
+        if (!(y <= 2.5 && sim.Spots.Any(s => s.RoomId == me.RoomId && s.HasTrap && Math.Abs(x - s.X) <= 1.2)))
+            for (int i = 0; i < sim.ToyCount; i++)
+                if (sim.Toy(i) is { } toy && toy.Room == me.RoomId && Math.Abs(x - toy.X) <= ToyTapX && Math.Abs(y - toy.Y) <= ToyTapY)
+                {
+                    Start(Kind.Poke, me.RoomId, toy.X);
+                    return;
+                }
         if (me.RoomId == layout.BelfryGiftRoomId)
         {
             if (sim.BelfryTrapWaiting && Math.Abs(x - layout.BelfryRewardTrapX) <= 1.2) { Start(Kind.Use, me.RoomId, layout.BelfryRewardTrapX); return; }
@@ -115,14 +125,6 @@ public sealed class TapPilot
             Start(again ? Kind.Link : Kind.Door, me.RoomId, again ? best.EndpointX(me.RoomId) : Math.Clamp(best.EndpointX(me.RoomId), 2.0, layout.RoomWidth - 2.0));
             return;
         }
-
-        // something to poke: walk up to it and "use" it
-        for (int i = 0; i < sim.ToyCount; i++)
-            if (sim.Toy(i) is { } toy && toy.Room == me.RoomId && Math.Abs(x - toy.X) <= 1.3 && Math.Abs(y - toy.Y) <= 1.5)
-            {
-                Start(Kind.Use, me.RoomId, toy.X);
-                return;
-            }
 
         Start(Kind.Walk, me.RoomId, Math.Clamp(x, 2.0, layout.RoomWidth - 2.0));
     }
@@ -247,6 +249,7 @@ public sealed class TapPilot
         {
             Kind.Use => new VillaV2PlayerInput(UsePressed: true),
             Kind.Trap => new VillaV2PlayerInput(TrapPressed: true),
+            Kind.Poke => new VillaV2PlayerInput(PokePressed: true),
             _ => default
         };
     }

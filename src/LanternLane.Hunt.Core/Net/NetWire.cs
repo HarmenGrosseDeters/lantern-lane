@@ -74,7 +74,7 @@ public enum NetRefusal : byte { OtherVersion = 1, Full = 2 }
 public readonly record struct NetIntent(
     double MoveX = 0, bool UpHeld = false, bool DownHeld = false, bool JumpHeld = false,
     bool Beam = false, bool Instrument = false, bool HasAim = false, double AimX = 0, double AimY = 0,
-    bool Up = false, bool Down = false, bool Jump = false, bool Use = false, bool Hook = false, bool Trap = false);
+    bool Up = false, bool Down = false, bool Jump = false, bool Use = false, bool Hook = false, bool Trap = false, bool Poke = false);
 
 /// <summary>What the host's screen shows around the game, so that the guest's screen can follow it.</summary>
 public readonly record struct NetHostView(
@@ -89,7 +89,7 @@ public readonly record struct NetHostView(
 /// <summary>Layout of the datagrams: 'S', 'V', protocol number, kind, then the content.</summary>
 internal static class NetWire
 {
-    public const byte Protocol = 1;
+    public const byte Protocol = 2;
     public const int DefaultPort = 47810;
     public const int MaxBodyBytes = 1 << 17;
 

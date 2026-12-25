@@ -24,7 +24,7 @@ public sealed class NetGuest : IDisposable
     private double lastHello = -1e9, lastHeard;
     private ulong token;
     private uint inputSeq;
-    private readonly byte[] counts = new byte[6];
+    private readonly byte[] counts = new byte[7];
 
     private readonly SortedDictionary<uint, byte[]> buffer = new();
     private uint newest, applied;
@@ -116,6 +116,7 @@ public sealed class NetGuest : IDisposable
         if (i.Use) counts[3]++;
         if (i.Hook) counts[4]++;
         if (i.Trap) counts[5]++;
+        if (i.Poke) counts[6]++;
         var x = i;
         uint seq = ++inputSeq;
         link.Send(NetWire.Pack(NetWire.Kind.Input, w =>

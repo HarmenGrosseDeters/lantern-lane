@@ -688,7 +688,7 @@ public sealed partial class ManorSimulation
         var p2In = input.Player2;
 
         // Drop-in 2P join
-        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
+        if (!Player2Active && (input.Player2Active || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.PokePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed))
         {
             Player2Active = true;
             Player2.IdleTimer = 0.0;
@@ -699,7 +699,7 @@ public sealed partial class ManorSimulation
                 SetFeedback(RemoteSecondPlayer ? "Spieler 2 ist dabei! Jetzt jagt ihr zu zweit."
                     : "Spieler 2 ist dabei! Laufen mit den Pfeiltasten, [Enter] benutzt, [N] stellt die Falle.", 6.0);
                 // The first key only signs on. It must not send the second child up a staircase at once.
-                p2In = p2In with { UsePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
+                p2In = p2In with { UsePressed = false, PokePressed = false, TrapPressed = false, UpPressed = false, DownPressed = false, HookPressed = false };
             }
         }
 
@@ -713,7 +713,7 @@ public sealed partial class ManorSimulation
         // A player 2 who walked away from the keyboard hands the figure back to the computer partner.
         if (Player2Active)
         {
-            bool any = p2In.InstrumentHeld || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed;
+            bool any = p2In.InstrumentHeld || Math.Abs(p2In.MoveX) > 0.1 || p2In.UsePressed || p2In.PokePressed || p2In.TrapPressed || p2In.UpPressed || p2In.DownPressed || p2In.HookPressed;
             Player2.IdleTimer = any ? 0.0 : Player2.IdleTimer + dt;
         }
 
@@ -963,6 +963,10 @@ public sealed partial class ManorSimulation
         // Context-sensitive E (Use): Belfry gift/trap/lever -> Trapdoor unlatch -> Secret slide -> SideDoor -> Lamp -> open link
         if (inp.UsePressed)
             HandleUseAction(c);
+
+        // a tap on a playful thing: never a door, a secret, a lamp or the lever
+        if (inp.PokePressed)
+            PokeToy(c);
     }
 
     /// <summary>
@@ -1116,7 +1120,7 @@ public sealed partial class ManorSimulation
         int toy = (c == Player1 || Player2Active) ? ToyFor(c, nearLink) : -1; // never the computer partner
         foreach (var l in Lamps)
         {
-            if (l.RoomId == c.RoomId && !l.Lit && LampInReach(c, l, toy))
+            if (l.RoomId == c.RoomId && !l.Lit && Math.Abs(c.X - l.X) <= Settings.InteractRange)
             {
                 l.Lit = true;
                 EmitAudioEvent(VillaV2Simulation.EventLampLit, l.RoomId, l.X, l.Y);
@@ -2735,7 +2739,7 @@ public sealed partial class ManorSimulation
             return SlidingLinkId >= 0 ? null : "Hier ist etwas locker ...";
         if (near is { Kind: "SideDoor" }) return near.IsOpen ? "Tür zumachen" : "Tür aufmachen";
         int toy = ToyFor(c, near);
-        if (Lamps.Any(l => l.RoomId == c.RoomId && !l.Lit && LampInReach(c, l, toy))) return "Lampe anzünden";
+        if (Lamps.Any(l => l.RoomId == c.RoomId && !l.Lit && Math.Abs(c.X - l.X) <= Settings.InteractRange)) return "Lampe anzünden";
         return toy >= 0 ? "Anstupsen" : null;
     }
 

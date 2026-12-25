@@ -680,8 +680,11 @@ public sealed class VillaSoundEngine
                 break;
 
             case EventGhostTouch:
-                SpawnVoice(VillaSoundKind.GhostTouch, PickVariant(VillaSoundKind.GhostTouch, TouchClips[Math.Clamp(ev.Aux, 0, TouchClips.Length - 1)]),
-                    VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: 1.0, spatial: true, pitch: 0.94 + NextDouble() * 0.12);
+                // Aux past the kinds: a child poked it. Higher, softer and not on the ghost's bus, so it is no clue.
+                bool poked = ev.Aux >= TouchClips.Length;
+                SpawnVoice(VillaSoundKind.GhostTouch, PickVariant(VillaSoundKind.GhostTouch, TouchClips[Math.Clamp(ev.Aux - (poked ? TouchClips.Length : 0), 0, TouchClips.Length - 1)]),
+                    poked ? VillaSoundBus.Sfx : VillaSoundBus.Ghost, ev.X, ev.Y, ev.Layer, baseGainDb: poked ? -4.0 : 1.0, spatial: true,
+                    pitch: (poked ? 1.4 : 0.94) + NextDouble() * 0.12);
                 break;
 
             case VillaV2Simulation.EventGhostSound when ev.Aux > 0:
