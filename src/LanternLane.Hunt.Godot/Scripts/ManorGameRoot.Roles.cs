@@ -37,16 +37,16 @@ public sealed partial class ManorGameRoot
 
         const int small = 24, big = 34;
         float text = Math.Max(ManorUi.Width(ManorUi.Title, name, big), Math.Max(ManorUi.RichWidth(first, small), ManorUi.RichWidth(second, small)));
-        float w = text + 150f, h = 160f;
+        float w = text + 170f, h = 174f;
         var r = new Rect2(left ? 24f : BaseW - 24f - w, 94f, w, h);
         var tint = lantern ? new Color(1.16f, 1.02f, 0.82f) : new Color(0.76f, 1.12f, 1.10f);
         ManorUi.Board(c, r, "sign_dark", tint);
         if (art.Get(lantern ? "hero_lighter_idle" : "hero_tinkerer_idle") is { } hero)
             ManorUi.DrawStanding(c, hero, new Vector2(r.Position.X + 66f, r.End.Y - 18f), 106f, 0.5f, false, Colors.White);
         float x = r.Position.X + 118f;
-        ManorUi.Text(c, new Vector2(x, r.Position.Y + 49f), name, big, lantern ? ManorUi.Gold : ManorUi.Cold, font: ManorUi.Title, outline: true);
-        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 86f), first, small, ManorUi.Cream);
-        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 126f), second, small, ManorUi.Cream);
+        ManorUi.Text(c, new Vector2(x, r.Position.Y + 58f), name, big, lantern ? ManorUi.Gold : ManorUi.Cold, font: ManorUi.Title, outline: true);
+        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 95f), first, small, ManorUi.Cream);
+        ManorUi.Rich(c, new Vector2(x, r.Position.Y + 135f), second, small, ManorUi.Cream);
 
         if (!own) return;
         var other = lantern ? sim.Player2 : sim.Player1;
