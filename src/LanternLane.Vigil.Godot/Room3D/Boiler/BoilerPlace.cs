@@ -91,9 +91,9 @@ public sealed partial class BoilerPlace : Node3D
             foreach (var s in Offset(cell, -0.018))
             {
                 if (s.Area < 0.03) continue;
-                StoneMason.Block(slabs, s, -0.03, 0.045 + 0.01 * (rng.NextDouble() - 0.5),
+                StoneMason.Block(slabs, s, -0.03, 0.032 + 0.008 * (rng.NextDouble() - 0.5),
                     Vary(new Color(0.54f, 0.53f, 0.58f), 0.11),
-                    new StoneMason.Cut { Bevel = 0.026, Relief = 0.010, Grain = 0.42, MaxArea = 0.04, Tilt = 0.02, AllSides = true }, seed++);
+                    new StoneMason.Cut { Bevel = 0.024, Relief = 0.007, Grain = 0.42, MaxArea = 0.04, Tilt = 0.010, AllSides = true }, seed++);
             }
         }
         Put(slabs, Surfaces.Of("floor-slabs-plain", wet: 0.42f), GeometryInstance3D.ShadowCastingSetting.Off);
@@ -125,23 +125,36 @@ public sealed partial class BoilerPlace : Node3D
         WallStrip(-0.65, 0.0, 0.0, d, 5.2);               // West wall
         WallStrip(w, 0.0, w + 0.65, d, 5.2);              // East wall
 
-        // Buttress piers along north wall for gothic depth
-        foreach (double x in new[] { 2.8, 7.0, 11.2 })
+        // Flanking buttress piers along north wall (kept clear of the center furnace grate at x = 7.0)
+        foreach (double x in new[] { 3.0, 11.0 })
             StoneMason.Block(walls, Rect(x - 0.28, d - 0.14, x + 0.28, d + 0.32), 0, 5.4, new Color(0.42f, 0.40f, 0.46f),
                 new StoneMason.Cut { Bevel = 0.03, Relief = 0.015, MaxArea = 0.12, AllSides = true }, seed++);
 
         // Atmospheric north-wall boiler furnace grate + interlocking brass cogwheels + overhead pipes
-        var grateCenter = new Vector3d(7.0, d - 0.04, 1.35);
+        var grateCenter = new Vector3d(7.0, d - 0.085, 1.35);
         for (int i = 0; i < 16; i++)
         {
             double a0 = i * Math.PI * 2 / 16, a1 = (i + 1) * Math.PI * 2 / 16;
-            Vector3d p0 = grateCenter + new Vector3d(Math.Cos(a0) * 0.62, 0, Math.Sin(a0) * 0.62);
-            Vector3d p1 = grateCenter + new Vector3d(Math.Cos(a1) * 0.62, 0, Math.Sin(a1) * 0.62);
-            glow.Tri(grateCenter, p0, p1, new Vector3d(0, -1, 0), new Color(0.45f, 0.72f, 0.25f));
+            Vector3d p0 = grateCenter + new Vector3d(Math.Cos(a0) * 0.60, 0, Math.Sin(a0) * 0.60);
+            Vector3d p1 = grateCenter + new Vector3d(Math.Cos(a1) * 0.60, 0, Math.Sin(a1) * 0.60);
+            glow.Tri(grateCenter, p0, p1, new Vector3d(0, -1, 0), new Color(1.30f, 0.54f, 0.16f), new Color(0.72f, 0.22f, 0.06f), new Color(0.72f, 0.22f, 0.06f));
         }
-        Hunter3D.Ring(iron, new(7.0, d - 0.10, 1.35), new(7.0, d + 0.04, 1.35), 0.68, 0.68, DarkIron, 16);
+        // Dark cast-iron backing behind the coals, protruding circular rim, and chord-fitted grate bars in front
+        Hunter3D.Ring(iron, new(7.0, d - 0.07, 1.35), new(7.0, d + 0.02, 1.35), 0.70, 0.70, DarkIron, 16);
+        for (int i = 0; i < 16; i++)
+        {
+            double a0 = i * Math.PI * 2 / 16, a1 = (i + 1) * Math.PI * 2 / 16;
+            var r0 = new Vector3d(7.0 + Math.Cos(a0) * 0.65, d - 0.125, 1.35 + Math.Sin(a0) * 0.65);
+            var r1 = new Vector3d(7.0 + Math.Cos(a1) * 0.65, d - 0.125, 1.35 + Math.Sin(a1) * 0.65);
+            Hunter3D.Ring(iron, r0, r1, 0.055, 0.055, DarkIron, 6);
+        }
         for (int i = -2; i <= 2; i++)
-            Hunter3D.Ring(iron, new(7.0 + i * 0.22, d - 0.11, 0.75), new(7.0 + i * 0.22, d - 0.11, 1.95), 0.022, 0.022, DarkIron, 6);
+        {
+            double dx = i * 0.21;
+            double halfH = Math.Sqrt(Math.Max(0.04, 0.62 * 0.62 - dx * dx));
+            Hunter3D.Ring(iron, new(7.0 + dx, d - 0.125, 1.35 - halfH), new(7.0 + dx, d - 0.125, 1.35 + halfH), 0.022, 0.022, DarkIron, 6);
+        }
+        Hunter3D.Ring(iron, new(6.38, d - 0.135, 1.35), new(7.62, d - 0.135, 1.35), 0.022, 0.022, DarkIron, 6);
 
         // Interlocking brass cogwheels mounted high on the north wall
         DrawCog(brass, new Vector3d(4.4, d - 0.10, 3.1), 0.72, 14);
@@ -157,7 +170,7 @@ public sealed partial class BoilerPlace : Node3D
         Put(iron, Surfaces.Of("iron"), GeometryInstance3D.ShadowCastingSetting.Off);
         Put(brass, Surfaces.Of("brass"), GeometryInstance3D.ShadowCastingSetting.Off);
         var grateMat = Stage.Shade("glow");
-        grateMat.SetShaderParameter("strength", 0.9f);
+        grateMat.SetShaderParameter("strength", 1.15f);
         Put(glow, grateMat, GeometryInstance3D.ShadowCastingSetting.Off);
     }
 
@@ -188,8 +201,8 @@ public sealed partial class BoilerPlace : Node3D
         foreach (var p in fight.StonePillars)
         {
             var gp = new GeneralPolygon2d(p);
-            StoneMason.Block(pillarBin, gp, 0.0, 2.55, Vary(new Color(0.55f, 0.53f, 0.58f), 0.08),
-                new StoneMason.Cut { Bevel = 0.04, Relief = 0.022, Grain = 0.36, MaxArea = 0.05, AllSides = true }, seed++);
+            StoneMason.Block(pillarBin, gp, 0.0, 2.20, Vary(new Color(0.55f, 0.53f, 0.58f), 0.08),
+                new StoneMason.Cut { Bevel = 0.04, Relief = 0.020, Grain = 0.36, MaxArea = 0.05, AllSides = true }, seed++);
             ExtrudeShadowPrism(shadowBin, p, 0.0, 3.6);
         }
 
@@ -228,46 +241,49 @@ public sealed partial class BoilerPlace : Node3D
         foreach (var (at, r) in fight.Coppers)
         {
             bool isKettle = r > 0.5;
-            double h = isKettle ? 2.35 : 3.4;
+            double h = isKettle ? 1.95 : 2.25;
             Hunter3D.Ring(copperBin, new(at.x, at.y, 0.0), new(at.x, at.y, h), r, r, Copper, 24);
             if (isKettle)
             {
                 // Dome top + chimney stack + riveted brass bands
-                Hunter3D.Ring(copperBin, new(at.x, at.y, h), new(at.x, at.y, h + 0.38), r, r * 0.45, Copper, 20);
-                Hunter3D.Ring(copperBin, new(at.x, at.y, h + 0.38), new(at.x, at.y, 4.8), r * 0.30, r * 0.28, DarkBrass, 14);
-                foreach (double z in new[] { 0.45, 1.15, 1.85 })
-                    Hunter3D.Ring(brassBin, new(at.x, at.y, z - 0.035), new(at.x, at.y, z + 0.035), r + 0.025, r + 0.025, Brass, 24);
+                Hunter3D.Ring(copperBin, new(at.x, at.y, h), new(at.x, at.y, h + 0.35), r, r * 0.42, Copper, 20);
+                Hunter3D.Ring(copperBin, new(at.x, at.y, h + 0.35), new(at.x, at.y, 3.15), r * 0.26, r * 0.24, DarkBrass, 14);
+                foreach (double z in new[] { 0.42, 1.05, 1.68 })
+                    Hunter3D.Ring(brassBin, new(at.x, at.y, z - 0.032), new(at.x, at.y, z + 0.032), r + 0.025, r + 0.025, Brass, 24);
             }
             else
             {
-                foreach (double z in new[] { 0.30, 1.40, 2.50 })
+                Hunter3D.Ring(copperBin, new(at.x, at.y, h), new(at.x, at.y, h + 0.14), r, r * 0.55, Brass, 18);
+                foreach (double z in new[] { 0.32, 1.15, 1.98 })
                     Hunter3D.Ring(brassBin, new(at.x, at.y, z - 0.03), new(at.x, at.y, z + 0.03), r + 0.02, r + 0.02, Brass, 18);
             }
             ExtrudeShadowPrism(shadowBin, BoilerFight.Circle(at, r, 16), 0.0, 3.6);
         }
 
-        // 2 flat leaning brass reflector plates against SE and NW corners
+        // 2 flat leaning brass reflector plates against SE and NW corners (gleaming gold on both faces + top bevel)
+        var brightBrass = new Color(1.0f, 0.86f, 0.46f);
         foreach (var seg in fight.BrassPlates)
         {
             var along = (seg.P1 - seg.P0).Normalized;
             var normal = new Vector2d(-along.y, along.x);
-            // Face inward toward room center
             if (normal.Dot(new Vector2d(BoilerFight.Width / 2, BoilerFight.Depth / 2) - seg.Center) < 0) normal = -normal;
             var n3 = new Vector3d(normal.x, normal.y, 0);
-            var back = -n3 * 0.06;
+            var back = -n3 * 0.09;
             Vector3d a0 = new(seg.P0.x, seg.P0.y, 0.02), b0 = new(seg.P1.x, seg.P1.y, 0.02);
-            Vector3d a1 = new(seg.P0.x, seg.P0.y, 2.05), b1 = new(seg.P1.x, seg.P1.y, 2.05);
-            brassBin.Tri(a0, b0, b1, n3, new Color(1.0f, 0.85f, 0.45f));
-            brassBin.Tri(a0, b1, a1, n3, new Color(1.0f, 0.85f, 0.45f));
-            brassBin.Tri(a0 + back, b1 + back, b0 + back, -n3, DarkBrass);
-            brassBin.Tri(a0 + back, a1 + back, b1 + back, -n3, DarkBrass);
+            Vector3d a1 = new(seg.P0.x, seg.P0.y, 1.85), b1 = new(seg.P1.x, seg.P1.y, 1.85);
+            brassBin.Tri(a0, b0, b1, n3, brightBrass);
+            brassBin.Tri(a0, b1, a1, n3, brightBrass);
+            brassBin.Tri(a0 + back, b1 + back, b0 + back, -n3, brightBrass * 0.88f);
+            brassBin.Tri(a0 + back, a1 + back, b1 + back, -n3, brightBrass * 0.88f);
+            brassBin.Tri(a1, b1, b1 + back, Vector3d.AxisZ, brightBrass);
+            brassBin.Tri(a1, b1 + back, a1 + back, Vector3d.AxisZ, brightBrass);
             // Frame bars
-            Hunter3D.Ring(brassBin, a0, a1, 0.035, 0.035, DarkBrass, 6);
-            Hunter3D.Ring(brassBin, b0, b1, 0.035, 0.035, DarkBrass, 6);
+            Hunter3D.Ring(brassBin, a0, a1, 0.04, 0.04, DarkBrass, 6);
+            Hunter3D.Ring(brassBin, b0, b1, 0.04, 0.04, DarkBrass, 6);
         }
 
-        Put(copperBin, Surfaces.Of("brass", wet: 0.18f), GeometryInstance3D.ShadowCastingSetting.Off);
-        Put(brassBin, Surfaces.Of("brass", wet: 0.10f), GeometryInstance3D.ShadowCastingSetting.Off);
+        Put(copperBin, Surfaces.Of("brass", wet: 0.18f, cutaway: true), GeometryInstance3D.ShadowCastingSetting.Off);
+        Put(brassBin, Surfaces.Of("brass", wet: 0.10f, cutaway: true), GeometryInstance3D.ShadowCastingSetting.Off);
         var shadowNode = shadowBin.Node(Stage.Shade("stone"));
         shadowNode.CastShadow = GeometryInstance3D.ShadowCastingSetting.ShadowsOnly;
         AddChild(shadowNode);

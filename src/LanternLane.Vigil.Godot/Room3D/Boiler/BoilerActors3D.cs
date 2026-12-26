@@ -40,16 +40,22 @@ public sealed partial class BoilerActors3D : Node3D
     public BoilerActors3D()
     {
         spiritMat = Stage.Shade("spirit");
-        spiritMat.SetShaderParameter("deep", new Color(0.14f, 0.22f, 0.38f));
-        spiritMat.SetShaderParameter("light", new Color(0.72f, 0.88f, 1.0f));
+        spiritMat.SetShaderParameter("deep", new Color(0.16f, 0.28f, 0.52f));
+        spiritMat.SetShaderParameter("light", new Color(0.80f, 0.94f, 1.0f));
+        spiritMat.SetShaderParameter("glow", 1.45f);
         glowMat = Stage.Shade("glow");
-        glowMat.SetShaderParameter("strength", 1.8f);
+        glowMat.SetShaderParameter("strength", 2.0f);
+
+        var mothMat = Stage.Shade("spirit");
+        mothMat.SetShaderParameter("deep", new Color(0.28f, 0.22f, 0.19f));
+        mothMat.SetShaderParameter("light", new Color(0.98f, 0.92f, 0.78f));
+        mothMat.SetShaderParameter("glow", 1.35f);
 
         AddChild(Make(ghostClothMesh, spiritMat));
         AddChild(Make(ghostGlowMesh, glowMat));
         AddChild(Make(ironMesh, Stage.Shade("iron")));
         AddChild(Make(brassMesh, Surfaces.Of("brass")));
-        AddChild(Make(mothMesh, Stage.Shade("spirit")));
+        AddChild(Make(mothMesh, mothMat));
     }
 
     private static MeshInstance3D Make(ArrayMesh mesh, Material mat) =>

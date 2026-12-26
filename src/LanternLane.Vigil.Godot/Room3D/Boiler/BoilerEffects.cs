@@ -124,7 +124,7 @@ public sealed partial class BoilerEffects : Node3D
 
         var eye3 = new Vector3d(camPos.X, -camPos.Z, camPos.Y);
 
-        // 1. Diegetic dust-beam preview ("watch-face glint"): faint thread along reflections so Eye.Low aiming feels intuitive!
+        // 1. Diegetic dust-beam preview ("watch-face glint"): warm aim thread + bright bounce beam & mirror glint ring!
         if (f.CanCastLight)
         {
             var preview = f.AimPreview(aimWorld);
@@ -132,10 +132,16 @@ public sealed partial class BoilerEffects : Node3D
             for (int i = 0; i < preview.Count; i++)
             {
                 var leg = preview[i];
-                if (i == 0 && !hasBounce && f.Charging <= 0) continue;
-                float a = i == 0 ? 0.14f : leg.Hot ? 0.48f : leg.Weak ? 0.18f : 0.30f;
-                Color c = leg.Hot ? new Color(1.2f, 1.15f, 0.92f, a) : new Color(1.0f, 0.80f, 0.42f, a);
-                DrawRibbon(lightBin, leg.From, leg.To, 0.12, leg.Hot ? 1.55 : 1.25, c);
+                float a = i == 0 ? (hasBounce ? 0.26f : 0.14f) : leg.Hot ? 0.62f : leg.Weak ? 0.26f : 0.42f;
+                Color c = leg.Hot ? new Color(1.25f, 1.20f, 0.96f, a) : new Color(1.0f, 0.82f, 0.42f, a);
+                DrawRibbon(lightBin, leg.From, leg.To, 0.10, leg.Hot ? 1.55 : 1.15, c);
+                if (i + 1 < preview.Count)
+                {
+                    // Glint bead right on the mirror surface where the beam reflects
+                    var gp = new Vector3d(leg.To.x, leg.To.y, 1.05);
+                    var gc = preview[i + 1].Hot ? new Color(1.5f, 1.45f, 1.15f) : new Color(1.25f, 0.95f, 0.45f);
+                    Hunter3D.Ring(glowBin, gp - new Vector3d(0, 0, 0.10), gp + new Vector3d(0, 0, 0.10), 0.10, 0.04, gc, 6);
+                }
             }
         }
 
@@ -145,8 +151,8 @@ public sealed partial class BoilerEffects : Node3D
             float chargeU = (float)(1 - f.Charging / BoilerFight.SlitCharge);
             foreach (var leg in f.SlitLegs)
             {
-                Color c = leg.Hot ? new Color(1.2f, 1.15f, 1.0f, 0.25f + 0.55f * chargeU) : new Color(1.0f, 0.84f, 0.44f, 0.20f + 0.45f * chargeU);
-                DrawRibbon(lightBin, leg.From, leg.To, 0.08, 1.65, c);
+                Color c = leg.Hot ? new Color(1.3f, 1.25f, 1.05f, 0.30f + 0.60f * chargeU) : new Color(1.0f, 0.84f, 0.44f, 0.25f + 0.50f * chargeU);
+                DrawRibbon(lightBin, leg.From, leg.To, 0.09, 1.75, c);
             }
         }
         if (burnFlash > 0)
@@ -154,9 +160,9 @@ public sealed partial class BoilerEffects : Node3D
             float a = (float)(burnFlash / 0.24);
             foreach (var patch in lastSlit)
             {
-                Color floorCol = patch.Hot ? new Color(1.6f, 1.55f, 1.35f, 0.95f * a) : new Color(1.2f, 0.88f, 0.42f, (patch.Weak ? 0.42f : 0.78f) * a);
-                FillFloorPoly(lightBin, patch.Shape, 0.08, floorCol);
-                ExtrudeCurtain(lightBin, patch.Shape.Outer, 0.08, patch.Hot ? 2.25 : 1.75, floorCol * new Color(1, 1, 1, 0.55f));
+                Color floorCol = patch.Hot ? new Color(1.6f, 1.55f, 1.35f, 0.95f * a) : new Color(1.2f, 0.88f, 0.42f, (patch.Weak ? 0.45f : 0.82f) * a);
+                FillFloorPoly(lightBin, patch.Shape, 0.088, floorCol);
+                ExtrudeCurtain(lightBin, patch.Shape.Outer, 0.088, patch.Hot ? 2.25 : 1.75, floorCol * new Color(1, 1, 1, 0.55f));
             }
         }
 
@@ -164,11 +170,11 @@ public sealed partial class BoilerEffects : Node3D
         if (f.RingLeft > 0)
         {
             float fade = (float)Math.Min(1.0, f.RingLeft / 0.9);
-            Color rc = f.Held ? new Color(1.25f, 0.95f, 0.42f, 0.72f * fade) : new Color(1.0f, 0.74f, 0.35f, 0.52f * fade);
+            Color rc = f.Held ? new Color(1.25f, 0.95f, 0.42f, 0.76f * fade) : new Color(1.0f, 0.74f, 0.35f, 0.56f * fade);
             foreach (var piece in f.Ring)
             {
-                FillFloorPoly(lightBin, piece, 0.075, rc);
-                ExtrudeCurtain(lightBin, piece.Outer, 0.075, f.Held ? 1.75 : 1.30, new Color(rc.R, rc.G, rc.B, rc.A * 0.48f));
+                FillFloorPoly(lightBin, piece, 0.082, rc);
+                ExtrudeCurtain(lightBin, piece.Outer, 0.082, f.Held ? 1.75 : 1.30, new Color(rc.R, rc.G, rc.B, rc.A * 0.50f));
             }
         }
 
@@ -176,33 +182,39 @@ public sealed partial class BoilerEffects : Node3D
         if (f.Shading)
         {
             var wedge = new GeneralPolygon2d(f.ShadowWedge());
-            FillFloorPoly(veilBin, wedge, 0.07, new Color(0.06f, 0.04f, 0.14f, 0.72f));
-            ExtrudeCurtain(veilBin, wedge.Outer, 0.07, 1.45, new Color(0.05f, 0.03f, 0.12f, 0.34f));
+            FillFloorPoly(veilBin, wedge, 0.076, new Color(0.06f, 0.04f, 0.14f, 0.72f));
+            ExtrudeCurtain(veilBin, wedge.Outer, 0.076, 1.45, new Color(0.05f, 0.03f, 0.12f, 0.34f));
         }
 
-        // 5. Wall-reaching enemy floor shadows & hunter floor body shadow
+        // 5. Wall-reaching enemy floor shadows & hunter floor body shadow (outlined subtly in violet so pinnable shadows read clearly!)
         if (f.HunterBodyShadow != null)
-            FillFloorPoly(veilBin, new GeneralPolygon2d(f.HunterBodyShadow), 0.064, new Color(0.05f, 0.03f, 0.11f, 0.58f));
+            FillFloorPoly(veilBin, new GeneralPolygon2d(f.HunterBodyShadow), 0.068, new Color(0.05f, 0.03f, 0.12f, 0.62f));
         if (f.GhostShadow != null)
-            FillFloorPoly(veilBin, new GeneralPolygon2d(f.GhostShadow), 0.066, new Color(0.06f, 0.04f, 0.16f, 0.68f));
+        {
+            FillFloorPoly(veilBin, new GeneralPolygon2d(f.GhostShadow), 0.072, new Color(0.08f, 0.04f, 0.22f, 0.74f));
+            ExtrudeCurtain(lightBin, f.GhostShadow, 0.074, 0.22, new Color(0.42f, 0.26f, 0.85f, 0.32f));
+        }
         if (f.KusterShadow != null)
-            FillFloorPoly(veilBin, new GeneralPolygon2d(f.KusterShadow), 0.066, new Color(0.06f, 0.04f, 0.16f, 0.68f));
+        {
+            FillFloorPoly(veilBin, new GeneralPolygon2d(f.KusterShadow), 0.072, new Color(0.08f, 0.04f, 0.22f, 0.74f));
+            ExtrudeCurtain(lightBin, f.KusterShadow, 0.074, 0.22, new Color(0.42f, 0.26f, 0.85f, 0.32f));
+        }
 
         // 6. Taut vibrating shadow-pin sinew between planted blade and pinned enemy!
         if (f.Pin is { } pin && f.Blade is { } pinBlade)
         {
             var enemyPos = pin.Target == 0 ? f.Ghost : f.Kuster?.Position ?? f.Ghost;
             double tension = Math.Clamp(pin.Strain / BoilerFight.PinMaxStrain, 0, 1);
-            var a = new Vector3d(pinBlade.Center.x, pinBlade.Center.y, 0.25);
-            var b = new Vector3d(enemyPos.x, enemyPos.y, 0.35);
+            var a = new Vector3d(pinBlade.Center.x, pinBlade.Center.y, 0.28);
+            var b = new Vector3d(enemyPos.x, enemyPos.y, 0.38);
             var perp = (enemyPos - pinBlade.Center).Length > 1e-4 ? (enemyPos - pinBlade.Center).Normalized.Perp : new Vector2d(0, 1);
             double vib = (0.03 + 0.09 * tension) * Math.Sin(clock * (22 + 35 * tension));
             var mid = (a + b) * 0.5 + new Vector3d(perp.x * vib, perp.y * vib, 0.05);
-            Color sinewCol = new Color(0.48f, 0.26f, 0.92f).Lerp(new Color(1.4f, 0.82f, 0.32f), (float)tension);
-            Hunter3D.Ring(glowBin, a, mid, 0.030, 0.022, sinewCol, 6);
-            Hunter3D.Ring(glowBin, mid, b, 0.022, 0.032, sinewCol, 6);
+            Color sinewCol = new Color(0.55f, 0.30f, 1.05f).Lerp(new Color(1.5f, 0.85f, 0.32f), (float)tension);
+            Hunter3D.Ring(glowBin, a, mid, 0.038, 0.028, sinewCol, 6);
+            Hunter3D.Ring(glowBin, mid, b, 0.028, 0.038, sinewCol, 6);
             // Also draw a faint lantern-to-blade sight guideline showing the swing axis
-            DrawRibbon(lightBin, f.LanternPos, pinBlade.Center, 0.08, 0.24, new Color(0.62f, 0.45f, 1.0f, 0.22f));
+            DrawRibbon(lightBin, f.LanternPos, pinBlade.Center, 0.09, 0.28, new Color(0.62f, 0.45f, 1.0f, 0.30f));
         }
 
         // 7. Glowing & Frozen Projectiles
@@ -242,7 +254,7 @@ public sealed partial class BoilerEffects : Node3D
             }
         }
 
-        // 10. Diegetic life-ring around the lantern (4 amber arcs for 4 lives + pressure glow — zero HUD bars!)
+        // 10. Diegetic life-ring around the lantern (3 amber arcs for 3 lives + pressure glow — zero HUD bars!)
         DrawLanternDiegeticRing(f, eye3);
 
         // 11. Sparks (relight flint sparks, pressure leaks, reflections, impacts)

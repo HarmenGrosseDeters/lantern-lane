@@ -385,12 +385,13 @@ public sealed partial class BoilerRoom : Node3D
         }
 
         UpdateCamera(delta);
+        UpdateCutawayFigures();
         UpdateLights();
         place.UpdateProps(delta, clock);
         hunter.Draw();
         actors.Draw(fight);
-        var aimForPreview = bot != null
-            ? (fight.HasGhost ? fight.Ghost : fight.Kuster?.Position ?? fight.Hunter + fight.Aim * 4)
+        var aimForPreview = bot != null || shot != null
+            ? (fight.Stage == BoilerStage.Sandbox ? new Vector2d(1.25, 7.75) : fight.Hunter + fight.Aim * 4.5)
             : MouseWorld();
         effects.Draw(fight, aimForPreview, cam.Position);
 
@@ -401,6 +402,27 @@ public sealed partial class BoilerRoom : Node3D
             GetViewport().GetTexture().GetImage().SavePng(shot);
             GetTree().Quit();
         }
+    }
+
+    private void UpdateCutawayFigures()
+    {
+        var away = new Vector3(0, -100, 0);
+        var figs = new[] { MeshBin.ToGodot(fight.Hunter, 0.9), away, away, away };
+        int slot = 1;
+        if (fight.HasGhost && fight.GhostState != BoilerGhostState.Dead)
+            figs[slot++] = MeshBin.ToGodot(fight.Ghost, 1.0);
+        if (fight.SplitHalf is { } half && slot < 4)
+            figs[slot++] = MeshBin.ToGodot(half.Position, 0.95);
+        if (fight.Stage == BoilerStage.Chaos)
+        {
+            if (fight.Kuster is { Alive: true } k && slot < 4)
+                figs[slot++] = MeshBin.ToGodot(k.Position, 1.15);
+            if (fight.Moth is { Alive: true } m && slot < 4)
+                figs[slot++] = MeshBin.ToGodot(m.Position, 1.15);
+        }
+        if (fight.LanternPlaced && slot < 4)
+            figs[slot++] = MeshBin.ToGodot(fight.LanternPos, 0.45);
+        Surfaces.Everywhere("figures", figs);
     }
 
     private void UpdateCamera(double delta)

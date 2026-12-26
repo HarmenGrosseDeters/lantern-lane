@@ -130,5 +130,11 @@ Result: **32 / 32 passed** (14 `BoilerFightTests` + 18 existing `ShutterTests`, 
 - Wall-reaching ghost shadow extends to the cellar wall; pinning keeps the ghost strictly on the segment between lantern `L` and blade `B` while orbiting `B` swings it around `B`, and un-cut pins break free cleanly at max strain.
 - Stage 3 direct 0-bounce front shots reflect off the Küster's breastplate (without stripping it) and spawn a laser-pointer hotspot that draws the moth into staggering him; stripped plates drop onto the floor as live flat mirrors (`DroppedPlate`); identical seeds reproduce Stage 3 bit-for-bit.
 
-### Pending human feel verification (Windows build)
-- Godot 4.8 binary is not installed in the Linux dev VM; C# compilation of `LanternLane.Vigil.Godot` passed cleanly (`dotnet build -c Release`). Visual feel, dust-beam readability in `Eye.Low`, and the sandbox/grin tests remain to be judged in a Windows build (`Kessel3D.bat`).
+### Godot 4.8 runtime verification (Linux standalone binary)
+- **Headless 3D smoke tests** (`--headless --audio-driver Dummy --path src/LanternLane.Vigil.Godot res://Room3D/DuelRoom3D.tscn -- --boiler3d --stage=1..3 --seed=5 --smoke=...`):
+  - Stage 1 (`LightBilliard`): `SMOKE_OK boiler3d stage=LightBilliard won=True lost=False time=3.9 banks=2 pins=0 friendly=0`
+  - Stage 2 (`ShadowPin`): `SMOKE_OK boiler3d stage=ShadowPin won=True lost=False time=3.9 banks=2 pins=0 friendly=0`
+  - Stage 3 (`Chaos`): `SMOKE_OK boiler3d stage=Chaos won=False lost=True time=11.3 banks=2 pins=0 friendly=2`
+  - Zero `ERROR` or `Exception` lines in any smoke log.
+- **3D OpenGL3 software screenshots** (`LIBGL_ALWAYS_SOFTWARE=1 xvfb-run ... --rendering-driver opengl3 --audio-driver Dummy ... --boiler3d ... --shot=...`) rendered and visually inspected across Stages 0–3 with zero `SHADER ERROR` or `Exception` entries. Visual inspection caught and resolved foreground obstacle occlusion (wired `Surfaces.Everywhere("figures", ...)` cutaway on copper/brass/stone and trimmed foreground heights), floor decal z-clipping over Voronoi slabs, SE brass plate backface readability, north buttress/furnace grate layering, and wall-reaching shadow violet rim contrast.
+- **Remaining human feel verification (Windows build, `Kessel3D.bat`):** interactive controls, aiming feel, sandbox toy test, and grin test remain to be judged live by Harmen.

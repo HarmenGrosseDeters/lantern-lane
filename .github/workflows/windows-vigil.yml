@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Kessel3D.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -164,6 +164,36 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The Gruft picture is empty' }
           if (Select-String -Path "$place\gruft.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Gruft log' }
+
+      - name: Start Kessel3D (Kessel3D.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Kessel3D.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Kessel3D.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --boiler3d') { throw 'Kessel3D.bat does not pass --boiler3d' }
+          $pSmoke = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\kessel3d-smoke.log", '--', '--boiler3d', '--stage=1', '--seed=5', "--smoke=$place\kessel3d-smoke.txt"
+          if (-not $pSmoke.WaitForExit(120000)) { $pSmoke.Kill(); Get-Content "$place\kessel3d-smoke.log"; throw 'Kessel3D smoke did not end within two minutes' }
+          if ($pSmoke.ExitCode -ne 0) { Get-Content "$place\kessel3d-smoke.log"; throw "Kessel3D smoke ended with $($pSmoke.ExitCode)" }
+          $smokeSaid = Get-Content "$place\kessel3d-smoke.txt" -Raw
+          Write-Host $smokeSaid
+          if ($smokeSaid -notmatch 'SMOKE_OK boiler3d' -or $smokeSaid -notmatch 'won=True|lost=True') { throw 'The Kessel3D fight did not come to an end' }
+          if (Select-String -Path "$place\kessel3d-smoke.log" -Pattern 'ERROR|Exception') { throw 'Errors in the Kessel3D smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\kessel3d.log", '--', '--boiler3d', '--stage=3', '--demo', '--seed=5', '--at=140', "--shot=$place\kessel3d.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\kessel3d.log"; throw 'Kessel3D did not end within three minutes' }
+          Get-Content "$place\kessel3d.log"
+          if ($p.ExitCode -ne 0) { throw "Kessel3D ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\kessel3d.png")) { throw 'No Kessel3D picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\kessel3d.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Kessel3D $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Kessel3D picture is empty' }
+          if (Select-String -Path "$place\kessel3d.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Kessel3D log' }
 
       - name: Play both rooms of the first version
         shell: pwsh
