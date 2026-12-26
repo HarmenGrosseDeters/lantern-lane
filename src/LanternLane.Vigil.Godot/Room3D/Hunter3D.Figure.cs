@@ -30,6 +30,11 @@ public sealed partial class Hunter3D
 
     private const double CoatLong = HunterBody.CoatLong, Belt = HunterBody.Belt;
 
+    /// <summary>False while the hunter has set the lantern down on the floor (Boiler 3D trial).</summary>
+    public bool ShowLantern { get; set; } = true;
+    /// <summary>False while the hunter has planted the sabre upright in the floor.</summary>
+    public bool ShowBlade { get; set; } = true;
+
     public void Draw()
     {
         bin.Clear();
@@ -52,8 +57,8 @@ public sealed partial class Hunter3D
         Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
         Buckles();
-        DrawLantern(top);
-        Sabre(Hand, motion.Blade, right);
+        if (ShowLantern) DrawLantern(top);
+        if (ShowBlade) Sabre(Hand, motion.Blade, right);
         bin.Commit(bodyMesh);
         fire.Commit(fireMesh);
     }

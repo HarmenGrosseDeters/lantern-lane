@@ -114,6 +114,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Shutter/ShutterRoom.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--boiler3d"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/Boiler/BoilerRoom.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--villa"))
         {
             SetProcess(false);
