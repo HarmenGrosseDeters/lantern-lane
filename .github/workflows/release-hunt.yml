@@ -1,0 +1,60 @@
+name: Release Lantern Villa (Windows x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Successful Windows Hunt Build run ID'
+        required: true
+        type: string
+        default: '51809874598'
+      tag:
+        description: 'Release tag name'
+        required: true
+        type: string
+        default: 'villa-windows-2026-12-25'
+      title:
+        description: 'Release title'
+        required: true
+        type: string
+        default: 'Lantern Lane — Die Spukvilla (Windows x64)'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download LanternLaneHunt-Windows-x64 artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -eu
+          mkdir -p dist
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name LanternLaneHunt-Windows-x64 --dir dist
+          ls -lh dist/LanternLaneHunt-Windows-x64.zip
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+        run: |
+          set -eu
+          SHA=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json headSha --jq '.headSha')
+          SHORT_SHA=$(echo "$SHA" | cut -c1-7)
+          NOTES="Native Windows x64 Godot desktop application (\`LanternLaneHunt-Windows-x64.zip\`) from workflow run #${RUN_ID} (\`${SHORT_SHA}\`). Extract the full folder and double-click \`LanternLaneHunt.exe\` (no browser, no server, no Godot or .NET installation required)."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/LanternLaneHunt-Windows-x64.zip --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" dist/LanternLaneHunt-Windows-x64.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES"
+          fi
