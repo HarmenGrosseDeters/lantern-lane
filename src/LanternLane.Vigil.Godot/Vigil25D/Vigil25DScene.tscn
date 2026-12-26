@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Vigil25D/Vigil25DScene.cs" id="1"]
+
+[node name="Vigil25DScene" type="Node3D"]
+script = ExtResource("1")

@@ -48,6 +48,18 @@ Rüstung (Versuch)
   Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
   Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
 
+Vigil 2.5D (Versuch)
+  "Vigil25D.bat" (oder LanternLaneVigil.exe -- --vigil25d): eine 2.5D-Seitenansicht durch Straßenansatz, Eingangshalle
+  und zerbrochenen Wintergarten im gotischen Stil mit Tiefen-Parallaxe, Lichtstrahlen und Wechselwaffe.
+    A / D                  laufen
+    W / Leertaste          springen (mit Kampfstab in der Luft + S: Stab-Pogo)
+    Umschalt               schneller Ausfallschritt (Quickstep)
+    Linke Maustaste        Hieb (mit geladenem Kampfstab: Gegner durch andere schleudern / Domino!)
+    Q                      Waffe wechseln: Säbel & Laterne <-> langer Uhrwerk-Kampfstab (im Kombo: Wechselhieb)
+    Rechte Maustaste       Laternen-Blitz-Parade (lädt den Kampfstab auf, wirft Feuerkugeln zurück, betäubt Gegner)
+    1 / 2 / 3              direkt in Straße, Eingangshalle oder Wintergarten springen, R beginnt neu
+  Wirst du getroffen, kreisen kurz Glut-Funken um deine Laterne (Ember Rally): Zwei Treffer oder eine Parade holen die Flamme zurück.
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
