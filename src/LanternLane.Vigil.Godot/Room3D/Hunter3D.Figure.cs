@@ -30,6 +30,10 @@ public sealed partial class Hunter3D
 
     private const double CoatLong = HunterBody.CoatLong, Belt = HunterBody.Belt;
 
+    /// <summary>Opt-in visibility toggles for prototypes with alternate weapons (default true).</summary>
+    public bool ShowLantern { get; set; } = true;
+    public bool ShowBlade { get; set; } = true;
+
     public void Draw()
     {
         bin.Clear();
@@ -52,8 +56,8 @@ public sealed partial class Hunter3D
         Scabbard();
         if (SkinnedFigure.Painting == null) Buttons();
         Buckles();
-        DrawLantern(top);
-        Sabre(Hand, motion.Blade, right);
+        if (ShowLantern) DrawLantern(top);
+        if (ShowBlade) Sabre(Hand, motion.Blade, right);
         bin.Commit(bodyMesh);
         fire.Commit(fireMesh);
     }

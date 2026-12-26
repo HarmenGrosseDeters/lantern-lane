@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Kampfstab.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -164,6 +164,36 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The Gruft picture is empty' }
           if (Select-String -Path "$place\gruft.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Gruft log' }
+
+      - name: Start Kampfstab (Kampfstab.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Kampfstab.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Kampfstab.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --staff') { throw 'Kampfstab.bat does not pass --staff' }
+          $pSmoke = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\staff-smoke.log", '--', '--staff', '--wave=1', '--seed=5', "--smoke=$place\staff-smoke.txt"
+          if (-not $pSmoke.WaitForExit(120000)) { $pSmoke.Kill(); Get-Content "$place\staff-smoke.log"; throw 'Kampfstab smoke did not end within two minutes' }
+          if ($pSmoke.ExitCode -ne 0) { Get-Content "$place\staff-smoke.log"; throw "Kampfstab smoke ended with $($pSmoke.ExitCode)" }
+          $smokeSaid = Get-Content "$place\staff-smoke.txt" -Raw
+          Write-Host $smokeSaid
+          if ($smokeSaid -notmatch 'SMOKE_OK staff' -or $smokeSaid -notmatch 'won=True|lost=True') { throw 'The Kampfstab fight did not come to an end' }
+          if (Select-String -Path "$place\staff-smoke.log" -Pattern 'ERROR|Exception') { throw 'Errors in the Kampfstab smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\staff.log", '--', '--staff', '--wave=2', '--demo', '--seed=5', '--at=150', "--shot=$place\staff.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\staff.log"; throw 'Kampfstab did not end within three minutes' }
+          Get-Content "$place\staff.log"
+          if ($p.ExitCode -ne 0) { throw "Kampfstab ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\staff.png")) { throw 'No Kampfstab picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\staff.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Kampfstab $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Kampfstab picture is empty' }
+          if (Select-String -Path "$place\staff.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Kampfstab log' }
 
       - name: Play both rooms of the first version
         shell: pwsh
