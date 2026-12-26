@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Vigil25D.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -164,6 +164,29 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The Gruft picture is empty' }
           if (Select-String -Path "$place\gruft.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Gruft log' }
+
+      - name: Start Vigil 2.5D (Vigil25D.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Vigil25D.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Vigil25D.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --vigil25d') { throw 'Vigil25D.bat does not pass --vigil25d' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\vigil25d.log", '--', '--vigil25d', '--zone=2', '--at=30', "--shot=$place\vigil25d.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\vigil25d.log"; throw 'Vigil25D did not end within three minutes' }
+          Get-Content "$place\vigil25d.log"
+          if ($p.ExitCode -ne 0) { throw "Vigil25D ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\vigil25d.png")) { throw 'No Vigil25D picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\vigil25d.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Vigil25D $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Vigil25D picture is empty' }
+          if (Select-String -Path "$place\vigil25d.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Vigil25D log' }
 
       - name: Play both rooms of the first version
         shell: pwsh
