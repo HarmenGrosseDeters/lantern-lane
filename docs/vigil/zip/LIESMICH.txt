@@ -33,6 +33,14 @@ Lichtmagie (Versuch)
   E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
   Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
 
+Kampfstab (Versuch)
+  "Kampfstab.bat" (oder LanternLaneVigil.exe -- --staff): schneller Kampf mit dem Kampfstab, Parieren lädt den Stab auf,
+  und mit der Ladung schleuderst du Gegner als Geschosse ineinander (Friendly Fire & Domino-Ketten).
+  WASD: schnell laufen (mit Ladung noch schneller). Leertaste: Stab-Sprung-Ausweichen (lädt nach jedem Parieren sofort nach).
+  Rechte Maustaste: Stab-Parieren (großzügiges Fenster — lenkt Geschosse & Anstürme direkt zur Maus um und gibt +1 Ladung).
+  Linke Maustaste: schneller Hieb, oder mit Ladung ein Wurf-Schlag in Mausrichtung (verbraucht keine Ladung bei Fehlschlag).
+  0: Übungshalle, 1–3: Wellen, R: Neustart, Esc: Menü.
+
 Rüstung (Versuch)
   "Ruestung.bat" (oder LanternLaneVigil.exe -- --armour): ein schnellerer Kampf in der Halle, mit der Kamera hinter dir.
   WASD laufen, die Maus schaut. Der kleine Punkt in der Mitte ist das Ziel, auch in der Höhe: Schau auf die Beine, dann

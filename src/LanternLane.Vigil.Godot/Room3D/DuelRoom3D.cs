@@ -122,6 +122,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Villa/VillaRoom3D.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--staff"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/Staff/StaffRoom.tscn");
+            return;
+        }
         room = DuelRooms.All.Count;
         bool chosen = false;
         Gloom.Without(OS.GetCmdlineUserArgs());
