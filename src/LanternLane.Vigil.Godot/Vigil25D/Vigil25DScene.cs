@@ -26,7 +26,7 @@ public sealed partial class Vigil25DScene : Node3D
     private Node3D worldRoot = null!, actorRoot = null!, fxRoot = null!;
 
     // Shaders & dynamic materials updated each frame with lantern_pos / lantern_energy / hunter_pos
-    private Shader cardShader = null!, terrainBodyShader = null!, terrainRibbonShader = null!, godrayShader = null!, softLightShader = null!;
+    private Shader cardShader = null!, terrainBodyShader = null!, terrainRibbonShader = null!, godrayShader = null!, softLightShader = null!, mistShader = null!;
     private readonly List<ShaderMaterial> lanternMaterials = new();
     private readonly List<ShaderMaterial> cutawayMaterials = new();
     private readonly List<(Node3D Node, float Speed)> spinningGears = new();
@@ -130,6 +130,7 @@ public sealed partial class Vigil25DScene : Node3D
         terrainRibbonShader = GD.Load<Shader>("res://Vigil25D/Shaders/terrain_ribbon.gdshader");
         godrayShader = GD.Load<Shader>("res://Vigil25D/Shaders/godray_shaft.gdshader");
         softLightShader = GD.Load<Shader>("res://Vigil25D/Shaders/lantern_soft_light.gdshader");
+        mistShader = GD.Load<Shader>("res://Vigil25D/Shaders/mist_band.gdshader");
     }
 
     private Texture2D LoadTex(string path)
@@ -230,102 +231,138 @@ public sealed partial class Vigil25DScene : Node3D
     }
 
     // -------------------------------------------------------------------------
-    // 18+ LAYER ORI-STYLE 2.5D PARALLAX WORLD (Street -> Hall -> Conservatory)
+    // 22-LAYER ORI-STYLE 2.5D PARALLAX WORLD (Street -> Hall -> Conservatory)
+    // True Ori Value Hierarchy: luminous misty sky -> backlit silhouetted gables
+    // -> drifting inter-plane mist -> moody violet shadow stone -> glowing amber lantern!
     // -------------------------------------------------------------------------
     private void BuildParallaxWorld()
     {
-        // Depth Plane 1 (z = -36 m): Far misty Gothic cathedral spires panorama
+        // Depth Plane 1 (z = -36 m): Far luminous misty Gothic cathedral spires panorama
         for (int i = 0; i < 4; i++)
         {
             AddCard("Vigil25D/Art/skyline_far_spires.png",
                 x: -10f + i * 44.0f, y: -3.0f, z: -36.0f, width: 44.5f, height: 25.0f,
-                tint: new Color(0.95f, 0.98f, 0.90f), fogAmount: 0.16f, rimGlow: 0.28f, lanternReceive: 0.0f, renderPriority: -40);
+                tint: new Color(1.02f, 1.06f, 0.90f), fogAmount: 0.24f, rimGlow: 0.25f, lanternReceive: 0.0f,
+                painterlySoften: 0.72f, renderPriority: -40);
         }
 
-        // Depth Plane 2 (z = -18 m): Mid-distant Victorian Gothic mansard gables & chimneys
-        // Deepened atmospheric silhouette tint + 44% Vigil yellow-green mist for Ori foreground separation!
+        // Drifting luminous yellow-green sky mist rising behind the mid-distance gables (z = -24 m)
+        AddMistBand(x0: -12f, x1: 96f, y0: -2.0f, y1: 15.0f, z: -24.0f,
+            opacity: 0.44f, driftSpeed: 0.025f, noiseScale: 0.75f, priority: -34);
+
+        // Depth Plane 2 (z = -18 m): Mid-distant Victorian Gothic mansard gables — dreamy backlit Ori silhouettes!
         for (int i = 0; i < 5; i++)
         {
             AddCard("Vigil25D/Art/skyline_mid_gables.png",
                 x: -6f + i * 28.0f, y: -3.2f, z: -18.0f, width: 28.6f, height: 16.1f,
-                tint: new Color(0.54f, 0.57f, 0.56f), fogAmount: 0.44f, rimGlow: 0.45f, lanternReceive: 0.04f, renderPriority: -28);
+                tint: new Color(0.32f, 0.35f, 0.44f), fogAmount: 0.42f, rimGlow: 0.75f, lanternReceive: 0.03f,
+                painterlySoften: 0.78f, renderPriority: -28);
         }
+
+        // Drifting ethereal mist veil between distant skyline & open Street / Conservatory zones (z = -10.5 m)
+        AddMistBand(x0: -4f, x1: 27f, y0: -1.5f, y1: 9.5f, z: -10.5f,
+            opacity: 0.38f, driftSpeed: 0.042f, noiseScale: 1.15f, priority: -22);
+        AddMistBand(x0: 51f, x1: 84f, y0: -1.5f, y1: 10.5f, z: -10.5f,
+            opacity: 0.36f, driftSpeed: -0.038f, noiseScale: 1.10f, priority: -22);
 
         // =====================================================================
         // ZONE A: RAIN-SLICK STREET APPROACH (x = 0 .. 26 m)
         // =====================================================================
         // Looming outer Gothic villa stone wall rising behind the right half of the street (x = 18..26.8 m)
         AddStoneBackdrop(x0: 18.0f, x1: 26.8f, y0: -2.0f, y1: 10.5f, z: -7.5f,
-            tint: new Color(0.32f, 0.28f, 0.38f), fogAmount: 0.26f, renderPriority: -16);
+            tint: new Color(0.20f, 0.17f, 0.27f), fogAmount: 0.24f, renderPriority: -16);
         AddCard("Vigil25D/Art/hall_lancet_stained.png",
             x: 22.0f, y: 2.0f, z: -7.1f, width: 3.1f, height: 5.56f,
-            fogAmount: 0.12f, rimGlow: 0.28f, lanternReceive: 0.3f, renderPriority: -14);
+            tint: new Color(1.06f, 1.12f, 0.90f), fogAmount: 0.10f, rimGlow: 0.45f, lanternReceive: 0.3f,
+            painterlySoften: 0.45f, renderPriority: -14);
+        AddMoonBloom(x: 22.0f, y: 4.9f, z: -6.9f, size: 6.4f, intensity: 0.34f, priority: -13);
 
-        // Diagonal misty moonlight beams cutting across the rain-slick street
-        AddGodRay(topX: 4.5f, topY: 9.8f, topW: 3.0f, shiftX: 3.8f, lenY: 11.4f, botW: 5.2f, z: -4.8f, intensity: 0.30f, priority: -9);
-        AddGodRay(topX: 11.8f, topY: 9.8f, topW: 3.2f, shiftX: 3.9f, lenY: 11.4f, botW: 5.5f, z: -4.5f, intensity: 0.34f, priority: -9);
+        // Diagonal multi-streak volumetric moonlight beams cutting across the rain-slick street
+        AddGodRay(topX: 3.8f, topY: 9.8f, topW: 3.4f, shiftX: 4.0f, lenY: 11.4f, botW: 5.8f, z: -4.8f, intensity: 0.42f, priority: -9);
+        AddGodRay(topX: 11.2f, topY: 9.8f, topW: 3.8f, shiftX: 4.2f, lenY: 11.4f, botW: 6.2f, z: -4.5f, intensity: 0.46f, priority: -9);
 
-        // Continuous wrought-iron spiked Gothic fence along the street edge (z = -3.2 m)
+        // Creeping low street fog drifting right behind the iron fence & mossy stone well (z = -3.9 m)
+        AddMistBand(x0: -2f, x1: 26.5f, y0: -0.6f, y1: 4.8f, z: -3.9f,
+            opacity: 0.32f, driftSpeed: 0.055f, noiseScale: 1.55f, priority: -8);
+
+        // Continuous wrought-iron spiked Gothic fence — moody backlit shadow silhouette catching amber lantern!
         for (int i = 0; i < 6; i++)
         {
             float fx = 1.6f + i * 3.7f;
             AddCard("Vigil25D/Art/prop_iron_fence.png",
                 x: fx, y: -0.15f, z: -3.2f, width: 3.9f, height: 3.29f,
-                tint: new Color(0.76f, 0.74f, 0.80f), fogAmount: 0.18f, rimGlow: 0.22f, lanternReceive: 1.05f, renderPriority: -6);
+                tint: new Color(0.46f, 0.44f, 0.56f), fogAmount: 0.16f, rimGlow: 0.58f, lanternReceive: 1.45f,
+                painterlySoften: 0.65f, renderPriority: -6);
         }
 
         // Mossy creepers & storm-blown street weeds hugging the iron fence
         AddCard("Vigil25D/Art/foliage_briar.png", x: 3.4f, y: -0.1f, z: -2.6f, width: 2.4f, height: 2.16f,
-            tint: new Color(0.74f, 0.72f, 0.78f), windStrength: 0.09f, swayPinTop: false, fogAmount: 0.12f, lanternReceive: 1.05f, renderPriority: -4);
+            tint: new Color(0.42f, 0.42f, 0.52f), windStrength: 0.10f, swayPinTop: false, fogAmount: 0.12f,
+            rimGlow: 0.48f, lanternReceive: 1.45f, painterlySoften: 0.68f, renderPriority: -4);
         AddCard("Vigil25D/Art/foliage_fern_tuft.png", x: 9.2f, y: -0.1f, z: -2.5f, width: 2.2f, height: 1.91f,
-            tint: new Color(0.78f, 0.78f, 0.80f), windStrength: 0.10f, swayPinTop: false, fogAmount: 0.08f, lanternReceive: 1.15f, renderPriority: -4);
+            tint: new Color(0.48f, 0.50f, 0.54f), windStrength: 0.11f, swayPinTop: false, fogAmount: 0.08f,
+            rimGlow: 0.52f, lanternReceive: 1.60f, painterlySoften: 0.62f, renderPriority: -4);
         AddCard("Vigil25D/Art/foliage_dead_branch.png", x: 16.5f, y: 2.3f, z: -3.5f, width: 3.6f, height: 3.09f,
-            tint: new Color(0.72f, 0.70f, 0.76f), windStrength: 0.06f, swayPinTop: false, fogAmount: 0.16f, lanternReceive: 0.85f, renderPriority: -5);
+            tint: new Color(0.38f, 0.36f, 0.46f), windStrength: 0.06f, swayPinTop: false, fogAmount: 0.16f,
+            rimGlow: 0.55f, lanternReceive: 1.15f, painterlySoften: 0.68f, renderPriority: -5);
 
-        // Iconic mossy Stone Well (from 00-street-approach.jpg) right where Well-Drowned patrols!
+        // Iconic mossy Stone Well (from 00-street-approach.jpg) — rich damp shadow + moonlit roof rim + amber glow!
         AddCard("Vigil25D/Art/prop_stone_well.png",
             x: 12.0f, y: -0.12f, z: -2.1f, width: 2.95f, height: 3.52f,
-            tint: new Color(0.84f, 0.84f, 0.86f), fogAmount: 0.06f, rimGlow: 0.16f, lanternReceive: 1.25f, renderPriority: -3);
+            tint: new Color(0.56f, 0.56f, 0.64f), fogAmount: 0.05f, rimGlow: 0.54f, lanternReceive: 1.60f,
+            painterlySoften: 0.58f, renderPriority: -3);
 
-        // Warm Gothic street hanging lanterns with gentle storm sway & amber glow pools
+        // Warm Gothic street hanging lanterns with gentle storm sway & lush amber sanctuary halos
         AddHangingLanternProp(x: 6.4f, topY: 5.8f, z: -1.9f, height: 2.8f, priority: -2);
         AddHangingLanternProp(x: 18.8f, topY: 6.2f, z: -1.8f, height: 2.7f, priority: -2);
 
-        // Street Approach foreground framing silhouettes
+        // Street Approach foreground framing silhouettes (velvety deep Gothic shadows with moonlight edge!)
         AddCard("Vigil25D/Art/prop_gargoyle.png", x: 1.8f, y: 2.5f, z: 2.4f, width: 2.3f, height: 3.20f,
-            tint: new Color(0.28f, 0.24f, 0.34f), lanternReceive: 0.45f, foregroundCutaway: true, renderPriority: 5);
-        AddCard("Vigil25D/Art/foliage_fern_droop.png", x: 5.2f, y: -1.3f, z: 2.5f, width: 3.2f, height: 2.81f,
-            tint: new Color(0.22f, 0.22f, 0.30f), windStrength: 0.11f, swayPinTop: false, lanternReceive: 0.35f, foregroundCutaway: true, renderPriority: 6);
+            tint: new Color(0.16f, 0.14f, 0.24f), rimGlow: 0.44f, lanternReceive: 0.55f,
+            painterlySoften: 0.68f, foregroundCutaway: true, renderPriority: 5);
+        AddCard("Vigil25D/Art/foliage_fern_droop.png", x: 5.0f, y: -1.35f, z: 2.5f, width: 3.3f, height: 2.90f,
+            tint: new Color(0.13f, 0.14f, 0.21f), windStrength: 0.12f, swayPinTop: false, rimGlow: 0.36f,
+            lanternReceive: 0.42f, painterlySoften: 0.72f, foregroundCutaway: true, renderPriority: 6);
 
         // GRAND VILLA DOORWAY ARCH separating Street Approach -> Entrance Hall (softly edge-feathered!)
         AddCard("Vigil25D/Art/villa_foreground_arch.png",
             x: 25.8f, y: -0.9f, z: 2.5f, width: 10.4f, height: 7.4f,
-            tint: new Color(0.40f, 0.36f, 0.48f), lanternReceive: 0.65f, foregroundCutaway: true, edgeFadeX: 0.22f, renderPriority: 5);
+            tint: new Color(0.20f, 0.17f, 0.28f), rimGlow: 0.30f, lanternReceive: 0.70f,
+            painterlySoften: 0.65f, foregroundCutaway: true, edgeFadeX: 0.24f, renderPriority: 5);
 
         // =====================================================================
         // ZONE B: OPEN ENTRANCE HALL (x = 26 .. 52 m)
         // =====================================================================
-        // Deep moody vaulted stone hall interior wall so stained glass, god-rays & amber lantern POP!
+        // Velvety dark Gothic stone hall back wall so stained glass, god-rays & amber lantern GLOW!
         AddStoneBackdrop(x0: 25.5f, x1: 52.8f, y0: -2.2f, y1: 11.4f, z: -8.4f,
-            tint: new Color(0.24f, 0.21f, 0.31f), fogAmount: 0.14f, renderPriority: -18);
+            tint: new Color(0.16f, 0.14f, 0.23f), fogAmount: 0.08f, renderPriority: -18);
 
         // Brass organ / boiler pipes climbing the back stone piers
         AddCard("Vigil25D/Art/prop_brass_pipes.png", x: 28.0f, y: 0.2f, z: -6.8f, width: 3.1f, height: 3.31f,
-            tint: new Color(0.78f, 0.74f, 0.72f), fogAmount: 0.10f, lanternReceive: 0.90f, renderPriority: -13);
+            tint: new Color(0.52f, 0.48f, 0.54f), fogAmount: 0.08f, rimGlow: 0.42f, lanternReceive: 1.25f,
+            painterlySoften: 0.55f, renderPriority: -13);
         AddCard("Vigil25D/Art/prop_brass_pipes.png", x: 37.8f, y: 3.2f, z: -6.8f, width: 3.1f, height: 3.31f,
-            tint: new Color(0.78f, 0.74f, 0.72f), fogAmount: 0.10f, lanternReceive: 0.90f, renderPriority: -13);
+            tint: new Color(0.52f, 0.48f, 0.54f), fogAmount: 0.08f, rimGlow: 0.42f, lanternReceive: 1.25f,
+            painterlySoften: 0.55f, renderPriority: -13);
 
-        // Four towering stained-glass lancet windows glowing with eerie yellow-green moonlight
+        // Four towering stained-glass lancet windows glowing with luminous yellow-green moonlight & bloom!
         float[] hallWinX = { 29.8f, 35.0f, 40.4f, 46.2f };
         foreach (float wx in hallWinX)
         {
             AddCard("Vigil25D/Art/hall_lancet_stained.png",
                 x: wx, y: 0.9f, z: -7.5f, width: 3.7f, height: 6.64f,
-                tint: new Color(1.06f, 1.10f, 0.96f), fogAmount: 0.04f, rimGlow: 0.30f, lanternReceive: 0.35f, renderPriority: -14);
-            // Rich Ori volumetric god-rays streaming diagonally from each lancet window!
-            AddGodRay(topX: wx - 0.1f, topY: 7.6f, topW: 2.4f, shiftX: 3.5f, lenY: 8.6f, botW: 4.3f, z: -4.4f, intensity: 0.44f, priority: -8);
-            AddGodRay(topX: wx + 0.3f, topY: 7.2f, topW: 1.7f, shiftX: 3.2f, lenY: 8.2f, botW: 3.2f, z: -1.6f, intensity: 0.20f, priority: -1);
+                tint: new Color(1.08f, 1.16f, 0.94f), fogAmount: 0.04f, rimGlow: 0.46f, lanternReceive: 0.35f,
+                painterlySoften: 0.42f, renderPriority: -14);
+            // Soft luminous moonlight bloom pouring through the lancet stained glass!
+            AddMoonBloom(x: wx, y: 4.3f, z: -7.1f, size: 6.8f, intensity: 0.42f, priority: -13);
+            // Multi-streak Ori volumetric god-rays streaming diagonally onto the dark stone floor!
+            AddGodRay(topX: wx - 0.1f, topY: 7.7f, topW: 2.5f, shiftX: 3.7f, lenY: 8.8f, botW: 4.6f, z: -4.4f, intensity: 0.56f, priority: -8);
+            AddGodRay(topX: wx + 0.3f, topY: 7.2f, topW: 1.8f, shiftX: 3.4f, lenY: 8.4f, botW: 3.5f, z: -1.6f, intensity: 0.28f, priority: -1);
         }
+
+        // Low atmospheric cathedral floor mist drifting quietly across the Entrance Hall (z = -3.6 m)
+        AddMistBand(x0: 26.0f, x1: 52.0f, y0: -0.4f, y1: 3.8f, z: -3.6f,
+            opacity: 0.24f, driftSpeed: 0.032f, noiseScale: 1.35f, priority: -7);
 
         // Animated meshing Clockwork Gears mounted prominently on the east wall of the Entrance Hall!
         AddSpinningGear("Vigil25D/Art/gear_large.png", x: 45.2f, y: 5.1f, z: -6.7f, size: 4.4f, speed: 0.24f, priority: -12);
@@ -335,15 +372,19 @@ public sealed partial class Vigil25DScene : Node3D
         // Wrought-iron vertical Lift Grille shaft (iconic central Villa lift)
         AddCard("Vigil25D/Art/prop_lift_grille.png",
             x: 47.8f, y: 0.0f, z: -4.2f, width: 2.55f, height: 5.37f,
-            tint: new Color(0.84f, 0.80f, 0.82f), fogAmount: 0.06f, rimGlow: 0.16f, lanternReceive: 1.05f, renderPriority: -6);
+            tint: new Color(0.56f, 0.52f, 0.62f), fogAmount: 0.06f, rimGlow: 0.42f, lanternReceive: 1.35f,
+            painterlySoften: 0.55f, renderPriority: -6);
 
         // Swaying crimson velvet curtains framing the hall piers & balconies
         AddCard("Vigil25D/Art/prop_velvet_curtain.png", x: 31.8f, y: 2.5f, z: -3.2f, width: 2.6f, height: 3.91f,
-            tint: new Color(0.84f, 0.78f, 0.84f), windStrength: 0.07f, swayPinTop: true, fogAmount: 0.06f, lanternReceive: 1.10f, renderPriority: -5);
+            tint: new Color(0.58f, 0.50f, 0.60f), windStrength: 0.07f, swayPinTop: true, fogAmount: 0.06f,
+            rimGlow: 0.40f, lanternReceive: 1.45f, painterlySoften: 0.60f, renderPriority: -5);
         AddCard("Vigil25D/Art/prop_velvet_curtain.png", x: 37.8f, y: 2.6f, z: -3.2f, width: 2.7f, height: 4.06f,
-            tint: new Color(0.84f, 0.78f, 0.84f), windStrength: 0.06f, swayPinTop: true, fogAmount: 0.06f, lanternReceive: 1.10f, renderPriority: -5);
+            tint: new Color(0.58f, 0.50f, 0.60f), windStrength: 0.06f, swayPinTop: true, fogAmount: 0.06f,
+            rimGlow: 0.40f, lanternReceive: 1.45f, painterlySoften: 0.60f, renderPriority: -5);
         AddCard("Vigil25D/Art/prop_velvet_curtain.png", x: 43.4f, y: 2.5f, z: -3.2f, width: 2.5f, height: 3.76f,
-            tint: new Color(0.84f, 0.78f, 0.84f), windStrength: 0.07f, swayPinTop: true, fogAmount: 0.06f, lanternReceive: 1.10f, renderPriority: -5);
+            tint: new Color(0.58f, 0.50f, 0.60f), windStrength: 0.07f, swayPinTop: true, fogAmount: 0.06f,
+            rimGlow: 0.40f, lanternReceive: 1.45f, painterlySoften: 0.60f, renderPriority: -5);
 
         // Warm hanging Hall brass lamps
         AddHangingLanternProp(x: 33.4f, topY: 6.7f, z: -1.9f, height: 2.6f, priority: -2);
@@ -351,26 +392,36 @@ public sealed partial class Vigil25DScene : Node3D
 
         // Foreground Hall Gargoyle silhouette & feathered Conservatory portal arch (x = 51.8 m)
         AddCard("Vigil25D/Art/prop_gargoyle.png", x: 29.6f, y: 4.5f, z: 2.4f, width: 2.1f, height: 2.92f,
-            tint: new Color(0.24f, 0.20f, 0.30f), lanternReceive: 0.45f, foregroundCutaway: true, renderPriority: 5);
+            tint: new Color(0.14f, 0.12f, 0.22f), rimGlow: 0.36f, lanternReceive: 0.45f,
+            painterlySoften: 0.68f, foregroundCutaway: true, renderPriority: 5);
         AddCard("Vigil25D/Art/villa_foreground_arch.png",
             x: 51.8f, y: -0.9f, z: 2.5f, width: 10.4f, height: 7.4f,
-            tint: new Color(0.38f, 0.36f, 0.46f), lanternReceive: 0.65f, foregroundCutaway: true, edgeFadeX: 0.22f, renderPriority: 5);
+            tint: new Color(0.18f, 0.16f, 0.26f), rimGlow: 0.30f, lanternReceive: 0.70f,
+            painterlySoften: 0.65f, foregroundCutaway: true, edgeFadeX: 0.24f, renderPriority: 5);
 
         // =====================================================================
         // ZONE C: SHATTERED CONSERVATORY (x = 52 .. 78 m)
         // =====================================================================
-        // Five soaring shattered glasshouse lancet arches letting distant spires & fog glow right through!
+        // Five soaring shattered glasshouse lancet arches — backlit by luminous mist & distant spires!
         for (int i = 0; i < 5; i++)
         {
             float cx = 54.6f + i * 5.2f;
             AddCard("Vigil25D/Art/conservatory_lancet_arch.png",
                 x: cx, y: -0.4f, z: -5.6f, width: 5.65f, height: 8.02f,
-                tint: new Color(0.82f, 0.84f, 0.80f), fogAmount: 0.14f, rimGlow: 0.30f, lanternReceive: 0.78f, renderPriority: -10);
+                tint: new Color(0.50f, 0.54f, 0.56f), fogAmount: 0.16f, rimGlow: 0.68f, lanternReceive: 1.05f,
+                painterlySoften: 0.64f, renderPriority: -10);
 
-            // Radiant Ori-style volumetric moonlight shafts streaming through broken panes
-            AddGodRay(topX: cx - 0.3f, topY: 8.4f, topW: 2.7f, shiftX: 3.7f, lenY: 9.4f, botW: 4.9f, z: -3.5f, intensity: 0.48f, priority: -7);
-            AddGodRay(topX: cx + 0.5f, topY: 7.8f, topW: 1.6f, shiftX: 3.3f, lenY: 8.6f, botW: 3.0f, z: -1.4f, intensity: 0.22f, priority: -1);
+            // Radiant yellow-green moonlight bloom streaming through each broken glasshouse arch!
+            AddMoonBloom(x: cx, y: 4.9f, z: -5.3f, size: 7.4f, intensity: 0.36f, priority: -9);
+
+            // Multi-streak Ori volumetric moonlight shafts pouring onto the mossy flagstones
+            AddGodRay(topX: cx - 0.3f, topY: 8.5f, topW: 2.9f, shiftX: 3.9f, lenY: 9.6f, botW: 5.2f, z: -3.5f, intensity: 0.58f, priority: -7);
+            AddGodRay(topX: cx + 0.5f, topY: 7.9f, topW: 1.8f, shiftX: 3.4f, lenY: 8.8f, botW: 3.3f, z: -1.4f, intensity: 0.28f, priority: -1);
         }
+
+        // Drifting damp Conservatory ground mist weaving between the glass arches & ferns (z = -3.8 m)
+        AddMistBand(x0: 52.0f, x1: 79.0f, y0: -0.4f, y1: 5.2f, z: -3.8f,
+            opacity: 0.34f, driftSpeed: 0.048f, noiseScale: 1.45f, priority: -8);
 
         // Back conservatory swaying ivy drapes, hanging moss vines & twisted dead branches
         float[] backIvyX = { 53.8f, 58.2f, 63.0f, 68.4f, 73.6f };
@@ -380,14 +431,17 @@ public sealed partial class Vigil25DScene : Node3D
             float aspect = i % 2 == 0 ? 0.699f : 0.974f;
             float h = 3.9f + (i % 2) * 0.6f;
             AddCard(tex, x: backIvyX[i], y: 4.6f, z: -3.9f, width: h * aspect, height: h,
-                tint: new Color(0.82f, 0.84f, 0.80f), windStrength: 0.14f, swayPinTop: true, fogAmount: 0.14f, lanternReceive: 0.78f, renderPriority: -6);
+                tint: new Color(0.50f, 0.56f, 0.52f), windStrength: 0.14f, swayPinTop: true, fogAmount: 0.14f,
+                rimGlow: 0.64f, lanternReceive: 1.05f, painterlySoften: 0.68f, renderPriority: -6);
         }
         AddCard("Vigil25D/Art/foliage_dead_branch.png", x: 56.8f, y: 2.6f, z: -3.4f, width: 4.1f, height: 3.52f,
-            tint: new Color(0.72f, 0.70f, 0.74f), windStrength: 0.05f, swayPinTop: false, fogAmount: 0.12f, lanternReceive: 0.85f, renderPriority: -5);
+            tint: new Color(0.40f, 0.38f, 0.48f), windStrength: 0.05f, swayPinTop: false, fogAmount: 0.12f,
+            rimGlow: 0.58f, lanternReceive: 1.15f, painterlySoften: 0.68f, renderPriority: -5);
         AddCard("Vigil25D/Art/foliage_dead_branch.png", x: 71.2f, y: 3.2f, z: -3.4f, width: 4.2f, height: 3.61f,
-            tint: new Color(0.72f, 0.70f, 0.74f), windStrength: 0.05f, swayPinTop: false, fogAmount: 0.12f, lanternReceive: 0.85f, renderPriority: -5);
+            tint: new Color(0.40f, 0.38f, 0.48f), windStrength: 0.05f, swayPinTop: false, fogAmount: 0.12f,
+            rimGlow: 0.58f, lanternReceive: 1.15f, painterlySoften: 0.68f, renderPriority: -5);
 
-        // Midground lush swaying ferns & briars right behind the walkable path (catches amber lantern!)
+        // Midground lush swaying ferns & briars right behind the walkable path (glows warm gold under lantern!)
         (string Tex, float X, float Y, float W, float H, float Z, bool PinTop)[] midFlora =
         {
             ("Vigil25D/Art/foliage_fern_droop.png", 55.2f, -0.1f, 3.1f, 2.72f, -1.8f, false),
@@ -403,32 +457,42 @@ public sealed partial class Vigil25DScene : Node3D
         foreach (var f in midFlora)
         {
             AddCard(f.Tex, x: f.X, y: f.Y, z: f.Z, width: f.W, height: f.H,
-                tint: new Color(0.84f, 0.85f, 0.82f), windStrength: f.PinTop ? 0.16f : 0.12f, swayPinTop: f.PinTop,
-                fogAmount: 0.04f, lanternReceive: 1.25f, renderPriority: -3);
+                tint: new Color(0.52f, 0.56f, 0.56f), windStrength: f.PinTop ? 0.16f : 0.12f, swayPinTop: f.PinTop,
+                fogAmount: 0.04f, rimGlow: 0.60f, lanternReceive: 1.65f, painterlySoften: 0.62f, renderPriority: -3);
         }
 
         // Conservatory warm sanctuary lanterns + far exit wrought-iron gate
         AddHangingLanternProp(x: 59.0f, topY: 6.4f, z: -1.7f, height: 2.5f, priority: -2);
         AddHangingLanternProp(x: 74.2f, topY: 6.9f, z: -1.7f, height: 2.6f, priority: -2);
         AddCard("Vigil25D/Art/prop_iron_fence.png", x: 77.2f, y: 0.7f, z: -1.9f, width: 3.5f, height: 2.95f,
-            fogAmount: 0.04f, lanternReceive: 1.15f, renderPriority: -3);
+            tint: new Color(0.48f, 0.46f, 0.56f), fogAmount: 0.04f, rimGlow: 0.52f, lanternReceive: 1.45f,
+            painterlySoften: 0.62f, renderPriority: -3);
 
-        // Foreground Conservatory silhouette ferns & hanging ivy (z = +2.3..+2.8 m, auto-cutaway around Hunter!)
-        AddCard("Vigil25D/Art/foliage_fern_droop.png", x: 56.2f, y: -1.4f, z: 2.4f, width: 3.6f, height: 3.16f,
-            tint: new Color(0.22f, 0.24f, 0.28f), windStrength: 0.14f, swayPinTop: false, lanternReceive: 0.35f, foregroundCutaway: true, renderPriority: 6);
+        // Foreground Conservatory velvety dark silhouette ferns & hanging ivy (z = +2.3..+2.8 m, auto-cutaway!)
+        AddCard("Vigil25D/Art/foliage_fern_droop.png", x: 56.0f, y: -1.4f, z: 2.4f, width: 3.6f, height: 3.16f,
+            tint: new Color(0.12f, 0.14f, 0.20f), windStrength: 0.14f, swayPinTop: false, rimGlow: 0.36f,
+            lanternReceive: 0.40f, painterlySoften: 0.72f, foregroundCutaway: true, renderPriority: 6);
         AddCard("Vigil25D/Art/foliage_ivy_drape.png", x: 64.2f, y: 4.8f, z: 2.3f, width: 2.6f, height: 3.72f,
-            tint: new Color(0.22f, 0.25f, 0.28f), windStrength: 0.18f, swayPinTop: true, lanternReceive: 0.35f, foregroundCutaway: true, renderPriority: 6);
+            tint: new Color(0.13f, 0.16f, 0.20f), windStrength: 0.18f, swayPinTop: true, rimGlow: 0.38f,
+            lanternReceive: 0.40f, painterlySoften: 0.72f, foregroundCutaway: true, renderPriority: 6);
         AddCard("Vigil25D/Art/foliage_fern_tuft.png", x: 69.2f, y: -0.6f, z: 2.5f, width: 3.4f, height: 2.95f,
-            tint: new Color(0.20f, 0.22f, 0.26f), windStrength: 0.13f, swayPinTop: false, lanternReceive: 0.35f, foregroundCutaway: true, renderPriority: 6);
+            tint: new Color(0.12f, 0.14f, 0.19f), windStrength: 0.13f, swayPinTop: false, rimGlow: 0.34f,
+            lanternReceive: 0.40f, painterlySoften: 0.72f, foregroundCutaway: true, renderPriority: 6);
         AddCard("Vigil25D/Art/prop_gargoyle.png", x: 76.2f, y: 1.0f, z: 2.4f, width: 2.3f, height: 3.20f,
-            tint: new Color(0.26f, 0.24f, 0.32f), lanternReceive: 0.45f, foregroundCutaway: true, renderPriority: 5);
+            tint: new Color(0.15f, 0.13f, 0.22f), rimGlow: 0.38f, lanternReceive: 0.45f,
+            painterlySoften: 0.68f, foregroundCutaway: true, renderPriority: 5);
+
+        // Delicate foreground ankle-mist wisps drifting slowly across the very front depth plane (z = +1.7 m)
+        AddMistBand(x0: 0f, x1: 78f, y0: -1.6f, y1: 1.9f, z: 1.7f,
+            opacity: 0.16f, driftSpeed: 0.065f, noiseScale: 2.1f, priority: 4);
     }
 
     private void AddCard(
         string relPath, float x, float y, float z, float width, float height,
         Color? tint = null, float fogAmount = 0.0f, float rimGlow = 0.0f,
         float lanternReceive = 1.0f, float windStrength = 0.0f, bool swayPinTop = true,
-        bool foregroundCutaway = false, float edgeFadeX = 0.0f, int renderPriority = 0, bool pivotBottom = true)
+        bool foregroundCutaway = false, float edgeFadeX = 0.0f, float painterlySoften = 0.0f,
+        int renderPriority = 0, bool pivotBottom = true)
     {
         var tex = LoadTex("res://" + relPath);
         var mat = new ShaderMaterial { Shader = cardShader, RenderPriority = renderPriority };
@@ -436,6 +500,7 @@ public sealed partial class Vigil25DScene : Node3D
         mat.SetShaderParameter("tint", tint ?? Colors.White);
         mat.SetShaderParameter("fog_amount", fogAmount);
         mat.SetShaderParameter("rim_glow", rimGlow);
+        mat.SetShaderParameter("painterly_soften", painterlySoften);
         mat.SetShaderParameter("lantern_receive", lanternReceive);
         mat.SetShaderParameter("wind_strength", windStrength);
         mat.SetShaderParameter("wind_phase", x * 0.73f + z * 1.1f);
@@ -452,6 +517,28 @@ public sealed partial class Vigil25DScene : Node3D
         worldRoot.AddChild(mi);
     }
 
+    private void AddMistBand(float x0, float x1, float y0, float y1, float z, float opacity, float driftSpeed, float noiseScale, int priority)
+    {
+        float w = x1 - x0, h = y1 - y0;
+        var mat = new ShaderMaterial { Shader = mistShader, RenderPriority = priority };
+        mat.SetShaderParameter("opacity", opacity);
+        mat.SetShaderParameter("drift_speed", driftSpeed);
+        mat.SetShaderParameter("noise_scale", noiseScale);
+        lanternMaterials.Add(mat);
+
+        var mesh = Vigil25DGeometryAdapter.BuildParallaxCard(w, h, pivotBottom: true);
+        worldRoot.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = new Vector3((x0 + x1) * 0.5f, y0, z) });
+    }
+
+    private void AddMoonBloom(float x, float y, float z, float size, float intensity, int priority)
+    {
+        var mat = new ShaderMaterial { Shader = softLightShader, RenderPriority = priority };
+        mat.SetShaderParameter("glow_color", new Vector3(0.84f, 0.92f, 0.58f));
+        mat.SetShaderParameter("intensity", intensity);
+        var mesh = Vigil25DGeometryAdapter.BuildParallaxCard(size, size, pivotBottom: false);
+        worldRoot.AddChild(new MeshInstance3D { Mesh = mesh, MaterialOverride = mat, Position = new Vector3(x, y, z) });
+    }
+
     private void AddStoneBackdrop(float x0, float x1, float y0, float y1, float z, Color tint, float fogAmount, int renderPriority)
     {
         var tex = LoadTex("res://Textures/wall-stone.png");
@@ -461,7 +548,7 @@ public sealed partial class Vigil25DScene : Node3D
         mat.SetShaderParameter("uv_scale", new Vector2(w / 3.4f, h / 3.4f));
         mat.SetShaderParameter("tint", tint);
         mat.SetShaderParameter("fog_amount", fogAmount);
-        mat.SetShaderParameter("lantern_receive", 0.75f);
+        mat.SetShaderParameter("lantern_receive", 0.95f);
         lanternMaterials.Add(mat);
 
         var mesh = Vigil25DGeometryAdapter.BuildParallaxCard(w, h, pivotBottom: true);
@@ -473,9 +560,11 @@ public sealed partial class Vigil25DScene : Node3D
         var tex = LoadTex("res://" + relPath);
         var mat = new ShaderMaterial { Shader = cardShader, RenderPriority = priority };
         mat.SetShaderParameter("albedo_tex", tex);
-        mat.SetShaderParameter("tint", new Color(0.76f, 0.70f, 0.62f));
-        mat.SetShaderParameter("fog_amount", 0.14f);
-        mat.SetShaderParameter("lantern_receive", 0.90f);
+        mat.SetShaderParameter("tint", new Color(0.56f, 0.50f, 0.48f));
+        mat.SetShaderParameter("fog_amount", 0.10f);
+        mat.SetShaderParameter("rim_glow", 0.44f);
+        mat.SetShaderParameter("painterly_soften", 0.52f);
+        mat.SetShaderParameter("lantern_receive", 1.20f);
         lanternMaterials.Add(mat);
 
         var mesh = Vigil25DGeometryAdapter.BuildParallaxCard(size, size, pivotBottom: false);
@@ -489,18 +578,19 @@ public sealed partial class Vigil25DScene : Node3D
         float w = height * 0.344f;
         AddCard("Vigil25D/Art/prop_hanging_lantern.png",
             x: x, y: topY - height, z: z, width: w, height: height,
-            windStrength: 0.05f, swayPinTop: true, fogAmount: 0.02f, lanternReceive: 0.45f, renderPriority: priority);
+            tint: new Color(0.86f, 0.74f, 0.68f), windStrength: 0.05f, swayPinTop: true,
+            fogAmount: 0.02f, rimGlow: 0.30f, lanternReceive: 0.55f, painterlySoften: 0.45f, renderPriority: priority);
 
-        // Warm amber soft radial glow right inside & around the hanging lantern glass!
-        var glowMat = new ShaderMaterial { Shader = softLightShader, RenderPriority = priority + 1 };
-        glowMat.SetShaderParameter("glow_color", new Vector3(1.0f, 0.72f, 0.28f));
-        glowMat.SetShaderParameter("intensity", 0.78f);
-        var glowMesh = Vigil25DGeometryAdapter.BuildParallaxCard(4.8f, 4.8f, pivotBottom: false);
+        // Warm amber soft radial glow cleanly behind the hanging lantern cage!
+        var glowMat = new ShaderMaterial { Shader = softLightShader, RenderPriority = priority - 1 };
+        glowMat.SetShaderParameter("glow_color", new Vector3(1.0f, 0.68f, 0.24f));
+        glowMat.SetShaderParameter("intensity", 0.56f);
+        var glowMesh = Vigil25DGeometryAdapter.BuildParallaxCard(4.6f, 4.6f, pivotBottom: false);
         worldRoot.AddChild(new MeshInstance3D
         {
             Mesh = glowMesh,
             MaterialOverride = glowMat,
-            Position = new Vector3(x, topY - height * 0.72f, z + 0.15f)
+            Position = new Vector3(x, topY - height * 0.72f, z - 0.08f)
         });
     }
 
@@ -513,7 +603,7 @@ public sealed partial class Vigil25DScene : Node3D
     }
 
     // -------------------------------------------------------------------------
-    // PLAYABLE BEVELED 2.5D TERRAIN + SMART EDGE RIBBONS (z = 0.0 m)
+    // PLAYABLE SCULPTED 2.5D TERRAIN + ARCHED GOTHIC BALCONIES (z = 0.0 m)
     // -------------------------------------------------------------------------
     private void BuildPlayableTerrain()
     {
@@ -534,36 +624,42 @@ public sealed partial class Vigil25DScene : Node3D
 
         var topRibbonMat = new ShaderMaterial { Shader = terrainRibbonShader, RenderPriority = 1 };
         topRibbonMat.SetShaderParameter("ribbon_tex", topRibbonTex);
-        topRibbonMat.SetShaderParameter("tint", new Color(0.84f, 0.84f, 0.88f));
-        topRibbonMat.SetShaderParameter("wetness", 0.78f);
+        topRibbonMat.SetShaderParameter("tint", new Color(0.46f, 0.45f, 0.55f));
+        topRibbonMat.SetShaderParameter("wetness", 0.85f);
         lanternMaterials.Add(topRibbonMat);
 
         var underRibbonMat = new ShaderMaterial { Shader = terrainRibbonShader, RenderPriority = 1 };
         underRibbonMat.SetShaderParameter("ribbon_tex", underRibbonTex);
-        underRibbonMat.SetShaderParameter("tint", new Color(0.78f, 0.76f, 0.84f));
+        underRibbonMat.SetShaderParameter("tint", new Color(0.36f, 0.34f, 0.46f));
         underRibbonMat.SetShaderParameter("wetness", 0.0f);
         lanternMaterials.Add(underRibbonMat);
 
         foreach (var p in sim.Platforms)
         {
-            var bodyMesh = Vigil25DGeometryAdapter.BuildTerrainBlock(p.X0, p.X1, p.TopY, p.Thickness,
-                zBack: p.OneWay ? -1.1 : -1.8, zFront: p.OneWay ? 0.45 : 0.62);
+            ArrayMesh bodyMesh = p.OneWay
+                ? Vigil25DGeometryAdapter.BuildArchedBalcony(p.X0, p.X1, p.TopY, p.Thickness, zBack: -1.15, zFront: 0.48)
+                : Vigil25DGeometryAdapter.BuildTerrainBlock(p.X0, p.X1, p.TopY, p.Thickness, zBack: -1.8, zFront: 0.62, bevelLeftShoulder: p.TopY > 0.2);
+
             worldRoot.AddChild(new MeshInstance3D
             {
                 Mesh = bodyMesh,
                 MaterialOverride = p.X0 < 25.0 && !p.OneWay ? streetMat : groundMat
             });
 
-            // PolygonEdgeRibbon2d-compatible painted mossy cobble top lip with wet puddle amber reflection!
+            // PolygonEdgeRibbon2d-compatible painted mossy cobble top lip with feathered curved shoulders on balconies!
             double ribZ = p.OneWay ? 0.56 : 0.74;
-            var topRib = Vigil25DGeometryAdapter.BuildHorizontalRibbon(p.X0 - 0.12, p.X1 + 0.12, p.TopY - 0.74, p.TopY + 0.34, ribZ, metersPerRepeat: 5.4);
+            var topRib = Vigil25DGeometryAdapter.BuildHorizontalRibbon(
+                p.X0 - (p.OneWay ? 0.04 : 0.12), p.X1 + (p.OneWay ? 0.04 : 0.12),
+                p.TopY - 0.68, p.TopY + 0.30, ribZ, metersPerRepeat: 5.4, taperEnds: p.OneWay);
             worldRoot.AddChild(new MeshInstance3D { Mesh = topRib, MaterialOverride = topRibbonMat });
 
-            // Underside jagged stone & hanging root trim on upper balconies
+            // Sculpted arch-following crag & hanging root trim beneath Gothic balconies!
             if (p.HasUnderside)
             {
-                double botY = p.TopY - p.Thickness;
-                var underRib = Vigil25DGeometryAdapter.BuildHorizontalRibbon(p.X0 - 0.08, p.X1 + 0.08, botY - 0.52, botY + 0.32, ribZ - 0.02, metersPerRepeat: 5.0);
+                double botY = p.TopY - p.Thickness * 0.92;
+                var underRib = Vigil25DGeometryAdapter.BuildHorizontalRibbon(
+                    p.X0 + 0.12, p.X1 - 0.12, botY - 0.46, botY + 0.26, ribZ - 0.02,
+                    metersPerRepeat: 4.8, taperEnds: true, followGothicArch: true);
                 worldRoot.AddChild(new MeshInstance3D { Mesh = underRib, MaterialOverride = underRibbonMat });
             }
         }
@@ -584,8 +680,9 @@ public sealed partial class Vigil25DScene : Node3D
         hunterBody = new Node3D();
         hunterNode.AddChild(hunterBody);
 
-        // Form 1: Painterly Sabre & Shuttered Brass Lantern (aspect 0.696, height 2.38 m -> width 1.66 m)
-        sabreMat = CreateSpriteMat("Vigil25D/Art/hunter_sabre.png", renderPriority: 3, lanternReceive: 0.75f);
+        // Form 1: Painterly Sabre & Shuttered Brass Lantern (crisp rich dark-violet coat, gentle amber rim)
+        sabreMat = CreateSpriteMat("Vigil25D/Art/hunter_sabre.png", renderPriority: 3, lanternReceive: 0.28f,
+            rimGlow: 0.32f, rimColor: new Vector3(1.0f, 0.84f, 0.48f), tint: new Color(0.95f, 0.93f, 0.98f));
         sabreSprite = new MeshInstance3D
         {
             Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(1.66, 2.38, pivotBottom: true),
@@ -595,7 +692,8 @@ public sealed partial class Vigil25DScene : Node3D
         hunterBody.AddChild(sabreSprite);
 
         // Form 2: Painterly Extended Clockwork Fighting Staff (aspect 0.983, height 2.38 m -> width 2.34 m)
-        staffMat = CreateSpriteMat("Vigil25D/Art/hunter_staff.png", renderPriority: 3, lanternReceive: 0.75f);
+        staffMat = CreateSpriteMat("Vigil25D/Art/hunter_staff.png", renderPriority: 3, lanternReceive: 0.28f,
+            rimGlow: 0.32f, rimColor: new Vector3(1.0f, 0.84f, 0.48f), tint: new Color(0.95f, 0.93f, 0.98f));
         staffSprite = new MeshInstance3D
         {
             Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(2.34, 2.38, pivotBottom: true),
@@ -605,17 +703,17 @@ public sealed partial class Vigil25DScene : Node3D
         };
         hunterBody.AddChild(staffSprite);
 
-        // Soft Ori-style additive radial amber halo centered right over the painted brass lantern!
-        lanternPivot = new Node3D { Position = new Vector3(0.56f, 1.08f, 0.22f) };
+        // Radiant Ori-style warm amber halo positioned BEHIND the Hunter sprite so his coat & face stay crisp!
+        lanternPivot = new Node3D { Position = new Vector3(0.56f, 1.08f, -0.06f) };
         hunterBody.AddChild(lanternPivot);
-        var haloMat = new ShaderMaterial { Shader = softLightShader, RenderPriority = 6 };
-        haloMat.SetShaderParameter("glow_color", new Vector3(1.0f, 0.70f, 0.28f));
-        haloMat.SetShaderParameter("intensity", 0.64f);
+        var haloMat = new ShaderMaterial { Shader = softLightShader, RenderPriority = 2 };
+        haloMat.SetShaderParameter("glow_color", new Vector3(1.0f, 0.68f, 0.24f));
+        haloMat.SetShaderParameter("intensity", 0.60f);
         lanternHalo = new MeshInstance3D
         {
-            Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(5.8f, 5.8f, pivotBottom: false),
+            Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(6.6f, 6.6f, pivotBottom: false),
             MaterialOverride = haloMat,
-            Position = new Vector3(0, 0, -0.05f)
+            Position = Vector3.Zero
         };
         lanternPivot.AddChild(lanternHalo);
 
@@ -686,7 +784,8 @@ public sealed partial class Vigil25DScene : Node3D
                 _                         => ("Vigil25D/Art/enemy_lanternmoth.png",  1.85f, 1.039f, -0.30f)
             };
 
-            var spriteMat = CreateSpriteMat(texPath, renderPriority: 2, lanternReceive: 1.15f);
+            var spriteMat = CreateSpriteMat(texPath, renderPriority: 2, lanternReceive: 1.45f,
+                rimGlow: 0.44f, rimColor: new Vector3(0.82f, 0.90f, 0.62f), tint: new Color(0.84f, 0.84f, 0.90f));
             var sprite = new MeshInstance3D
             {
                 Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(h * aspect, h, pivotBottom: true),
@@ -701,10 +800,10 @@ public sealed partial class Vigil25DScene : Node3D
             {
                 var cgMat = new ShaderMaterial { Shader = softLightShader, RenderPriority = 4 };
                 cgMat.SetShaderParameter("glow_color", e.Kind == Enemy25DKind.CenserServer ? new Vector3(1.0f, 0.56f, 0.16f) : new Vector3(0.95f, 0.88f, 0.44f));
-                cgMat.SetShaderParameter("intensity", 0.58f);
+                cgMat.SetShaderParameter("intensity", 0.68f);
                 censerGlow = new MeshInstance3D
                 {
-                    Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(2.4f, 2.4f, pivotBottom: false),
+                    Mesh = Vigil25DGeometryAdapter.BuildParallaxCard(2.6f, 2.6f, pivotBottom: false),
                     MaterialOverride = cgMat,
                     Position = e.Kind == Enemy25DKind.CenserServer ? new Vector3(-0.85f, 0.72f, 0.14f) : new Vector3(0.28f, 0.25f, 0.14f)
                 };
@@ -753,13 +852,17 @@ public sealed partial class Vigil25DScene : Node3D
         }
     }
 
-    private ShaderMaterial CreateSpriteMat(string relPath, int renderPriority, float lanternReceive)
+    private ShaderMaterial CreateSpriteMat(string relPath, int renderPriority, float lanternReceive,
+        float rimGlow = 0.0f, Vector3? rimColor = null, Color? tint = null)
     {
         var tex = LoadTex("res://" + relPath);
         var mat = new ShaderMaterial { Shader = cardShader, RenderPriority = renderPriority };
         mat.SetShaderParameter("albedo_tex", tex);
-        mat.SetShaderParameter("tint", new Color(1.0f, 1.0f, 1.0f));
+        mat.SetShaderParameter("tint", tint ?? new Color(0.92f, 0.90f, 0.95f));
         mat.SetShaderParameter("fog_amount", 0.0f);
+        mat.SetShaderParameter("rim_glow", rimGlow);
+        if (rimColor.HasValue) mat.SetShaderParameter("rim_color", rimColor.Value);
+        mat.SetShaderParameter("painterly_soften", 0.0f);
         mat.SetShaderParameter("lantern_receive", lanternReceive);
         mat.SetShaderParameter("alpha_cutoff", 0.08f);
         lanternMaterials.Add(mat);
@@ -1059,7 +1162,7 @@ public sealed partial class Vigil25DScene : Node3D
         bool staffMode = sim.Form == TrickForm.ClockworkStaff;
         sabreSprite.Visible = !staffMode;
         staffSprite.Visible = staffMode;
-        lanternPivot.Position = staffMode ? new Vector3(-0.08f, 0.96f, 0.22f) : new Vector3(0.56f, 1.08f, 0.22f);
+        lanternPivot.Position = staffMode ? new Vector3(-0.08f, 0.96f, -0.06f) : new Vector3(0.56f, 1.08f, -0.06f);
 
         float hurtFlash = (float)Math.Clamp(sim.HurtFlash, 0, 1);
         sabreMat.SetShaderParameter("flash_amount", hurtFlash * 0.75f);

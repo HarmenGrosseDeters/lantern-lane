@@ -24,6 +24,25 @@ public sealed partial class Vigil25DHud : Control
         Size = GetViewportRect().Size;
         MouseFilter = MouseFilterEnum.Ignore;
 
+        // Subtle Ori-style dark Gothic corner vignette framing the luminous center
+        var vigShader = new Shader
+        {
+            Code = """
+                shader_type canvas_item;
+                void fragment() {
+                    vec2 d = UV * 2.0 - 1.0;
+                    d.x *= 0.85;
+                    float r = length(d);
+                    float vig = smoothstep(0.55, 1.38, r);
+                    float bot = smoothstep(0.80, 1.0, UV.y) * 0.42;
+                    COLOR = vec4(0.05, 0.04, 0.09, clamp(vig * 0.48 + bot, 0.0, 0.65));
+                }
+                """
+        };
+        var vignette = new ColorRect { Material = new ShaderMaterial { Shader = vigShader }, MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(vignette);
+        vignette.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
         hurtOverlay = new ColorRect { Color = new Color(0.85f, 0.14f, 0.08f, 0.0f), MouseFilter = MouseFilterEnum.Ignore };
         AddChild(hurtOverlay);
         hurtOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
