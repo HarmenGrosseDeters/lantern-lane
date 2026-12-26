@@ -27,10 +27,10 @@ public sealed record BladeShape(double Long, double Curve, double HalfWidth)
 /// A posture as few numbers, in the fighter's own (right, forward, up): where the sword hand is and where the blade points from it,
 /// how deep the knees are bent, how far the shoulders lean forward and where the two feet stand before or behind the hips.
 /// Of the whole body: how far it has turned head over heels (forwards), how high it is off the ground and how far the legs are
-/// drawn up.
+/// drawn up. Twist turns the shoulders against the hips, to the left.
 /// </summary>
 public readonly record struct Pose(Vector3d Hand, Vector3d Blade, double Crouch = 0, double Lean = 0, double FootL = 0.18, double FootR = -0.12,
-    double Turn = 0, double Rise = 0, double Tuck = 0)
+    double Turn = 0, double Rise = 0, double Tuck = 0, double Twist = 0)
 {
     public static Pose Mix(in Pose a, in Pose b, double t)
     {
@@ -38,7 +38,7 @@ public readonly record struct Pose(Vector3d Hand, Vector3d Blade, double Crouch 
         return new(Vector3d.Lerp(a.Hand, b.Hand, t), blade.Length > 1e-6 ? blade.Normalized : b.Blade,
             a.Crouch + (b.Crouch - a.Crouch) * t, a.Lean + (b.Lean - a.Lean) * t,
             a.FootL + (b.FootL - a.FootL) * t, a.FootR + (b.FootR - a.FootR) * t,
-            a.Turn + (b.Turn - a.Turn) * t, a.Rise + (b.Rise - a.Rise) * t, a.Tuck + (b.Tuck - a.Tuck) * t);
+            a.Turn + (b.Turn - a.Turn) * t, a.Rise + (b.Rise - a.Rise) * t, a.Tuck + (b.Tuck - a.Tuck) * t, a.Twist + (b.Twist - a.Twist) * t);
     }
 
     public static Vector3d Towards(double right, double forward, double up) => new Vector3d(right, forward, up).Normalized;
@@ -75,7 +75,14 @@ public sealed class Body
     public Vector3d BladeBase { get; private set; }
     public Vector3d BladeTip { get; private set; }
     /// <summary>How the blade is shaped.</summary>
-    public BladeShape Shape { get; init; } = BladeShape.Sabre;
+    public BladeShape Shape { get; set; } = BladeShape.Sabre;
+    /// <summary>How much larger than the hunter this one is. The blade keeps its own length.</summary>
+    public double Size { get; init; } = 1;
+    /// <summary>Where the left hand is, in the fighter's own (right, forward, up): at the side, or at what it carries.</summary>
+    public Vector3d Left { get; set; } = new(-0.30, 0.12, 0.82);
+    /// <summary>How far each foot is from where the posture puts it, while walking.</summary>
+    public Vector3d StepL { get; set; }
+    public Vector3d StepR { get; set; }
     private Vector3d bend;
 
     /// <summary>A point of the blade: 0 where it leaves the guard, 1 its point.</summary>
@@ -84,10 +91,34 @@ public sealed class Body
     /// <summary>Across the blade, to give it width.</summary>
     public Vector3d BladeSide { get; private set; }
     public Vector3d Right { get; private set; }
+    private Vector3d shoulders;
+
+    /// <summary>To the right, as this part has it: chest and arms turn with the shoulders.</summary>
+    public Vector3d RightOf(Part p) => p is >= Part.Chest and <= Part.HandR ? shoulders : Right;
+
+    /// <summary>The posture at a place of the floor, looking along <paramref name="heading"/> (radians, 0 is east, to the left is more).</summary>
+    public void Stand(in Pose pose, Vector2d at, double heading)
+    {
+        Set(pose, 0, 1);
+        double c = Math.Cos(heading), s = Math.Sin(heading);
+        Vector3d Way(Vector3d v) => new(v.x * c - v.y * s, v.x * s + v.y * c, v.z);
+        Vector3d To(Vector3d p) => Way(p * Size) + new Vector3d(at.x, at.y, 0);
+        // the blade is no longer on a larger body: it is carried to the fist as it is
+        var grip = BladeBase - Along * BladeFrom;
+        Vector3d Carried(Vector3d p) => To(grip) + Way(p - grip);
+        (BladeBase, BladeTip) = (Carried(BladeBase), Carried(BladeTip));
+        for (int p = 0; p < Parts; p++) Bones[p] = (To(Bones[p].Head), To(Bones[p].Tail));
+        (Right, shoulders, BladeSide, bend, Along) = (Way(Right), Way(shoulders), Way(BladeSide), Way(bend), Way(Along));
+    }
+
+    /// <summary>The way the blade leaves the fist.</summary>
+    public Vector3d Along { get; private set; }
 
     public void Set(in Pose pose, double x, int facing)
     {
         Right = new Vector3d(0, -facing, 0);
+        double cos = Math.Cos(pose.Twist), sin = Math.Sin(pose.Twist);
+        shoulders = pose.Twist == 0 ? Right : new Vector3d(facing * sin, -facing * cos, 0);
         double crouch = pose.Crouch, drop = 0.36 * crouch, lean = pose.Lean + 0.22 * crouch;
         Vector3d At(double right, double forward, double up) => new(x + facing * forward, -facing * right, up);
         // the torso bows forward from the hips; lower when ducking
@@ -99,17 +130,19 @@ public sealed class Body
         Bones[(int)Part.Head] = (Torso(0, 1.375), Torso(0, 1.45));
 
         var hand = At(pose.Hand.x, pose.Hand.y, pose.Hand.z - drop);
-        var shoulderR = Torso(0.19, 1.23);
+        Vector3d Shoulder(double side) => Torso(side * cos, 1.23) + new Vector3d(facing * side * sin, 0, 0);
+        var shoulderR = Shoulder(0.19);
         var wrist = Arm(Part.UpperArmR, shoulderR, hand, Right * 0.6 - new Vector3d(facing * 0.9, 0, 1));
-        var shoulderL = Torso(-0.19, 1.23);
-        Arm(Part.UpperArmL, shoulderL, At(-0.30, 0.12, 0.82 - drop), -Right - new Vector3d(facing, 0, 0));
+        var shoulderL = Shoulder(-0.19);
+        Arm(Part.UpperArmL, shoulderL, At(Left.x, Left.y, Left.z - drop), -Right - new Vector3d(facing, 0, 0));
 
         for (int side = 0; side < 2; side++)
         {
             double s = side == 0 ? -1 : 1, foot = side == 0 ? pose.FootL : pose.FootR;
             var hip = At(0.085 * s, 0, Hips - drop);
-            var ankle = At(0.14 * s, foot, Ankle + 0.32 * pose.Tuck);
-            var knee = Bend(hip, ankle, Thigh, Shin, At(0.14 * s, foot + 1, 0.5));
+            var step = side == 0 ? StepL : StepR;
+            var ankle = At(0.14 * s + step.x, foot + step.y, Ankle + 0.32 * pose.Tuck + step.z);
+            var knee = Bend(hip, ankle, Thigh, Shin, At(0.14 * s, foot + step.y + 1, 0.5));
             int i = side == 0 ? (int)Part.ThighL : (int)Part.ThighR;
             Bones[i] = (hip, knee);
             Bones[i + 1] = (knee, knee + (ankle - knee).Normalized * Shin);
@@ -126,6 +159,7 @@ public sealed class Body
         // the curve lies in the plane the fighters are seen in, at right angles to the blade
         double forward = way.x * facing;
         bend = new Vector3d(-way.z * facing, 0, forward) * Shape.Curve;
+        Along = way;
         BladeBase = grip + way * BladeFrom;
         BladeTip = grip + way * Shape.Long + bend * 0.5;
         var width = bend.Length > 0.3 * Shape.Curve && Shape.Curve > 0 ? bend : way.Cross(new Vector3d(0, 0, 1));

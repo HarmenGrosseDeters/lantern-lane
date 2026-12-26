@@ -33,6 +33,21 @@ Lichtmagie (Versuch)
   E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
   Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
 
+Rüstung (Versuch)
+  "Ruestung.bat" (oder LanternLaneVigil.exe -- --armour): ein schnellerer Kampf in der Halle, mit der Kamera hinter dir.
+  WASD laufen, die Maus schaut. Der kleine Punkt in der Mitte ist das Ziel, auch in der Höhe: Schau auf die Beine, dann
+  triffst du die Beine.
+    Linke Maustaste        Hieb, noch einmal drücken: der zweite von der anderen Seite
+    E (vierte Maustaste)   schwerer Schnitt. Er braucht länger, nimmt aber eine aufgerissene Platte ganz ab
+    Leertaste              ausweichen, in die Richtung der gehaltenen Taste. Nichts schützt dich dabei, außer dass du woanders bist
+    Rechte Maustaste       blenden, kurz bevor er zuschlägt. Der Punkt muss dabei auf ihn zeigen
+    Tab (mittlere Taste)   den Blick auf ihm festhalten, noch einmal: loslassen
+    Esc                    Pause, dort auch Lebensbalken, Mausgeschwindigkeit und Grafik. R beginnt nach dem Ende neu
+  Seine Rüstung zeigt, wie es um ihn steht: Beulen, dann Risse, aus denen Licht kommt, dann fehlt die Platte. Jeder Treffer
+  ins Licht macht ihn schwächer. Ein Teil, in dem kein Licht mehr ist, ist leer: Klingen gehen hindurch.
+  Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
+  Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
