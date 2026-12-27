@@ -41,6 +41,13 @@ Stabkampf von der Seite (Versuch)
   Wer schon zum Schlag ausholt, lässt sich von einem gewöhnlichen Hieb nicht aufhalten.
   1 bis 3: Welle, 0: Übung ohne Verlieren, R: neu, Esc: Pause, F11: Vollbild.
 
+Biegen: gemalter Jäger auf Knochen, Umhang zum Schneiden (Versuch)
+  "Biegen.bat" (oder LanternLaneVigil.exe -- --bend): links die bisherige Figur aus steifen Teilen, rechts die neue, die sich biegt. Beide tun dasselbe.
+  A/D: gehen. Rechte Maustaste halten: Laterne heben. Linke Maustaste kurz: schlagen.
+  Linke Maustaste halten und ziehen: ein Schnitt genau entlang der Linie, durch Umhang und Kragen. Solange du ziehst, läuft die Zeit langsamer.
+  Auch was am Boden liegt, lässt sich noch schneiden, solange es im Bild ist.
+  R: Umhang wieder ganz, M: Dreiecke und Knochen zeigen, T: Zeitlupe, Esc: Pause, F11: Vollbild.
+
 Köder: Esszimmer und Küster (Versuch)
   "Koeder.bat" (oder LanternLaneVigil.exe -- --lure): ein ruhiges Rätsel und der erste Schritt des Kampfs gegen den Küster.
   Er geht zum nächsten Licht, das ihm ins Gesicht fällt, und löscht es. Dich beachtet er nicht.

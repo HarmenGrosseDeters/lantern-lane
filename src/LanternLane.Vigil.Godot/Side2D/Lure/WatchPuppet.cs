@@ -3,6 +3,9 @@ using LanternLane.Vigil.Core.Lure;
 
 namespace LanternLane.Vigil.Godot.Side2D.Lure;
 
+/// <summary>What the night watch is doing, so that the figure can be shown without the game it was made for.</summary>
+public readonly record struct WatchActs(int Side, double StrikeLeft, bool Carried, bool Open, bool Hurt = false, bool Step = false, bool Pushes = false, bool Rings = false);
+
 /// <summary>The hunter as a night watch: a hood, a short cape of loden, a plain staff and a large lantern.</summary>
 public sealed partial class WatchPuppet : Puppet
 {
@@ -19,17 +22,20 @@ public sealed partial class WatchPuppet : Puppet
 
     public override void _Ready() => Art = new PuppetArt("watch");
 
-    public void Pose(LureGame g, float speed, float dt)
+    public void Pose(LureGame g, float speed, float dt) =>
+        Pose(new WatchActs(g.Side, g.StrikeLeft, g.Carried, g.Open, g.Staggered > 0, g.StepLeft > 0, g.Held is not null, g.Use == LureUse.Ring), speed, dt);
+
+    public void Pose(in WatchActs g, float speed, float dt)
     {
         time += dt;
         float forward = speed * g.Side;
-        bool hurt = g.Staggered > 0, step = g.StepLeft > 0;
+        bool hurt = g.Hurt, step = g.Step;
         stride = Ease(stride, hurt || step ? 0 : Mathf.Clamp(Mathf.Abs(forward) / 3.0f, 0, 1), 12, dt);
         duck = Ease(duck, step ? 1 : 0, 24, dt);
         walk += Mathf.Clamp(forward, -4, 4) * dt * 3.0f;
         hip = Ease(hip, -234 + 34 * duck + 5 * Mathf.Abs(Mathf.Sin(walk)) * stride + 2 * Mathf.Sin(time * 1.9f), 20, dt);
         float goalLean = hurt ? -0.38f : 0.06f + 0.05f * Mathf.Clamp(forward / 3, -1, 1) + 0.34f * duck * Mathf.Sign(forward == 0 ? 1 : forward);
-        if (g.Held is not null) goalLean = 0.16f;
+        if (g.Pushes) goalLean = 0.16f;
 
         // the staff goes along like a walking stick, and comes down from above when it strikes
         float goalTurn = -1.46f + 0.05f * Mathf.Sin(walk * 1.0f) * stride;
@@ -50,9 +56,9 @@ public sealed partial class WatchPuppet : Puppet
 
         carried = g.Carried;
         // open it is held up in front, closed it hangs low
-        var goalFront = !carried ? g.Held is not null ? new Vector2(112, -330) : g.Use == LureUse.Ring ? new Vector2(70, -400) : new Vector2(46, hip - 26)
+        var goalFront = !carried ? g.Pushes ? new Vector2(112, -330) : g.Rings ? new Vector2(70, -400) : new Vector2(46, hip - 26)
             : new Vector2(0.42f * PerMetre, g.Open ? -(float)LureGame.CarryHeight * PerMetre - LanternDrop : -(float)LureGame.CarryHeight * PerMetre + 24);
-        if (carried && g.Held is not null) goalFront = new Vector2(112, -310);
+        if (carried && g.Pushes) goalFront = new Vector2(112, -310);
         front = Ease(front, goalFront + new Vector2(0, 4 * Mathf.Sin(walk * 2) * stride), 15, dt);
         swing = Ease(swing, Mathf.Clamp(-forward * 0.05f, -0.4f, 0.4f) + 0.07f * Mathf.Sin(walk * 2) * stride + 0.02f * Mathf.Sin(time * 1.6f), 7, dt);
         Glass = front + Turned(new Vector2(0, LanternDrop), swing);

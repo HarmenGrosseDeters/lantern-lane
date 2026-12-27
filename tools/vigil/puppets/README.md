@@ -10,3 +10,6 @@ The easiest paintings to cut show nothing in front of the body. What a weapon co
 The paintings that were used are on the branch `feat/vigil-25d-nextgen` in `src/LanternLane.Vigil.Godot/Vigil25D/Art`.
 
 `cut_lure.py` makes the night watch and the Küster of `Side2D/Lure` in the same way, with new colours for the cloth. It also needs `prop_hanging_lantern.png` from `Vigil25D/Art`.
+
+`bend_watch.py` makes the night watch of `Side2D/Bend` from the same paintings: whole limbs, their joints and their outlines. The game covers the outlines with
+triangles (`FlatMesh`) and hangs them on a `Skeleton2D`. For a new figure one gives three or four joints for each limb; everything else is computed.
