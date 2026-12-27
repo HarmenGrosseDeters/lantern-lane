@@ -60,6 +60,32 @@ Vigil 2.5D (Versuch)
     1 / 2 / 3              direkt in Straße, Eingangshalle oder Wintergarten springen, R beginnt neu
   Wirst du getroffen, kreisen kurz Glut-Funken um deine Laterne (Ember Rally): Zwei Treffer oder eine Parade holen die Flamme zurück.
 
+Vigil 2.5D Engine Lab (Next-Gen Prototyp)
+  "Vigil25DLab.bat" (oder LanternLaneVigil.exe -- --vigil25d-lab): interaktives Labor für alle 6 Beyond-Ori 2.5D-Geometrie-Techniken:
+  gekrümmte 3D-Spline-Pfade, 2 spielbare Tiefen-Ebenen (E am Bogen wechseln), Live-3D-Gebäudeschnitt (F2),
+  echtes 3D-Bas-Relief (Poisson-Aufwölbung), volumetrische Laternen-Schatten & zerbrechliches Buntglas,
+  zerschneidbarer Samt-Wandteppich & zerbrechliche Säule (Linke Maustaste), reaktive Farne, Uhrwerk-Zahnräder,
+  Kino-Mikro-Yaw & atmende Brennweite (F1), Gewitter-Blitz-Silhouette (F3), Tiefenunschärfe/Bokeh (F4) und Escher-Gravur-Schraffur (F5).
+  1 / 2 / 3 springt zwischen gekrümmtem Viadukt, Live-Schnitt-Halle und Uhrwerk-Glockenturm (mit Escher-Treppen-Vista); R setzt alles zurück.
+
+Vigil Stil-Vergleich A/B (3D-Diorama vs. 2.5D-Parallaxe)
+  "VigilCompare.bat" (oder LanternLaneVigil.exe -- --vigil25d-compare): zeigt exakt dieselbe gotische Kreuzgang-Brücke
+  nebeneinander in zwei reinen Ansätzen zum direkten Vergleich:
+    1          Modus A: Reines 3D-Diorama (Little Nightmares / Inside / Trine — echte 3D-Bögen, schräge Gasse, PBR-Normal-Maps & Schatten)
+    2          Modus B: Reine 2.5D-Parallaxe (Ori / Replaced — linienlose Malerei + Normal-Maps + geometry3Sharp-Terrain & Lichtstrahlen)
+    3          Live-Splitscreen (links Modus A, rechts Modus B synchron mit deinem Jäger)
+    Tab        sofortiges A/B-Umschalten im Vollbild, F verstärkt die Laterne, L schwenkt das Mondlicht
+
+Vigil Dachbrücke — Konzept-Zielbild (Versuch)
+  "VigilRooftop.bat" (oder LanternLaneVigil.exe -- --vigil-rooftop): baut die Konzeptzeichnung der Dachbrücke mit Hexe
+  in sauber facettiertem, stilisiertem 3D direkt mit geometry3Sharp (DualContouring ExactHermite für Wasserspeier,
+  verwitterte Brüstungssteine, Hexen-Umhang & Besen sowie CatmullRom/CDT-Maßwerk) nach — samt Pflaumenschiefer,
+  Gewitterwolken, Lichtstrahlen, nassen Steinplatten, Messingrohren und der einzigen warmen Laterne des Jägers.
+    V          wechselt fließend zwischen Konzept-3/4-Kamera und spielbarer 2.5D-Seitenansicht
+    G          Nahaufnahme auf den per DualContouring (ExactHermite) geformten Wasserspeier & Brüstungsstein
+    A / D      gehen, W / Leertaste springen, Umschalt Ausfallschritt, Linke Maustaste Säbelhieb
+    F          Laterne verstärken, H blendet die Anzeige aus
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
