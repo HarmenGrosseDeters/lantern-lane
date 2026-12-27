@@ -22,47 +22,80 @@ public partial class GodotAdapterSceneCheck : Node3D
     private MeshInstance3D meshHolder = null!;
     private CollisionShape3D concaveShapeNode = null!;
     private CollisionShape3D convexShapeNode = null!;
-    private bool ran;
+    private bool ranChecks;
+    private bool renderSetupDone;
+    private int renderFramesWaited;
+    private string renderOutPath = "";
+    private int checkExitCode;
 
     public override void _Ready()
     {
         meshHolder = GetNode<MeshInstance3D>("MeshHolder");
         concaveShapeNode = GetNode<CollisionShape3D>("CollisionBody/ConcaveShape");
         convexShapeNode = GetNode<CollisionShape3D>("CollisionBody/ConvexShape");
+        renderOutPath = OS.GetEnvironment("GODOT_RENDER_OUT")?.Trim() ?? "";
     }
 
     public override void _Process(double delta)
     {
-        if (ran)
-            return;
-        ran = true;
+        if (!ranChecks)
+        {
+            ranChecks = true;
+            try
+            {
+                RunAllChecks(skipBench: !string.IsNullOrEmpty(renderOutPath) && OS.GetEnvironment("GODOT_RENDER_ONLY") == "1");
+                GD.Print("GODOT_ADAPTER_CHECK: ALL_PASSED");
+                if (!string.IsNullOrEmpty(renderOutPath))
+                {
+                    SetupVisualRenderShowcase();
+                    renderSetupDone = true;
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"GODOT_ADAPTER_CHECK: FAILED: {ex}");
+                checkExitCode = 1;
+            }
 
-        int exitCode = 0;
-        try
-        {
-            RunAllChecks();
-            GD.Print("GODOT_ADAPTER_CHECK: ALL_PASSED");
+            GetTree().Quit(checkExitCode);
+            return;
         }
-        catch (Exception ex)
+
+        if (renderSetupDone)
         {
-            GD.PrintErr($"GODOT_ADAPTER_CHECK: FAILED: {ex}");
-            exitCode = 1;
-        }
-        finally
-        {
-            GetTree().Quit(exitCode);
+            renderFramesWaited++;
+            if (renderFramesWaited < 5)
+                return;
+
+            try
+            {
+                CaptureAndVerifyRender(renderOutPath);
+                GD.Print("GODOT_ADAPTER_RENDER: SAVED_OK");
+            }
+            catch (Exception ex)
+            {
+                GD.PrintErr($"GODOT_ADAPTER_RENDER: FAILED: {ex}");
+                checkExitCode = 1;
+            }
+            finally
+            {
+                GetTree().Quit(checkExitCode);
+            }
         }
     }
 
-    private void RunAllChecks()
+    private void RunAllChecks(bool skipBench)
     {
         GD.Print($"Godot version: {Engine.GetVersionInfo()["string"]}");
         GD.Print($"Runtime: {RuntimeInformation.FrameworkDescription}");
+        GD.Print($"Renderer: {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()})");
 
         VerifyWindingNormalsUvsColorsAndFaceGroups();
         VerifyMissingNormalsDoesNotMutateInput();
         VerifyUtmOriginOffsetAndCollisions();
-        Benchmark1000MeshUpdates();
+        if (!skipBench)
+            Benchmark1000MeshUpdates();
     }
 
     private void VerifyWindingNormalsUvsColorsAndFaceGroups()
@@ -589,6 +622,253 @@ public partial class GodotAdapterSceneCheck : Node3D
 
         MeshNormals.QuickCompute(mesh);
         return mesh;
+    }
+
+    private void SetupVisualRenderShowcase()
+    {
+        // Configure clean studio environment and key+fill lighting so outward normals shade brightly
+        // and any inverted or inside-out faces would be culled (CullMode.Back) or visibly dark.
+        var env = new global::Godot.Environment
+        {
+            BackgroundMode = global::Godot.Environment.BGMode.Color,
+            BackgroundColor = new Color(0.14f, 0.16f, 0.20f),
+            AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.45f, 0.48f, 0.54f),
+            AmbientLightEnergy = 1.0f
+        };
+        AddChild(new WorldEnvironment { Environment = env });
+
+        DirectionalLight3D keyLight = GetNode<DirectionalLight3D>("DirectionalLight3D");
+        keyLight.LightEnergy = 1.35f;
+        keyLight.LookAtFromPosition(new Vector3(4.0f, 5.5f, 6.0f), Vector3.Zero, Vector3.Up);
+
+        var fillLight = new DirectionalLight3D { LightEnergy = 0.55f };
+        AddChild(fillLight);
+        fillLight.LookAtFromPosition(new Vector3(-5.0f, 2.0f, 4.5f), Vector3.Zero, Vector3.Up);
+
+        Camera3D cam = GetNode<Camera3D>("Camera3D");
+        cam.Fov = 40.0f;
+        cam.LookAtFromPosition(new Vector3(0.0f, 2.35f, 6.8f), new Vector3(0.0f, 0.0f, 0.0f), Vector3.Up);
+
+        // Build procedural directional textures for the 3 face groups so UV orientation (FlipV = true -> yellow bar at top, arrow up) is unmistakable.
+        ImageTexture texGroup0 = MakeProceduralGroupTexture(0); // Red checkerboard + yellow top bar + upward arrow
+        ImageTexture texGroup1 = MakeProceduralGroupTexture(1); // Green diagonal stripes + yellow top bar + upward arrow
+        ImageTexture texGroup2 = MakeProceduralGroupTexture(2); // Blue dot-grid + yellow top bar + upward arrow
+
+        StandardMaterial3D[] cubeMats =
+        {
+            new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.85f, 0.85f), AlbedoTexture = texGroup0, Roughness = 0.55f, CullMode = BaseMaterial3D.CullModeEnum.Back },
+            new StandardMaterial3D { AlbedoColor = new Color(0.85f, 1.0f, 0.88f), AlbedoTexture = texGroup1, Roughness = 0.55f, CullMode = BaseMaterial3D.CullModeEnum.Back },
+            new StandardMaterial3D { AlbedoColor = new Color(0.85f, 0.90f, 1.0f), AlbedoTexture = texGroup2, Roughness = 0.55f, CullMode = BaseMaterial3D.CullModeEnum.Back },
+        };
+
+        // 3-group cube (Group 7 = +/-Z Red, Group 42 = +/-Y Green, Group 100 = +/-X Blue) exported via geometry3Sharp.Godot.
+        DMesh3 cubeG3 = MakeThreeGroupTexturedCube(1.6);
+        ArrayMesh cubeMesh = cubeG3.ToArrayMesh(new GodotMeshExportOptions
+        {
+            FlipWinding = true,
+            FlipV = true,
+            SplitByFaceGroups = true,
+            IncludeNormals = true,
+            IncludeUVs = true,
+            IncludeColors = false
+        });
+        Require(cubeMesh.GetSurfaceCount() == 3, $"Showcase cube expected 3 surfaces, got {cubeMesh.GetSurfaceCount()}.");
+        for (int si = 0; si < 3; ++si)
+            cubeMesh.SurfaceSetMaterial(si, cubeMats[si]);
+
+        // Left: front/top/right faces (+Z Red, +Y Green, +X Blue).
+        meshHolder.Mesh = cubeMesh;
+        meshHolder.Transform = new Transform3D(
+            new Basis(Vector3.Up, -Mathf.DegToRad(38.0f)),
+            new Vector3(-2.55f, 0.0f, 0.0f));
+
+        // Center: back/bottom/left faces (-Z Red, -Y Green, -X Blue) so all 6 faces are visible simultaneously.
+        var backCubeNode = new MeshInstance3D
+        {
+            Name = "BackCubeShowcase",
+            Mesh = cubeMesh,
+            Transform = new Transform3D(
+                new Basis(Vector3.Up, Mathf.DegToRad(38.0f)) * new Basis(Vector3.Right, Mathf.Pi),
+                new Vector3(0.0f, 0.0f, 0.0f))
+        };
+        AddChild(backCubeNode);
+
+        // Right: 3-group smooth sphere (Group 10 bottom Red textured, Group 20 equator smooth vertex-color albedo, Group 30 top Blue textured).
+        var gen = new Sphere3Generator_NormalizedCube { Radius = 1.05, EdgeVertices = 16 };
+        DMesh3 sphereG3 = gen.Generate().MakeDMesh();
+        sphereG3.EnableVertexNormals(Vector3f.AxisY);
+        sphereG3.EnableVertexUVs(Vector2f.Zero);
+        sphereG3.EnableVertexColors(Vector3f.One);
+        sphereG3.EnableTriangleGroups(0);
+        foreach (int vid in sphereG3.VertexIndices())
+        {
+            Vector3d p = sphereG3.GetVertex(vid);
+            Vector3d n = p.Normalized;
+            sphereG3.SetVertexNormal(vid, (Vector3f)n);
+            sphereG3.SetVertexUV(vid, new Vector2f((float)(0.5 + Math.Atan2(n.z, n.x) / (2.0 * Math.PI)), (float)(0.5 + Math.Asin(Math.Clamp(n.y, -1.0, 1.0)) / Math.PI)));
+            // Bright saturated vertex color gradient across the equator (green-cyan-yellow).
+            sphereG3.SetVertexColor(vid, new Vector3f(
+                (float)(0.25 + 0.70 * (0.5 * (n.x + 1.0))),
+                (float)(0.75 + 0.25 * (0.5 * (n.z + 1.0))),
+                (float)(0.20 + 0.70 * (0.5 * (-n.x + 1.0)))));
+        }
+        foreach (int tid in sphereG3.TriangleIndices())
+        {
+            Vector3d c = sphereG3.GetTriCentroid(tid);
+            int gid = c.y < -0.35 ? 10 : (c.y > 0.35 ? 30 : 20);
+            sphereG3.SetTriangleGroup(tid, gid);
+        }
+
+        ArrayMesh sphereMesh = sphereG3.ToArrayMesh(new GodotMeshExportOptions
+        {
+            FlipWinding = true,
+            FlipV = true,
+            SplitByFaceGroups = true,
+            IncludeNormals = true,
+            IncludeUVs = true,
+            IncludeColors = true
+        });
+        Require(sphereMesh.GetSurfaceCount() == 3, $"Showcase sphere expected 3 surfaces, got {sphereMesh.GetSurfaceCount()}.");
+        sphereMesh.SurfaceSetMaterial(0, cubeMats[0]); // Bottom cap: Red textured
+        sphereMesh.SurfaceSetMaterial(1, new StandardMaterial3D
+        {
+            AlbedoColor = Colors.White,
+            VertexColorUseAsAlbedo = true,
+            Roughness = 0.45f,
+            CullMode = BaseMaterial3D.CullModeEnum.Back
+        }); // Equator band: pure vertex colors
+        sphereMesh.SurfaceSetMaterial(2, cubeMats[2]); // Top cap: Blue textured
+
+        var sphereNode = new MeshInstance3D
+        {
+            Name = "SphereShowcase",
+            Mesh = sphereMesh,
+            Transform = new Transform3D(Basis.Identity, new Vector3(2.55f, 0.0f, 0.0f))
+        };
+        AddChild(sphereNode);
+    }
+
+    private void CaptureAndVerifyRender(string outputPath)
+    {
+        Image? img = GetViewport().GetTexture().GetImage();
+        Require(img != null && !img.IsEmpty(), "Captured viewport image is empty.");
+        string? dir = Path.GetDirectoryName(outputPath);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        Error err = img!.SavePng(outputPath);
+        Require(err == Error.Ok, $"SavePng failed with {err}.");
+
+        int w = img.GetWidth(), h = img.GetHeight();
+        int redDom = 0, greenDom = 0, blueDom = 0, nearBlack = 0, nonBg = 0;
+        for (int y = 0; y < h; y += 2)
+        {
+            for (int x = 0; x < w; x += 2)
+            {
+                Color c = img.GetPixel(x, y);
+                bool isBg = MathF.Abs(c.R - 0.14f) < 0.04f && MathF.Abs(c.G - 0.16f) < 0.04f && MathF.Abs(c.B - 0.20f) < 0.04f;
+                if (isBg)
+                    continue;
+                nonBg++;
+                if (c.R < 0.03f && c.G < 0.03f && c.B < 0.03f)
+                    nearBlack++;
+                if (c.R > c.G + 0.12f && c.R > c.B + 0.12f)
+                    redDom++;
+                else if (c.G > c.R + 0.08f && c.G > c.B + 0.08f)
+                    greenDom++;
+                else if (c.B > c.R + 0.12f && c.B > c.G + 0.06f)
+                    blueDom++;
+            }
+        }
+        GD.Print($"RENDER_STATS: size={w}x{h} sampledNonBg={nonBg} redDom={redDom} greenDom={greenDom} blueDom={blueDom} nearBlack={nearBlack}");
+        Require(nonBg > 5000, $"Too few rendered object pixels ({nonBg}).");
+        Require(redDom > 500 && greenDom > 500 && blueDom > 500,
+            $"Expected strong red/green/blue presence for all 3 face groups; got R={redDom} G={greenDom} B={blueDom}.");
+        Require(nearBlack == 0, $"Found {nearBlack} near-black object pixels (possible inverted normals/faces).");
+    }
+
+    private static DMesh3 MakeThreeGroupTexturedCube(double size)
+    {
+        double h = size * 0.5;
+        var mesh = new DMesh3(bWantNormals: true, bWantColors: false, bWantUVs: true, bWantTriGroups: true);
+
+        void AddFace(Vector3d bl, Vector3d br, Vector3d tr, Vector3d tl, Vector3f normal, int groupId)
+        {
+            int v0 = mesh.AppendVertex(new NewVertexInfo(bl) { bHaveN = true, n = normal, bHaveUV = true, uv = new Vector2f(0f, 0f) });
+            int v1 = mesh.AppendVertex(new NewVertexInfo(br) { bHaveN = true, n = normal, bHaveUV = true, uv = new Vector2f(1f, 0f) });
+            int v2 = mesh.AppendVertex(new NewVertexInfo(tr) { bHaveN = true, n = normal, bHaveUV = true, uv = new Vector2f(1f, 1f) });
+            int v3 = mesh.AppendVertex(new NewVertexInfo(tl) { bHaveN = true, n = normal, bHaveUV = true, uv = new Vector2f(0f, 1f) });
+            // CCW outward in g3 right-handed Y-up convention:
+            mesh.AppendTriangle(v0, v1, v2, groupId);
+            mesh.AppendTriangle(v0, v2, v3, groupId);
+        }
+
+        // Group 7: +Z (front) and -Z (back) -> Red
+        AddFace(new Vector3d(-h, -h,  h), new Vector3d( h, -h,  h), new Vector3d( h,  h,  h), new Vector3d(-h,  h,  h), new Vector3f(0, 0, 1), 7);
+        AddFace(new Vector3d( h, -h, -h), new Vector3d(-h, -h, -h), new Vector3d(-h,  h, -h), new Vector3d( h,  h, -h), new Vector3f(0, 0, -1), 7);
+
+        // Group 42: +Y (top) and -Y (bottom) -> Green
+        AddFace(new Vector3d(-h,  h,  h), new Vector3d( h,  h,  h), new Vector3d( h,  h, -h), new Vector3d(-h,  h, -h), new Vector3f(0, 1, 0), 42);
+        AddFace(new Vector3d(-h, -h, -h), new Vector3d( h, -h, -h), new Vector3d( h, -h,  h), new Vector3d(-h, -h,  h), new Vector3f(0, -1, 0), 42);
+
+        // Group 100: +X (right) and -X (left) -> Blue
+        AddFace(new Vector3d( h, -h,  h), new Vector3d( h, -h, -h), new Vector3d( h,  h, -h), new Vector3d( h,  h,  h), new Vector3f(1, 0, 0), 100);
+        AddFace(new Vector3d(-h, -h, -h), new Vector3d(-h, -h,  h), new Vector3d(-h,  h,  h), new Vector3d(-h,  h, -h), new Vector3f(-1, 0, 0), 100);
+
+        return mesh;
+    }
+
+    private static ImageTexture MakeProceduralGroupTexture(int patternIndex)
+    {
+        const int Size = 128;
+        Image img = Image.CreateEmpty(Size, Size, false, Image.Format.Rgba8);
+
+        Color baseA, baseB;
+        if (patternIndex == 0)
+        {
+            baseA = new Color(0.88f, 0.22f, 0.20f);
+            baseB = new Color(0.55f, 0.12f, 0.12f);
+        }
+        else if (patternIndex == 1)
+        {
+            baseA = new Color(0.20f, 0.82f, 0.32f);
+            baseB = new Color(0.11f, 0.48f, 0.18f);
+        }
+        else
+        {
+            baseA = new Color(0.22f, 0.48f, 0.94f);
+            baseB = new Color(0.12f, 0.26f, 0.62f);
+        }
+
+        for (int y = 0; y < Size; ++y)
+        {
+            for (int x = 0; x < Size; ++x)
+            {
+                bool alt;
+                if (patternIndex == 0)
+                    alt = (((x / 16) + (y / 16)) & 1) == 0; // Checkerboard
+                else if (patternIndex == 1)
+                    alt = (((x + y) / 14) & 1) == 0;        // Diagonal stripes
+                else
+                    alt = (x % 16 < 3) || (y % 16 < 3);     // Grid lines
+
+                Color c = alt ? baseA : baseB;
+
+                // Crisp yellow top border (y in [0, 10)) verifies FlipV=true places V=1 at top of face.
+                if (y < 10)
+                    c = new Color(0.98f, 0.90f, 0.22f);
+
+                // Crisp white upward-pointing arrow in center verifies orientation and UV continuity.
+                int dx = Math.Abs(x - Size / 2);
+                bool inShaft = dx <= 7 && y >= 50 && y <= 104;
+                bool inHead = y >= 22 && y < 56 && dx <= (y - 22);
+                if (inShaft || inHead)
+                    c = new Color(0.97f, 0.97f, 0.97f);
+
+                img.SetPixel(x, y, c);
+            }
+        }
+        return ImageTexture.CreateFromImage(img);
     }
 
     private static void Require(bool cond, string message)
