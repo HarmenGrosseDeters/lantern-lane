@@ -109,7 +109,7 @@ public sealed partial class Vigil25DNextHud : Control
     {
         if (headerLabel == null) return;
         headerLabel.Text = $"VIGIL 2.5D LAB   |   {segment}   ·   {lane}   ·   {weapon}";
-        telemetryLabel.Text = $"Lens {fovDeg:F0}° · Micro-Yaw {yawDeg:+0.0;-0.0;0.0}°   |   [F1] Cinema:{(cinemaOn ? "ON" : "FLAT")}  [F2] Cutaway:{(cutawayOn ? "ON" : "CLOSED")}  [F3] Storm  [F4] DoF:{(dofOn ? "ON" : "OFF")}  [F5] Escher:{(escherOn ? "INK" : "ORI")}";
+        telemetryLabel.Text = $"Lens {fovDeg:F0}° · Micro-Yaw {yawDeg:+0.0;-0.0;0.0}°   |   [F1] Cinema:{(cinemaOn ? "ON" : "FLAT")}  [F2] Cutaway:{(cutawayOn ? "ON" : "CLOSED")}  [F3] Storm  [F4] DoF:{(dofOn ? "ON" : "OFF")}  [F5] Escher:{(escherOn ? "ETCH" : "ORI")}";
     }
 
     public void ShowBanner(string title, double duration = 3.0)

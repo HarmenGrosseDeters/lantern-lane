@@ -278,88 +278,109 @@ public sealed partial class Vigil25DNextScene : Node3D
 
     private void BuildWorld()
     {
-        Texture2D stoneTex = LoadTex("res://Textures/wall-stone.png");
-        Texture2D cobbleTex = LoadTex("res://Textures/cobbles.png");
-        Texture2D slateTex = LoadTex("res://Textures/slate-roof.png");
-        Texture2D mossRockTex = LoadTex("res://Textures/soil-moss.png");
-        Texture2D brassTex = LoadTex("res://Textures/brass.png");
-        Texture2D cracksTex = LoadTex("res://Textures/cracks-stone.png");
+        // Stylized concept-matched seamless hand-painted textures (replacing noisy photo textures)
+        Texture2D stoneTex = LoadTex("res://Vigil25DNext/Art/tex_plum_stone.png");
+        Texture2D cobbleTex = LoadTex("res://Vigil25DNext/Art/tex_wet_cobbles.png");
+        Texture2D slateTex = LoadTex("res://Vigil25DNext/Art/tex_slate_roof.png");
+        Texture2D brassTex = LoadTex("res://Vigil25DNext/Art/tex_antique_brass.png");
 
-        // 1. Continuous 96 m Curved 3D Viaduct & Courtyard Floor along BishopFrameCurve3d
-        NextGenMeshBuffer mainFloor = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
-            curve, s0: 0.0, s1: curve.TotalLength, topY: 0.0, thickness: 1.8, zBack: -2.0, zFront: 1.9, segsPerMeter: 2);
-        AddWarpedReliefMesh(mainFloor, cobbleTex, new Color(0.56f, 0.54f, 0.64f), new Color(0.42f, 0.56f, 0.38f), new Vector2(0.55f, 0.55f), fogAmount: 0.02f, name: "CurvedViaductFloor");
+        // 1. Curved 3D Cobblestone Viaduct Floor split around Segment 1 so the Cutaway Villa Cellar opens cleanly below!
+        NextGenMeshBuffer floorSeg0 = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
+            curve, s0: 0.0, s1: 32.2, topY: 0.0, thickness: 1.65, zBack: -2.0, zFront: 1.95, segsPerMeter: 2);
+        AddWarpedReliefMesh(floorSeg0, cobbleTex, new Color(0.72f, 0.68f, 0.80f), new Color(0.54f, 0.64f, 0.44f), new Vector2(0.45f, 0.45f), fogAmount: 0.02f, name: "CurvedViaductFloor_Seg0");
 
-        // Deep stone under-arch viaduct plinth below main floor
-        NextGenMeshBuffer underPlinth = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
-            curve, s0: 0.0, s1: curve.TotalLength, topY: -1.75, thickness: 4.5, zBack: -2.4, zFront: 1.5, segsPerMeter: 1);
-        AddWarpedReliefMesh(underPlinth, stoneTex, new Color(0.30f, 0.27f, 0.38f), new Color(0.28f, 0.36f, 0.28f), new Vector2(0.38f, 0.38f), fogAmount: 0.14f, name: "ViaductUnderPlinth");
+        NextGenMeshBuffer underPlinthSeg0 = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
+            curve, s0: 0.0, s1: 32.2, topY: -1.60, thickness: 4.8, zBack: -2.4, zFront: 1.55, segsPerMeter: 1);
+        AddWarpedReliefMesh(underPlinthSeg0, stoneTex, new Color(0.38f, 0.34f, 0.48f), new Color(0.34f, 0.42f, 0.34f), new Vector2(0.34f, 0.34f), fogAmount: 0.14f, name: "ViaductUnderPlinth_Seg0");
 
-        // Segment 0: Background Depth Lane (Lane 1, z = -4.2 m) Elevated Nave Balcony + Portals
+        // Thin cobblestone walkway deck inside Segment 1 Grand Hall so the vaulted boiler cellar (y = -2.2..-0.42) stays wide open!
+        NextGenMeshBuffer floorSeg1 = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
+            curve, s0: 32.1, s1: 57.9, topY: 0.0, thickness: 0.34, zBack: -2.0, zFront: 1.40, segsPerMeter: 2);
+        AddWarpedReliefMesh(floorSeg1, cobbleTex, new Color(0.66f, 0.62f, 0.74f), new Color(0.50f, 0.58f, 0.42f), new Vector2(0.45f, 0.45f), fogAmount: 0.02f, name: "VillaHallDeck_Seg1");
+
+        NextGenMeshBuffer floorSeg2 = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
+            curve, s0: 57.8, s1: curve.TotalLength, topY: 0.0, thickness: 1.65, zBack: -2.0, zFront: 1.95, segsPerMeter: 2);
+        AddWarpedReliefMesh(floorSeg2, cobbleTex, new Color(0.72f, 0.68f, 0.80f), new Color(0.54f, 0.64f, 0.44f), new Vector2(0.45f, 0.45f), fogAmount: 0.02f, name: "CurvedBelfryFloor_Seg2");
+
+        NextGenMeshBuffer underPlinthSeg2 = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
+            curve, s0: 57.8, s1: curve.TotalLength, topY: -1.60, thickness: 4.8, zBack: -2.4, zFront: 1.55, segsPerMeter: 1);
+        AddWarpedReliefMesh(underPlinthSeg2, stoneTex, new Color(0.38f, 0.34f, 0.48f), new Color(0.34f, 0.42f, 0.34f), new Vector2(0.34f, 0.34f), fogAmount: 0.14f, name: "BelfryUnderPlinth_Seg2");
+
+        // Segment 0: Background Depth Lane (Lane 1, z = -4.2 m) Nave Courtyard Deck flush with gatehouse threshold!
         NextGenMeshBuffer bgBalcony = CurveManifoldWarp3d.BuildCurvedTerrainStrip(
-            curve, s0: 4.5, s1: 28.5, topY: 0.35, thickness: 1.4, zBack: -5.5, zFront: -2.9, segsPerMeter: 2);
-        AddWarpedReliefMesh(bgBalcony, cobbleTex, new Color(0.44f, 0.44f, 0.56f), new Color(0.38f, 0.50f, 0.36f), new Vector2(0.52f, 0.52f), fogAmount: 0.16f, name: "BgNaveBalcony");
+            curve, s0: 4.5, s1: 28.5, topY: 0.12, thickness: 1.4, zBack: -5.6, zFront: -2.85, segsPerMeter: 2);
+        AddWarpedReliefMesh(bgBalcony, cobbleTex, new Color(0.54f, 0.52f, 0.64f), new Color(0.44f, 0.54f, 0.40f), new Vector2(0.45f, 0.45f), fogAmount: 0.16f, name: "BgNaveBalcony");
 
-        BuildSegment0ViaductShowcase(stoneTex, mossRockTex, cobbleTex);
-        BuildSegment1LiveCutawayHall(stoneTex, slateTex, cracksTex);
-        BuildSegment2ClockworkBelfryAndEscher(stoneTex, brassTex);
+        BuildSegment0ViaductShowcase(stoneTex, cobbleTex);
+        BuildSegment1LiveCutawayHall(stoneTex, slateTex);
+        BuildSegment2ClockworkBelfry(stoneTex, brassTex);
         BuildAtmosphericRainAndMist();
     }
 
-    private void BuildSegment0ViaductShowcase(Texture2D stoneTex, Texture2D mossRockTex, Texture2D cobbleTex)
+    private void BuildSegment0ViaductShowcase(Texture2D stoneTex, Texture2D cobbleTex)
     {
-        // A. PR #4267 + PR #4266 Organic Terrain Islands (CatmullRomCurve2 + PolygonFillet2d + FeatheredSkirt2d + PolygonGradient2d + PolygonEdgeRibbon2d)
+        // A. Continuous Hand-Painted Gothic Townhouse Row & Open Gatehouse Archway curving seamlessly along the street!
+        //    Moody twilight plum stone with glowing warm candlelit windows (emissiveBoost = 1.55) matching concept_street_approach.jpg!
+        AddCurvedCard("res://Vigil25DNext/Art/street_gothic_houses.png", s: 1.4, y: 4.10, zOff: -2.42, width: 18.6f, height: 8.55f,
+            fog: 0.12f, soften: 0.20f, lanternReceive: 0.50f, rimGlow: 0.22f, tint: new Color(0.70f, 0.66f, 0.78f), edgeFadeX: 0.08f, escherWeight: 0.55f, emissiveBoost: 1.45f);
+        AddCurvedCard("res://Vigil25DNext/Art/street_gothic_houses.png", s: 14.5, y: 4.15, zOff: -2.35, width: 18.6f, height: 8.55f,
+            fog: 0.08f, soften: 0.18f, lanternReceive: 0.64f, rimGlow: 0.24f, tint: new Color(0.74f, 0.70f, 0.80f), edgeFadeX: 0.05f, escherWeight: 0.58f, emissiveBoost: 1.55f);
+        AddCurvedCard("res://Vigil25DNext/Art/street_gothic_houses.png", s: 26.2, y: 4.05, zOff: -2.45, width: 16.6f, height: 7.63f,
+            fog: 0.10f, soften: 0.20f, lanternReceive: 0.55f, rimGlow: 0.22f, tint: new Color(0.70f, 0.68f, 0.78f), edgeFadeX: 0.08f, escherWeight: 0.52f, emissiveBoost: 1.40f);
+
+        // Sweeping Gothic Flying Buttresses & Spiked Iron Viaduct Balustrades behind Lane 1 (Background Nave)!
+        AddCurvedCard("res://Vigil25DNext/Art/street_flying_buttress.png", s: 11.2, y: 4.65, zOff: -6.05, width: 17.6f, height: 9.47f,
+            fog: 0.22f, soften: 0.28f, lanternReceive: 0.26f, rimGlow: 0.24f, tint: new Color(0.72f, 0.72f, 0.84f), escherWeight: 0.48f);
+        AddCurvedCard("res://Vigil25DNext/Art/street_flying_buttress.png", s: 23.0, y: 4.65, zOff: -6.10, width: 17.6f, height: 9.47f,
+            fog: 0.24f, soften: 0.28f, lanternReceive: 0.24f, rimGlow: 0.24f, tint: new Color(0.70f, 0.70f, 0.82f), escherWeight: 0.48f);
+
+        // B. PR #4267 + PR #4266 Organic Mossy Stone Foundation Outcrops nestled cleanly along the lower retaining wall
         var islandCtrl = new[]
         {
-            new Vector2d(-3.4, -0.7),
-            new Vector2d(0.0, -1.25),
-            new Vector2d(3.5, -0.65),
-            new Vector2d(3.1, 0.45),
-            new Vector2d(1.0, 0.85),
-            new Vector2d(-1.5, 0.78),
-            new Vector2d(-3.3, 0.25)
+            new Vector2d(-3.2, -0.65),
+            new Vector2d(0.0, -1.10),
+            new Vector2d(3.3, -0.60),
+            new Vector2d(2.9, 0.36),
+            new Vector2d(0.9, 0.68),
+            new Vector2d(-1.4, 0.62),
+            new Vector2d(-3.1, 0.18)
         };
-        var island = G3ParallaxBridge.BuildOrganicTerrainIsland(islandCtrl, smoothWithCatmullRom: true, filletRadius: 0.22, featherWidth: 0.28, uvScale: 0.32);
+        var island = G3ParallaxBridge.BuildOrganicTerrainIsland(islandCtrl, smoothWithCatmullRom: true, filletRadius: 0.22, featherWidth: 0.24, uvScale: 0.34);
+        PlaceIslandOnCurve(island, centerS: 8.6, baseY: -2.20, zOff: -2.45, cobbleTex, stoneTex, fog: 0.14f, name: "G3OrganicIsland_Back");
+        PlaceIslandOnCurve(island, centerS: 20.4, baseY: -2.55, zOff: 2.02, cobbleTex, stoneTex, fog: 0.06f, name: "G3OrganicIsland_Fore");
 
-        PlaceIslandOnCurve(island, centerS: 9.0, baseY: -0.65, zOff: -2.45, mossRockTex, stoneTex, fog: 0.12f, name: "G3OrganicIsland_Back");
-        PlaceIslandOnCurve(island, centerS: 20.5, baseY: -0.85, zOff: 2.25, mossRockTex, stoneTex, fog: 0.03f, name: "G3OrganicIsland_Fore");
+        // C. Integrated Sculpted 3D Bas-Relief Architecture (PolygonRelief2d + PR #4266 PolygonReliefGenerator)
+        GeneralPolygon2d archPoly = PolygonRelief2d.CreateGothicPointedArchSilhouette(width: 4.5, height: 6.4, pillarWidth: 0.80, archThickness: 0.74);
+        NextGenMeshBuffer poissonArch = PolygonRelief2d.InflateRelief(archPoly, new ReliefOptions { CellSize = 0.26, MaxDepth = 0.56, ProfilePower = 0.58, SkirtWidth = 0.12 });
+        NextGenMeshBuffer g3QuarterArch = G3ParallaxBridge.BuildCurvedBevelRelief(archPoly, bevelWidth: 0.26, height: 0.50, profileSteps: 5, profile: ReliefBevelProfile.QuarterCircle, uvScale: 0.38);
 
-        // B. Sculpted 3D Bas-Relief Arches & Mossy Boulders:
-        //    - PolygonRelief2d (Poisson Laplacian inflated relief)
-        //    - PR #4266 PolygonReliefGenerator (QuarterCircle curved bevel relief)
-        GeneralPolygon2d archPoly = PolygonRelief2d.CreateGothicPointedArchSilhouette(width: 4.4, height: 6.2, pillarWidth: 0.78, archThickness: 0.72);
-        NextGenMeshBuffer poissonArch = PolygonRelief2d.InflateRelief(archPoly, new ReliefOptions { CellSize = 0.26, MaxDepth = 0.62, ProfilePower = 0.58, SkirtWidth = 0.12 });
-        NextGenMeshBuffer g3QuarterArch = G3ParallaxBridge.BuildCurvedBevelRelief(archPoly, bevelWidth: 0.26, height: 0.52, profileSteps: 5, profile: ReliefBevelProfile.QuarterCircle, uvScale: 0.42);
+        // Transition sculpted arches framing the entrance to the Villa Wing (s = 29.8 m) and the Background Nave (s = 17.5 m)
+        PlaceLocalReliefOnCurve(poissonArch, centerS: 17.5, baseY: 0.05, zOff: -5.45, stoneTex, new Color(0.56f, 0.54f, 0.66f), fog: 0.22f, name: "ReliefArch_BgNave");
+        PlaceLocalReliefOnCurve(g3QuarterArch, centerS: 30.2, baseY: -0.15, zOff: -2.18, stoneTex, new Color(0.68f, 0.64f, 0.76f), fog: 0.08f, name: "ReliefArch_VillaBridge");
 
-        PlaceLocalReliefOnCurve(poissonArch, centerS: 6.5, baseY: -0.15, zOff: -2.15, stoneTex, new Color(0.56f, 0.53f, 0.66f), fog: 0.08f, name: "ReliefArch_Poisson_0");
-        PlaceLocalReliefOnCurve(g3QuarterArch, centerS: 14.5, baseY: -0.15, zOff: -2.20, stoneTex, new Color(0.58f, 0.55f, 0.68f), fog: 0.09f, name: "ReliefArch_G3Quarter_1");
-        PlaceLocalReliefOnCurve(poissonArch, centerS: 23.0, baseY: -0.15, zOff: -2.15, stoneTex, new Color(0.54f, 0.51f, 0.64f), fog: 0.09f, name: "ReliefArch_Poisson_2");
+        // Sculpted mossy curb stones catching warm amber grazing highlights
+        GeneralPolygon2d boulderPoly = PolygonRelief2d.CreateMossyBoulderSilhouette(width: 1.75, height: 0.96, seed: 42);
+        NextGenMeshBuffer boulderMesh = PolygonRelief2d.InflateRelief(boulderPoly, new ReliefOptions { CellSize = 0.20, MaxDepth = 0.45, ProfilePower = 0.55, SkirtWidth = 0.08 });
+        PlaceLocalReliefOnCurve(boulderMesh, centerS: 8.2, baseY: -0.18, zOff: -1.62, stoneTex, new Color(0.60f, 0.58f, 0.68f), fog: 0.04f, name: "ReliefBoulder_0");
+        PlaceLocalReliefOnCurve(boulderMesh, centerS: 19.2, baseY: -0.18, zOff: -1.62, stoneTex, new Color(0.60f, 0.58f, 0.68f), fog: 0.04f, name: "ReliefBoulder_1");
 
-        // Background Lane 1 arches along the parallel Nave Balcony (z = -5.4 m)
-        PlaceLocalReliefOnCurve(g3QuarterArch, centerS: 11.5, baseY: 0.20, zOff: -5.55, stoneTex, new Color(0.44f, 0.44f, 0.56f), fog: 0.22f, name: "BgNaveArch_0");
-        PlaceLocalReliefOnCurve(poissonArch, centerS: 23.5, baseY: 0.20, zOff: -5.55, stoneTex, new Color(0.44f, 0.44f, 0.56f), fog: 0.22f, name: "BgNaveArch_1");
-
-        // Sculpted mossy boulders along viaduct curb catching warm amber grazing specular!
-        GeneralPolygon2d boulderPoly = PolygonRelief2d.CreateMossyBoulderSilhouette(width: 2.2, height: 1.35, seed: 42);
-        NextGenMeshBuffer boulderMesh = PolygonRelief2d.InflateRelief(boulderPoly, new ReliefOptions { CellSize = 0.20, MaxDepth = 0.58, ProfilePower = 0.55, SkirtWidth = 0.08 });
-        PlaceLocalReliefOnCurve(boulderMesh, centerS: 8.8, baseY: -0.12, zOff: -1.35, mossRockTex, new Color(0.46f, 0.50f, 0.44f), fog: 0.04f, name: "ReliefBoulder_0");
-        PlaceLocalReliefOnCurve(boulderMesh, centerS: 16.8, baseY: -0.12, zOff: -1.30, mossRockTex, new Color(0.46f, 0.50f, 0.44f), fog: 0.04f, name: "ReliefBoulder_1");
-
-        // C. Two Upright Glowing Amber Depth Portals connecting Lane 0 <-> Lane 1 (at s = 14.5 & s = 23.0 inside archways!)
+        // D. Atmospheric Archway Depth Portals nestled INSIDE the Gothic gatehouses (subtle mist shimmer, NOT neon ring!)
         var portalShader = new Shader
         {
             Code = """
                 shader_type spatial;
                 render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
                 void fragment() {
-                    vec2 p = UV * 2.0 - 1.0;
-                    float r = length(p);
-                    float ring = exp(-pow((r - 0.72) * 8.5, 2.0));
-                    float core = pow(max(0.0, 1.0 - r), 2.5) * 0.28;
-                    float pulse = 0.78 + 0.22 * sin(TIME * 3.2 + atan(p.y, p.x) * 4.0);
-                    float a = (ring * 0.78 + core) * pulse;
-                    ALBEDO = vec3(1.0, 0.76, 0.34) * a * 1.15;
-                    ALPHA = clamp(a, 0.0, 0.85);
+                    float x = (UV.x - 0.5) * 2.0;
+                    float y = 1.0 - UV.y;
+                    float arch_top = 1.0 - pow(abs(x), 1.75) * 0.48;
+                    float inside = smoothstep(0.0, 0.22, arch_top - y) * smoothstep(1.0, 0.62, abs(x)) * smoothstep(0.0, 0.16, y);
+                    float wisp = 0.65 + 0.35 * sin(y * 7.0 - TIME * 1.9 + x * 3.0) * cos(x * 5.0 + TIME * 1.1);
+                    float edge_rim = exp(-pow((arch_top - y) * 9.0, 2.0)) * smoothstep(1.0, 0.68, abs(x)) * 0.42;
+                    float a = (inside * 0.22 * wisp + edge_rim * 0.32);
+                    vec3 col = mix(vec3(0.72, 0.84, 0.56), vec3(1.0, 0.76, 0.36), 1.0 - y * 0.65);
+                    ALBEDO = col * a;
+                    ALPHA = clamp(a, 0.0, 0.50);
                 }
                 """
         };
@@ -367,19 +388,36 @@ public sealed partial class Vigil25DNextScene : Node3D
         foreach (double ps in new[] { 14.5, 23.0 })
         {
             CurveFrame3d f = curve.SampleAtArcLength(ps);
-            var ring = new MeshInstance3D
+            var archGlow = new MeshInstance3D
             {
-                Mesh = new QuadMesh { Size = new Vector2(2.3f, 2.3f) },
+                Mesh = new QuadMesh { Size = new Vector2(2.15f, 3.25f) },
                 MaterialOverride = portalMat,
                 Name = $"DepthPortal_{ps:F0}"
             };
-            ring.GlobalTransform = new Transform3D(FrameBasis(f), ToGodot(f.LocalToWorld(1.55, -2.02)));
-            worldRoot.AddChild(ring);
-            portalRings.Add(ring);
+            archGlow.GlobalTransform = new Transform3D(FrameBasis(f), ToGodot(f.LocalToWorld(1.62, -2.18)));
+            worldRoot.AddChild(archGlow);
+            portalRings.Add(archGlow);
         }
 
-        // D. Rain-Puddle Planar Reflection Strip hovering cleanly at y = +0.025 m on curving viaduct
-        NextGenMeshBuffer puddle = BuildCurvedRibbonSurface(s0: 2.5, s1: 29.0, y: 0.025, z0: -1.45, z1: 1.35, segs: 52);
+        // E. Bespoke Street Props & Warm Glowing Streetlamps matching concept_street_approach.jpg!
+        AddStreetLampWithHalo(s: 9.4, y: 0.0, zOff: -1.68, fog: 0.04f);
+        AddStreetLampWithHalo(s: 19.8, y: 0.0, zOff: -1.68, fog: 0.05f);
+        AddStreetLampWithHalo(s: 16.5, y: 0.12, zOff: -4.95, fog: 0.16f);
+
+        AddCurvedCard("res://Vigil25DNext/Art/prop_crates_cart.png", s: 17.2, y: 0.78, zOff: -1.62, width: 2.38f, height: 1.68f,
+            fog: 0.04f, soften: 0.12f, lanternReceive: 0.78f, rimGlow: 0.18f, tint: new Color(0.84f, 0.80f, 0.84f), escherWeight: 0.35f);
+        AddCurvedCard("res://Vigil25DNext/Art/prop_gargoyle_plinth.png", s: 7.4, y: 1.46, zOff: -1.78, width: 1.15f, height: 3.00f,
+            fog: 0.05f, soften: 0.14f, lanternReceive: 0.72f, rimGlow: 0.24f, tint: new Color(0.82f, 0.78f, 0.88f), escherWeight: 0.45f);
+        AddCurvedCard("res://Vigil25DNext/Art/prop_gargoyle_plinth.png", s: 22.0, y: 1.56, zOff: -3.45, width: 1.12f, height: 2.92f,
+            fog: 0.16f, soften: 0.18f, lanternReceive: 0.55f, rimGlow: 0.24f, tint: new Color(0.78f, 0.76f, 0.86f), escherWeight: 0.40f);
+        // Stone well visible cleanly in Background Nave right behind the gatehouse archway!
+        AddCurvedCard("res://Vigil25D/Art/prop_stone_well.png", s: 13.6, y: 1.32, zOff: -4.75, width: 2.30f, height: 2.48f,
+            fog: 0.16f, soften: 0.20f, lanternReceive: 0.62f, rimGlow: 0.20f, tint: new Color(0.82f, 0.80f, 0.88f), escherWeight: 0.38f);
+        AddCurvedCard("res://Vigil25D/Art/prop_iron_fence.png", s: 16.8, y: 0.90, zOff: 1.85, width: 3.30f, height: 1.92f,
+            fog: 0.02f, soften: 0.18f, lanternReceive: 0.50f, rimGlow: 0.16f, tint: new Color(0.68f, 0.66f, 0.76f), escherWeight: 0.25f);
+
+        // F. Organic Rain-Puddle Planar Reflections nestled on the wet flagstones
+        NextGenMeshBuffer puddle = BuildCurvedRibbonSurface(s0: 2.5, s1: 30.5, y: 0.022, z0: -1.45, z1: 1.38, segs: 56);
         var waterMat = new ShaderMaterial { Shader = waterShader };
         lanternMaterials.Add(waterMat);
         lightningMaterials.Add(waterMat);
@@ -390,7 +428,7 @@ public sealed partial class Vigil25DNextScene : Node3D
             Name = "RainPuddleReflections"
         });
 
-        // E. PR #4268 Zero-Overdraw Layered Parallax Hills (ParallaxLayerBlender2d) + Distant Gothic Spires
+        // G. PR #4268 Zero-Overdraw Layered Parallax Hills (ParallaxLayerBlender2d) + Distant Gothic Spires
         var hillFront = new GeneralPolygon2d(new Polygon2d(new[]
         {
             new Vector2d(0.0, -2.0), new Vector2d(34.0, -2.0), new Vector2d(32.0, 4.2),
@@ -411,31 +449,33 @@ public sealed partial class Vigil25DNextScene : Node3D
             transitionWidth: 0.35,
             uvScale: 0.22);
 
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(parallaxStack.LayerMeshes[0], curve, baseZOffset: -9.8, allowExtrapolation: true),
-            mossRockTex, new Color(0.28f, 0.30f, 0.40f), new Color(0.30f, 0.38f, 0.30f), new Vector2(0.25f, 0.25f), fogAmount: 0.42f, name: "G3ZeroOverdrawHill_Front");
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(parallaxStack.LayerMeshes[1], curve, baseZOffset: -14.2, allowExtrapolation: true),
-            stoneTex, new Color(0.24f, 0.28f, 0.36f), new Color(0.30f, 0.38f, 0.32f), new Vector2(0.20f, 0.20f), fogAmount: 0.62f, name: "G3ZeroOverdrawHill_Back");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(parallaxStack.LayerMeshes[0], curve, baseZOffset: -10.4, allowExtrapolation: true),
+            stoneTex, new Color(0.36f, 0.38f, 0.48f), new Color(0.38f, 0.46f, 0.36f), new Vector2(0.24f, 0.24f), fogAmount: 0.48f, name: "G3ZeroOverdrawHill_Front");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(parallaxStack.LayerMeshes[1], curve, baseZOffset: -14.8, allowExtrapolation: true),
+            stoneTex, new Color(0.30f, 0.34f, 0.42f), new Color(0.34f, 0.42f, 0.36f), new Vector2(0.20f, 0.20f), fogAmount: 0.66f, name: "G3ZeroOverdrawHill_Back");
 
-        // Painterly Ori skyline cards with feathered horizontal edges (ZERO vertical edge seams!)
-        AddCurvedCard("res://Vigil25D/Art/skyline_mid_gables.png", s: 15.0, y: 5.5, zOff: -16.5, width: 42.0f, height: 15.5f, fog: 0.56f, soften: 0.72f, lanternReceive: 0.08f, edgeFadeX: 0.16f, escherWeight: 0.35f);
-        AddCurvedCard("res://Vigil25D/Art/skyline_far_spires.png", s: 17.0, y: 7.4, zOff: -24.0, width: 52.0f, height: 19.0f, fog: 0.74f, soften: 0.85f, lanternReceive: 0.0f, edgeFadeX: 0.18f, escherWeight: 0.25f);
-        // Atmospheric foreground framing archway (+Z)
-        AddCurvedCard("res://Vigil25D/Art/villa_foreground_arch.png", s: 5.2, y: 3.1, zOff: 3.5, width: 6.4f, height: 7.6f, fog: 0.04f, soften: 0.4f, lanternReceive: 0.45f, tint: new Color(0.44f, 0.42f, 0.54f));
-        AddCurvedCard("res://Vigil25D/Art/prop_iron_fence.png", s: 18.5, y: 1.02, zOff: 1.75, width: 3.4f, height: 2.1f, fog: 0.02f, soften: 0.3f, lanternReceive: 0.55f);
-        AddCurvedCard("res://Vigil25D/Art/prop_stone_well.png", s: 10.2, y: 1.32, zOff: -3.55, width: 2.6f, height: 2.8f, fog: 0.16f, soften: 0.4f, lanternReceive: 0.65f);
+        AddCurvedCard("res://Vigil25D/Art/skyline_mid_gables.png", s: 15.0, y: 5.8, zOff: -16.8, width: 44.0f, height: 15.8f,
+            fog: 0.56f, soften: 0.65f, lanternReceive: 0.04f, edgeFadeX: 0.16f, escherWeight: 0.24f);
+        AddCurvedCard("res://Vigil25D/Art/skyline_far_spires.png", s: 17.0, y: 7.5, zOff: -24.5, width: 54.0f, height: 19.5f,
+            fog: 0.74f, soften: 0.80f, lanternReceive: 0.0f, edgeFadeX: 0.18f, escherWeight: 0.18f);
 
-        // F. PR #4268 Living CageWeights2d Ferns (both MeanValue and Harmonic!) along Segment 0
+        // H. Extreme Foreground Dark Stone Framing Silhouettes (+Z parallax depth brackets framing left & right edges cleanly!)
+        AddCurvedCard("res://Vigil25DNext/Art/fg_framing_left.png", s: 6.1, y: 3.55, zOff: 3.15, width: 4.45f, height: 8.95f,
+            fog: 0.02f, soften: 0.18f, lanternReceive: 0.20f, rimGlow: 0.10f, tint: new Color(0.30f, 0.28f, 0.40f), escherWeight: 0.18f);
+        AddCurvedCard("res://Vigil25DNext/Art/fg_framing_right.png", s: 21.8, y: 3.55, zOff: 3.35, width: 3.38f, height: 8.25f,
+            fog: 0.02f, soften: 0.18f, lanternReceive: 0.20f, rimGlow: 0.10f, tint: new Color(0.32f, 0.30f, 0.42f), escherWeight: 0.18f);
+
+        // I. PR #4268 Living CageWeights2d Ferns (MeanValue & Harmonic!) placed cleanly clear of the Hunter's silhouette
         Texture2D fernTex = LoadTex("res://Vigil25D/Art/foliage_fern_tuft.png");
-        AddG3BoundFern(s: 7.6, y: -0.08, zOff: -0.95, width: 1.55, height: 2.1, CageWeightMethod.MeanValue, fernTex);
-        AddG3BoundFern(s: 13.0, y: -0.08, zOff: 1.15, width: 1.45, height: 1.9, CageWeightMethod.Harmonic, fernTex);
-        AddG3BoundFern(s: 18.2, y: -0.08, zOff: -1.05, width: 1.60, height: 2.2, CageWeightMethod.MeanValue, fernTex);
+        AddG3BoundFern(s: 7.9, y: -0.08, zOff: -1.10, width: 1.40, height: 1.75, CageWeightMethod.MeanValue, fernTex);
+        AddG3BoundFern(s: 10.6, y: -0.08, zOff: 1.32, width: 1.20, height: 1.48, CageWeightMethod.Harmonic, fernTex);
+        AddG3BoundFern(s: 18.6, y: -0.08, zOff: -1.15, width: 1.40, height: 1.80, CageWeightMethod.MeanValue, fernTex);
     }
 
-    private void BuildSegment1LiveCutawayHall(Texture2D stoneTex, Texture2D slateTex, Texture2D cracksTex)
+    private void BuildSegment1LiveCutawayHall(Texture2D stoneTex, Texture2D slateTex)
     {
         // A. Live Architectural 3D Cutaway Dollhouse (LiveCrossSection3d.BuildGothicVillaWing)
-        // Spans s = 32..58 m, with cellar floor below, 3 pierced Gothic lancet windows (centers 36.77, 45.00, 53.23),
-        // pitched wet slate roof & attic rafters!
+        //    100% OPAQUE hardware depth-buffered shell so interior library, chandeliers & boiler cellar sort cleanly inside!
         villaShell = LiveCrossSection3d.BuildGothicVillaWing(
             x0: 32.0, x1: 58.0, floorY: 0.0, wallHeight: 7.4, zBack: -6.4, zFront: 2.25);
 
@@ -460,20 +500,44 @@ public sealed partial class Vigil25DNextScene : Node3D
         dynamicRoot.AddChild(cutawayShellMesh);
         dynamicRoot.AddChild(cutawayCapMesh);
 
-        // Distant misty cathedral backdrop seen through the 3 pierced Gothic lancet windows
-        AddCurvedCard("res://Vigil25D/Art/skyline_far_spires.png", s: 45.0, y: 6.2, zOff: -18.0, width: 46.0f, height: 18.0f, fog: 0.68f, soften: 0.8f, lanternReceive: 0.0f, edgeFadeX: 0.16f, escherWeight: 0.30f);
+        // Iconic Gothic Rooftop Gables, Chimneys & Central Bell Spire seated STRICTLY ABOVE the 3D roof ridge (yBottom = 8.05 m, zOff = -4.2 m)!
+        AddCurvedCard("res://Vigil25DNext/Art/villa_roof_turrets.png", s: 45.0, y: 12.25, zOff: -4.20, width: 15.8f, height: 8.60f,
+            fog: 0.16f, soften: 0.14f, lanternReceive: 0.08f, rimGlow: 0.28f, tint: new Color(0.82f, 0.82f, 0.92f), escherWeight: 0.44f);
 
-        // B. Solid Carved Stone Pillars inside the Villa Hall acting as real 2D/3D light occluders!
-        GeneralPolygon2d pillarPoly = PolygonRelief2d.CreateCarvedPillarSilhouette(width: 0.92, height: 6.4);
-        NextGenMeshBuffer pillarRelief = PolygonRelief2d.InflateRelief(pillarPoly, new ReliefOptions { CellSize = 0.22, MaxDepth = 0.45, ProfilePower = 0.60 });
+        // Distant moody Gothic cathedral spires visible through the pierced central lancet & flanking the villa roof!
+        AddCurvedCard("res://Vigil25D/Art/skyline_far_spires.png", s: 45.0, y: 5.4, zOff: -16.8, width: 46.0f, height: 17.5f,
+            fog: 0.54f, soften: 0.58f, lanternReceive: 0.0f, tint: new Color(0.64f, 0.70f, 0.60f), edgeFadeX: 0.16f, escherWeight: 0.22f);
+
+        // B. Lush Painted Gothic Grand Hall Interior flanking the pierced central rose lancet (s = 43.0..47.0 stays WIDE OPEN!)
+        AddCurvedCard("res://Vigil25DNext/Art/villa_hall_interior.png", s: 38.2, y: 3.25, zOff: -5.12, width: 9.4f, height: 6.40f,
+            fog: 0.03f, soften: 0.08f, lanternReceive: 0.58f, rimGlow: 0.08f, tint: new Color(0.86f, 0.80f, 0.88f), edgeFadeX: 0.08f, escherWeight: 0.42f, emissiveBoost: 1.10f);
+        AddCurvedCard("res://Vigil25DNext/Art/villa_hall_interior.png", s: 51.8, y: 3.25, zOff: -5.12, width: 9.4f, height: 6.40f,
+            fog: 0.03f, soften: 0.08f, lanternReceive: 0.58f, rimGlow: 0.08f, tint: new Color(0.86f, 0.80f, 0.88f), edgeFadeX: 0.08f, escherWeight: 0.42f, emissiveBoost: 1.10f);
+
+        // Hanging Wrought-Iron Gargoyle Chandeliers inside the Grand Hall casting warm amber candle pools!
+        AddChandelierWithHalo(s: 40.4, y: 4.95, zOff: -2.15);
+        AddChandelierWithHalo(s: 51.4, y: 4.95, zOff: -2.15);
+
+        // C. Open Cutaway Boiler & Crypt Cellar underneath the Grand Hall positioned at z = -2.45 so the brass boiler, pipes & coal fires read clearly beneath the floor slab!
+        foreach (double bs in new[] { 38.6, 45.0, 51.4 })
+        {
+            AddCurvedCard("res://Vigil25DNext/Art/villa_cellar_boiler.png", s: bs, y: -1.32, zOff: -2.45, width: 6.20f, height: 2.15f,
+                fog: 0.02f, soften: 0.08f, lanternReceive: 0.42f, rimGlow: 0.05f, tint: new Color(0.90f, 0.84f, 0.82f), edgeFadeX: 0.06f, escherWeight: 0.42f, emissiveBoost: 1.50f);
+        }
+        // Subtle warm coal-furnace amber glow pulsing gently inside the central cellar boiler bay
+        AddWarmGlowQuad(s: 45.0, y: -1.38, zOff: -1.65, size: 3.4f, color: new Color(1.0f, 0.54f, 0.18f), alpha: 0.36f);
+
+        // D. Solid Carved Stone Occluder Columns inside the Villa Hall casting real 2D/3D lantern shadow wedges!
+        GeneralPolygon2d pillarPoly = PolygonRelief2d.CreateCarvedPillarSilhouette(width: 0.90, height: 6.5);
+        NextGenMeshBuffer pillarRelief = PolygonRelief2d.InflateRelief(pillarPoly, new ReliefOptions { CellSize = 0.22, MaxDepth = 0.42, ProfilePower = 0.60 });
         foreach (double ps in new[] { 39.2, 42.6, 53.0 })
         {
-            PlaceLocalReliefOnCurve(pillarRelief, centerS: ps, baseY: -0.05, zOff: -1.45, stoneTex, new Color(0.52f, 0.48f, 0.62f), fog: 0.04f, name: $"HallOccluderPillar_{ps:F0}");
+            PlaceLocalReliefOnCurve(pillarRelief, centerS: ps, baseY: -0.05, zOff: -1.55, stoneTex, new Color(0.64f, 0.60f, 0.72f), fog: 0.04f, name: $"HallOccluderPillar_{ps:F0}");
             hallOccluders.Add(new OccluderSegment2d(new Vector2d(ps - 0.34, 0.0), new Vector2d(ps - 0.34, 5.6), BlocksLantern: true, BlocksMoonlight: true));
             hallOccluders.Add(new OccluderSegment2d(new Vector2d(ps + 0.34, 0.0), new Vector2d(ps + 0.34, 5.6), BlocksLantern: true, BlocksMoonlight: true));
         }
 
-        // PR #4266 SoftVisibility2d enclosed hall with pillar holes!
+        // PR #4266 SoftVisibility2d enclosed hall with pillar holes
         hallSoftVisRoom = new GeneralPolygon2d(new Polygon2d(new[]
         {
             new Vector2d(32.5, 0.05), new Vector2d(57.5, 0.05), new Vector2d(57.5, 6.8), new Vector2d(32.5, 6.8)
@@ -486,32 +550,33 @@ public sealed partial class Vigil25DNextScene : Node3D
             }), bCheckContainment: true, bCheckOrientation: true);
         }
 
-        // Real-time Volumetric Lantern Shadow Frustum + PR #4266 SoftVisibility2d pool (vivid volumetric haze!)
+        // Balanced Volumetric Lantern Shadow Frustum + PR #4266 SoftVisibility2d pool (cinematic haze, zero white wash-out!)
         var frustumMat = new ShaderMaterial { Shader = volumetricShader };
-        frustumMat.SetShaderParameter("tint_color", new Color(1.0f, 0.72f, 0.28f));
-        frustumMat.SetShaderParameter("intensity", 1.15f);
-        frustumMat.SetShaderParameter("mist_strength", 0.26f);
+        frustumMat.SetShaderParameter("tint_color", new Color(1.0f, 0.68f, 0.24f));
+        frustumMat.SetShaderParameter("intensity", 0.38f);
+        frustumMat.SetShaderParameter("mist_strength", 0.28f);
         lanternFrustumMesh = new MeshInstance3D { Name = "VolumetricLanternFrustum", MaterialOverride = frustumMat };
         dynamicRoot.AddChild(lanternFrustumMesh);
 
         var g3SoftMat = new ShaderMaterial { Shader = volumetricShader };
-        g3SoftMat.SetShaderParameter("tint_color", new Color(1.0f, 0.80f, 0.38f));
-        g3SoftMat.SetShaderParameter("intensity", 0.58f);
+        g3SoftMat.SetShaderParameter("tint_color", new Color(1.0f, 0.76f, 0.34f));
+        g3SoftMat.SetShaderParameter("intensity", 0.22f);
         g3SoftMat.SetShaderParameter("mist_strength", 0.16f);
         g3SoftPoolMesh = new MeshInstance3D { Name = "G3SoftVisibilityPool", MaterialOverride = g3SoftMat };
         dynamicRoot.AddChild(g3SoftPoolMesh);
 
-        // C. Breakable Stained-Glass Rose Window aligned DEAD-CENTER inside the real pierced middle Gothic lancet (s = 45.00 m)!
-        stainedWindowCard = AddCurvedCard("res://Vigil25DNext/Art/stained_rose_window.png", s: 45.00, y: 3.77, zOff: -5.65, width: 2.48f, height: 4.48f, fog: 0.04f, soften: 0.15f, lanternReceive: 0.65f, rimGlow: 0.75f, tint: new Color(1.12f, 1.06f, 1.10f));
+        // E. Breakable Jewel-Toned Stained-Glass Rose Window centered inside the pierced middle Gothic lancet (s = 45.00 m)!
+        stainedWindowCard = AddCurvedCard("res://Vigil25DNext/Art/stained_rose_window.png", s: 45.00, y: 3.77, zOff: -5.62, width: 2.46f, height: 4.46f,
+            fog: 0.02f, soften: 0.08f, lanternReceive: 0.12f, rimGlow: 0.14f, tint: new Color(0.76f, 0.72f, 0.80f), escherWeight: 0.25f);
         var shaftMat = new ShaderMaterial { Shader = volumetricShader };
-        shaftMat.SetShaderParameter("tint_color", new Color(0.86f, 0.94f, 0.72f));
-        shaftMat.SetShaderParameter("intensity", 1.05f);
-        shaftMat.SetShaderParameter("mist_strength", 0.30f);
+        shaftMat.SetShaderParameter("tint_color", new Color(0.80f, 0.90f, 0.64f));
+        shaftMat.SetShaderParameter("intensity", 0.22f);
+        shaftMat.SetShaderParameter("mist_strength", 0.32f);
         stainedShaftsMesh = new MeshInstance3D { Name = "StainedGlassMoonlightShafts", MaterialOverride = shaftMat };
         dynamicRoot.AddChild(stainedShaftsMesh);
         RebuildStainedGlassShafts();
 
-        // PR #4266 DirectionalLightShafts2d clerestory shafts filtering between attic beams!
+        // PR #4266 DirectionalLightShafts2d clerestory shafts filtering softly from attic rafters
         var clerestoryOccluders = new[]
         {
             new Segment2d(new Vector2d(32.5, 6.2), new Vector2d(35.8, 6.2)),
@@ -525,7 +590,7 @@ public sealed partial class Vigil25DNextScene : Node3D
             zPlane: -2.4);
         var g3ShaftMat = new ShaderMaterial { Shader = volumetricShader };
         g3ShaftMat.SetShaderParameter("tint_color", new Color(0.76f, 0.88f, 0.62f));
-        g3ShaftMat.SetShaderParameter("intensity", 0.42f);
+        g3ShaftMat.SetShaderParameter("intensity", 0.18f);
         worldRoot.AddChild(new MeshInstance3D
         {
             Mesh = Vigil25DNextMeshUpload.ToArrayMesh(CurveManifoldWarp3d.WarpBuffer(g3Shafts, curve, baseZOffset: 0.0, allowExtrapolation: true)),
@@ -533,13 +598,14 @@ public sealed partial class Vigil25DNextScene : Node3D
             Name = "G3ClerestoryLightShafts"
         });
 
-        // D. Sabre-Slashable Ornate Velvet Tapestry (TearableCloth2d + ornate_tapestry.png) at s = 46.6..48.85 m
+        // F. Sabre-Slashable Ornate Velvet Tapestry (TearableCloth2d + ornate_tapestry.png) at s = 46.6..48.85 m
         Texture2D tapTex = LoadTex("res://Vigil25DNext/Art/ornate_tapestry.png");
         var tapMat = new ShaderMaterial { Shader = nextCardShader };
         tapMat.SetShaderParameter("albedo_tex", tapTex);
-        tapMat.SetShaderParameter("tint", new Color(0.96f, 0.90f, 0.88f));
-        tapMat.SetShaderParameter("lantern_receive", 0.72f);
-        tapMat.SetShaderParameter("rim_glow", 0.30f);
+        tapMat.SetShaderParameter("tint", new Color(0.92f, 0.86f, 0.86f));
+        tapMat.SetShaderParameter("lantern_receive", 0.62f);
+        tapMat.SetShaderParameter("rim_glow", 0.22f);
+        tapMat.SetShaderParameter("escher_weight", 0.35f);
         lanternMaterials.Add(tapMat);
         escherMaterials.Add(tapMat);
         lightningMaterials.Add(tapMat);
@@ -547,30 +613,49 @@ public sealed partial class Vigil25DNextScene : Node3D
         tapestryMesh = new MeshInstance3D { Name = "TearableOrnateTapestry", MaterialOverride = tapMat };
         dynamicRoot.AddChild(tapestryMesh);
 
-        // E. Voronoi-Shatterable Cracked Stone Pillar (PolygonFractureSim2d) at s = 50.2 m
-        GeneralPolygon2d crackPoly = PolygonRelief2d.CreateCarvedPillarSilhouette(width: 1.15, height: 4.5);
-        NextGenMeshBuffer crackBuf = PolygonRelief2d.InflateRelief(crackPoly, new ReliefOptions { CellSize = 0.20, MaxDepth = 0.46, ProfilePower = 0.60 });
-        intactPillarMesh = PlaceLocalReliefOnCurve(crackBuf, centerS: 50.2, baseY: -0.04, zOff: -0.50, stoneTex, new Color(0.76f, 0.68f, 0.76f), fog: 0.02f, name: "ShatterableStonePillar");
+        // G. Voronoi-Shatterable Carved Gothic Column at s = 50.2 m:
+        intactPillarMesh = AddCurvedCard("res://Vigil25DNext/Art/carved_gothic_column.png", s: 50.2, y: 2.28, zOff: -0.52, width: 1.12f, height: 4.74f,
+            fog: 0.02f, soften: 0.10f, lanternReceive: 0.72f, rimGlow: 0.22f, tint: new Color(0.90f, 0.86f, 0.92f), escherWeight: 0.45f);
+        intactPillarMesh.Name = "ShatterableStonePillar";
 
-        var rubbleMat = MakeReliefMat(stoneTex, new Color(0.86f, 0.78f, 0.76f), new Color(0.58f, 0.64f, 0.48f), new Vector2(0.55f, 0.55f), fogAmount: 0.01f);
+        var rubbleMat = MakeReliefMat(stoneTex, new Color(0.84f, 0.78f, 0.86f), new Color(0.56f, 0.64f, 0.46f), new Vector2(0.55f, 0.55f), fogAmount: 0.01f);
         rubbleMesh = new MeshInstance3D { Name = "VoronoiFractureRubble", MaterialOverride = rubbleMat };
         dynamicRoot.AddChild(rubbleMesh);
 
         ResetDestructibles();
     }
 
-    private void BuildSegment2ClockworkBelfryAndEscher(Texture2D stoneTex, Texture2D brassTex)
+    private void BuildSegment2ClockworkBelfry(Texture2D stoneTex, Texture2D brassTex)
     {
-        // A. Sweeping 75° Clockwork Belfry Backdrop with wide seamless edge-feathering (ZERO rectangle border!)
-        AddCurvedCard("res://Vigil25DNext/Art/belfry_storm_skyline.png", s: 75.5, y: 7.2, zOff: -18.5, width: 60.0f, height: 26.0f, fog: 0.36f, soften: 0.50f, lanternReceive: 0.10f, edgeFadeX: 0.18f, bottomFadeY: 0.12f, escherWeight: 0.32f);
+        // Seal the curved transition viaduct strictly between Segment 1 Villa (58.0) and Belfry left gear (68.2)!
+        AddCurvedCard("res://Vigil25DNext/Art/street_flying_buttress.png", s: 63.1, y: 4.5, zOff: -6.80, width: 8.2f, height: 4.42f,
+            fog: 0.30f, soften: 0.26f, lanternReceive: 0.16f, rimGlow: 0.16f, tint: new Color(0.50f, 0.48f, 0.60f), edgeFadeX: 0.10f, escherWeight: 0.40f);
+        AddCurvedCard("res://Vigil25DNext/Art/street_gothic_houses.png", s: 62.4, y: 3.6, zOff: -4.40, width: 7.2f, height: 3.31f,
+            fog: 0.26f, soften: 0.22f, lanternReceive: 0.18f, rimGlow: 0.14f, tint: new Color(0.46f, 0.44f, 0.56f), edgeFadeX: 0.12f, escherWeight: 0.38f, emissiveBoost: 0.40f);
 
-        // B. 4 Interlocking Procedural 3D Burnished Brass Spur Gears (GearMesh2d.BuildSpurGearMesh + brass.png!)
+        // A. Sweeping 75° Stormy Cathedral Skyline Backdrop
+        AddCurvedCard("res://Vigil25DNext/Art/belfry_storm_skyline.png", s: 75.5, y: 7.2, zOff: -21.0, width: 62.0f, height: 26.5f,
+            fog: 0.42f, soften: 0.45f, lanternReceive: 0.06f, edgeFadeX: 0.18f, bottomFadeY: 0.14f, escherWeight: 0.24f);
+
+        // Subtle "less is more" Escher Relativity Cathedral Whisper softly dissolved in the far chartreuse mist
+        AddCurvedCard("res://Vigil25DNext/Art/escher_cathedral_vista.png", s: 74.8, y: 6.2, zOff: -12.6, width: 25.0f, height: 14.06f,
+            fog: 0.62f, soften: 0.35f, lanternReceive: 0.04f, rimGlow: 0.08f, tint: new Color(0.78f, 0.80f, 0.74f, 0.48f),
+            edgeFadeX: 0.26f, bottomFadeY: 0.24f, escherWeight: 0.55f);
+
+        // B. Hand-Painted Timber Belfry Truss Frame & Hanging Cast-Bronze Cathedral Bells (modeled on concept_belfry.jpg!)
+        AddCurvedCard("res://Vigil25DNext/Art/belfry_truss_frame.png", s: 74.2, y: 4.70, zOff: -2.10, width: 18.4f, height: 10.35f,
+            fog: 0.04f, soften: 0.12f, lanternReceive: 0.62f, rimGlow: 0.22f, tint: new Color(0.90f, 0.86f, 0.88f), escherWeight: 0.68f);
+        // Secondary recessed timber belfry bay behind the gear plane for deep parallax architectural volume
+        AddCurvedCard("res://Vigil25DNext/Art/belfry_truss_frame.png", s: 75.8, y: 5.35, zOff: -6.50, width: 22.8f, height: 12.82f,
+            fog: 0.26f, soften: 0.25f, lanternReceive: 0.18f, rimGlow: 0.16f, tint: new Color(0.62f, 0.60f, 0.70f), escherWeight: 0.52f);
+
+        // C. 4 Interlocking Procedural 3D Tarnished Antique Bronze Spur Gears (GearMesh2d + tex_antique_brass.png!)
         var gearSpecs = new (int Teeth, double Radius, double LocalS, double LocalY, double ZOff, int Dir)[]
         {
-            (24, 2.15, 70.0, 3.6, -2.85, +1),
-            (16, 1.43, 73.58, 3.6, -2.85, -1),
-            (12, 1.07, 75.55, 5.15, -2.85, +1),
-            (20, 1.79, 78.30, 4.35, -2.85, -1)
+            (24, 2.05, 70.3, 3.35, -3.20, +1),
+            (16, 1.37, 73.72, 3.35, -3.20, -1),
+            (12, 1.03, 75.60, 4.85, -3.20, +1),
+            (20, 1.71, 78.22, 4.05, -3.20, -1)
         };
         double runningRatio = 1.0;
         for (int i = 0; i < gearSpecs.Length; i++)
@@ -580,10 +665,10 @@ public sealed partial class Vigil25DNextScene : Node3D
                 runningRatio *= (double)gearSpecs[i - 1].Teeth / g.Teeth;
             double phase = i == 0 ? 0.0 : GearMesh2d.ComputeMeshingPhaseOffset(g.Teeth);
 
-            NextGenMeshBuffer gearBuf = GearMesh2d.BuildSpurGearMesh(g.Teeth, g.Radius, thicknessZ: 0.40, hubRadius: g.Radius * 0.26, spokes: 6);
-            var gearMat = MakeReliefMat(brassTex, new Color(1.0f, 0.80f, 0.42f), new Color(0.92f, 0.76f, 0.42f), new Vector2(0.55f, 0.55f), fogAmount: 0.04f);
-            gearMat.SetShaderParameter("specular_strength", 1.35f);
-            gearMat.SetShaderParameter("deep_ao_tint", new Color(0.24f, 0.16f, 0.10f));
+            NextGenMeshBuffer gearBuf = GearMesh2d.BuildSpurGearMesh(g.Teeth, g.Radius, thicknessZ: 0.38, hubRadius: g.Radius * 0.26, spokes: 6);
+            var gearMat = MakeReliefMat(brassTex, new Color(0.92f, 0.82f, 0.66f), new Color(0.76f, 0.74f, 0.56f), new Vector2(0.45f, 0.45f), fogAmount: 0.06f);
+            gearMat.SetShaderParameter("specular_strength", 0.50f);
+            gearMat.SetShaderParameter("deep_ao_tint", new Color(0.18f, 0.12f, 0.09f));
 
             var pivot = new Node3D { Name = $"ClockworkGear_{i}_{g.Teeth}T" };
             CurveFrame3d f = curve.SampleAtArcLength(g.LocalS);
@@ -593,79 +678,93 @@ public sealed partial class Vigil25DNextScene : Node3D
             clockworkGears.Add((pivot, g.Teeth, runningRatio, phase, g.Dir));
         }
 
-        // Moving Brass Counterweight Lift driven by the clockwork gears (s = 74.8 m)
+        // Suspended Clockwork Counterweight Lift with twin wrought-iron chains rising into the oak belfry trusses!
         counterweightLift = new Node3D { Name = "ClockworkCounterweightLift" };
-        var liftMat = MakeReliefMat(brassTex, new Color(0.88f, 0.68f, 0.34f), new Color(0.76f, 0.60f, 0.32f), new Vector2(0.6f, 0.6f), fogAmount: 0.04f);
-        counterweightLift.AddChild(new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(2.8f, 0.32f, 1.8f) },
-            MaterialOverride = liftMat
-        });
+        var liftMat = MakeReliefMat(brassTex, new Color(0.84f, 0.72f, 0.54f), new Color(0.68f, 0.64f, 0.48f), new Vector2(0.5f, 0.5f), fogAmount: 0.05f);
+        liftMat.SetShaderParameter("specular_strength", 0.40f);
+        var chainMat = MakeReliefMat(stoneTex, new Color(0.32f, 0.30f, 0.38f), new Color(0.36f, 0.38f, 0.34f), new Vector2(0.8f, 3.0f), fogAmount: 0.05f);
+        // Main riveted bronze platform deck + two side flange brackets
+        counterweightLift.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.45f, 0.24f, 1.35f) }, MaterialOverride = liftMat });
+        counterweightLift.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.52f, 1.45f) }, MaterialOverride = liftMat, Position = new Vector3(-1.18f, 0.14f, 0) });
+        counterweightLift.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.16f, 0.52f, 1.45f) }, MaterialOverride = liftMat, Position = new Vector3(+1.18f, 0.14f, 0) });
+        // Twin vertical suspension iron chains rising all the way up into the clockwork roof truss!
+        counterweightLift.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.065f, 7.6f, 0.065f) }, MaterialOverride = chainMat, Position = new Vector3(-1.16f, 4.05f, 0) });
+        counterweightLift.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.065f, 7.6f, 0.065f) }, MaterialOverride = chainMat, Position = new Vector3(+1.16f, 4.05f, 0) });
         worldRoot.AddChild(counterweightLift);
 
-        // C. M.C. Escher "Relativity" Impossible Architecture Vista (crisp hollow stone arches & narrow stepped staircases!)
-        BuildEscherRelativityVista(stoneTex);
-
-        // D. Kinetic Reactive Foliage along the Belfry Spiral: VerletCage2d + PR #4268 CageWeights2d (Harmonic)
-        Texture2D fernTex = LoadTex("res://Vigil25D/Art/foliage_fern_droop.png");
-        AddVerletFern(s: 67.5, y: -0.10, zOff: -1.10, width: 1.5, height: 2.15, fernTex);
-        AddG3BoundFern(s: 72.2, y: -0.10, zOff: 1.15, width: 1.55, height: 2.25, CageWeightMethod.Harmonic, fernTex);
-        AddVerletFern(s: 77.4, y: -0.10, zOff: -1.05, width: 1.65, height: 2.35, fernTex);
-        AddG3BoundFern(s: 82.0, y: -0.10, zOff: 1.05, width: 1.50, height: 2.05, CageWeightMethod.MeanValue, fernTex);
-
-        // Belfry sculpted pointed arches framing the sweeping 75° curve (planted cleanly into floor!)
+        // D. Architectural Belfry Stone Piers, Warm Streetlamps, Gargoyles & Extreme Foreground Framing
         GeneralPolygon2d belfryArch = PolygonRelief2d.CreateGothicPointedArchSilhouette(width: 4.8, height: 6.8, pillarWidth: 0.82, archThickness: 0.78);
-        NextGenMeshBuffer belfryRelief = G3ParallaxBridge.BuildCurvedBevelRelief(belfryArch, bevelWidth: 0.28, height: 0.55, profileSteps: 5, profile: ReliefBevelProfile.QuarterCircle);
-        PlaceLocalReliefOnCurve(belfryRelief, centerS: 65.5, baseY: -0.18, zOff: -2.25, stoneTex, new Color(0.56f, 0.53f, 0.66f), fog: 0.08f, name: "BelfryReliefArch_0");
-        PlaceLocalReliefOnCurve(belfryRelief, centerS: 83.5, baseY: -0.18, zOff: -2.25, stoneTex, new Color(0.56f, 0.53f, 0.66f), fog: 0.10f, name: "BelfryReliefArch_1");
+        NextGenMeshBuffer belfryRelief = G3ParallaxBridge.BuildCurvedBevelRelief(belfryArch, bevelWidth: 0.28, height: 0.52, profileSteps: 5, profile: ReliefBevelProfile.QuarterCircle, uvScale: 0.36);
+        PlaceLocalReliefOnCurve(belfryRelief, centerS: 64.8, baseY: -0.18, zOff: -2.25, stoneTex, new Color(0.68f, 0.64f, 0.76f), fog: 0.08f, name: "BelfryReliefArch_0");
+        PlaceLocalReliefOnCurve(belfryRelief, centerS: 84.0, baseY: -0.18, zOff: -2.25, stoneTex, new Color(0.68f, 0.64f, 0.76f), fog: 0.10f, name: "BelfryReliefArch_1");
+
+        AddStreetLampWithHalo(s: 69.2, y: 0.0, zOff: -1.62, fog: 0.04f);
+        AddStreetLampWithHalo(s: 79.4, y: 0.0, zOff: -1.62, fog: 0.04f);
+        AddCurvedCard("res://Vigil25DNext/Art/prop_gargoyle_plinth.png", s: 67.2, y: 1.46, zOff: -1.78, width: 1.15f, height: 3.00f,
+            fog: 0.05f, soften: 0.14f, lanternReceive: 0.68f, rimGlow: 0.22f, escherWeight: 0.48f);
+        AddCurvedCard("res://Vigil25DNext/Art/prop_crates_cart.png", s: 81.6, y: 0.68, zOff: -1.55, width: 1.98f, height: 1.40f,
+            fog: 0.05f, soften: 0.12f, lanternReceive: 0.68f, rimGlow: 0.16f, escherWeight: 0.36f);
+
+        AddCurvedCard("res://Vigil25DNext/Art/fg_framing_left.png", s: 66.2, y: 3.6, zOff: 3.65, width: 4.10f, height: 8.25f,
+            fog: 0.02f, soften: 0.18f, lanternReceive: 0.22f, rimGlow: 0.10f, tint: new Color(0.38f, 0.36f, 0.48f), escherWeight: 0.20f);
+        AddCurvedCard("res://Vigil25DNext/Art/fg_framing_right.png", s: 82.6, y: 3.6, zOff: 3.65, width: 3.38f, height: 8.25f,
+            fog: 0.02f, soften: 0.18f, lanternReceive: 0.22f, rimGlow: 0.10f, tint: new Color(0.38f, 0.36f, 0.48f), escherWeight: 0.20f);
+
+        // E. Kinetic Reactive Foliage tucked organically beside the belfry stone piers (keeping center stage clean!)
+        Texture2D fernTex = LoadTex("res://Vigil25D/Art/foliage_fern_droop.png");
+        AddVerletFern(s: 68.1, y: -0.10, zOff: -1.10, width: 1.25, height: 1.60, fernTex);
+        AddG3BoundFern(s: 70.6, y: -0.10, zOff: 1.32, width: 1.15, height: 1.42, CageWeightMethod.Harmonic, fernTex);
+        AddVerletFern(s: 79.9, y: -0.10, zOff: -1.10, width: 1.25, height: 1.62, fernTex);
+        AddG3BoundFern(s: 81.8, y: -0.10, zOff: 1.20, width: 1.18, height: 1.48, CageWeightMethod.MeanValue, fernTex);
     }
 
-    private void BuildEscherRelativityVista(Texture2D stoneTex)
+    private void AddStreetLampWithHalo(double s, double y, double zOff, float fog)
     {
-        // Sculpt crisp Gothic pointed colonnade arches & narrow stepped stair flights (NO bulky trapezoid!)
-        GeneralPolygon2d escherArch = PolygonRelief2d.CreateGothicPointedArchSilhouette(width: 3.4, height: 4.8, pillarWidth: 0.54, archThickness: 0.52);
-        NextGenMeshBuffer archBuf = PolygonRelief2d.InflateRelief(escherArch, new ReliefOptions { CellSize = 0.24, MaxDepth = 0.44, ProfilePower = 0.60 });
-        ArrayMesh archMesh = Vigil25DNextMeshUpload.ToArrayMesh(archBuf);
+        // Aspect 0.248 -> 1.05 x 4.24 m wrought-iron Gothic streetlamp with glowing warm lantern glass
+        AddCurvedCard("res://Vigil25DNext/Art/prop_streetlamp.png", s: s, y: y + 2.08, zOff: zOff, width: 1.05f, height: 4.24f,
+            fog: fog, soften: 0.10f, lanternReceive: 0.45f, rimGlow: 0.20f, escherWeight: 0.30f, emissiveBoost: 1.35f);
+        AddWarmGlowQuad(s: s, y: y + 3.62, zOff: zOff + 0.14, size: 3.1f, color: new Color(1.0f, 0.72f, 0.28f), alpha: 0.44f);
+    }
 
-        // Slender Escher stair flight beam (underside steps parallel to topside -> architectural bridge, not solid triangle!)
-        var stairPts = new List<Vector2d>();
-        const int nSteps = 6;
-        const double stepW = 0.68, stepH = 0.44, beamThick = 0.58;
-        stairPts.Add(new Vector2d(0.0, 0.0));
-        for (int i = 0; i < nSteps; i++)
+    private void AddChandelierWithHalo(double s, double y, double zOff)
+    {
+        // Aspect 0.652 -> 2.02 x 3.10 m hanging gargoyle chandelier with warm candle pool
+        AddCurvedCard("res://Vigil25DNext/Art/prop_chandelier.png", s: s, y: y, zOff: zOff, width: 2.02f, height: 3.10f,
+            fog: 0.03f, soften: 0.10f, lanternReceive: 0.35f, rimGlow: 0.14f, escherWeight: 0.28f, emissiveBoost: 1.35f);
+        AddWarmGlowQuad(s: s, y: y - 0.32, zOff: zOff + 0.18, size: 3.6f, color: new Color(1.0f, 0.70f, 0.26f), alpha: 0.38f);
+    }
+
+    private void AddWarmGlowQuad(double s, double y, double zOff, float size, Color color, float alpha)
+    {
+        var glowMat = new ShaderMaterial
         {
-            stairPts.Add(new Vector2d(i * stepW, (i + 1) * stepH));
-            stairPts.Add(new Vector2d((i + 1) * stepW, (i + 1) * stepH));
-        }
-        stairPts.Add(new Vector2d(nSteps * stepW, nSteps * stepH - beamThick));
-        stairPts.Add(new Vector2d(beamThick * 0.8, -beamThick * 0.2));
-        NextGenMeshBuffer stairBuf = PolygonRelief2d.InflateRelief(new Polygon2d(stairPts), new ReliefOptions { CellSize = 0.22, MaxDepth = 0.36, ProfilePower = 0.58 });
-        ArrayMesh stairMesh = Vigil25DNextMeshUpload.ToArrayMesh(stairBuf);
-
-        var escherMat = MakeReliefMat(stoneTex, new Color(0.58f, 0.56f, 0.68f), new Color(0.46f, 0.56f, 0.46f), new Vector2(0.75f, 0.75f), fogAmount: 0.18f);
-
-        // Frame left, top-center, and right behind the meshing brass gears like an M.C. Escher Relativity cathedral!
-        PlaceEscherPiece(archMesh, escherMat, s: 68.0, y: 6.4, zOff: -7.4, rollDeg: 90.0f, scale: 0.92f, "EscherArch_LeftSideways90");
-        PlaceEscherPiece(stairMesh, escherMat, s: 69.2, y: 5.8, zOff: -8.0, rollDeg: 90.0f, scale: 0.95f, "EscherStair_LeftSideways90");
-        PlaceEscherPiece(archMesh, escherMat, s: 74.5, y: 9.8, zOff: -8.2, rollDeg: 180.0f, scale: 1.05f, "EscherArch_TopInverted180");
-        PlaceEscherPiece(stairMesh, escherMat, s: 77.2, y: 8.6, zOff: -7.8, rollDeg: 180.0f, scale: 0.95f, "EscherStair_TopInverted180");
-        PlaceEscherPiece(archMesh, escherMat, s: 81.2, y: 6.2, zOff: -7.4, rollDeg: -90.0f, scale: 0.92f, "EscherArch_RightNeg90");
-        PlaceEscherPiece(stairMesh, escherMat, s: 80.6, y: 2.2, zOff: -7.9, rollDeg: -15.0f, scale: 0.90f, "EscherStair_RightDiag");
-    }
-
-    private void PlaceEscherPiece(ArrayMesh mesh, ShaderMaterial mat, double s, double y, double zOff, float rollDeg, float scale, string name)
-    {
-        CurveFrame3d f = curve.SampleAtArcLength(s);
-        Basis b = FrameBasis(f) * Basis.FromEuler(new Vector3(0, 0, Mathf.DegToRad(rollDeg)));
+            Shader = new Shader
+            {
+                Code = """
+                    shader_type spatial;
+                    render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+                    uniform vec3 glow_color : source_color = vec3(1.0, 0.72, 0.28);
+                    uniform float glow_alpha = 0.40;
+                    void fragment() {
+                        float d = length(UV * 2.0 - 1.0);
+                        float g = pow(max(0.0, 1.0 - d), 2.3);
+                        float pulse = 0.90 + 0.10 * sin(TIME * 5.2 + d * 4.0);
+                        ALBEDO = glow_color * g * glow_alpha * pulse;
+                        ALPHA = g * glow_alpha * pulse;
+                    }
+                    """
+            }
+        };
+        glowMat.SetShaderParameter("glow_color", color);
+        glowMat.SetShaderParameter("glow_alpha", alpha);
+        CurveFrame3d f = curve.SampleAtArcLength(Math.Clamp(s, 0.0, curve.TotalLength));
         var mi = new MeshInstance3D
         {
-            Name = name,
-            Mesh = mesh,
-            MaterialOverride = mat,
-            Scale = new Vector3(scale, scale, scale)
+            Mesh = new QuadMesh { Size = new Vector2(size, size) },
+            MaterialOverride = glowMat
         };
-        mi.GlobalTransform = new Transform3D(b.Scaled(new Vector3(scale, scale, scale)), ToGodot(f.LocalToWorld(y, zOff)));
-        worldRoot.AddChild(mi);
+        mi.GlobalTransform = new Transform3D(FrameBasis(f), ToGodot(f.LocalToWorld(y, zOff)));
+        fxRoot.AddChild(mi);
     }
 
     private void BuildAtmosphericRainAndMist()
@@ -677,7 +776,7 @@ public sealed partial class Vigil25DNextScene : Node3D
             CurveFrame3d f = curve.SampleAtArcLength(ms);
             var mMat = new ShaderMaterial { Shader = mistShader };
             mMat.SetShaderParameter("mist_color", new Color(0.64f, 0.72f, 0.50f));
-            mMat.SetShaderParameter("density", i % 2 == 0 ? 0.24f : 0.18f);
+            mMat.SetShaderParameter("density", i % 2 == 0 ? 0.22f : 0.16f);
             mMat.SetShaderParameter("scroll_speed", 0.035f + i * 0.005f);
             var quad = new MeshInstance3D
             {
@@ -685,7 +784,7 @@ public sealed partial class Vigil25DNextScene : Node3D
                 MaterialOverride = mMat,
                 Name = $"DriftingMist_{i}"
             };
-            quad.GlobalTransform = new Transform3D(FrameBasis(f), ToGodot(f.LocalToWorld(1.5, i % 2 == 0 ? -3.4 : -7.2)));
+            quad.GlobalTransform = new Transform3D(FrameBasis(f), ToGodot(f.LocalToWorld(1.4, i % 2 == 0 ? -3.6 : -7.6)));
             fxRoot.AddChild(quad);
         }
 
@@ -693,7 +792,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         var rainMat = new StandardMaterial3D
         {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(0.84f, 0.90f, 0.76f, 0.24f),
+            AlbedoColor = new Color(0.84f, 0.90f, 0.76f, 0.22f),
             Transparency = BaseMaterial3D.TransparencyEnum.Alpha
         };
         var rainMesh = new QuadMesh { Size = new Vector2(0.022f, 0.85f) };
@@ -721,18 +820,20 @@ public sealed partial class Vigil25DNextScene : Node3D
 
         sabreMat = new ShaderMaterial { Shader = nextCardShader };
         sabreMat.SetShaderParameter("albedo_tex", sabreTex);
-        sabreMat.SetShaderParameter("tint", new Color(0.86f, 0.84f, 0.82f));
-        sabreMat.SetShaderParameter("rim_glow", 0.42f);
-        sabreMat.SetShaderParameter("lantern_receive", 0.36f);
+        sabreMat.SetShaderParameter("tint", new Color(0.90f, 0.88f, 0.86f));
+        sabreMat.SetShaderParameter("rim_glow", 0.36f);
+        sabreMat.SetShaderParameter("lantern_receive", 0.34f);
+        sabreMat.SetShaderParameter("escher_weight", 0.16f);
         lanternMaterials.Add(sabreMat);
         escherMaterials.Add(sabreMat);
         lightningMaterials.Add(sabreMat);
 
         staffMat = new ShaderMaterial { Shader = nextCardShader };
         staffMat.SetShaderParameter("albedo_tex", staffTex);
-        staffMat.SetShaderParameter("tint", new Color(0.86f, 0.84f, 0.82f));
-        staffMat.SetShaderParameter("rim_glow", 0.42f);
-        staffMat.SetShaderParameter("lantern_receive", 0.36f);
+        staffMat.SetShaderParameter("tint", new Color(0.90f, 0.88f, 0.86f));
+        staffMat.SetShaderParameter("rim_glow", 0.36f);
+        staffMat.SetShaderParameter("lantern_receive", 0.34f);
+        staffMat.SetShaderParameter("escher_weight", 0.16f);
         lanternMaterials.Add(staffMat);
         escherMaterials.Add(staffMat);
         lightningMaterials.Add(staffMat);
@@ -828,9 +929,9 @@ public sealed partial class Vigil25DNextScene : Node3D
         {
             string title = seg switch
             {
-                0 => "SEGMENT I  —  CURVING VIADUCT & MULTI-DEPTH COURTYARD",
+                0 => "SEGMENT I  —  CURVING GOTHIC STREET & MULTI-DEPTH COURTYARD",
                 1 => "SEGMENT II  —  LIVE 3D CUTAWAY VILLA & VOLUMETRIC SHADOWS",
-                _ => "SEGMENT III  —  CLOCKWORK BELFRY SPIRAL & ESCHER VISTA"
+                _ => "SEGMENT III  —  75° CLOCKWORK BELFRY SPIRAL"
             };
             hud.ShowBanner(title, 3.2);
         }
@@ -887,7 +988,7 @@ public sealed partial class Vigil25DNextScene : Node3D
                     break;
                 case Key.F5:
                     escherOn = !escherOn;
-                    hud.Callout(escherOn ? "M.C. ESCHER MEZZOTINT ENGRAVING MODE" : "ORI PAINTERLY ATMOSPHERE MODE", new Color(0.94f, 0.90f, 0.76f), 1.8);
+                    hud.Callout(escherOn ? "SUBTLE ESCHER COPPERPLATE ETCHING" : "VIGIL PAINTERLY ATMOSPHERE", new Color(0.94f, 0.90f, 0.76f), 1.8);
                     break;
                 case Key.R:
                     ResetDestructibles();
@@ -927,7 +1028,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         DepthPortal? near = laneGraph.FindNearestPortal(activeLane, hunterS, hunterY, maxArcDistance: 4.5, maxVerticalDistance: 3.0, bidirectional: true);
         if (near == null)
         {
-            hud.Callout("WALK NEAR A GLOWING DEPTH PORTAL (S=14m / S=23m) TO SWITCH LANE", new Color(0.95f, 0.74f, 0.42f), 1.8);
+            hud.Callout("WALK NEAR A GLOWING ARCHWAY PASSAGE (S=14m / S=23m) TO SWITCH LANE", new Color(0.95f, 0.74f, 0.42f), 1.8);
             return;
         }
         activePortal = near.Value;
@@ -952,13 +1053,13 @@ public sealed partial class Vigil25DNextScene : Node3D
                 hud.Callout($"VELVET TAPESTRY SHEARED IN TWO ({cut} SPRINGS SEVERED!)", new Color(1.0f, 0.72f, 0.48f), 1.8);
         }
 
-        // 2. Voronoi-Shatter Cracked Stone Pillar (PolygonFractureSim2d) at s = 50.2 m -> 14 3D stone shards!
+        // 2. Voronoi-Shatter Carved Gothic Stone Column (PolygonFractureSim2d) at s = 50.2 m -> 14 3D stone shards!
         if (!pillarShattered && (forceAllInSegment1 || Math.Abs(hunterS - 50.2) < 4.5))
         {
             var pillarBox = new Polygon2d(new[]
             {
-                new Vector2d(49.60, 0.12), new Vector2d(50.80, 0.12),
-                new Vector2d(50.80, 4.45), new Vector2d(49.60, 4.45)
+                new Vector2d(49.62, 0.12), new Vector2d(50.78, 0.12),
+                new Vector2d(50.78, 4.55), new Vector2d(49.62, 4.55)
             });
             List<FractureShard2d> shards = PolygonFractureSim2d.FractureConvexPolygon(
                 pillarBox, new Vector2d(49.8, 1.9), shardCount: 14, seed: 2026);
@@ -973,7 +1074,7 @@ public sealed partial class Vigil25DNextScene : Node3D
             pillarShattered = true;
             if (intactPillarMesh != null) intactPillarMesh.Visible = false;
             if (!forceAllInSegment1)
-                hud.Callout($"STONE PILLAR VORONOI-SHATTERED ({shards.Count} 3D SHARDS!)", new Color(1.0f, 0.84f, 0.46f), 1.8);
+                hud.Callout($"STONE COLUMN VORONOI-SHATTERED ({shards.Count} 3D SHARDS!)", new Color(1.0f, 0.84f, 0.46f), 1.8);
         }
 
         // 3. Shatter Stained-Glass Rose Lancet (s = 45.00 m) -> Widens Volumetric Moonlight Shaft!
@@ -990,6 +1091,11 @@ public sealed partial class Vigil25DNextScene : Node3D
     private void RebuildStainedGlassShafts()
     {
         if (stainedShaftsMesh == null) return;
+        if (stainedShaftsMesh.MaterialOverride is ShaderMaterial sm)
+        {
+            sm.SetShaderParameter("intensity", stainedWindowShattered ? 0.28f : 0.20f);
+            sm.SetShaderParameter("max_alpha", stainedWindowShattered ? 0.25f : 0.20f);
+        }
         IReadOnlyList<Vector2d>? jagged = stainedWindowShattered
             ? new[]
             {
@@ -1001,7 +1107,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         {
             new ApertureWindow(
                 X0: 43.8, X1: 46.2, Y0: 1.65, Y1: 5.85,
-                Tint: stainedWindowShattered ? new Vector3f(0.90f, 0.98f, 0.74f) : new Vector3f(0.92f, 0.62f, 0.88f),
+                Tint: stainedWindowShattered ? new Vector3f(0.84f, 0.94f, 0.68f) : new Vector3f(0.88f, 0.62f, 0.86f),
                 Shattered: stainedWindowShattered,
                 JaggedHolePoly: jagged)
         };
@@ -1017,7 +1123,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         stainedShaftsMesh.Mesh = Vigil25DNextMeshUpload.ToArrayMesh(warped);
     }
 
-    private double ActiveFloorY() => activeLane == 1 ? 0.35 : 0.0;
+    private double ActiveFloorY() => activeLane == 1 ? 0.12 : 0.0;
 
     public override void _Process(double delta)
     {
@@ -1050,7 +1156,7 @@ public sealed partial class Vigil25DNextScene : Node3D
             case "lane1":
                 activeLane = 1;
                 hunterS = 14.5;
-                hunterY = 0.35;
+                hunterY = 0.12;
                 camS = hunterS;
                 camZLane = -4.2;
                 break;
@@ -1231,14 +1337,14 @@ public sealed partial class Vigil25DNextScene : Node3D
         NextGenMeshBuffer visShell, caps;
         if (cutawayOn)
         {
-            // Open a framed dollhouse cutaway window (showing intact Gothic stone facade, pitched slate roof & BOTH vertical masonry end-caps!)
+            // Open a framed dollhouse cutaway window exposing BOTH the Grand Hall (y=0..6.85) AND vaulted boiler cellar (y=-2.18..0)!
             double focusS = Math.Clamp(hunterS, 38.0, 52.0);
             LiveCrossSection3d.SliceWithCutawayBox(
                 villaShell,
-                minX: focusS - 7.6,
-                maxX: focusS + 7.6,
-                minY: -1.5,
-                maxY: 6.25,
+                minX: focusS - 8.6,
+                maxX: focusS + 8.6,
+                minY: -2.18,
+                maxY: 6.85,
                 cutZ: -0.65,
                 out visShell,
                 out caps);
@@ -1299,13 +1405,13 @@ public sealed partial class Vigil25DNextScene : Node3D
 
         double lerpT = 1.0 - Math.Exp(-dt * 6.5);
         camS += (hunterS - camS) * lerpT;
-        double targetCamY = camS >= 30.0 && camS < 60.0 ? hunterY + 3.25 : hunterY + 2.55;
+        double targetCamY = camS >= 30.0 && camS < 60.0 ? hunterY + 3.95 : hunterY + 2.55;
         camY += (targetCamY - camY) * lerpT;
         camZLane += (targetZLane - camZLane) * lerpT;
 
         // Zone-breathing Cinema FOV + velocity-driven micro-yaw (±7.5°)
         float targetFov = cinemaOn
-            ? (camS < 30.0 ? 35.0f : camS < 60.0 ? 33.5f : 42.0f)
+            ? (camS < 30.0 ? 35.0f : camS < 60.0 ? 38.5f : 42.0f)
             : 32.0f;
         float targetYaw = cinemaOn
             ? Mathf.Clamp((float)hunterVelS * 0.95f + (camS > 60.0 ? 5.5f : camS < 30.0 ? -3.0f : 0.0f), -7.8f, 7.8f)
@@ -1315,7 +1421,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         currentYawDeg = Mathf.Lerp(currentYawDeg, targetYaw, (float)(1.0 - Math.Exp(-dt * 5.0)));
         cam.Fov = currentFov;
 
-        float camDist = camS < 30.0 ? 15.8f : camS < 60.0 ? 21.8f : 16.5f;
+        float camDist = camS < 30.0 ? 15.8f : camS < 60.0 ? 26.8f : 16.5f;
         CurveFrame3d cf = curve.SampleAtArcLength(camS);
         Vector3 camPos = ToGodot(cf.LocalToWorld(camY + 0.35, camZLane + camDist));
         Vector3 lookTarget = ToGodot(cf.LocalToWorld(camY - 0.15, camZLane - 1.2));
@@ -1360,7 +1466,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         foreach (ShaderMaterial m in lightningMaterials)
             m.SetShaderParameter("lightning_flash", (float)lightningFlash);
 
-        string segName = hunterS < 30.0 ? "I. CURVED VIADUCT" : hunterS < 60.0 ? "II. LIVE CUTAWAY VILLA" : "III. CLOCKWORK BELFRY";
+        string segName = hunterS < 30.0 ? "I. CURVED STREET" : hunterS < 60.0 ? "II. LIVE CUTAWAY VILLA" : "III. CLOCKWORK BELFRY";
         string laneName = activeLane == 0 ? "FRONT LANE (Z=0m)" : "BG NAVE (Z=-4.2m)";
         hud.SetTelemetry(segName, laneName, useStaff ? "IRON STAFF" : "LANTERN SABRE", currentFov, currentYawDeg, cinemaOn, cutawayOn, dofOn, escherOn);
     }
@@ -1385,18 +1491,18 @@ public sealed partial class Vigil25DNextScene : Node3D
         NextGenMeshBuffer side = ShiftBuffer(island.SideTrimRibbon, centerS, baseY, 0.06);
         NextGenMeshBuffer bot = ShiftBuffer(island.BottomTrimRibbon, centerS, baseY, 0.05);
 
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(core, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.28f, 0.27f, 0.38f), new Color(0.32f, 0.42f, 0.32f), new Vector2(0.4f, 0.4f), fog, $"{name}_Skirt");
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(grad, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.36f, 0.34f, 0.46f), new Color(0.38f, 0.50f, 0.36f), new Vector2(0.4f, 0.4f), fog, $"{name}_Gradient");
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(top, curve, zOff, allowExtrapolation: true), cobbleTex, new Color(0.48f, 0.58f, 0.40f), new Color(0.56f, 0.66f, 0.42f), new Vector2(0.45f, 0.45f), fog, $"{name}_TopMoss");
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(side, curve, zOff, allowExtrapolation: true), cobbleTex, new Color(0.44f, 0.42f, 0.52f), new Color(0.40f, 0.46f, 0.38f), new Vector2(0.45f, 0.45f), fog, $"{name}_SideCliff");
-        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(bot, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.26f, 0.24f, 0.34f), new Color(0.28f, 0.32f, 0.26f), new Vector2(0.45f, 0.45f), fog, $"{name}_BottomRoots");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(core, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.46f, 0.42f, 0.56f), new Color(0.42f, 0.52f, 0.38f), new Vector2(0.4f, 0.4f), fog, $"{name}_Skirt");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(grad, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.54f, 0.50f, 0.64f), new Color(0.48f, 0.58f, 0.42f), new Vector2(0.4f, 0.4f), fog, $"{name}_Gradient");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(top, curve, zOff, allowExtrapolation: true), cobbleTex, new Color(0.58f, 0.66f, 0.46f), new Color(0.64f, 0.72f, 0.48f), new Vector2(0.45f, 0.45f), fog, $"{name}_TopMoss");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(side, curve, zOff, allowExtrapolation: true), cobbleTex, new Color(0.58f, 0.54f, 0.66f), new Color(0.48f, 0.54f, 0.44f), new Vector2(0.45f, 0.45f), fog, $"{name}_SideCliff");
+        AddWarpedReliefMesh(CurveManifoldWarp3d.WarpBuffer(bot, curve, zOff, allowExtrapolation: true), cragTex, new Color(0.38f, 0.34f, 0.46f), new Color(0.36f, 0.42f, 0.34f), new Vector2(0.45f, 0.45f), fog, $"{name}_BottomRoots");
     }
 
     private MeshInstance3D PlaceLocalReliefOnCurve(NextGenMeshBuffer localRelief, double centerS, double baseY, double zOff, Texture2D tex, Color baseTint, float fog, string name)
     {
         NextGenMeshBuffer shifted = ShiftBuffer(localRelief, centerS, baseY, 0.0);
         NextGenMeshBuffer warped = CurveManifoldWarp3d.WarpBuffer(shifted, curve, zOff, allowExtrapolation: true);
-        return AddWarpedReliefMesh(warped, tex, baseTint, new Color(0.38f, 0.50f, 0.34f), new Vector2(1.4f, 1.4f), fog, name);
+        return AddWarpedReliefMesh(warped, tex, baseTint, new Color(0.48f, 0.58f, 0.40f), new Vector2(1.0f, 1.0f), fog, name);
     }
 
     private MeshInstance3D AddWarpedReliefMesh(NextGenMeshBuffer buf, Texture2D tex, Color baseTint, Color mossTint, Vector2 uvTile, float fogAmount, string name)
@@ -1426,7 +1532,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         return mat;
     }
 
-    private MeshInstance3D AddCurvedCard(string texPath, double s, double y, double zOff, float width, float height, float fog, float soften, float lanternReceive, float rimGlow = 0.25f, Color? tint = null, float edgeFadeX = 0.0f, float bottomFadeY = 0.0f, float escherWeight = 1.0f)
+    private MeshInstance3D AddCurvedCard(string texPath, double s, double y, double zOff, float width, float height, float fog, float soften, float lanternReceive, float rimGlow = 0.25f, Color? tint = null, float edgeFadeX = 0.0f, float bottomFadeY = 0.0f, float escherWeight = 0.65f, float emissiveBoost = 0.0f)
     {
         Texture2D tex = LoadTex(texPath);
         var mat = new ShaderMaterial { Shader = nextCardShader };
@@ -1438,6 +1544,7 @@ public sealed partial class Vigil25DNextScene : Node3D
         mat.SetShaderParameter("edge_fade_x", edgeFadeX);
         mat.SetShaderParameter("bottom_fade_y", bottomFadeY);
         mat.SetShaderParameter("escher_weight", escherWeight);
+        mat.SetShaderParameter("emissive_boost", emissiveBoost);
         if (tint.HasValue) mat.SetShaderParameter("tint", tint.Value);
         lanternMaterials.Add(mat);
         escherMaterials.Add(mat);
@@ -1459,9 +1566,10 @@ public sealed partial class Vigil25DNextScene : Node3D
         G3ParallaxBridge.BoundFloraCage fern = G3ParallaxBridge.CreateBoundGothicFern(width, height, method);
         var mat = new ShaderMaterial { Shader = nextCardShader };
         mat.SetShaderParameter("albedo_tex", tex);
-        mat.SetShaderParameter("tint", new Color(0.42f, 0.62f, 0.38f));
-        mat.SetShaderParameter("rim_glow", 0.32f);
-        mat.SetShaderParameter("lantern_receive", 0.48f);
+        mat.SetShaderParameter("tint", new Color(0.36f, 0.54f, 0.36f));
+        mat.SetShaderParameter("rim_glow", 0.24f);
+        mat.SetShaderParameter("lantern_receive", 0.44f);
+        mat.SetShaderParameter("escher_weight", 0.14f);
         lanternMaterials.Add(mat);
         escherMaterials.Add(mat);
         lightningMaterials.Add(mat);
@@ -1504,9 +1612,10 @@ public sealed partial class Vigil25DNextScene : Node3D
 
         var mat = new ShaderMaterial { Shader = nextCardShader };
         mat.SetShaderParameter("albedo_tex", tex);
-        mat.SetShaderParameter("tint", new Color(0.40f, 0.58f, 0.36f));
-        mat.SetShaderParameter("rim_glow", 0.30f);
-        mat.SetShaderParameter("lantern_receive", 0.48f);
+        mat.SetShaderParameter("tint", new Color(0.36f, 0.52f, 0.35f));
+        mat.SetShaderParameter("rim_glow", 0.24f);
+        mat.SetShaderParameter("lantern_receive", 0.44f);
+        mat.SetShaderParameter("escher_weight", 0.14f);
         lanternMaterials.Add(mat);
         escherMaterials.Add(mat);
         lightningMaterials.Add(mat);
