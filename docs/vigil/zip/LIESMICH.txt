@@ -33,6 +33,14 @@ Lichtmagie (Versuch)
   E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
   Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
 
+Stabkampf von der Seite (Versuch)
+  "Stabkampf2D.bat" (oder LanternLaneVigil.exe -- --side): der Kampf mit dem Stab von der Seite, mit gemalten Ebenen und Figuren.
+  A/D: laufen. Leertaste: Stabsprung, auch über Gegner. Die Maus zeigt, wohin du schlägst.
+  Linke Maustaste: schlagen. Rechte Maustaste: parieren, das lädt den Stab (bis zu dreimal).
+  Mit Ladung fliegt der Getroffene dorthin, wohin die Maus zeigt, und reißt andere mit. Wer es kommen sieht, weicht aus.
+  Wer schon zum Schlag ausholt, lässt sich von einem gewöhnlichen Hieb nicht aufhalten.
+  1 bis 3: Welle, 0: Übung ohne Verlieren, R: neu, Esc: Pause, F11: Vollbild.
+
 Rüstung (Versuch)
   "Ruestung.bat" (oder LanternLaneVigil.exe -- --armour): ein schnellerer Kampf in der Halle, mit der Kamera hinter dir.
   WASD laufen, die Maus schaut. Der kleine Punkt in der Mitte ist das Ziel, auch in der Höhe: Schau auf die Beine, dann

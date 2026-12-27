@@ -33,3 +33,34 @@ Start: `Stabkampf2D.bat`, or `-- --side`.
 - It is less fun than the arena in 3D. Then the arena goes on and this ends.
 - From two sides only, the fight becomes "left, right, left, right".
 - The painted figures look like paper that is pushed around, even after one round of work on them.
+
+## What was built, and what was measured
+
+200 fights for each practice player, before anybody has played it:
+
+| Player | Wins | Goal |
+|---|---|---|
+| does everything, used | 88 % | 65 to 90 % |
+| does everything, slow, a quarter not noticed | 54 % | 25 to 60 % |
+| only strikes | 1 % | at most 40 % |
+| only parries | 0 % | at most 40 % |
+| parries until the staff is lit, then strikes | 2 % | at most 40 % |
+| vaults and strikes | 26 % | at most 40 % |
+| runs to and fro and strikes | 1 % | at most 40 % |
+| does everything, but throws without looking where | 86 % | none set |
+
+- 59 % of the enemies fall because of other enemies when the good player plays (goal: a third).
+- 3 % of the blows come less than a quarter second after another one.
+- A won fight lasts about 25 seconds for the practice player. People will need longer.
+- **Weak point:** aiming the throw hardly matters for winning (86 against 88 %). On one line, almost every throw meets somebody. If that also feels so to a
+  person, the next step is a second height in the place, such as a gallery, and not more enemies.
+
+Choices on the way: a common blow does not stop somebody who has begun his own, and the second blow in a row sends him back out of reach. Before that,
+striking alone won every fight. The hound always needs the same time from the jump to the bite, from near and from far.
+
+## Not known yet
+
+- Whether it is fun, and whether it is more fun than the arena in 3D.
+- How the mouse feels, and how fast it runs on a real graphics card.
+- The figures are one painting each, seen from one side. They do not turn, they are mirrored.
+- The check "Windows Vigil Build" does not start this scene, because changes to the workflow are decided elsewhere. `-- --side --smoke=<file>` is there for it.
