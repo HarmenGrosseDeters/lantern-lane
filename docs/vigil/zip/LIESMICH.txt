@@ -78,9 +78,11 @@ Vigil Stil-Vergleich A/B (3D-Diorama vs. 2.5D-Parallaxe)
 
 Vigil Dachbrücke — Konzept-Zielbild (Versuch)
   "VigilRooftop.bat" (oder LanternLaneVigil.exe -- --vigil-rooftop): baut die Konzeptzeichnung der Dachbrücke mit Hexe
-  in sauber facettiertem, stilisiertem 3D nach — samt Pflaumenviolett-Stein, Schwefelnebel, nassen Steinplatten,
-  Messingrohren, Wasserspeiern, schmiedeeisernem Gewächshausbogen und der einzigen warmen Laterne des Jägers.
+  in sauber facettiertem, stilisiertem 3D direkt mit geometry3Sharp (DualContouring ExactHermite für Wasserspeier,
+  verwitterte Brüstungssteine, Hexen-Umhang & Besen sowie CatmullRom/CDT-Maßwerk) nach — samt Pflaumenschiefer,
+  Gewitterwolken, Lichtstrahlen, nassen Steinplatten, Messingrohren und der einzigen warmen Laterne des Jägers.
     V          wechselt fließend zwischen Konzept-3/4-Kamera und spielbarer 2.5D-Seitenansicht
+    G          Nahaufnahme auf den per DualContouring (ExactHermite) geformten Wasserspeier & Brüstungsstein
     A / D      gehen, W / Leertaste springen, Umschalt Ausfallschritt, Linke Maustaste Säbelhieb
     F          Laterne verstärken, H blendet die Anzeige aus
 
