@@ -68,6 +68,14 @@ Vigil 2.5D Engine Lab (Next-Gen Prototyp)
   Kino-Mikro-Yaw & atmende Brennweite (F1), Gewitter-Blitz-Silhouette (F3), Tiefenunschärfe/Bokeh (F4) und Escher-Gravur-Schraffur (F5).
   1 / 2 / 3 springt zwischen gekrümmtem Viadukt, Live-Schnitt-Halle und Uhrwerk-Glockenturm (mit Escher-Treppen-Vista); R setzt alles zurück.
 
+Vigil Stil-Vergleich A/B (3D-Diorama vs. 2.5D-Parallaxe)
+  "VigilCompare.bat" (oder LanternLaneVigil.exe -- --vigil25d-compare): zeigt exakt dieselbe gotische Kreuzgang-Brücke
+  nebeneinander in zwei reinen Ansätzen zum direkten Vergleich:
+    1          Modus A: Reines 3D-Diorama (Little Nightmares / Inside / Trine — echte 3D-Bögen, schräge Gasse, PBR-Normal-Maps & Schatten)
+    2          Modus B: Reine 2.5D-Parallaxe (Ori / Replaced — linienlose Malerei + Normal-Maps + geometry3Sharp-Terrain & Lichtstrahlen)
+    3          Live-Splitscreen (links Modus A, rechts Modus B synchron mit deinem Jäger)
+    Tab        sofortiges A/B-Umschalten im Vollbild, F verstärkt die Laterne, L schwenkt das Mondlicht
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".

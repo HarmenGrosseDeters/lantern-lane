@@ -138,6 +138,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Vigil25DNext/Vigil25DNextScene.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--vigil25d-compare"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://VigilCompare/VigilCompareScene.tscn");
+            return;
+        }
         room = DuelRooms.All.Count;
         bool chosen = false;
         Gloom.Without(OS.GetCmdlineUserArgs());
