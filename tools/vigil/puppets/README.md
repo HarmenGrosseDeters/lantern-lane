@@ -8,3 +8,5 @@
 
 The easiest paintings to cut show nothing in front of the body. What a weapon covered has to be painted over by guessing.
 The paintings that were used are on the branch `feat/vigil-25d-nextgen` in `src/LanternLane.Vigil.Godot/Vigil25D/Art`.
+
+`cut_lure.py` makes the night watch and the Küster of `Side2D/Lure` in the same way, with new colours for the cloth. It also needs `prop_hanging_lantern.png` from `Vigil25D/Art`.

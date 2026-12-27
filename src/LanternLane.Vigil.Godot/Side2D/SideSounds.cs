@@ -12,7 +12,7 @@ public sealed partial class SideSounds : Node
 
     public override void _Ready()
     {
-        foreach (var (name, count) in new[] { ("steel", 6), ("clank", 5), ("cloth", 4), ("swish", 5), ("thump", 4), ("step", 4), ("glass", 3), ("bell", 1), ("rock", 4), ("plate", 4), ("latch", 2) })
+        foreach (var (name, count) in new[] { ("steel", 6), ("clank", 5), ("cloth", 4), ("swish", 5), ("thump", 4), ("step", 4), ("glass", 3), ("bell", 1), ("rock", 4), ("plate", 4), ("latch", 2), ("door", 2) })
             takes[name] = Enumerable.Range(1, count).Select(i => GD.Load<AudioStream>($"res://Room3D/Sounds/{name}_{i}.wav")).ToArray();
         for (int i = 0; i < voices.Length; i++) AddChild(voices[i] = new AudioStreamPlayer());
     }

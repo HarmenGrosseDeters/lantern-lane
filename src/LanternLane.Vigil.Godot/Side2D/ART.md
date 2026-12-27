@@ -5,5 +5,8 @@ No CC licence is claimed for them.
 
 - `Layers`: used as they are. They come from the branches `feat/vigil-25d-slice` and `feat/vigil-25d-nextgen`.
 - `Art`: the figures, cut into the parts of jointed puppets by `tools/vigil/puppets/cut_puppets.py`, with the places behind weapons painted over.
+- `Art/watch` and `Art/keeper`: the night watch and the Küster, put together from the same paintings by `tools/vigil/puppets/cut_lure.py`. The pole is computed.
+- `Lure/Rooms`: the dining room and the cellar, put together by `tools/vigil/side-rooms/paint_rooms.py` from paintings of `feat/vigil-25d-nextgen` and the textures in
+  `docs/vigil/textures`. Table, screens, door, bell and lamps are drawn by that program.
 
 The sounds are those of the fight rooms, see `Room3D/Sounds/SOUNDS.md`.
