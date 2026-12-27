@@ -11,5 +11,7 @@
     <ProjectReference Include="..\LanternLane.Core\LanternLane.Core.csproj" />
     <ProjectReference Include="..\LanternLane.Platformer.Core\LanternLane.Platformer.Core.csproj" />
     <ProjectReference Include="..\LanternLane.Poly.Core\LanternLane.Poly.Core.csproj" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Godot\geometry3Sharp.Godot.csproj" />
   </ItemGroup>
 </Project>
