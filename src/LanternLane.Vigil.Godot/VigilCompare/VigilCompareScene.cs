@@ -341,6 +341,7 @@ public sealed partial class VigilCompareScene : Node
 
     public override void _Process(double delta)
     {
+        if (splitDivider == null) return;
         double dt = Math.Min(delta, 1.0 / 30.0);
         animTime += dt;
         frameSteps++;
