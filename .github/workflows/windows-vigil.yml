@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Vigil25D.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Vigil25D.bat', 'Vigil25DLab.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }

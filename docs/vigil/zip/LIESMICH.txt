@@ -60,6 +60,14 @@ Vigil 2.5D (Versuch)
     1 / 2 / 3              direkt in Straße, Eingangshalle oder Wintergarten springen, R beginnt neu
   Wirst du getroffen, kreisen kurz Glut-Funken um deine Laterne (Ember Rally): Zwei Treffer oder eine Parade holen die Flamme zurück.
 
+Vigil 2.5D Engine Lab (Next-Gen Prototyp)
+  "Vigil25DLab.bat" (oder LanternLaneVigil.exe -- --vigil25d-lab): interaktives Labor für alle 6 Beyond-Ori 2.5D-Geometrie-Techniken:
+  gekrümmte 3D-Spline-Pfade, 2 spielbare Tiefen-Ebenen (E am Bogen wechseln), Live-3D-Gebäudeschnitt (F2),
+  echtes 3D-Bas-Relief (Poisson-Aufwölbung), volumetrische Laternen-Schatten & zerbrechliches Buntglas,
+  zerschneidbarer Samt-Wandteppich & zerbrechliche Säule (Linke Maustaste), reaktive Farne, Uhrwerk-Zahnräder,
+  Kino-Mikro-Yaw & atmende Brennweite (F1), Gewitter-Blitz-Silhouette (F3), Tiefenunschärfe/Bokeh (F4) und Escher-Gravur-Schraffur (F5).
+  1 / 2 / 3 springt zwischen gekrümmtem Viadukt, Live-Schnitt-Halle und Uhrwerk-Glockenturm (mit Escher-Treppen-Vista); R setzt alles zurück.
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
