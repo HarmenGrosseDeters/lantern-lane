@@ -1,0 +1,127 @@
+name: Release Vigil (Windows x64)
+
+# Pushing a tag that begins with "vigil-" builds the game at that commit, starts the duel on Windows, and publishes the zip as a release.
+# Title and text of the release are in docs/vigil/release.md.
+on:
+  push:
+    tags: [ 'vigil-*' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Godot 4.8 .NET and its export templates
+        run: |
+          set -eu
+          tools="$RUNNER_TEMP/godot"
+          templates="$HOME/.local/share/godot/export_templates/4.8.stable.mono"
+          mkdir -p "$tools" "$templates"
+          from=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          curl -fsSL --retry 3 -o "$tools/editor.zip" "$from/Godot_v4.8-stable_mono_linux_x86_64.zip"
+          curl -fsSL --retry 3 -o "$tools/templates.zip" "$from/Godot_v4.8-stable_mono_export_templates.tpz"
+          unzip -q "$tools/editor.zip" -d "$tools"
+          unzip -qj "$tools/templates.zip" templates/version.txt 'templates/windows_*x86_64*.exe' -d "$templates"
+          rm "$tools/templates.zip"
+          echo "GODOT_EXE=$(find "$tools" -name 'Godot_v4.8-stable_mono_linux.x86_64')" >>"$GITHUB_ENV"
+
+      - name: Export
+        run: sh tools/vigil/export_windows.sh "$GODOT_EXE" build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LanternLaneVigil-Windows-x64
+          path: build/LanternLaneVigil-Windows-x64.zip
+          if-no-files-found: error
+
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: LanternLaneVigil-Windows-x64
+
+      - name: Play the duel without a window, then start it with one and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          Expand-Archive LanternLaneVigil-Windows-x64.zip $place
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $exe = "$folder\LanternLaneVigil.exe"
+          if ((Get-Content "$folder\Zweikampf.bat" -Raw) -notmatch '-- --clash') { throw 'Zweikampf.bat does not start the duel' }
+
+          $p = Start-Process $exe -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--log-file', "$place\smoke.log", '--', '--clash', "--smoke=$place\smoke.txt"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\smoke.log"; throw 'It did not end within three minutes' }
+          Get-Content "$place\smoke.log", "$place\smoke.txt"
+          if ((Get-Content "$place\smoke.txt" -Raw) -notmatch 'SMOKE_OK clash') { throw 'The fights did not come to an end' }
+
+          # no graphics card here: ANGLE draws through Direct3D's software device
+          $p = Start-Process $exe -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\window.log", '--', '--clash', '--demo', '--seed=3', '--at=120', "--shot=$place\duel.png"
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Get-Content "$place\window.log"; throw 'It did not end within four minutes' }
+          Get-Content "$place\window.log"
+          $picture = Get-ChildItem "$place\duel*.png" | Select-Object -First 1
+          if (-not $picture) { throw 'No picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new($picture.FullName)
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "$($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The picture is empty' }
+          if (Select-String -Path "$place\smoke.log", "$place\window.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: duel-picture-and-logs
+          path: |
+            ${{ runner.temp }}/unpacked/*.png
+            ${{ runner.temp }}/unpacked/*.log
+            ${{ runner.temp }}/unpacked/*.txt
+          if-no-files-found: ignore
+
+  publish:
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: LanternLaneVigil-Windows-x64
+
+      - name: Create the release, or replace its zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          zip=LanternLaneVigil-Windows-x64.zip
+          title=$(sed -n '1s/^# //p' docs/vigil/release.md)
+          { tail -n +3 docs/vigil/release.md; printf '\nBuilt from `%s`.\n' "$(echo "$GITHUB_SHA" | cut -c1-7)"; } >notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            # "Latest" stays with the villa for children
+            gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --title "$title" --notes-file notes.md --latest=false
+          fi
