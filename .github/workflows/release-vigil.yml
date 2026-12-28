@@ -121,7 +121,7 @@ jobs:
           { tail -n +3 docs/vigil/release.md; printf '\nBuilt from `%s`.\n' "$(echo "$GITHUB_SHA" | cut -c1-7)"; } >notes.md
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
-            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md --latest=false
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md --draft=false --prerelease=false --latest=false
           else
             # "Latest" stays with the villa for children
             gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --title "$title" --notes-file notes.md --latest=false
