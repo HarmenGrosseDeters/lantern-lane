@@ -20,6 +20,7 @@ Zweikampf (Versuch)
   "Zweikampf.bat": Säbel gegen den Wächter im Heizkeller. Die Tasten stehen oben im Bild, Esc erklärt sie.
   T wechselt zwischen altem und neuem Keller. V macht ihn still: ohne Staub, schwingende Ketten, Lichtblitz und die
   neuen Klänge.
+  K wechselt beim Wächter zwischen dem neuen Körper mit Tiefe und dem bisherigen flachen Bild. Am Kampf ändert das nichts.
   L schaltet das Streulicht an und aus: Beleuchtetes wirft sein Licht weiter, auch Funken und Glut. F3 zeigt, wie viele
   Millisekunden das kostet. Mit "Einfache Grafik" gibt es kein Streulicht.
 
