@@ -51,7 +51,7 @@ public sealed partial class ClashScene : Node2D
     private PointLight2D spark = null!;
     private Vector2 flashAt;
     private float flash, clink;
-    private bool still, direct, times;
+    private bool still, direct, times, stands;
     private BouncedLight bounce = null!;
     private double told;
     private readonly Sprite2D[] shadows = new Sprite2D[6];
@@ -131,7 +131,7 @@ public sealed partial class ClashScene : Node2D
         sparks.Clear();
         (flash, clink) = (0, 0);
         foreach (var a in new[] { hunter, guard }) (a.Gone, a.Flash, a.Falls) = (0, 0, 0);
-        (slow, behind, lampPower, fade) = (0, 0, 1, 0);
+        (slow, behind, lampPower, fade, stands) = (0, 0, 1, 0, false);
         guard.Turned = -1;
         hunter.Turned = 1;
         camera = 8;
@@ -306,11 +306,11 @@ public sealed partial class ClashScene : Node2D
         if (e is not InputEventKey { Pressed: true, Echo: false } k) return;
         switch (k.PhysicalKeycode)
         {
-            case Key.Space: dodge = true; break;
-            case Key.E: heal = true; break;
+            case Key.Space when !paused: dodge = true; break;
+            case Key.E when !paused: heal = true; break;
             case Key.Escape: hud.Paused = paused = !paused; cellar.Paused = paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
-            case Key.T: Deepen(flat); Bounce(!direct); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
+            case Key.T: Deepen(flat); Bounce(!direct); if (paused) Show(0); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.V: Enliven(still); hud.Note(still ? "Stiller Keller" : "Lebendiger Keller", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.L:
                 Bounce(direct);
@@ -341,7 +341,8 @@ public sealed partial class ClashScene : Node2D
     public override void _Process(double real)
     {
         Tell(real);
-        if (paused) return;
+        // the light can be switched in the pause too
+        if (paused) { Bounced(); return; }
         if (shot is null) { Pass((float)Math.Min(real, 0.1)); Bounced(); return; }
         // the last ones before a picture are drawn, because light goes on from what the picture before showed
         while (shotsAt.Count > 0 && ++frame < shotsAt.Peek() - 6) Pass(1 / 60f);
@@ -368,7 +369,9 @@ public sealed partial class ClashScene : Node2D
         while (behind >= 1)
         {
             behind--;
+            bool stood = fight.Frozen;
             fight.Pass(Keys());
+            stands = stood || fight.Frozen;
             foreach (var e in fight.Events) React(e);
             if (fight.Frozen) continue;
             hunter.Figure.Swing((float)((fight.Hunter.X - fight.Hunter.BeforeX) * 60 * fight.Hunter.Side));
@@ -552,7 +555,8 @@ public sealed partial class ClashScene : Node2D
     private void Show(float dt)
     {
         var (h, g) = (fight.Hunter, fight.Guard);
-        float part = behind;
+        // while a blow stops both, the last step is over: drawn again from its start, they would tremble
+        float part = stands ? 1 : behind;
         float hx = (float)(h.BeforeX + (h.X - h.BeforeX) * part), gx = (float)(g.BeforeX + (g.X - g.BeforeX) * part), apart = Mathf.Abs(hx - gx);
 
         // the picture stays between both, nearer to the hunter, and comes closer when they do
