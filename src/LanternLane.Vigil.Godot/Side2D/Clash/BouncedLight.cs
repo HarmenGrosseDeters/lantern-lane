@@ -106,9 +106,18 @@ public sealed partial class BouncedLight : Node
         }));
     }
 
+    /// <summary>The results can be read as soon as their pictures are there.</summary>
+    private void Take()
+    {
+        if (asked || !ready) return;
+        (light.TextureRdRid, way.TextureRdRid) = (lightMap, wayMap);
+        asked = true;
+    }
+
     public void Turn(bool yes)
     {
         on = yes;
+        if (On) Take();
         foreach (var v in new[] { room, bodies, glow }) v.RenderTargetUpdateMode = On ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
     }
 
@@ -134,11 +143,7 @@ public sealed partial class BouncedLight : Node
     {
         if (!On) return;
         perMetre = metre / PointSize;
-        if (!asked && ready)
-        {
-            (light.TextureRdRid, way.TextureRdRid) = (lightMap, wayMap);
-            asked = true;
-        }
+        Take();
         Rid[] from = [room.GetTexture().GetRid(), bodies.GetTexture().GetRid(), glow.GetTexture().GetRid()];
         RenderingServer.CallOnRenderThread(Callable.From(() => Compute(from)));
     }
