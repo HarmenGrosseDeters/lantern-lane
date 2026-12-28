@@ -16,6 +16,13 @@ Starten
      Was du umfährst, fällt heraus. Durch das Loch kannst du gehen, die Platte hebst du mit E auf: Sie hält Schläge von vorn ab,
      und über den Schacht gelegt ist sie eine Brücke.
 
+Zweikampf (Versuch)
+  "Zweikampf.bat": Säbel gegen den Wächter im Heizkeller. Die Tasten stehen oben im Bild, Esc erklärt sie.
+  T wechselt zwischen altem und neuem Keller. V macht ihn still: ohne Staub, schwingende Ketten, Lichtblitz und die
+  neuen Klänge.
+  L schaltet das Streulicht an und aus: Beleuchtetes wirft sein Licht weiter, auch Funken und Glut. F3 zeigt, wie viele
+  Millisekunden das kostet. Mit "Einfache Grafik" gibt es kein Streulicht.
+
 Duell (Versuch)
   "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die
   Klinge den Körper wirklich berührt. A und D gehen, S duckt, linke Maustaste schlägt auf Höhe der Maus, rechte hält
@@ -32,6 +39,38 @@ Lichtmagie (Versuch)
   WASD gehen. Linke Maustaste: der Spalt. Rechte: ein Lichtring um die Maus. Leertaste halten: Schatten zur Maus.
   E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
   Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
+
+Zweikampf mit dem Säbel (Versuch)
+  "Zweikampf.bat" (oder LanternLaneVigil.exe -- --clash): ein schneller Kampf gegen einen Wächter mit langem Schwert.
+  A/D: gehen. Linke Maustaste: schlagen, dreimal hintereinander ist eine Folge. Gehalten: ein schwerer Hieb.
+  Rechte Maustaste: decken. Wer erst im letzten Moment deckt, pariert: Das kostet nichts und bringt den Wächter aus dem Stand.
+  Leertaste: zurückspringen, mit der Richtung zu ihm: durch ihn hindurch. Zweimal kurz nacheinander schützt weniger.
+  Leuchten seine Augen hell auf, kommt ein Stoß, den keine Deckung hält: ausweichen.
+  Der schmale Balken unter seinem Leben zeigt, wie sehr er wankt. Ist er voll, geht er in die Knie: hingehen und schlagen.
+  E: Licht atmen, das heilt (zweimal). 0: Übung ohne Verlieren, R: neu, H: Balken aus und an, T: neuer oder alter Keller,
+  Esc: Pause, F11: Vollbild.
+
+Stabkampf von der Seite (Versuch)
+  "Stabkampf2D.bat" (oder LanternLaneVigil.exe -- --side): der Kampf mit dem Stab von der Seite, mit gemalten Ebenen und Figuren.
+  A/D: laufen. Leertaste: Stabsprung, auch über Gegner. Die Maus zeigt, wohin du schlägst.
+  Linke Maustaste: schlagen. Rechte Maustaste: parieren, das lädt den Stab (bis zu dreimal).
+  Mit Ladung fliegt der Getroffene dorthin, wohin die Maus zeigt, und reißt andere mit. Wer es kommen sieht, weicht aus.
+  Wer schon zum Schlag ausholt, lässt sich von einem gewöhnlichen Hieb nicht aufhalten.
+  1 bis 3: Welle, 0: Übung ohne Verlieren, R: neu, Esc: Pause, F11: Vollbild.
+
+Biegen: gemalter Jäger auf Knochen, Umhang zum Schneiden (Versuch)
+  "Biegen.bat" (oder LanternLaneVigil.exe -- --bend): links die bisherige Figur aus steifen Teilen, rechts die neue, die sich biegt. Beide tun dasselbe.
+  A/D: gehen. Rechte Maustaste halten: Laterne heben. Linke Maustaste kurz: schlagen.
+  Linke Maustaste halten und ziehen: ein Schnitt genau entlang der Linie, durch Umhang und Kragen. Solange du ziehst, läuft die Zeit langsamer.
+  Auch was am Boden liegt, lässt sich noch schneiden, solange es im Bild ist.
+  R: Umhang wieder ganz, M: Dreiecke und Knochen zeigen, T: Zeitlupe, Esc: Pause, F11: Vollbild.
+
+Köder: Esszimmer und Küster (Versuch)
+  "Koeder.bat" (oder LanternLaneVigil.exe -- --lure): ein ruhiges Rätsel und der erste Schritt des Kampfs gegen den Küster.
+  Er geht zum nächsten Licht, das ihm ins Gesicht fällt, und löscht es. Dich beachtet er nicht.
+  A/D: gehen. E: benutzen, Laterne abstellen und aufheben (unten steht, was E gerade tut). Q oder rechte Maustaste: Laterne auf und zu.
+  Linke Maustaste: schlagen. Leertaste: Ausweichschritt, auch an ihm vorbei.
+  1: Esszimmer, 2: Keller, R: neu, Esc: Pause, F11: Vollbild.
 
 Rüstung (Versuch)
   "Ruestung.bat" (oder LanternLaneVigil.exe -- --armour): ein schnellerer Kampf in der Halle, mit der Kamera hinter dir.

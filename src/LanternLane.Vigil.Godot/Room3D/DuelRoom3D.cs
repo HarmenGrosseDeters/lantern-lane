@@ -106,6 +106,38 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/Armour/ArmourRoom.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--clash"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Clash/ClashScene.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--bend"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Bend/BendScene.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--lure"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Lure/LureScene.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--side"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/SideScene.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--magic"))
         {
             SetProcess(false);

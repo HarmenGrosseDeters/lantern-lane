@@ -62,3 +62,5 @@ front and brought them to one loudness; filters are named where they were used. 
 | `glass_3.wav` | the lantern gains a charge | `impactGlass_light_002.ogg` | [Kenney, Impact Sounds](https://kenney.nl/assets/impact-sounds), as used in the villa game | Kenney | |
 
 Everything else (wind, organ, heartbeat, voices of the ghosts, seals, the flash) is computed in `DuelSounds` and `DuelAmbience`.
+
+The duel in the cellar (`Zweikampf.bat`) computes its furnace, dripping water, parry ring, heavy boom and chains in `Side2D/Clash/CellarSounds.cs`.
