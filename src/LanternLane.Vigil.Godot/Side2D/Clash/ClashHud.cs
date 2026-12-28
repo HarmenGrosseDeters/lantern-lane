@@ -95,7 +95,7 @@ public sealed partial class ClashHud : Control
             var c = new Color(0.93f, 0.91f, 0.82f, a);
             Words("A/D gehen    Linke Maus schlagen, gehalten: schwerer Hieb    Rechte Maus decken, im letzten Moment: parieren", new Vector2(0, 138), 18, c, HorizontalAlignment.Center, Size.X);
             Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
-            Words("L Streulicht an/aus    T alter Keller    V stiller Keller    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("L Streulicht an/aus    T alter Keller    V stiller Keller    G flache Bilder    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
         }
         if (over > 1.6f && !Paused)
         {
