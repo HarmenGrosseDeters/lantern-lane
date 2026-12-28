@@ -7,7 +7,8 @@ namespace LanternLane.Vigil.Godot.Side2D.Clash;
 
 /// <summary>
 /// The duel in the cellar (docs/vigil/clash-trial.md): keys, picture and sound. ClashFight decides everything.
-/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt
+/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat
+/// T changes between the cellar in layers (DeepCellar) and the old one, which is one painting.
 /// </summary>
 public sealed partial class ClashScene : Node2D
 {
@@ -25,6 +26,9 @@ public sealed partial class ClashScene : Node2D
     }
 
     private Node2D root = null!, front = null!;
+    private DeepCellar? deep;
+    private readonly List<CanvasItem> old = new();
+    private bool flat;
     private Actor hunter = null!, guard = null!;
     private SideSparks sparks = null!;
     private SideSounds sounds = null!;
@@ -52,6 +56,7 @@ public sealed partial class ClashScene : Node2D
         foreach (string a in OS.GetCmdlineUserArgs())
         {
             if (a == "--practice") practice = true;
+            if (a == "--flat") flat = true;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
@@ -71,6 +76,7 @@ public sealed partial class ClashScene : Node2D
                 GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Additive, TonemapMode = global::Godot.Environment.ToneMapper.Linear
             }
         });
+        AddChild(deep = new DeepCellar());
         AddChild(root = new Node2D());
         Room();
         guard = MakeActor(new GuardFigure());
@@ -81,6 +87,7 @@ public sealed partial class ClashScene : Node2D
         var above = new CanvasLayer { Layer = 5 };
         AddChild(above);
         above.AddChild(hud = new ClashHud());
+        Deepen(!flat);
         Restart();
         if (moves is not null) { ShowMoves(moves); return; }
         if (smoke is not null) SmokeTest(smoke);
@@ -109,12 +116,23 @@ public sealed partial class ClashScene : Node2D
         Gradient = new Gradient { Offsets = at, Colors = much.Select(m => new Color(1, 1, 1, m)).ToArray() }
     };
 
+    /// <summary>The cellar in layers, or the old one.</summary>
+    private void Deepen(bool yes)
+    {
+        flat = !yes;
+        deep!.Visible = yes;
+        foreach (var o in old) o.Visible = !yes;
+        foreach (var a in new[] { hunter, guard }) a.Material.SetShaderParameter("relief", yes ? 1.0f : 0.0f);
+    }
+
     private void Room()
     {
         round = Gradient([0, 0.18f, 0.5f, 1], [1, 0.55f, 0.14f, 0]);
         wide = Gradient([0, 0.10f, 0.30f, 0.62f, 1], [1, 0.78f, 0.42f, 0.15f, 0]);
         root.AddChild(new CanvasModulate { Color = Night });
-        root.AddChild(new Sprite2D { Texture = PuppetArt.Smooth("res://Side2D/Lure/Rooms/cellar_wall.png"), Centered = false, Position = new Vector2(-50, 0), TextureFilter = TextureFilterEnum.LinearWithMipmaps });
+        var wall = new Sprite2D { Texture = PuppetArt.Smooth("res://Side2D/Lure/Rooms/cellar_wall.png"), Centered = false, Position = new Vector2(-50, 0), TextureFilter = TextureFilterEnum.LinearWithMipmaps };
+        root.AddChild(wall);
+        old.Add(wall);
         fire = Light(new Vector2(1410, 440), Fire, 6.0f, 1.0f);
         fireHalo = Halo(new Vector2(1410, 430), 190, Fire with { A = 0.28f });
         // a little night from the grating in the middle, so that the guard's iron shines there
@@ -122,19 +140,21 @@ public sealed partial class ClashScene : Node2D
         Light(new Vector2(250, 380), new Color(0.92f, 0.52f, 0.24f), 3.4f, 0.42f);
         lamp = Light(Vector2.Zero, Lamplight, 6.4f, 1);
         // mist above the floor: most of it behind the figures, a little in front of their feet. Both thin out downwards, so that no edge lies on the floor
-        Mist(new Rect2(-100, 440, 1950, 250), 0.26f, 0.62f, 0);
+        old.Add(Mist(new Rect2(-100, 440, 1950, 250), 0.26f, 0.62f, 0));
         Mist(new Rect2(-100, 545, 1950, 150), 0.17f, 0.50f, 8);
         Shadows();
     }
 
-    private void Mist(Rect2 where, float much, float thickest, int z)
+    private ColorRect Mist(Rect2 where, float much, float thickest, int z)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Side2D/Shaders/mist.gdshader") };
         m.SetShaderParameter("colour", new Color(0.40f, 0.36f, 0.54f, much));
         m.SetShaderParameter("speed", 0.02f);
         m.SetShaderParameter("offset", z * 1.7f);
         m.SetShaderParameter("thickest", thickest);
-        root.AddChild(new ColorRect { Position = where.Position, Size = where.Size, Material = m, MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = z });
+        var mist = new ColorRect { Position = where.Position, Size = where.Size, Material = m, MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = z };
+        root.AddChild(mist);
+        return mist;
     }
 
     /// <summary>Under each figure a wide shadow, and a small dark one under each foot, which gets lighter when the foot leaves the ground.</summary>
@@ -221,6 +241,7 @@ public sealed partial class ClashScene : Node2D
             case Key.E: heal = true; break;
             case Key.Escape: hud.Paused = paused = !paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
+            case Key.T: Deepen(flat); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.H: hud.Bars = !hud.Bars; break;
             case Key.R: (practice, paused, hud.Paused) = (false, false, false); seed++; Restart(); break;
             case Key.Key0 or Key.Kp0: (practice, paused, hud.Paused) = (true, false, false); seed++; Restart(); break;
@@ -414,6 +435,8 @@ public sealed partial class ClashScene : Node2D
         float flicker = 1 + 0.04f * Mathf.Sin(clock * 9) + 0.03f * Mathf.Sin(clock * 23), burn = 1 + 0.10f * Mathf.Sin(clock * 7.3f) + 0.07f * Mathf.Sin(clock * 17.1f);
         fire.Energy = 1.0f * burn;
         fireHalo.Modulate = Fire with { A = 0.26f * burn };
+        if (flat) (fire.Position, fireHalo.Position) = (new Vector2(1410, 440), new Vector2(1410, 430));
+        else fire.Position = fireHalo.Position = (deep!.Fire - root.Position) / z;
 
         Place(hunter, h, hx, part, dt);
         Place(guard, g, gx, part, dt);
@@ -421,6 +444,15 @@ public sealed partial class ClashScene : Node2D
         Shade(3, g, gx, part);
         var glass = hunter.On(((HunterFigure)hunter.Figure).Glass);
         (lamp.Position, lamp.Energy) = (glass, 0.95f * lampPower * flicker);
+        if (!flat) deep!.Look(x, z, wobble, glass, 0.95f * lampPower * flicker, burn);
+        // for the relief on the figures: where the lights are in the picture
+        foreach (var a in new[] { hunter, guard })
+        {
+            a.Material.SetShaderParameter("lamp_at", root.Position + glass * z);
+            a.Material.SetShaderParameter("fire_at", root.Position + fire.Position * z);
+            a.Material.SetShaderParameter("lamp_much", lampPower * flicker);
+            a.Material.SetShaderParameter("near", z);
+        }
         (halo.Position, halo.Modulate) = (glass, Lamplight with { A = Mathf.Min(0.9f, 0.46f * lampPower * flicker) });
         if (lampPower > 0.05f)
         {
@@ -512,6 +544,7 @@ public sealed partial class ClashScene : Node2D
         double from = parts.Length > 2 ? double.Parse(parts[2], CultureInfo.InvariantCulture) : 0, to = parts.Length > 3 ? double.Parse(parts[3], CultureInfo.InvariantCulture) : clip.Length;
         foreach (var a in new[] { hunter, guard }) a.Group.Visible = false;
         halo.Visible = false;
+        deep!.Visible = false;
         hud.Visible = false;
         (lamp.Visible, fire.Visible, fireHalo.Visible, front.Visible) = (false, false, false, false);
         root.AddChild(new ColorRect { Position = new Vector2(-900, -900), Size = new Vector2(3600, 2600), Color = Colors.White });
