@@ -37,5 +37,7 @@ It is written from the papers' idea; no code was taken over. It needs Forward+ (
 - The picture changes clearly, most of all at blows and near the lantern. The blue night behind the gates stays blue. In the first try the lit air turned it grey, so there is less of that now.
 - Practice fight, 11 seconds with and without: the brightness jumps no more from picture to picture than before, so no flicker was found.
 - Three whole fights without a window end as before, and nothing in `Vigil.Core` was touched. All keys were tried in an exported Linux build.
-- **Not known: the time on a real graphics card.** Drawn by the processor of a cloud machine, bounced light costs about 60 to 70 % of what the rest of the picture costs. F3 tells the real number.
+- **Time on a real graphics card:** one F3 reading on an RTX 2000 Ada laptop, from a screenshot of a fight on 28 December 2026, shows 0.82 ms for bounced light, 2.90 ms for the rest, and 60 pictures a second.
+  That is below the 3 ms. Other graphics cards were not measured.
+- After playing it, Harmen said it looks better and can be merged, so it stays.
 - Known limits: the light is one picture late, it is coarse (eight pixels), and all layers at one place of the picture get the same light. `--lightmap` shows it alone.
