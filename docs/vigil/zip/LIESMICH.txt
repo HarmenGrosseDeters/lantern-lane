@@ -16,6 +16,11 @@ Starten
      Was du umfährst, fällt heraus. Durch das Loch kannst du gehen, die Platte hebst du mit E auf: Sie hält Schläge von vorn ab,
      und über den Schacht gelegt ist sie eine Brücke.
 
+Zweikampf (Versuch)
+  "Zweikampf.bat": Säbel gegen den Wächter im Heizkeller. Die Tasten stehen oben im Bild, Esc erklärt sie.
+  T wechselt zwischen altem und neuem Keller. V macht ihn still: ohne Staub, schwingende Ketten, Lichtblitz und die
+  neuen Klänge.
+
 Duell (Versuch)
   "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die
   Klinge den Körper wirklich berührt. A und D gehen, S duckt, linke Maustaste schlägt auf Höhe der Maus, rechte hält

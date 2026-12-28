@@ -3,7 +3,7 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-const int LAMPS = 4;
+const int LAMPS = 5;
 const float METRE = 104.0;
 const float EYE = 6.0;
 

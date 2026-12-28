@@ -91,7 +91,7 @@ public sealed partial class ClashHud : Control
             float a = Mathf.Min(1, help);
             var c = new Color(0.93f, 0.91f, 0.82f, a);
             Words("A/D gehen    Linke Maus schlagen, gehalten: schwerer Hieb    Rechte Maus decken, im letzten Moment: parieren", new Vector2(0, 138), 18, c, HorizontalAlignment.Center, Size.X);
-            Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    T alter Keller    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    T alter Keller    V stiller Keller    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
         }
         if (over > 1.6f && !Paused)
         {
@@ -111,7 +111,8 @@ public sealed partial class ClashHud : Control
             "Senkt er die Schulter und leuchtet das Visier, hält keine Deckung. Weiche aus, am besten durch ihn hindurch.",
             "Er merkt sich, was du immer wieder tust. Er sieht dich aber nur, er kennt deine Tasten nicht.",
             "",
-            "Esc: weiter    R: neu    0: Übung, niemand stirbt    H: Balken an und aus    F11: Vollbild    X: beenden"
+            "Esc: weiter    R: neu    0: Übung, niemand stirbt    H: Balken an und aus    F11: Vollbild    X: beenden",
+            "T: alter oder neuer Keller    V: stiller oder lebendiger Keller"
         ];
         for (int i = 0; i < lines.Length; i++) Words(lines[i], new Vector2(0, 258 + i * 35), 19, new Color(0.92f, 0.90f, 0.82f), HorizontalAlignment.Center, Size.X);
     }

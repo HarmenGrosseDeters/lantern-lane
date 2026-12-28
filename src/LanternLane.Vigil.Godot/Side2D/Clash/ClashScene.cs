@@ -7,7 +7,8 @@ namespace LanternLane.Vigil.Godot.Side2D.Clash;
 
 /// <summary>
 /// The duel in the cellar (docs/vigil/clash-trial.md): keys, picture and sound. ClashFight decides everything.
-/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat
+/// V takes the life out of the room again (docs/vigil/cellar-life-trial.md): dust, swinging chains, the light of blows and the computed sounds.
+/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still
 /// T changes between the cellar in layers (DeepCellar) and the old one, which is one painting.
 /// </summary>
 public sealed partial class ClashScene : Node2D
@@ -43,6 +44,13 @@ public sealed partial class ClashScene : Node2D
     private bool paused, practice, dodge, heal, strike, block;
     private float behind, clock, camera = 8, zoom = 1.6f, punch, slow, lampPower = 1, eyes = 0.4f, fade;
     private Vector2 shake, kick;
+    private CellarDust dust = null!;
+    private CellarChains chains = null!;
+    private CellarSounds cellar = null!;
+    private PointLight2D spark = null!;
+    private Vector2 flashAt;
+    private float flash, clink;
+    private bool still;
     private readonly Sprite2D[] shadows = new Sprite2D[6];
     private readonly RandomNumberGenerator dice = new() { Seed = 3 };
 
@@ -57,6 +65,7 @@ public sealed partial class ClashScene : Node2D
         {
             if (a == "--practice") practice = true;
             if (a == "--flat") flat = true;
+            if (a == "--still") still = true;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
@@ -81,13 +90,17 @@ public sealed partial class ClashScene : Node2D
         Room();
         guard = MakeActor(new GuardFigure());
         hunter = MakeActor(new HunterFigure());
+        root.AddChild(dust = new CellarDust());
         root.AddChild(sparks = new SideSparks());
-        Front();
-        AddChild(sounds = new SideSounds());
+        AddChild(front = new Node2D { ZIndex = 20 });
+        front.AddChild(chains = new CellarChains());
+        AddChild(cellar = new CellarSounds());
+        AddChild(sounds = new SideSounds { Bus = CellarSounds.Bus });
         var above = new CanvasLayer { Layer = 5 };
         AddChild(above);
         above.AddChild(hud = new ClashHud());
         Deepen(!flat);
+        Enliven(!still);
         Restart();
         if (moves is not null) { ShowMoves(moves); return; }
         if (smoke is not null) SmokeTest(smoke);
@@ -99,6 +112,7 @@ public sealed partial class ClashScene : Node2D
         hud.Fight = fight;
         hud.Begin(practice ? "Übung" : "Der Heizkeller");
         sparks.Clear();
+        (flash, clink) = (0, 0);
         foreach (var a in new[] { hunter, guard }) (a.Gone, a.Flash, a.Falls) = (0, 0, 0);
         (slow, behind, lampPower, fade) = (0, 0, 1, 0);
         guard.Turned = -1;
@@ -125,6 +139,16 @@ public sealed partial class ClashScene : Node2D
         foreach (var a in new[] { hunter, guard }) a.Material.SetShaderParameter("relief", yes ? 1.0f : 0.0f);
     }
 
+    /// <summary>The room that answers the fight, or the quiet one of before.</summary>
+    private void Enliven(bool yes)
+    {
+        still = !yes;
+        dust.Visible = yes;
+        chains.Still = still;
+        cellar.On = yes;
+        if (still) flash = 0;
+    }
+
     private void Room()
     {
         round = Gradient([0, 0.18f, 0.5f, 1], [1, 0.55f, 0.14f, 0]);
@@ -139,6 +163,7 @@ public sealed partial class ClashScene : Node2D
         Light(new Vector2(940, 210), new Color(0.40f, 0.56f, 0.92f), 5.2f, 0.60f);
         Light(new Vector2(250, 380), new Color(0.92f, 0.52f, 0.24f), 3.4f, 0.42f);
         lamp = Light(Vector2.Zero, Lamplight, 6.4f, 1);
+        spark = Light(Vector2.Zero, new Color(1.0f, 0.88f, 0.62f), 3.2f, 0);
         // mist above the floor: most of it behind the figures, a little in front of their feet. Both thin out downwards, so that no edge lies on the floor
         old.Add(Mist(new Rect2(-100, 440, 1950, 250), 0.26f, 0.62f, 0));
         Mist(new Rect2(-100, 545, 1950, 150), 0.17f, 0.50f, 8);
@@ -179,18 +204,6 @@ public sealed partial class ClashScene : Node2D
             s.Scale = new Vector2(wide, high) * PerMetre * 2 / 512 * (1.4f - 0.4f * k);
             s.Modulate = new Color(0.02f, 0.012f, 0.035f, dark * k);
         }
-    }
-
-    /// <summary>Dark chains near the eye, which move more than the ground. They hang high, so that they never hide a figure.</summary>
-    private void Front()
-    {
-        AddChild(front = new Node2D());
-        var dark = new Color(0.055f, 0.045f, 0.07f);
-        foreach (float x in new[] { 700f, 1980f })
-            for (int i = 0; i < 6; i++)
-                front.AddChild(new Line2D { Points = Link(x + 5 * Mathf.Sin(i * 1.7f), -30 + i * 27), Width = 5, DefaultColor = dark, Closed = true, Antialiased = true });
-        static Vector2[] Link(float x, float y) => Enumerable.Range(0, 12).Select(i => new Vector2(x + 7 * Mathf.Cos(i * Mathf.Tau / 12), y + 15 * Mathf.Sin(i * Mathf.Tau / 12))).ToArray();
-        front.ZIndex = 20;
     }
 
     private PointLight2D Light(Vector2 at, Color colour, float metres, float energy)
@@ -239,12 +252,13 @@ public sealed partial class ClashScene : Node2D
         {
             case Key.Space: dodge = true; break;
             case Key.E: heal = true; break;
-            case Key.Escape: hud.Paused = paused = !paused; hud.QueueRedraw(); break;
+            case Key.Escape: hud.Paused = paused = !paused; cellar.Paused = paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
             case Key.T: Deepen(flat); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
+            case Key.V: Enliven(still); hud.Note(still ? "Stiller Keller" : "Lebendiger Keller", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.H: hud.Bars = !hud.Bars; break;
-            case Key.R: (practice, paused, hud.Paused) = (false, false, false); seed++; Restart(); break;
-            case Key.Key0 or Key.Kp0: (practice, paused, hud.Paused) = (true, false, false); seed++; Restart(); break;
+            case Key.R: (practice, paused, hud.Paused, cellar.Paused) = (false, false, false, false); seed++; Restart(); break;
+            case Key.Key0 or Key.Kp0: (practice, paused, hud.Paused, cellar.Paused) = (true, false, false, false); seed++; Restart(); break;
             case Key.F11:
                 DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
                 break;
@@ -297,8 +311,30 @@ public sealed partial class ClashScene : Node2D
 
     private void Quake(float much, float way = 0)
     {
+        // a hard enough shock reaches the chains
+        chains.Push(much * 16 * (way != 0 ? way : 1));
+        if (much >= 6 && clink <= 0)
+        {
+            cellar.Play("chain", -26 + much, 1.0f);
+            clink = 0.5f;
+        }
         shake = new Vector2(much, much * 0.6f);
         kick = new Vector2(way * much * 1.4f, 0);
+    }
+
+    /// <summary>The light of steel on steel, gone in a blink.</summary>
+    private void Flash(Vector2 at, float much)
+    {
+        if (still || much < flash) return;
+        (flashAt, flash) = (at, much);
+    }
+
+    /// <summary>Grit that a hard blow shakes out of the vault.</summary>
+    private void Grit(float x, int count)
+    {
+        if (still) return;
+        for (int i = 0; i < count; i++)
+            sparks.Burst(new Vector2(x + dice.RandfRange(-320, 320), dice.RandfRange(20, 160)), new Vector2(0, 1), 3, 60, new Color(0.62f, 0.54f, 0.50f, 0.55f), 0.3f, 420, false, 0.9f, 1.6f);
     }
 
     private void React(in ClashEvent e)
@@ -322,12 +358,17 @@ public sealed partial class ClashScene : Node2D
                 sounds.Play("thump", heavy ? -2 : -7, 1.0f);
                 sparks.Burst(at, new Vector2(way, -0.3f), heavy ? 26 : 13, heavy ? 620 : 430, new Color(0.72f, 0.88f, 1.0f), 0.7f);
                 guard.Flash = heavy ? 0.9f : 0.55f;
+                Flash(at, heavy ? 0.6f : 0.22f);
+                dust.Push(at, new Vector2(way, -0.3f), heavy ? 320 : 170, 200);
+                if (heavy) cellar.Play("boom", -5);
                 Quake(heavy ? 8 : 3, way);
                 punch = Mathf.Max(punch, heavy ? 0.05f : 0.015f);
                 break;
             }
             case ClashHappened.Clash:
                 sounds.Play("steel", -7, 0.85f);
+                Flash(at, 0.4f);
+                dust.Push(at, new Vector2(-way, -0.5f), 160, 180);
                 sparks.Burst(at, new Vector2(-way, -0.6f), 9, 360, hot, 1.0f);
                 Quake(2, -way);
                 break;
@@ -337,13 +378,23 @@ public sealed partial class ClashScene : Node2D
                 sparks.Burst(at, new Vector2(way, -0.7f), 34, 760, new Color(1, 0.86f, 0.5f), 1.3f, life: 0.5f, size: 2.3f);
                 sparks.Wave(at, 78, new Color(1, 0.90f, 0.62f, 0.9f), 0.24f);
                 sparks.Dot(at, 26, new Color(1, 0.97f, 0.85f));
-                Quake(6, way);
+                if (!still)
+                {
+                    // glowing chips that fall and hop on the stones
+                    sparks.Burst(at, new Vector2(way, -0.9f), 18, 480, new Color(1.0f, 0.62f, 0.24f), 1.1f, 1300, true, 0.85f, 1.8f);
+                    cellar.Play("ring", -9);
+                }
+                Flash(at, 1.0f);
+                dust.Push(at, new Vector2(way, -0.4f), 420, 260);
+                Quake(still ? 6 : 8, way);
                 punch = 0.06f;
                 if (practice) hud.Note("Pariert!", new Color(1, 0.86f, 0.5f));
                 break;
             case ClashHappened.Held:
                 sounds.Play("steel", -3, 0.68f);
                 sounds.Play("thump", -8, 0.8f);
+                Flash(at, 0.35f);
+                dust.Push(at, new Vector2(-way, -0.3f), 200, 200);
                 sparks.Burst(at, new Vector2(-way, -0.5f), 11, 330, hot, 0.9f);
                 Quake(5, -way);
                 if (practice) hud.Note("Gehalten. Für eine Parade später drücken.", new Color(0.90f, 0.88f, 0.80f));
@@ -354,6 +405,9 @@ public sealed partial class ClashScene : Node2D
                 if (e.What == ClashHappened.Rammed) sounds.Play("plate", -2, 0.7f);
                 sparks.Burst(at, new Vector2(-way, -0.3f), 22, 520, Lamplight, 0.8f);
                 hunter.Flash = 0.8f;
+                dust.Push(at, new Vector2(-way, -0.2f), 300, 230);
+                cellar.Play("boom", -6, e.What == ClashHappened.Rammed ? 0.8f : 1.1f);
+                if (e.What == ClashHappened.Rammed) Grit(at.X, 10);
                 lampPower = 0.35f;
                 Quake(10, -way);
                 if (e.What == ClashHappened.Lost) { slow = 0.7f; sounds.Play("glass", 0, 0.8f); }
@@ -371,6 +425,11 @@ public sealed partial class ClashScene : Node2D
                 sparks.Burst(at, Vector2.Zero, 44, 700, new Color(0.85f, 0.94f, 1), life: 0.6f, size: 2.3f);
                 sparks.Wave(At(fight.Guard.Body.Chest), 130, new Color(0.75f, 0.88f, 1, 0.4f), 0.35f);
                 guard.Flash = 1;
+                Flash(at, 1.1f);
+                dust.Push(at, Vector2.Zero, 520, 340);
+                cellar.Play("ring", -8, 0.66f);
+                cellar.Play("boom", -3, 0.85f);
+                Grit(at.X, 12);
                 Quake(12, way);
                 (slow, punch) = (0.45f, 0.12f);
                 break;
@@ -379,6 +438,10 @@ public sealed partial class ClashScene : Node2D
                 sounds.Play("thump", 3, 0.6f);
                 sparks.Burst(at + new Vector2(way * 30, 0), new Vector2(way, -0.1f), 50, 900, new Color(0.80f, 0.92f, 1), 0.45f, life: 0.7f, size: 2.4f);
                 guard.Flash = 1;
+                Flash(at, 0.9f);
+                dust.Push(at, new Vector2(way, -0.2f), 600, 380);
+                cellar.Play("boom", -1, 0.7f);
+                Grit(at.X, 14);
                 Quake(14, way);
                 (slow, punch) = (0.5f, 0.20f);
                 break;
@@ -393,6 +456,9 @@ public sealed partial class ClashScene : Node2D
                 break;
             case ClashHappened.Landed:
                 sounds.Play("rock", -1, 0.7f);
+                cellar.Play("boom", -2, 0.75f);
+                dust.Push(at, new Vector2(0, -1), 380, 320);
+                Grit(at.X, 12);
                 sounds.Play("plate", -5, 0.8f);
                 sparks.Burst(at, new Vector2(0, -1), 22, 260, new Color(0.5f, 0.45f, 0.5f, 0.5f), 1.3f, 300, false, 0.6f, 6);
                 Quake(9);
@@ -444,7 +510,24 @@ public sealed partial class ClashScene : Node2D
         Shade(3, g, gx, part);
         var glass = hunter.On(((HunterFigure)hunter.Figure).Glass);
         (lamp.Position, lamp.Energy) = (glass, 0.95f * lampPower * flicker);
-        if (!flat) deep!.Look(x, z, wobble, glass, 0.95f * lampPower * flicker, burn);
+        flash *= Mathf.Exp(-13 * dt);
+        clink -= dt;
+        (spark.Position, spark.Energy) = (flashAt, 0.9f * flash);
+        if (!flat) deep!.Look(x, z, wobble, glass, 0.95f * lampPower * flicker, burn, flashAt, flash);
+        float slowed = dt * (slow > 0 ? 0.35f : fight.Frozen ? 0.25f : 1);
+        if (!still)
+        {
+            // whoever moves quickly stirs the air
+            foreach (var (a, f) in new[] { (hunter, h), (guard, g) })
+            {
+                float speed = (float)(f.X - f.BeforeX) * 60;
+                if (Mathf.Abs(speed) > 0.5f && !fight.Frozen) dust.Push(a.Group.Position + new Vector2(0, -80), new Vector2(speed, 0), 26 * slowed, 110);
+                dust.Push(a.On(a.Figure.Tip), Vector2.Zero, f.Blow is not null && !fight.Frozen ? 900 * slowed : 0, 70);
+            }
+            dust.Pass(slowed, glass, Mathf.Min(1.5f, lampPower) * flicker, fire.Position, burn, flashAt, flash);
+            cellar.Pass(dt, Mathf.Clamp(1 - (fire.Position.X - hunter.Group.Position.X) / 900, 0, 1));
+        }
+        chains.Pass(slowed);
         // for the relief on the figures: where the lights are in the picture
         foreach (var a in new[] { hunter, guard })
         {
@@ -475,7 +558,7 @@ public sealed partial class ClashScene : Node2D
         Trail(guard, g, 2, new Color(0.66f, 0.82f, 1.0f, 0.85f));
         Steps(hunter, h, -17, 1.1f);
         Steps(guard, g, -9, 0.7f);
-        sparks.Pass(dt * (slow > 0 ? 0.35f : fight.Frozen ? 0.25f : 1));
+        sparks.Pass(slowed);
     }
 
     private readonly Dictionary<int, (Vector2 Hand, Vector2 Tip)> blades = new();
@@ -501,6 +584,12 @@ public sealed partial class ClashScene : Node2D
         if (f.Feet.Falls == a.Falls) return;
         a.Falls = f.Feet.Falls;
         sounds.Play("step", db, pitch);
+        if (!still)
+        {
+            var under = new Vector2(a.Group.Position.X, Floor - 3);
+            sparks.Burst(under, new Vector2(0, -1), 4, 46, new Color(0.56f, 0.48f, 0.48f, 0.26f), 1.4f, 40, false, 0.5f, 3.5f);
+            dust.Push(under, new Vector2(0, -0.6f), 60, 90);
+        }
         if (a == guard) sounds.Play("clank", -24, 0.8f);
     }
 

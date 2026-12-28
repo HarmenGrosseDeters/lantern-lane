@@ -201,7 +201,8 @@ public sealed partial class DeepCellar : Node2D
 
     /// <param name="x">The middle of the picture, in metres.</param>
     /// <param name="lamp">The glass of the lantern, in pixels of the room.</param>
-    public void Look(float x, float zoom, Vector2 shake, Vector2 lamp, float lampPower, float burn)
+    /// <param name="flash">Where steel last met steel, in pixels of the room, and how bright it still is.</param>
+    public void Look(float x, float zoom, Vector2 shake, Vector2 lamp, float lampPower, float burn, Vector2 flash, float flashPower)
     {
         (camera, wobble) = (new Vector2(x * PerMetre, zoom), shake);
         var eye = new Vector2d(lamp.X / PerMetre, -LampAhead);
@@ -216,14 +217,16 @@ public sealed partial class DeepCellar : Node2D
             new(lamp.X / PerMetre, (Floor - lamp.Y) / PerMetre, -LampAhead * 0.75f, 7.5f),
             new(fx, 1.35f, fz - 0.75f, 7.0f),
             new(8.6f, 3.6f, 3.4f, 8.5f),
-            new(1.6f, 2.6f, -0.6f, 5.5f)
+            new(1.6f, 2.6f, -0.6f, 5.5f),
+            new(flash.X / PerMetre, (Floor - flash.Y) / PerMetre, -0.45f, 4.6f)
         ];
         Vector4[] colours =
         [
             new(3.8f * lampPower, 2.45f * lampPower, 1.22f * lampPower, 1),
             new(2.5f * burn, 1.02f * burn, 0.36f * burn, 1),
             new(0.34f, 0.50f, 0.92f, 0.7f),
-            new(0.46f, 0.32f, 0.21f, 0.8f)
+            new(0.46f, 0.32f, 0.21f, 0.8f),
+            new(3.4f * flashPower, 2.7f * flashPower, 1.7f * flashPower, 0.9f)
         ];
         foreach (var l in layers)
         {
