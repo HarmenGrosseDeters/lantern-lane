@@ -1,6 +1,6 @@
 name: Release Vigil (Windows x64)
 
-# Pushing a tag that begins with "vigil-" builds the game at that commit, starts the duel on Windows, and publishes the zip as a release.
+# A new tag that begins with "vigil-" (pushed, or made on GitHub's page for a new release) builds the game at that commit, starts the duel on Windows, and publishes the zip as a release.
 # Title and text of the release are in docs/vigil/release.md.
 on:
   push:
@@ -111,7 +111,7 @@ jobs:
         with:
           name: LanternLaneVigil-Windows-x64
 
-      - name: Create the release, or replace its zip
+      - name: Create the release, or fill the one that is there
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -121,6 +121,7 @@ jobs:
           { tail -n +3 docs/vigil/release.md; printf '\nBuilt from `%s`.\n' "$(echo "$GITHUB_SHA" | cut -c1-7)"; } >notes.md
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file notes.md --latest=false
           else
             # "Latest" stays with the villa for children
             gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --title "$title" --notes-file notes.md --latest=false
