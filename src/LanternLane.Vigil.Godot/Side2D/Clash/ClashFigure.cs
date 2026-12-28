@@ -30,6 +30,8 @@ public abstract partial class ClashFigure : Puppet
     private Skeleton2D skeleton = null!;
     private Texture2D sheet = null!;
     protected Polygon2D Weapon = null!;
+    private const float Wrist = 0.95f;
+    private readonly Dictionary<string, float> fists = new();
 
     protected abstract Build Build { get; }
     protected abstract string Sheet { get; }
@@ -87,7 +89,16 @@ public abstract partial class ClashFigure : Puppet
 
     protected static Vector2 V(Vector2d p) => new((float)p.x, (float)p.y);
 
-    protected void Skin(string name, Vector2 at, double largest, Color tint, params string[] pull)
+    /// <summary>The lower arm once more, in front of the weapon. It fades in below the elbow, so no edge shows where it begins.</summary>
+    protected void Grip(string name, Vector2 at, double largest, Color tint, float from, float to, params string[] pull)
+    {
+        var skin = Skin(name, at, largest, tint, pull);
+        var j = Parts[name].Joints;
+        var way = j[2] - j[1];
+        skin.VertexColors = skin.Polygon.Select(p => tint with { A = Mathf.SmoothStep(from, to, (p - at - j[1]).Dot(way) / way.LengthSquared()) }).ToArray();
+    }
+
+    protected Polygon2D Skin(string name, Vector2 at, double largest, Color tint, params string[] pull)
     {
         var part = Parts[name];
         var mesh = FlatMesh.Cover(part.Outline, largest);
@@ -101,6 +112,7 @@ public abstract partial class ClashFigure : Puppet
         var pulls = mesh.Pulls(part.Joints.Select(j => new Vector2d(j.X, j.Y)).ToArray());
         skin.Skeleton = skin.GetPathTo(skeleton);
         for (int b = 0; b < pull.Length; b++) skin.AddBone(skeleton.GetPathTo(Bones[pull[b]].Node), pulls[b].Select(w => (float)w).ToArray());
+        return skin;
     }
 
     protected Polygon2D Stiff(string name)
@@ -154,12 +166,8 @@ public abstract partial class ClashFigure : Puppet
     /// <summary>What is different for each figure: the other hand, and what hangs on it.</summary>
     protected abstract void Rest(double[] p, in Body body, float blade, float length);
 
-    /// <summary>The fist turns with the blade, but a wrist only bends so far.</summary>
-    private static float Fist(float blade, float length)
-    {
-        if (length < 0) blade += blade > 0 ? -Mathf.Pi : Mathf.Pi;
-        return Mathf.Clamp((blade + 0.35f) * 0.62f, -1.7f, 1.0f);
-    }
+    /// <summary>How a fist has to turn to close around the grip: in the paintings the grip lies a little upward in it.</summary>
+    protected static float Fist(float blade, float length) => (length < 0 ? blade + Mathf.Pi : blade) + 0.35f;
 
     protected void Turn(string name, float turn, Vector2? at = null)
     {
@@ -185,7 +193,19 @@ public abstract partial class ClashFigure : Puppet
     protected void Arm(string side, string part, Vector2 shoulder, Vector2 palm, float turn, int bend)
     {
         var j = Parts[part].Joints;
-        Bent($"{side}_arm", $"{side}_fore", shoulder, palm - (j[3] - j[2]).Rotated(turn), j[1], j[2] - j[1], bend);
+        // a wrist only bends so far from the lower arm, and the lower arm depends on the wrist. So the fist begins where it was in the last picture
+        // and comes closer to its wish in small steps. That also keeps it from ever jumping
+        float wish = turn;
+        turn = fists.TryGetValue(side, out float last) ? last : Mathf.Clamp(wish, -1.7f, 1.0f);
+        for (int i = 0; i < 4; i++)
+        {
+            Reach();
+            float fore = Bones[$"{side}_fore"].Turn, bent = Mathf.Clamp(Mathf.AngleDifference(fore, wish), -Wrist, Wrist);
+            turn += Mathf.Clamp(0.6f * Mathf.AngleDifference(turn, fore + bent), -0.14f, 0.14f);
+        }
+        fists[side] = turn;
+        Reach();
+        void Reach() => Bent($"{side}_arm", $"{side}_fore", shoulder, palm - (j[3] - j[2]).Rotated(turn), j[1], j[2] - j[1], bend);
         // a hand that cannot get there turns as far as it has to
         var wrist = Bones[$"{side}_fore"].Moved(Bones[$"{side}_hand"].Rest);
         var way = palm - wrist;
@@ -260,10 +280,12 @@ public sealed partial class HunterFigure : ClashFigure
         skirt = Hang("skirt", 110, p => p.y < 20 ? 1 : 0.13 - 0.0007 * p.y);
         Skin("torso", Vector2.Zero, 120, Colors.White, "hips", "chest");
         cloak = Hang("cloak", 170, p => p.y < 14 ? 1 : 0.060 - 0.040 * Math.Clamp(p.y / 310, 0, 1));
-        Weapon = Stiff("sabre");
         Skin("arm_near", Flat(Build.Near), 50, Colors.White, "near_arm", "near_fore", "near_hand");
         cape = Hang("cape", 70, CapeHold);
         Skin("head", Flat(Build.Neck), 70, Colors.White, "neck", "head");
+        // the cape lies on the shoulder and the upper arm, but the hand with the sabre comes out in front of it
+        Weapon = Stiff("sabre");
+        Grip("arm_near", Flat(Build.Near), 50, Colors.White, 0.05f, 0.45f, "near_arm", "near_fore", "near_hand");
     }
 
     private static double CapeHold(Vector2d p)
@@ -329,18 +351,19 @@ public sealed partial class GuardFigure : ClashFigure
         Skin("torso", Vector2.Zero, 60, Colors.White, "hips", "chest");
         Skin("head", Flat(Build.Neck), 40, Colors.White, "neck", "head");
         Weapon = Stiff("sword");
+        Grip("arm_far", Flat(Build.Far), 24, FarTint, 0.55f, 0.95f, "far_arm", "far_fore", "far_hand");
         Skin("arm_near", Flat(Build.Near), 24, Colors.White, "near_arm", "near_fore", "near_hand");
     }
 
     protected override void Rest(double[] p, in Body body, float blade, float length)
     {
         // the second hand on the end of the grip, as long as the arm reaches it
-        var grip = Hand - Vector2.FromAngle(blade) * (26 * length);
+        var grip = Hand - Vector2.FromAngle(blade) * (25 * length);
         var shoulder = Flat(body.Far);
         float arm = Px(Build.FarArm) * 0.97f, far = shoulder.DistanceTo(grip);
         var free = shoulder + new Vector2(0.34f, 0.26f) * PerMetre;
         var goal = far < arm ? grip : grip.Lerp(free, Mathf.Clamp((far - arm) / (0.10f * PerMetre), 0, 1));
-        Arm("far", "arm_far", shoulder, goal, Mathf.Clamp((blade + 0.2f) * 0.5f, -1.2f, 0.8f), 1);
+        Arm("far", "arm_far", shoulder, goal, Fist(blade, length), 1);
         Eyes = Bones["head"].Moved(Bones["head"].Rest + new Vector2(17, -8));
     }
 

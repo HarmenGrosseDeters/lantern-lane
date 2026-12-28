@@ -42,20 +42,34 @@ def sabre(folder):
     grip = paint((120, 350), [(18, 53), (72, 55), (72, 66), (18, 65)], (60, 84, 120), (34, 48, 72), INK, [((x, 53), (x + 3, 66), 1.2) for x in range(24, 72, 7)], 1.8)
     over(grip, flat, (0, 0))
     ends = np.nonzero(grip[..., 3] > 40)[1]
-    return grip, (44, 60), (int(ends.max()), 62)
+    return grip, (47, 60), (int(ends.max()), 62)
 
 
 def long_sword():
-    """Old steel with a groove, a straight guard and a grip for two hands. It points to the right."""
+    """Old steel with a groove, a straight guard and a grip that is long enough for two fists. It points to the right."""
     size = (90, 260)
     p = np.zeros((*size, 4), np.uint8)
-    blade = [(70, 37), (216, 39.5), (244, 45), (216, 50.5), (70, 53)]
+    blade = [(80, 37), (226, 39.5), (252, 45), (226, 50.5), (80, 53)]
     over(p, paint(size, blade, (190, 186, 178), (118, 112, 106), INK, (), 1.8), (0, 0))
-    over(p, paint(size, [(72, 38.6), (214, 40.8), (240, 45), (72, 45)], (226, 222, 214), (158, 152, 146), INK, [((72, 45), (196, 45), 1.6), ((104, 39), (109, 43), 0.8), ((151, 50), (156, 47), 0.8), ((180, 40), (183, 43), 0.8)], 0.01), (0, 0))
-    over(p, paint(size, [(20, 41), (64, 40), (64, 50), (20, 49)], (52, 60, 86), (30, 36, 54), INK, [((x, 40), (x + 4, 50), 1.1) for x in range(22, 62, 6)], 1.6), (0, 0))
-    over(p, paint(size, [(60, 22), (66, 19), (72, 22), (71, 68), (66, 71), (60, 68)], (118, 134, 150), (66, 74, 84), INK, [((66, 26), (66, 64), 0.8)], 1.7), (0, 0))
+    over(p, paint(size, [(82, 38.6), (224, 40.8), (248, 45), (82, 45)], (226, 222, 214), (158, 152, 146), INK, [((82, 45), (206, 45), 1.6), ((114, 39), (119, 43), 0.8), ((161, 50), (166, 47), 0.8), ((190, 40), (193, 43), 0.8)], 0.01), (0, 0))
+    over(p, paint(size, [(20, 41), (76, 40), (76, 50), (20, 49)], (52, 60, 86), (30, 36, 54), INK, [((x, 40), (x + 4, 50), 1.1) for x in range(22, 74, 6)], 1.6), (0, 0))
+    over(p, paint(size, [(72, 22), (78, 19), (84, 22), (83, 68), (78, 71), (72, 68)], (118, 134, 150), (66, 74, 84), INK, [((78, 26), (78, 64), 0.8)], 1.7), (0, 0))
     over(p, paint(size, [(8, 45), (12, 38), (20, 38), (23, 45), (20, 52), (12, 52)], (118, 134, 150), (66, 74, 84), INK, (), 1.7), (0, 0))
-    return p, (52, 45), (244, 45)
+    return p, (60, 45), (252, 45)
+
+
+def girdle(p, hip):
+    """Below the breastplate the pole was painted over by guessing, which left a smudge. A belt and two plates cover it. hip: where the torso turns."""
+    x, y = hip[0] - 47, hip[1] - 123
+    at = lambda pts: [(x + a, y + b) for a, b in pts]
+    steel, shade = (104, 94, 90), (40, 35, 34)
+    size = p.shape[:2]
+    rivets = lambda pts: [(at([(a - 0.6, b)])[0], at([(a + 0.6, b)])[0], 1.8) for a, b in pts]
+    over(p, paint(size, at([(9, 114), (30, 121), (50, 120), (69, 110), (73, 121), (52, 133), (30, 134), (12, 126)]), steel, shade, INK, rivets([(20, 124), (42, 128), (62, 121)]), 1.4), (0, 0))
+    over(p, paint(size, at([(5, 102), (28, 110), (50, 109), (72, 97), (74, 110), (52, 122), (29, 123), (8, 114)]), steel, shade, INK, rivets([(16, 112), (40, 117), (63, 110)]), 1.4), (0, 0))
+    over(p, paint(size, at([(3, 92), (26, 101), (50, 100), (71, 88), (73, 97), (52, 109), (27, 110), (5, 101)]), (48, 66, 104), (26, 36, 60), INK, (), 1.4), (0, 0))
+    over(p, paint(size, at([(43, 98), (55, 95), (57, 108), (45, 112)]), (120, 150, 172), (70, 92, 112), INK, [(at([(50, 100)])[0], at([(51, 107)])[0], 1.4)], 1.4), (0, 0))
+    return p
 
 
 def watchman(folder):
@@ -89,9 +103,15 @@ def armour(folder):
 
     img = lambda name: old[name][0]
     part("arm_near", whole(img("arm_n"), img("fore_n")), (282, 72), (311, 128), (296, 160), (285, 180))
-    part("arm_far", whole(img("arm_f"), img("fore_f")), (197, 76), (191, 130), (166, 132), (148, 128))
+    # the painted far arm lay behind the pole and is half guessed, so the near one is used twice
+    p, a, b = parts["arm_near"]
+    k = 0.82
+    parts["arm_far"] = larger(p, k), (a[0] * k, a[1] * k), (b[0] * k, b[1] * k)
+    joints["arm_far"] = [[x * k, y * k] for x, y in joints["arm_near"]]
     part("leg", whole(img("thigh"), img("shin")), (206, 176), (190, 238), (188, 306), (150, 330))
     part("torso", img("torso"), (238, 170), (238, 118), (238, 60))
+    p, a, b = parts["torso"]
+    parts["torso"] = girdle(p, a), a, b
     part("head", img("head"), (230, 60), (228, 48), (225, 10))
     part("skirt", img("cloth"), (240, 172), (240, 290))
     parts["sword"] = p, a, b = long_sword()

@@ -39,6 +39,7 @@ public sealed partial class ClashScene : Node2D
     private bool paused, practice, dodge, heal, strike, block;
     private float behind, clock, camera = 8, zoom = 1.6f, punch, slow, lampPower = 1, eyes = 0.4f, fade;
     private Vector2 shake, kick;
+    private readonly Sprite2D[] shadows = new Sprite2D[6];
     private readonly RandomNumberGenerator dice = new() { Seed = 3 };
 
     private string? shot;
@@ -120,11 +121,44 @@ public sealed partial class ClashScene : Node2D
         Light(new Vector2(940, 210), new Color(0.40f, 0.56f, 0.92f), 5.2f, 0.60f);
         Light(new Vector2(250, 380), new Color(0.92f, 0.52f, 0.24f), 3.4f, 0.42f);
         lamp = Light(Vector2.Zero, Lamplight, 6.4f, 1);
-        // mist above the floor, behind the figures
+        // mist above the floor: most of it behind the figures, a little in front of their feet. Both thin out downwards, so that no edge lies on the floor
+        Mist(new Rect2(-100, 440, 1950, 250), 0.26f, 0.62f, 0);
+        Mist(new Rect2(-100, 545, 1950, 150), 0.17f, 0.50f, 8);
+        Shadows();
+    }
+
+    private void Mist(Rect2 where, float much, float thickest, int z)
+    {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Side2D/Shaders/mist.gdshader") };
-        m.SetShaderParameter("colour", new Color(0.44f, 0.40f, 0.62f, 0.34f));
+        m.SetShaderParameter("colour", new Color(0.40f, 0.36f, 0.54f, much));
         m.SetShaderParameter("speed", 0.02f);
-        root.AddChild(new ColorRect { Position = new Vector2(-100, 430), Size = new Vector2(1950, 170), Material = m, MouseFilter = Control.MouseFilterEnum.Ignore });
+        m.SetShaderParameter("offset", z * 1.7f);
+        m.SetShaderParameter("thickest", thickest);
+        root.AddChild(new ColorRect { Position = where.Position, Size = where.Size, Material = m, MouseFilter = Control.MouseFilterEnum.Ignore, ZIndex = z });
+    }
+
+    /// <summary>Under each figure a wide shadow, and a small dark one under each foot, which gets lighter when the foot leaves the ground.</summary>
+    private void Shadows()
+    {
+        for (int i = 0; i < shadows.Length; i++)
+            root.AddChild(shadows[i] = new Sprite2D { Texture = round, Material = new CanvasItemMaterial { LightMode = CanvasItemMaterial.LightModeEnum.Unshaded } });
+    }
+
+    private void Shade(int first, Fighter f, float x, float part)
+    {
+        float near = Mathf.Lerp((float)f.FeetBefore.Near.X, (float)f.Feet.Near.X, part), far = Mathf.Lerp((float)f.FeetBefore.Far.X, (float)f.Feet.Far.X, part);
+        One(0, (near + far) / 2 * 0.7f + x * 0.3f, (float)Math.Min(f.Feet.Near.Up, f.Feet.Far.Up) * 0.5f, 1.05f + 0.35f * Mathf.Abs(near - far), 0.22f, 0.80f);
+        One(1, near + 0.06f * f.Side, (float)f.Feet.Near.Up, 0.42f, 0.095f, 1.0f);
+        One(2, far + 0.06f * f.Side, (float)f.Feet.Far.Up, 0.38f, 0.085f, 0.9f);
+
+        void One(int i, float at, float up, float wide, float high, float dark)
+        {
+            var s = shadows[first + i];
+            float k = Mathf.Clamp(1 - up / 0.7f, 0.15f, 1);
+            s.Position = new Vector2(at * PerMetre, Floor - 1);
+            s.Scale = new Vector2(wide, high) * PerMetre * 2 / 512 * (1.4f - 0.4f * k);
+            s.Modulate = new Color(0.02f, 0.012f, 0.035f, dark * k);
+        }
     }
 
     /// <summary>Dark chains near the eye, which move more than the ground. They hang high, so that they never hide a figure.</summary>
@@ -160,7 +194,9 @@ public sealed partial class ClashScene : Node2D
     private Actor MakeActor(ClashFigure figure)
     {
         var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://Side2D/Shaders/figure.gdshader") };
-        m.SetShaderParameter("cold", new Color(0.58f, 0.66f, 0.95f));
+        // a quiet rim: a bright one looks like a cut-out on the painted wall
+        m.SetShaderParameter("cold", new Color(0.32f, 0.35f, 0.52f));
+        m.SetShaderParameter("warm", new Color(0.92f, 0.56f, 0.26f));
         var g = new CanvasGroup { Material = m, FitMargin = 60, ClearMargin = 60, TextureFilter = TextureFilterEnum.LinearWithMipmaps };
         root.AddChild(g);
         g.AddChild(figure);
@@ -381,6 +417,8 @@ public sealed partial class ClashScene : Node2D
 
         Place(hunter, h, hx, part, dt);
         Place(guard, g, gx, part, dt);
+        Shade(0, h, hx, part);
+        Shade(3, g, gx, part);
         var glass = hunter.On(((HunterFigure)hunter.Figure).Glass);
         (lamp.Position, lamp.Energy) = (glass, 0.95f * lampPower * flicker);
         (halo.Position, halo.Modulate) = (glass, Lamplight with { A = Mathf.Min(0.9f, 0.46f * lampPower * flicker) });
@@ -448,11 +486,11 @@ public sealed partial class ClashScene : Node2D
         var at = a.Group.Position + new Vector2(0, -110);
         float lantern = a == hunter ? 0.42f : 0.55f * Fade(lamp.Position, 5.2f), fires = 0.8f * Fade(fire.Position, 5.5f);
         lantern *= Mathf.Min(1.6f, lampPower);
-        var sum = (a == hunter ? new Color(0.70f, 0.70f, 0.86f) : new Color(0.66f, 0.72f, 0.92f)) + Lamplight * lantern * 0.50f + Fire * fires * 0.30f;
+        var sum = (a == hunter ? new Color(0.64f, 0.62f, 0.76f) : new Color(0.62f, 0.65f, 0.82f)) + Lamplight * lantern * 0.50f + Fire * fires * 0.30f;
         a.Figure.Modulate = new Color(Mathf.Min(sum.R, 1.2f), Mathf.Min(sum.G, 1.12f), Mathf.Min(sum.B, 1.06f));
         var from = a == hunter ? lamp.Position : fires > lantern ? fire.Position : lamp.Position;
         a.Material.SetShaderParameter("warm_from", (from - at).Normalized());
-        a.Material.SetShaderParameter("warm_much", 0.25f + 0.55f * Mathf.Max(lantern, fires));
+        a.Material.SetShaderParameter("warm_much", 0.08f + 0.30f * Mathf.Max(lantern, fires));
         a.Material.SetShaderParameter("flash", a.Flash * 0.5f);
         a.Material.SetShaderParameter("gone", a.Gone);
 

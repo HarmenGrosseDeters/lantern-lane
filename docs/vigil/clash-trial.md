@@ -72,9 +72,15 @@ Rules that came from measuring:
 
 The tests in `ClashFightTests` hold the balance, the eyes that are a quarter of a second old, feet that do not slide, and joints that do not jump.
 
+## After Harmen's first round
+
+The movements, the difficulty and the feel of the fight were liked. The way the weapons were held and the transition to the background were not. Changed, without touching the rules:
+
+- The fist turns with the grip as far as a wrist bends, and never jumps. The sabre and the lower arm lie in front of the cape.
+- The long sword has a grip for two fists, and both close around it. The guessed parts at his belt and his far arm are painted anew.
+- The mist ended in a straight edge at the feet. Now it thins out on both sides of them. Each foot has a shadow, and the rim of light around the figures is quiet.
+
 ## Not known yet
 
-- Whether it is fun. Practice players measure fairness only.
 - How the parry feels with a real mouse and a real screen, which add some delay.
-- Whether the movements look natural enough. They are made by hand. The free recorded ones (Quaternius) could not be loaded where this was built.
 - Speed on a real graphics card.
