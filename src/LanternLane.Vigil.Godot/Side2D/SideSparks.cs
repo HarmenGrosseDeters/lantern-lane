@@ -58,6 +58,14 @@ public sealed partial class SideSparks : Node2D
     public void Dot(Vector2 at, float size, Color colour) => dots.Add((at, size, colour));
     public void NoDots() => dots.Clear();
 
+    /// <summary>What is hot or bright enough to light other things now. Dust and splinters are not.</summary>
+    public IEnumerable<(Vector2 At, float Size, Color Colour)> Shining()
+    {
+        foreach (var s in sparks)
+            if (Mathf.Max(s.Colour.R, s.Colour.B) > 0.95f && s.Colour.A > 0.7f) yield return (s.At, s.Size, s.Colour with { A = s.Colour.A * (1 - s.Age / s.Life) });
+        foreach (var d in dots) yield return d;
+    }
+
     public void Clear() { sparks.Clear(); rings.Clear(); trails.Clear(); }
 
     public void Pass(float dt)

@@ -20,6 +20,8 @@ Zweikampf (Versuch)
   "Zweikampf.bat": Säbel gegen den Wächter im Heizkeller. Die Tasten stehen oben im Bild, Esc erklärt sie.
   T wechselt zwischen altem und neuem Keller. V macht ihn still: ohne Staub, schwingende Ketten, Lichtblitz und die
   neuen Klänge.
+  L schaltet das Streulicht an und aus: Beleuchtetes wirft sein Licht weiter, auch Funken und Glut. F3 zeigt, wie viele
+  Millisekunden das kostet. Mit "Einfache Grafik" gibt es kein Streulicht.
 
 Duell (Versuch)
   "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die

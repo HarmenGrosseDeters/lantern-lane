@@ -13,6 +13,8 @@ public sealed partial class ClashHud : Control
 
     public ClashFight? Fight { get; set; }
     public bool Paused { get; set; }
+    /// <summary>How long the picture takes, for F3.</summary>
+    public string Times { get; set; } = "";
     public bool Bars { get; set; } = true;
 
     public override void _Ready()
@@ -79,19 +81,21 @@ public sealed partial class ClashHud : Control
         }
         for (int i = 0; i < ClashFight.Gulps; i++) Flame(new Vector2(52 + i * 32, 98), i < f.GulpsLeft, i);
 
+        if (Times != "") Words(Times, new Vector2(0, 26), 17, new Color(0.80f, 0.92f, 0.86f), HorizontalAlignment.Right, Size.X - 24);
         if (title < 2.2f && !Paused)
         {
             float a = Mathf.Min(1, Mathf.Min(title * 6, (2.2f - title) * 2));
-            Words(words, new Vector2(0, 216), 34, new Color(0.96f, 0.93f, 0.82f, a), HorizontalAlignment.Center, Size.X);
+            Words(words, new Vector2(0, 240), 34, new Color(0.96f, 0.93f, 0.82f, a), HorizontalAlignment.Center, Size.X);
         }
         if (note < 1.3f)
-            Words(said, new Vector2(0, 250), 26, noteColour with { A = Mathf.Min(1, (1.3f - note) * 3) }, HorizontalAlignment.Center, Size.X);
+            Words(said, new Vector2(0, 272), 26, noteColour with { A = Mathf.Min(1, (1.3f - note) * 3) }, HorizontalAlignment.Center, Size.X);
         if (help > 0 && !f.Over && !Paused)
         {
             float a = Mathf.Min(1, help);
             var c = new Color(0.93f, 0.91f, 0.82f, a);
             Words("A/D gehen    Linke Maus schlagen, gehalten: schwerer Hieb    Rechte Maus decken, im letzten Moment: parieren", new Vector2(0, 138), 18, c, HorizontalAlignment.Center, Size.X);
-            Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    T alter Keller    V stiller Keller    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("L Streulicht an/aus    T alter Keller    V stiller Keller    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
         }
         if (over > 1.6f && !Paused)
         {
@@ -112,7 +116,7 @@ public sealed partial class ClashHud : Control
             "Er merkt sich, was du immer wieder tust. Er sieht dich aber nur, er kennt deine Tasten nicht.",
             "",
             "Esc: weiter    R: neu    0: Übung, niemand stirbt    H: Balken an und aus    F11: Vollbild    X: beenden",
-            "T: alter oder neuer Keller    V: stiller oder lebendiger Keller"
+            "T: alter oder neuer Keller    V: stiller oder lebendiger Keller    L: Streulicht an und aus    F3: Zeiten"
         ];
         for (int i = 0; i < lines.Length; i++) Words(lines[i], new Vector2(0, 258 + i * 35), 19, new Color(0.92f, 0.90f, 0.82f), HorizontalAlignment.Center, Size.X);
     }

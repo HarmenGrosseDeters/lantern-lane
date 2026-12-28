@@ -18,9 +18,9 @@ public sealed partial class DeepCellar : Node2D
     private static readonly Vector2 FirePlace = new(1405, 440);
     private const float FireShare = 0.86f;
 
-    private sealed record Layer(MeshInstance2D Node, ShaderMaterial Material);
-
-    private readonly List<Layer> layers = new();
+    private readonly List<ShaderMaterial> known = new();
+    /// <summary>The same layers once more, for the light that goes on from them (BouncedLight). Whoever takes it puts it into a picture of its own.</summary>
+    public Node2D ForBounce { get; } = new();
     private readonly List<(Sprite2D Node, Vector2 At, float Share, Vector2 Size)> grounds = new();
     private PlanShadows tall = null!, small = null!;
     private Light tallMap = null!, smallMap = null!;
@@ -63,7 +63,7 @@ public sealed partial class DeepCellar : Node2D
         Wall(about["back"].AsGodotDictionary());
         Blob(new Vector2(270, 552), 0.84f, 1.5f);
         Blob(new Vector2(1442, 568), 0.88f, 1.7f);
-        CutOut("machines", about, 0.86f, 26, 0.95f).SetShaderParameter("embers", new Vector3(FirePlace.X, FirePlace.Y, 1));
+        Set(CutOut("machines", about, 0.86f, 26, 0.95f), "embers", new Vector3(FirePlace.X, FirePlace.Y, 1));
         Blob(new Vector2(674, 572), 0.92f, 1.3f);
         Blob(new Vector2(1037, 575), 0.92f, 0.8f);
         Blob(new Vector2(1266, 566), 0.92f, 0.85f);
@@ -128,12 +128,17 @@ public sealed partial class DeepCellar : Node2D
             }
         // a pillar on the wall moves over what lies behind it, so what is further away is drawn first
         corners = [.. corners.Chunk(3).OrderBy(t => t.Min(c => colours[c].A)).SelectMany(t => t)];
-        Make("back", points, colours, corners, r, this).SetShaderParameter("painted_floor", true);
+        Set(Make("back", points, colours, corners, r, this), "painted_floor", true);
+    }
+
+    private static void Set(ShaderMaterial[] both, string name, Variant what)
+    {
+        foreach (var m in both) m.SetShaderParameter(name, what);
     }
 
     private static float Packed(float share) => (share - 0.25f) / 0.8f;
 
-    private ShaderMaterial CutOut(string name, global::Godot.Collections.Dictionary all, float share, double round, float thick, Node? under = null)
+    private ShaderMaterial[] CutOut(string name, global::Godot.Collections.Dictionary all, float share, double round, float thick, Node? under = null)
     {
         var about = all[name].AsGodotDictionary();
         var points = new List<Vector2>();
@@ -154,7 +159,7 @@ public sealed partial class DeepCellar : Node2D
             foreach (var t in made.Triangles) corners.AddRange([first + t.a, first + t.b, first + t.c]);
         }
         var m = Make(name, points, colours, corners, about["rect"].AsFloat32Array(), under ?? this);
-        m.SetShaderParameter("before", 0.06f);
+        Set(m, "before", 0.06f);
         return m;
 
         static Polygon2d Ring(Variant v, bool hole)
@@ -165,7 +170,7 @@ public sealed partial class DeepCellar : Node2D
         }
     }
 
-    private ShaderMaterial Make(string name, List<Vector2> points, List<Color> colours, List<int> corners, float[] rect, Node under)
+    private ShaderMaterial[] Make(string name, List<Vector2> points, List<Color> colours, List<int> corners, float[] rect, Node under)
     {
         var data = new global::Godot.Collections.Array();
         data.Resize((int)Mesh.ArrayType.Max);
@@ -186,8 +191,16 @@ public sealed partial class DeepCellar : Node2D
         under.AddChild(node);
         // the shader moves it, so its own place says nothing about whether it can be seen
         RenderingServer.CanvasItemSetCustomRect(node.GetCanvasItem(), true, new Rect2(-4000, -4000, 9000, 9000));
-        layers.Add(new Layer(node, m));
-        return m;
+
+        var twin = (ShaderMaterial)m.Duplicate();
+        twin.Shader = GD.Load<Shader>("res://Side2D/Shaders/layer_bounce.gdshader");
+        // nearer to the fighters means more in the way of their light
+        twin.SetShaderParameter("thick", name switch { "back" => 0.30f, "machines" => 1.8f, "props" => 2.2f, _ => 3.0f });
+        var again = new MeshInstance2D { Mesh = mesh, Texture = node.Texture, Material = twin, TextureFilter = TextureFilterEnum.LinearWithMipmaps };
+        ForBounce.AddChild(again);
+        RenderingServer.CanvasItemSetCustomRect(again.GetCanvasItem(), true, new Rect2(-4000, -4000, 9000, 9000));
+        known.AddRange([m, twin]);
+        return [m, twin];
     }
 
     /// <summary>Where a place of the painting is in the picture.</summary>
@@ -195,6 +208,17 @@ public sealed partial class DeepCellar : Node2D
     {
         float zoom = Usual * (1 + (camera.Y / Usual - 1) * share);
         return new Vector2(SideStage.Screen.X / 2, 604) + (at - new Vector2(Middle, Floor)) * zoom - new Vector2((camera.X - Middle) * zoom * share, 0) + wobble * share;
+    }
+
+    /// <summary>What the layers get back from each other, or nothing.</summary>
+    public void Bounce(Texture2D light, Texture2D way, bool on)
+    {
+        foreach (var m in known)
+        {
+            m.SetShaderParameter("bounce", light);
+            m.SetShaderParameter("bounce_way", way);
+            m.SetShaderParameter("bounced", on ? 1.0f : 0.0f);
+        }
     }
 
     public Vector2 Fire => Seen(FirePlace, FireShare);
@@ -228,12 +252,12 @@ public sealed partial class DeepCellar : Node2D
             new(0.46f, 0.32f, 0.21f, 0.8f),
             new(3.4f * flashPower, 2.7f * flashPower, 1.7f * flashPower, 0.9f)
         ];
-        foreach (var l in layers)
+        foreach (var m in known)
         {
-            l.Material.SetShaderParameter("camera", camera);
-            l.Material.SetShaderParameter("wobble", wobble);
-            l.Material.SetShaderParameter("lamps", lamps);
-            l.Material.SetShaderParameter("colours", colours);
+            m.SetShaderParameter("camera", camera);
+            m.SetShaderParameter("wobble", wobble);
+            m.SetShaderParameter("lamps", lamps);
+            m.SetShaderParameter("colours", colours);
         }
         foreach (var (node, at, share, size) in grounds) (node.Position, node.Scale) = (Seen(at, share), size * (Usual * (1 + (zoom / Usual - 1) * share)));
     }

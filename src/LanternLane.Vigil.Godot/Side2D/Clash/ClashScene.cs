@@ -8,7 +8,8 @@ namespace LanternLane.Vigil.Godot.Side2D.Clash;
 /// <summary>
 /// The duel in the cellar (docs/vigil/clash-trial.md): keys, picture and sound. ClashFight decides everything.
 /// V takes the life out of the room again (docs/vigil/cellar-life-trial.md): dust, swinging chains, the light of blows and the computed sounds.
-/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still
+/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still --direct --times --lightmap (what BouncedLight found, instead of the picture)
+/// L switches the light that goes on from lit things (docs/vigil/bounced-light-trial.md), F3 shows how long the picture takes.
 /// T changes between the cellar in layers (DeepCellar) and the old one, which is one painting.
 /// </summary>
 public sealed partial class ClashScene : Node2D
@@ -50,7 +51,9 @@ public sealed partial class ClashScene : Node2D
     private PointLight2D spark = null!;
     private Vector2 flashAt;
     private float flash, clink;
-    private bool still;
+    private bool still, direct, times;
+    private BouncedLight bounce = null!;
+    private double told;
     private readonly Sprite2D[] shadows = new Sprite2D[6];
     private readonly RandomNumberGenerator dice = new() { Seed = 3 };
 
@@ -66,6 +69,8 @@ public sealed partial class ClashScene : Node2D
             if (a == "--practice") practice = true;
             if (a == "--flat") flat = true;
             if (a == "--still") still = true;
+            if (a == "--direct") direct = true;
+            if (a == "--times") times = true;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
@@ -101,6 +106,18 @@ public sealed partial class ClashScene : Node2D
         above.AddChild(hud = new ClashHud());
         Deepen(!flat);
         Enliven(!still);
+        AddChild(bounce = new BouncedLight(deep.ForBounce));
+        // the light sees the fighters and nothing else of this picture; the way down to them must be open for it
+        root.VisibilityLayer = BouncedLight.Usual | BouncedLight.Shines;
+        foreach (var a in new[] { hunter, guard }) Shines(a.Group);
+        Bounce(!direct);
+        Time(times);
+        if (OS.GetCmdlineUserArgs().Contains("--lightmap"))
+        {
+            var over = new CanvasLayer { Layer = 4 };
+            over.AddChild(new TextureRect { Texture = bounce.Light, Position = BouncedLight.Field.Position, Size = BouncedLight.Field.Size, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, Modulate = new Color(4, 4, 4) });
+            AddChild(over);
+        }
         Restart();
         if (moves is not null) { ShowMoves(moves); return; }
         if (smoke is not null) SmokeTest(smoke);
@@ -137,6 +154,45 @@ public sealed partial class ClashScene : Node2D
         deep!.Visible = yes;
         foreach (var o in old) o.Visible = !yes;
         foreach (var a in new[] { hunter, guard }) a.Material.SetShaderParameter("relief", yes ? 1.0f : 0.0f);
+    }
+
+    private static void Shines(Node n)
+    {
+        if (n is CanvasItem c) c.VisibilityLayer = BouncedLight.Usual | BouncedLight.Shines;
+        foreach (var child in n.GetChildren()) Shines(child);
+    }
+
+    /// <summary>Lit things light each other, or only the lamps shine. The old cellar never has it.</summary>
+    private void Bounce(bool yes)
+    {
+        direct = !yes;
+        bounce.Turn(yes && !flat);
+        deep!.Bounce(bounce.Light, bounce.Way, bounce.On);
+        foreach (var a in new[] { hunter, guard })
+        {
+            a.Material.SetShaderParameter("bounce", bounce.Light);
+            a.Material.SetShaderParameter("bounce_way", bounce.Way);
+            a.Material.SetShaderParameter("bounced", bounce.On ? 1.0f : 0.0f);
+        }
+    }
+
+    private void Time(bool yes)
+    {
+        times = yes;
+        hud.Times = "";
+        told = 1;
+        RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), yes);
+        bounce.Measure(yes);
+    }
+
+    /// <summary>Twice a second, or nobody could read it.</summary>
+    private void Tell(double real)
+    {
+        if (!times || (told += real) < 0.5) return;
+        told = 0;
+        double picture = RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid());
+        string light = !bounce.Possible ? "hier nicht möglich" : bounce.On ? $"{bounce.Cost:0.00} ms" : "aus";
+        hud.Times = $"{Engine.GetFramesPerSecond():0} Bilder/s    Streulicht: {light}    übriges Bild: {picture:0.00} ms (Grafikkarte)";
     }
 
     /// <summary>The room that answers the fight, or the quiet one of before.</summary>
@@ -254,8 +310,13 @@ public sealed partial class ClashScene : Node2D
             case Key.E: heal = true; break;
             case Key.Escape: hud.Paused = paused = !paused; cellar.Paused = paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
-            case Key.T: Deepen(flat); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
+            case Key.T: Deepen(flat); Bounce(!direct); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.V: Enliven(still); hud.Note(still ? "Stiller Keller" : "Lebendiger Keller", new Color(0.90f, 0.88f, 0.80f)); break;
+            case Key.L:
+                Bounce(direct);
+                hud.Note(!bounce.Possible ? "Streulicht geht mit dieser Grafik nicht" : flat ? "Streulicht gibt es nur im neuen Keller" : direct ? "Nur direktes Licht" : "Streulicht", new Color(0.90f, 0.88f, 0.80f));
+                break;
+            case Key.F3: Time(!times); break;
             case Key.H: hud.Bars = !hud.Bars; break;
             case Key.R: (practice, paused, hud.Paused, cellar.Paused) = (false, false, false, false); seed++; Restart(); break;
             case Key.Key0 or Key.Kp0: (practice, paused, hud.Paused, cellar.Paused) = (true, false, false, false); seed++; Restart(); break;
@@ -279,11 +340,23 @@ public sealed partial class ClashScene : Node2D
 
     public override void _Process(double real)
     {
+        Tell(real);
         if (paused) return;
-        if (shot is null) { Pass((float)Math.Min(real, 0.1)); return; }
-        while (shotsAt.Count > 0 && ++frame < shotsAt.Peek() - 2) Pass(1 / 60f);
+        if (shot is null) { Pass((float)Math.Min(real, 0.1)); Bounced(); return; }
+        // the last ones before a picture are drawn, because light goes on from what the picture before showed
+        while (shotsAt.Count > 0 && ++frame < shotsAt.Peek() - 6) Pass(1 / 60f);
         Pass(1 / 60f);
+        Bounced();
         TakeShot();
+    }
+
+    /// <summary>Once for every drawn picture.</summary>
+    private void Bounced()
+    {
+        if (!bounce.On) return;
+        float z = root.Scale.X;
+        bounce.Shine(sparks.Shining().Select(d => (root.Position + d.At * z, Mathf.Max(d.Size * z, 5), d.Colour)));
+        bounce.Pass(PerMetre * z);
     }
 
     private void Pass(float dt)

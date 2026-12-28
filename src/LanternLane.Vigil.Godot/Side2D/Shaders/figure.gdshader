@@ -21,6 +21,12 @@ uniform vec2 lamp_at = vec2(0.0);
 uniform vec2 fire_at = vec2(0.0);
 uniform float lamp_much = 1.0;
 uniform float near = 1.6;
+// light that comes from other lit things (BouncedLight.cs)
+uniform sampler2D bounce : filter_linear, repeat_disable;
+uniform sampler2D bounce_way : filter_linear, repeat_disable;
+uniform vec4 bounce_field = vec4(-192.0, -88.0, 1664.0, 896.0);
+uniform float bounced = 0.0;
+uniform float bounce_much = 4.2;
 varying vec2 at;
 
 void vertex() { at = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy; }
@@ -66,6 +72,14 @@ void fragment() {
 		vec3 n = facing(SCREEN_UV, SCREEN_PIXEL_SIZE);
 		float l = falls(n, lamp_at - at, 0.40, 3.6) * lamp_much, f = falls(n, fire_at - at, 0.30, 5.0);
 		vec3 lit = c.rgb * (0.70 - 0.12 * n.y) + c.rgb * (vec3(1.0, 0.70, 0.40) * l * 1.25 + vec3(1.0, 0.45, 0.20) * f * 1.1);
+		if (bounced > 0.0) {
+			vec2 there = (at - bounce_field.xy) / bounce_field.zw;
+			vec2 side = textureLod(bounce_way, there, 0.0).xy;
+			vec3 around = textureLod(bounce, there, 0.0).rgb * max(0.55 + 1.5 * dot(n.xy, side), 0.05) * bounced;
+			// the painting without the dim light of the room, more or less
+			vec3 own = min(c.rgb * 1.7, vec3(1.0));
+			lit = pow(pow(max(lit, vec3(0.0)), vec3(2.2)) + pow(own, vec3(2.2)) * around * bounce_much, vec3(1.0 / 2.2));
+		}
 		c.rgb = mix(c.rgb, lit, relief);
 	}
 	c.rgb = mix(c.rgb, flash_colour, clamp(flash, 0.0, 1.0) * 0.8);
