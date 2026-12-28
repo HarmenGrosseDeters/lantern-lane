@@ -33,6 +33,15 @@ Lichtmagie (Versuch)
   E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
   Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
 
+Zweikampf mit dem Säbel (Versuch)
+  "Zweikampf.bat" (oder LanternLaneVigil.exe -- --clash): ein schneller Kampf gegen einen Wächter mit langem Schwert.
+  A/D: gehen. Linke Maustaste: schlagen, dreimal hintereinander ist eine Folge. Gehalten: ein schwerer Hieb.
+  Rechte Maustaste: decken. Wer erst im letzten Moment deckt, pariert: Das kostet nichts und bringt den Wächter aus dem Stand.
+  Leertaste: zurückspringen, mit der Richtung zu ihm: durch ihn hindurch. Zweimal kurz nacheinander schützt weniger.
+  Leuchten seine Augen hell auf, kommt ein Stoß, den keine Deckung hält: ausweichen.
+  Der schmale Balken unter seinem Leben zeigt, wie sehr er wankt. Ist er voll, geht er in die Knie: hingehen und schlagen.
+  E: Licht atmen, das heilt (zweimal). 0: Übung ohne Verlieren, R: neu, H: Balken aus und an, Esc: Pause, F11: Vollbild.
+
 Stabkampf von der Seite (Versuch)
   "Stabkampf2D.bat" (oder LanternLaneVigil.exe -- --side): der Kampf mit dem Stab von der Seite, mit gemalten Ebenen und Figuren.
   A/D: laufen. Leertaste: Stabsprung, auch über Gegner. Die Maus zeigt, wohin du schlägst.

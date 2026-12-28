@@ -7,6 +7,7 @@ No CC licence is claimed for them.
 - `Art`: the figures, cut into the parts of jointed puppets by `tools/vigil/puppets/cut_puppets.py`, with the places behind weapons painted over.
 - `Art/watch` and `Art/keeper`: the night watch and the Küster, put together from the same paintings by `tools/vigil/puppets/cut_lure.py`. The pole is computed.
 - `Bend/Art`: the night watch in parts that bend, from the same paintings, by `tools/vigil/puppets/bend_watch.py`. The satchel on the cloak is painted over.
+- `Clash/Art`: the hunter and the guard of the duel, from the same paintings, by `tools/vigil/puppets/clash_figures.py`. The long sword is computed.
 - `Lure/Rooms`: the dining room and the cellar, put together by `tools/vigil/side-rooms/paint_rooms.py` from paintings of `feat/vigil-25d-nextgen` and the textures in
   `docs/vigil/textures`. Table, screens, door, bell and lamps are drawn by that program.
 

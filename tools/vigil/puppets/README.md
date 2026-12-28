@@ -13,3 +13,6 @@ The paintings that were used are on the branch `feat/vigil-25d-nextgen` in `src/
 
 `bend_watch.py` makes the night watch of `Side2D/Bend` from the same paintings: whole limbs, their joints and their outlines. The game covers the outlines with
 triangles (`FlatMesh`) and hangs them on a `Skeleton2D`. For a new figure one gives three or four joints for each limb; everything else is computed.
+
+`clash_figures.py` makes the hunter and the guard of `Side2D/Clash` in the way of `bend_watch.py`. Their movements are not drawn there but in `Vigil.Core/Clash/Moves.cs`,
+because the rules use the same blades.
