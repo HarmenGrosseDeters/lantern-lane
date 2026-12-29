@@ -43,12 +43,25 @@ Lichtmagie (Versuch)
 Zweikampf mit dem Säbel (Versuch)
   "Zweikampf.bat" (oder LanternLaneVigil.exe -- --clash): ein schneller Kampf gegen einen Wächter mit langem Schwert.
   A/D: gehen. Linke Maustaste: schlagen, dreimal hintereinander ist eine Folge. Gehalten: ein schwerer Hieb.
-  Rechte Maustaste: decken. Wer erst im letzten Moment deckt, pariert: Das kostet nichts und bringt den Wächter aus dem Stand.
-  Leertaste: zurückspringen, mit der Richtung zu ihm: durch ihn hindurch. Zweimal kurz nacheinander schützt weniger.
+  Rechte Maustaste: decken. Wer erst im letzten Moment deckt, pariert (auch in Ketten); direkt danach schlagen löst einen
+  schnellen Gegenschlag aus.
+  Leertaste: zurückspringen, mit der Richtung zu ihm: durch ihn hindurch. Gegen seinen Rammstoß nach vorn hindurch
+  ausweichen lenkt den Stoß ab. Schwere Schläge werfen ihn gegen Heizkessel oder Ofen (Wand-Stoß) und zertrümmern Kisten.
+  Q oder Tab: zwischen Säbel und Uhrwerk-Hellebarde wechseln (mehr Reichweite, schwerer, engeres Parierfenster).
+  Geraubte Flamme: Nach einem Treffer dimmt die Laterne und deine Glut leuchtet am Gegner. Triff oder pariere sofort,
+  um einen Teil des verlorenen Lebens zurückzuholen; ein weiterer Treffer vorher löscht die lose Glut.
   Leuchten seine Augen hell auf, kommt ein Stoß, den keine Deckung hält: ausweichen.
   Der schmale Balken unter seinem Leben zeigt, wie sehr er wankt. Ist er voll, geht er in die Knie: hingehen und schlagen.
   E: Licht atmen, das heilt (zweimal). 0: Übung ohne Verlieren, R: neu, H: Balken aus und an, T: neuer oder alter Keller,
-  Esc: Pause, F11: Vollbild.
+  V: stiller oder lebendiger Keller, L: Streulicht an und aus, F3: Zeiten, Esc: Pause, F11: Vollbild.
+
+Rundgang: 3-Raum-Schleife (Versuch)
+  "Rundgang.bat" (oder LanternLaneVigil.exe -- --loop): ein spielbarer Abschnitt aus drei verbundenen Räumen.
+  1. Vorhof: Feuerschale als Speicher- und Ruhepunkt (E füllt Leben und Laterne auf) und links ein verriegeltes Abkürzungstor.
+  2. Speisesaal: ein Weihrauchträger und ein Schattenhund.
+  3. Heizkeller: der Wächter. Ein Sieg öffnet die Abkürzung durch das Tor rechts direkt zurück in den Vorhof.
+  A/D: gehen. Linke Maustaste: schlagen (halten: schwerer Hieb). Rechte Maustaste: decken/parieren.
+  Leertaste: ausweichen. Q oder Tab: Säbel / Uhrwerk-Hellebarde wechseln. E: Feuerschale, Tor oder heilen. R: neu, Esc: Pause.
 
 Stabkampf von der Seite (Versuch)
   "Stabkampf2D.bat" (oder LanternLaneVigil.exe -- --side): der Kampf mit dem Stab von der Seite, mit gemalten Ebenen und Figuren.
