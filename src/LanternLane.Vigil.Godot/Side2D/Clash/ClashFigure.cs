@@ -235,6 +235,8 @@ public abstract partial class ClashFigure : Puppet
     /// <summary>One sixtieth of a second for everything that hangs.</summary>
     /// <param name="speed">Metres for one second, in the direction the figure looks.</param>
     public abstract void Swing(float speed);
+    /// <summary>Adds a brief wind kick to cloth on turns, dashes, and parries.</summary>
+    public virtual void KickCloth(float impulse) { }
 
     protected Func<Vector2d, Vector2d> On(string bone, Vector2 rest)
     {
@@ -264,7 +266,7 @@ public sealed partial class HunterFigure : ClashFigure
 
     private Polygon2D lantern = null!;
     private ClothView cape = null!, cloak = null!, skirt = null!;
-    private float swing, swingSpeed, time;
+    private float swing, swingSpeed, time, gust;
     private Vector2 palm, lastPalm;
 
     /// <summary>The middle of the glass.</summary>
@@ -305,6 +307,8 @@ public sealed partial class HunterFigure : ClashFigure
         Glass = palm + new Vector2(0, LanternDrop).Rotated(swing);
     }
 
+    public override void KickCloth(float impulse) => gust = Mathf.Clamp(gust + impulse, -1200, 1200);
+
     public override void Swing(float speed)
     {
         const float dt = 1 / 60f;
@@ -318,7 +322,8 @@ public sealed partial class HunterFigure : ClashFigure
         swingSpeed = Mathf.Clamp(swingSpeed, -9, 9);
         swing = Mathf.Clamp(swing + swingSpeed * dt, -1.3f, 1.3f);
 
-        var wind = new Vector2d(-speed * PerMetre + 34 * Math.Sin(time * 1.3) + 20 * Math.Sin(time * 2.9 + 1), 10 * Math.Sin(time * 2.1));
+        var wind = new Vector2d(-speed * PerMetre + gust + 34 * Math.Sin(time * 1.3) + 20 * Math.Sin(time * 2.9 + 1), 10 * Math.Sin(time * 2.1));
+        gust *= 0.86f;
         cape.Cloth.Pass(On("chest", new Vector2(-6, -182)), wind, -2);
         cloak.Cloth.Pass(On("chest", new Vector2(-40, -172)), wind, -2);
         skirt.Cloth.Pass(OverKnees(new Vector2(-2, -22), 90, 16, 96, 0.42f), wind, -2);
@@ -337,7 +342,7 @@ public sealed partial class GuardFigure : ClashFigure
     protected override Vector2 FarLeg => new(14, 0);
 
     private ClothView skirt = null!;
-    private float time;
+    private float time, gust;
     /// <summary>The slit of the helmet.</summary>
     public Vector2 Eyes { get; private set; }
 
@@ -367,10 +372,13 @@ public sealed partial class GuardFigure : ClashFigure
         Eyes = Bones["head"].Moved(Bones["head"].Rest + new Vector2(17, -8));
     }
 
+    public override void KickCloth(float impulse) => gust = Mathf.Clamp(gust + impulse, -900, 900);
+
     public override void Swing(float speed)
     {
         time += 1 / 60f;
-        var wind = new Vector2d(-speed * PerMetre + 16 * Math.Sin(time * 1.1), 0);
+        var wind = new Vector2d(-speed * PerMetre + gust + 16 * Math.Sin(time * 1.1), 0);
+        gust *= 0.85f;
         skirt.Cloth.Pass(OverKnees(new Vector2(-2, -2), 50, 6, 60, 0.45f), wind, -2);
         skirt.QueueRedraw();
     }

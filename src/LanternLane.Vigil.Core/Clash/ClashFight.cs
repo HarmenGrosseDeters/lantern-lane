@@ -5,11 +5,14 @@ namespace LanternLane.Vigil.Core.Clash;
 /// <summary>The keys of one step. Strike and Guard are held, the others count when they go down.</summary>
 public readonly record struct ClashKeys(double Walk = 0, bool Strike = false, bool Guard = false, bool Dodge = false, bool Heal = false);
 
-public enum ClashHappened { Swing, HeavySwing, Hit, HeavyHit, Clash, Parried, Held, Hurt, Rammed, Broke, HunterBroke, Finished, Slipped, Dodged, Healed, Charged, Learned, Angry, Won, Lost, Landed, Windup }
+public enum ClashHappened { Swing, HeavySwing, Hit, HeavyHit, Clash, Parried, Held, Hurt, Rammed, Broke, HunterBroke, Finished, Slipped, Dodged, Healed, Charged, Learned, Angry, Won, Lost, Landed, Windup, Riposte, Deflected, Slammed, PropShattered }
 
 /// <param name="At">Where, in metres.</param>
 /// <param name="ByHunter">Who did it.</param>
 public readonly record struct ClashEvent(ClashHappened What, Vector2d At, bool ByHunter, double Much = 1);
+
+/// <summary>A destructible crate or iron-hooped barrel standing in the cellar corridor.</summary>
+public readonly record struct CellarProp(int Id, double X, bool Crate, bool Broken);
 
 /// <summary>
 /// A sword fight of one against one, seen from the side (docs/vigil/clash-trial.md): 60 steps a second, always the same for the same seed and keys.
@@ -20,17 +23,24 @@ public sealed class ClashFight
     public const double Dt = Fighter.Dt, Left = 1.6, Right = 14.6;
     public const double Forward = 3.1, Backward = 2.5, Guarding = 1.35, GuardForward = 2.2, GuardBackward = 1.7;
     public const double ParryTime = 0.17, SafeFrom = 0.03, SafeTo = 0.21, SafeAgain = 0.10, Winded = 1.3, Held = 0.24, FullCharge = 0.42, MostCharge = 0.95, HealAt = 0.52;
-    public const double HunterHp = 100, GuardHp = 500, HealBy = 45, Remember = 0.20;
+    public const double HunterHp = 100, GuardHp = 500, HealBy = 45, Remember = 0.20, ParryChainWindow = 2.8;
     public const int Gulps = 2;
     /// <summary>Nearer they do not come to each other, except in a dash.</summary>
     public const double Between = 0.95;
 
     private readonly List<ClashEvent> events = new();
     private readonly Queue<Seen> past = new();
+    private readonly CellarProp[] props =
+    [
+        new(0, 3.1, false, false),
+        new(1, 5.1, true, false),
+        new(2, 11.6, true, false),
+        new(3, 13.3, false, false)
+    ];
     private readonly Mind mind;
     private ClashKeys last;
     private (Act Act, double Age) wish = (Act.Stand, 99);
-    private double calm = 9, guardCalm = 9, parryAge = 99, window = ParryTime, safe, freeze, firm;
+    private double calm = 9, guardCalm = 9, parryAge = 99, window = ParryTime, safe, freeze, firm, sinceParry = 99;
     private int step, flinches, dodges;
     private double sinceFlinch = 9, sinceDodge = 9;
     private bool healed, charged, landed, wound, told;
@@ -39,8 +49,10 @@ public sealed class ClashFight
     public Fighter Hunter { get; }
     public Fighter Guard { get; }
     public IReadOnlyList<ClashEvent> Events => events;
+    public IReadOnlyList<CellarProp> Props => props;
     public double Clock { get; private set; }
     public int GulpsLeft { get; private set; } = Gulps;
+    public int ParryChain { get; private set; }
     public bool Angry { get; private set; }
     public bool Won => Guard.Act == Act.Fall;
     public bool Lost => Hunter.Act == Act.Fall;
@@ -109,6 +121,8 @@ public sealed class ClashFight
         sinceFlinch += Dt;
         sinceDodge += Dt;
         parryAge += Dt;
+        sinceParry += Dt;
+        if (sinceParry > ParryChainWindow) ParryChain = 0;
         if (calm > 0.7 && Hunter.Act != Act.Broken) Hunter.Shaken = Math.Max(0, Hunter.Shaken - (Hunter.Act == Act.Guard ? 14 : 30) * Dt);
         if (guardCalm > 1.6 && Guard.Act != Act.Broken) Guard.Shaken = Math.Max(0, Guard.Shaken - 8 * Dt);
     }
@@ -171,6 +185,15 @@ public sealed class ClashFight
             case Act.Strike:
                 if (h.Act is Act.Stand or Act.Guard or Act.Parry or Act.Dash or Act.Hop) h.Side = Guard.X > h.X ? 1 : -1;
                 if (Ready) { h.Begin(Act.Finish, HunterMoves.Finish.Clip, HunterMoves.Finish); break; }
+                if (h.Act == Act.Parry)
+                {
+                    wound = true;
+                    step = 1;
+                    h.Speed *= 0.35;
+                    h.Begin(Act.Strike, HunterMoves.Riposte.Clip, HunterMoves.Riposte);
+                    Tell(ClashHappened.Riposte, h.Body.Hand, true);
+                    break;
+                }
                 // after a dash comes the thrust at once
                 step = h.Act == Act.Strike && h.Blow == HunterMoves.First ? 2 : h.Act == Act.Strike && h.Blow == HunterMoves.Second || h.Act == Act.Dash ? 3 : 1;
                 if (h.Act == Act.Strike && h.Time > 0.50) step = 1;
@@ -255,13 +278,13 @@ public sealed class ClashFight
             told = true;
             if (outcome == Outcome.None) outcome = Outcome.Missed;
         }
-        if (g.Blow is { Leaps: true } && !landed && g.Time >= 0.75) { landed = true; Tell(ClashHappened.Landed, new Vector2d(g.X + 1.0 * g.Side, 0), false); }
+        if (g.Blow is { Leaps: true } && !landed && g.Time >= 0.75) { landed = true; Tell(ClashHappened.Landed, new Vector2d(g.X + 1.0 * g.Side, 0), false); BreakPropsNear(g.X + 1.0 * g.Side, 1.5); }
 
         bool link = g.Blow is { } b && g.Time >= b.Link && g.Time < b.Clip.Free;
         var own = new Own(g.X, g.Side, g.Act, g.Time, g.Free, link, outcome, g.Hp / GuardHp, Angry, Math.Min(g.X - Left, Right - g.X), g.Shaken / 100);
         var o = mind.Next(seen, own);
         outcome = Outcome.None;
-        if (mind.JustLearned) Tell(ClashHappened.Learned, g.Body.Head, false);
+        if (mind.JustLearned) Tell(ClashHappened.Learned, g.Body.Head, false, (int)(mind.LearnedHabit ?? Custom.Parries));
 
         bool turns = g.Act is Act.Stand or Act.Guard or Act.Tired || g.Blow is { } w && g.Time < w.Aims || g.Free || link && (o.Blow is not null || o.Hop);
         if (turns && !Lost && o.Side != 0) g.Side = o.Side;
@@ -300,7 +323,13 @@ public sealed class ClashFight
             a.X = Math.Clamp(a.X + a.Side * (a.Reach - 1.25) * Dt / 0.40, Left, Right);
         if (blow == HunterMoves.Finish && a.Time < 0.24 && Apart is var far0) a.X += (far0 - 1.55) * 0.12 * a.Side;
         if (!a.Hits || a.Met || d.Act == Act.Fall) return;
-        if (!hunter && a.Time - Dt < blow.Clip.Active.From) Tell(ClashHappened.HeavySwing, a.Body.Hand, false);
+        if (!hunter && a.Time - Dt < blow.Clip.Active.From)
+        {
+            Tell(ClashHappened.HeavySwing, a.Body.Hand, false);
+            if (blow.Rams || blow == GuardMoves.Cleave || blow == GuardMoves.Round) BreakPropsNear(a.X + a.Side * 0.9, 1.25);
+        }
+        else if (hunter && blow.Heavy && a.Time - Dt < blow.Clip.Active.From)
+            BreakPropsNear(a.X + a.Side * 1.15, 1.35);
 
         var body = d.Body;
         double far;
@@ -324,6 +353,19 @@ public sealed class ClashFight
         var (h, g) = (Hunter, Guard);
         if (Safe)
         {
+            if (blow.Rams && h.Act == Act.Dash && dodges == 1 && h.Time is >= 0.04 and <= 0.16 && !g.Met && h.Side == -g.Side)
+            {
+                g.Met = true;
+                told = true;
+                outcome = Outcome.Parried;
+                h.Begin(Act.Parry, HunterMoves.Deflect);
+                h.Shaken = Math.Max(0, h.Shaken - 10);
+                freeze = 0.10;
+                Tell(ClashHappened.Deflected, at, true);
+                if (!ShakeGuard(10, at)) g.Begin(Act.Turned, GuardMoves.Turned);
+                TryWallSlam(at);
+                return;
+            }
             if (told) return;
             told = true;
             Tell(ClashHappened.Slipped, h.Body.Chest, true);
@@ -334,15 +376,18 @@ public sealed class ClashFight
         bool faces = Facing(h, g) && h.Act is Act.Guard or Act.Held && !blow.Rams;
         if (faces && h.Act == Act.Guard && parryAge < window)
         {
-            // thrown back
+            // thrown back; consecutive parries escalate pitch, sparks, and stance shock
             outcome = Outcome.Parried;
             (window, parryAge) = (ParryTime, 99);       // the next one may be thrown back at once
+            ParryChain = sinceParry <= ParryChainWindow ? ParryChain + 1 : 1;
+            sinceParry = 0;
             h.Begin(Act.Parry, HunterMoves.Parry);
             h.Shaken = Math.Max(0, h.Shaken - 12);
             freeze = 0.10;
-            Tell(ClashHappened.Parried, at, true);
+            Tell(ClashHappened.Parried, at, true, ParryChain);
             bool goesOn = blow.Link < 90 && mind.GoesOn;
-            if (ShakeGuard(goesOn ? 18 : 28, at)) return;
+            double chainBonus = Math.Min(4, Math.Max(0, ParryChain - 1) * 2);
+            if (ShakeGuard((goesOn ? 18 : 28) + chainBonus, at)) return;
             if (goesOn) g.Begin(Act.Turned, GuardMoves.Turned); else g.Begin(Act.Thrown, GuardMoves.Thrown);
             return;
         }
@@ -350,6 +395,7 @@ public sealed class ClashFight
         if (faces)
         {
             outcome = Outcome.Held;
+            ParryChain = 0;
             h.Shaken += blow.Shake;
             freeze = 0.05;
             if (h.Shaken < 100)
@@ -364,6 +410,7 @@ public sealed class ClashFight
             return;
         }
         outcome = Outcome.Hit;
+        ParryChain = 0;
         h.Hp -= h.Act is Act.Broken ? blow.Hurt * 1.25 : blow.Hurt;
         freeze = blow.Stop;
         safe = 0.42;
@@ -389,6 +436,7 @@ public sealed class ClashFight
             if (Damage(blow.Hurt, at)) return;
             g.Begin(Act.Pierced, GuardMoves.Pierced);
             firm = 1.2;
+            TryWallSlam(at);
             return;
         }
         bool guards = g.Act is Act.Guard or Act.Held && Facing(g, h);
@@ -403,8 +451,15 @@ public sealed class ClashFight
         freeze = blow.Stop;
         outcome = Outcome.Struck;
         Tell(blow.Heavy ? ClashHappened.HeavyHit : ClashHappened.Hit, at, true);
+        if (blow.Heavy) BreakPropsNear(g.X, 1.35);
         if (Damage(guards ? blow.Hurt * 0.4 : g.Act is Act.Broken ? blow.Hurt * 1.3 : blow.Hurt, at)) return;
-        if (g.Act == Act.Broken || ShakeGuard(blow.Shake, at)) return;
+        bool wasBroken = g.Act == Act.Broken;
+        if (wasBroken || ShakeGuard(blow.Shake, at))
+        {
+            if (blow.Heavy || !wasBroken) TryWallSlam(at);
+            return;
+        }
+        if (blow.Heavy && TryWallSlam(at)) return;
         // iron does not give way for every blow: never in a blow of his own that is already coming, and not again and again
         bool own = g.Blow is { } w && g.Time < w.Clip.Active.To, early = own && g.Time < g.Blow!.Clip.Active.From - 0.10;
         if (sinceFlinch > 1.1) flinches = 0;
@@ -419,6 +474,36 @@ public sealed class ClashFight
         if (blow.Heavy) g.Reach = 2;
     }
 
+    /// <summary>Slamming the guard into the left boiler or right stone furnace pillars deals bonus stagger and shatters nearby props.</summary>
+    private bool TryWallSlam(Vector2d at)
+    {
+        var g = Guard;
+        if (g.Act == Act.Fall) return false;
+        bool leftBoiler = g.X <= Left + 1.35 && Hunter.Side < 0;
+        bool rightFurnace = g.X >= Right - 1.35 && Hunter.Side > 0;
+        if (!leftBoiler && !rightFurnace) return false;
+        double wallKind = leftBoiler ? -1 : 1;
+        Tell(ClashHappened.Slammed, at, true, wallKind);
+        BreakPropsNear(g.X, 1.5);
+        freeze = Math.Max(freeze, 0.12);
+        if (g.Act != Act.Broken && !ShakeGuard(6, at))
+        {
+            g.Speed = 0;
+            g.Begin(Act.Thrown, GuardMoves.Thrown);
+        }
+        return true;
+    }
+
+    private void BreakPropsNear(double x, double radius = 1.25)
+    {
+        for (int i = 0; i < props.Length; i++)
+        {
+            if (props[i].Broken || Math.Abs(props[i].X - x) > radius) continue;
+            props[i] = props[i] with { Broken = true };
+            Tell(ClashHappened.PropShattered, new Vector2d(props[i].X, 0.45), true, props[i].Id);
+        }
+    }
+
     /// <summary>Returns whether his stance has broken.</summary>
     private bool ShakeGuard(double much, Vector2d at)
     {
@@ -431,6 +516,7 @@ public sealed class ClashFight
         mind.Forget();
         freeze = 0.14;
         Tell(ClashHappened.Broke, at, true);
+        BreakPropsNear(Guard.X, 1.35);
         return true;
     }
 

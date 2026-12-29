@@ -64,7 +64,7 @@ public sealed class ClashFightTests
         Assert.True(later > 10, "he never answered at all, so the test shows nothing");
         static double Apart(ClashFight f) => Math.Abs(f.Hunter.X - f.Guard.X);
         static bool Touches(ClashEvent e) => e.What is not (ClashHappened.Swing or ClashHappened.HeavySwing or ClashHappened.Dodged or ClashHappened.Windup or ClashHappened.Charged or ClashHappened.Healed
-            or ClashHappened.Learned or ClashHappened.Landed);
+            or ClashHappened.Learned or ClashHappened.Landed or ClashHappened.Riposte or ClashHappened.PropShattered);
     }
 
     [Fact]
@@ -139,5 +139,106 @@ public sealed class ClashFightTests
         Assert.True(body.From(new Vector2d(0.6, 1.2), new Vector2d(2, 1.2)) > 0);
         Assert.Equal(0, Body.Apart(new(0, 0), new(1, 1), new(0, 1), new(1, 0)));
         Assert.Equal(1, Body.Apart(new(0, 0), new(1, 0), new(0, 1), new(1, 1)), 12);
+    }
+
+    [Fact]
+    public void Parry_then_strike_fires_riposte_and_chain_parry_increments()
+    {
+        bool sawRiposte = false, sawChain = false;
+        for (uint seed = 1; seed <= 40 && !(sawRiposte && sawChain); seed++)
+        {
+            var f = new ClashFight(seed);
+            var bot = new ClashBot(ClashHabit.ParryOnly, seed);
+            bool struckAfterParry = false;
+            for (int i = 0; i < 60 * 35 && !f.Over; i++)
+            {
+                var keys = bot.Next(f);
+                if (f.Hunter.Act == Act.Parry && !struckAfterParry)
+                {
+                    keys = keys with { Strike = true };
+                    struckAfterParry = true;
+                }
+                else if (f.Hunter.Act != Act.Parry) struckAfterParry = false;
+                f.Pass(keys);
+                if (f.Events.Any(e => e.What == ClashHappened.Riposte)) sawRiposte = true;
+                if (f.Events.Any(e => e.What == ClashHappened.Parried && e.Much >= 2)) sawChain = true;
+            }
+        }
+        Assert.True(sawRiposte, "Expected at least one Parry-Riposte counter");
+        Assert.True(sawChain, "Expected at least one escalating chain parry");
+    }
+
+    [Fact]
+    public void Forward_dash_into_ram_triggers_deflected_counter()
+    {
+        bool sawDeflected = false;
+        for (uint seed = 1; seed <= 60 && !sawDeflected; seed++)
+        {
+            var f = new ClashFight(seed);
+            for (int i = 0; i < 60 * 40 && !f.Over && !sawDeflected; i++)
+            {
+                var g = f.Guard;
+                int toward = g.X >= f.Hunter.X ? 1 : -1;
+                bool ramSoon = g.Blow is { Rams: true } && g.Time >= g.Blow.Clip.Active.From - 0.14 && g.Time <= g.Blow.Clip.Active.To + 0.05;
+                var keys = ramSoon
+                    ? new ClashKeys(Walk: toward, Dodge: true)
+                    : new ClashKeys(Walk: Math.Abs(g.X - f.Hunter.X) > 2.2 ? toward : 0, Guard: true);
+                f.Pass(keys);
+                if (f.Events.Any(e => e.What == ClashHappened.Deflected)) sawDeflected = true;
+            }
+        }
+        Assert.True(sawDeflected, "Expected forward dash into Ram to trigger Deflected");
+    }
+
+    [Fact]
+    public void Heavy_hit_near_boiler_triggers_wall_slam()
+    {
+        var f = new ClashFight(1) { Practice = true };
+        f.Guard.X = ClashFight.Left + 0.6;
+        f.Guard.Side = 1;
+        f.Hunter.X = f.Guard.X + 1.45;
+        f.Hunter.Side = -1;
+        f.Guard.Begin(Act.Stand, GuardMoves.Stand);
+        f.Hunter.Begin(Act.Strike, HunterMoves.Heavy.Clip, HunterMoves.Heavy);
+        bool sawSlam = false;
+        for (int i = 0; i < 30; i++)
+        {
+            f.Pass(default);
+            if (f.Events.Any(e => e.What == ClashHappened.Slammed && e.Much < 0)) sawSlam = true;
+        }
+        Assert.True(sawSlam, "Expected heavy hit near left boiler to trigger Slammed with wallKind = -1");
+    }
+
+    [Fact]
+    public void Heavy_blows_shatter_cellar_props_deterministically()
+    {
+        static int[] Run(uint seed)
+        {
+            var f = new ClashFight(seed) { Practice = true };
+            f.Hunter.X = 4.0;
+            f.Hunter.Side = 1;
+            f.Guard.X = 5.2;
+            f.Guard.Side = -1;
+            f.Hunter.Begin(Act.Strike, HunterMoves.Heavy.Clip, HunterMoves.Heavy);
+            for (int i = 0; i < 40; i++) f.Pass(default);
+            return f.Props.Where(p => p.Broken).Select(p => p.Id).ToArray();
+        }
+        var a = Run(3);
+        var b = Run(3);
+        Assert.NotEmpty(a);
+        Assert.Equal(a, b);
+    }
+
+    [Fact]
+    public void Mind_reports_specific_learned_habit()
+    {
+        var mind = new Mind(1);
+        Custom? learned = null;
+        for (int i = 0; i < 12 && learned is null; i++)
+        {
+            mind.Next(new Seen(6, 1, 0, Act.Guard, 0.05, 0), new Own(8, -1, Act.Stand, 0, true, false, Outcome.Parried, 1, false, 4, 0));
+            if (mind.JustLearned) learned = mind.LearnedHabit;
+        }
+        Assert.Equal(Custom.Parries, learned);
     }
 }

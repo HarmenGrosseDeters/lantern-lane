@@ -63,6 +63,12 @@ public sealed partial class SideSparks : Node2D
     {
         foreach (var s in sparks)
             if (Mathf.Max(s.Colour.R, s.Colour.B) > 0.95f && s.Colour.A > 0.7f) yield return (s.At, s.Size, s.Colour with { A = s.Colour.A * (1 - s.Age / s.Life) });
+        for (int i = 0; i < trails.Count; i++)
+        {
+            var t = trails[i];
+            if (t.Age < 0.045f && t.Colour.A > 0.55f)
+                yield return (t.B, 7f, t.Colour with { A = t.Colour.A * 0.45f * (1 - t.Age / 0.045f) });
+        }
         foreach (var d in dots) yield return d;
     }
 
@@ -109,12 +115,21 @@ public sealed partial class SideSparks : Node2D
             if (q.Age + 0.05f < p.Age) continue;    // another blow
             float a = 1 - p.Age / TrailLife, b = 1 - q.Age / TrailLife;
             Color At(Color c, float k) => c with { A = c.A * k * k };
-            // near the hand it is nearly nothing, at the tip it is bright
-            var inner = p.A.Lerp(p.B, 0.45f);
-            var innerQ = q.A.Lerp(q.B, 0.45f);
-            // a triangle each, because a weapon that turns quickly makes surfaces that cross themselves
-            DrawPrimitive([inner, p.B, q.B], [At(p.Colour, 0), At(p.Colour, a), At(q.Colour, b)], []);
-            DrawPrimitive([inner, q.B, innerQ], [At(p.Colour, 0), At(q.Colour, b), At(q.Colour, 0)], []);
+            // painterly two-band crescent smear: soft translucent wash + crisp hot leading edge
+            var innerP = p.A.Lerp(p.B, 0.35f);
+            var innerQ = q.A.Lerp(q.B, 0.35f);
+            var midP = p.A.Lerp(p.B, 0.78f);
+            var midQ = q.A.Lerp(q.B, 0.78f);
+            var wash = p.Colour.Darkened(0.08f) with { A = p.Colour.A * 0.42f };
+            var washQ = q.Colour.Darkened(0.08f) with { A = q.Colour.A * 0.42f };
+            var rimP = p.Colour.Lightened(0.28f);
+            var rimQ = q.Colour.Lightened(0.28f);
+            // inner wash band (triangles avoid crossed quads during rapid flips)
+            DrawPrimitive([innerP, midP, midQ], [At(wash, 0), At(wash, a), At(washQ, b)], []);
+            DrawPrimitive([innerP, midQ, innerQ], [At(wash, 0), At(washQ, b), At(washQ, 0)], []);
+            // bright outer crescent rim
+            DrawPrimitive([midP, p.B, q.B], [At(wash, a * 0.7f), At(rimP, a), At(rimQ, b)], []);
+            DrawPrimitive([midP, q.B, midQ], [At(wash, a * 0.7f), At(rimQ, b), At(washQ, b * 0.7f)], []);
         }
         foreach (var s in sparks)
         {

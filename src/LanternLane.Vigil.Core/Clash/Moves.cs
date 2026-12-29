@@ -103,6 +103,25 @@ public static class HunterMoves
         Guarded with { When = 0.36 }
     ], (0, 0.08, 0.06)) { Free = 0.06, Blend = 0.02 };
 
+    /// <summary>Fast counter-cut fired immediately after a parry.</summary>
+    public static readonly Blow Riposte = new(new Clip("riposte",
+    [
+        new(0) { Hip = (0.08, 0.76), Lean = 0.12, Bend = 0.06, Twist = 0.8, Hand = (0.34, 1.38), Blade = 1.25, Long = 1, Edge = 1, Off = (0.14, 1.05), Feet = (-0.32, 0.30) },
+        new(0.09) { Hip = (0.20, 0.72), Lean = 0.22, Bend = 0.16, Nod = -0.08, Twist = 0.9, Hand = (0.48, 1.24), Blade = 0.12, Off = (0.02, 1.02), Feet = (0.42, -0.34) },
+        new(0.16) { Hip = (0.24, 0.68), Lean = 0.28, Bend = 0.20, Nod = -0.12, Twist = 1.0, Hand = (0.52, 1.02), Blade = -0.22, Off = (-0.06, 0.96) },
+        new(0.26) { Hip = (0.21, 0.70), Lean = 0.24, Bend = 0.18, Twist = 0.85, Hand = (0.42, 0.98), Blade = -0.28 },
+        Guarded with { When = 0.42 }
+    ], (0.02, 0.14, 0.42)) { Active = (0.09, 0.18), Free = 0.30, Blend = 0.035 }, 12, 6, 0.08);
+
+    /// <summary>Forward sabre check triggered when dashing deliberately into an unblockable ram.</summary>
+    public static readonly Clip Deflect = new("deflect",
+    [
+        new(0) { Hip = (0.12, 0.64), Lean = 0.38, Bend = 0.18, Nod = -0.22, Twist = -0.6, Hand = (-0.22, 0.92), Blade = 2.4, Long = 1, Edge = 1, Off = (0.28, 0.82), Feet = (-0.40, 0.38) },
+        new(0.07) { Hip = (0.16, 0.72), Lean = 0.14, Bend = 0.06, Nod = -0.06, Twist = 0.7, Hand = (0.34, 1.28), Blade = 1.35, Off = (0.18, 1.02), Feet = (-0.28, 0.36) },
+        new(0.16) { Hip = (0.12, 0.75), Lean = 0.10, Bend = 0.04, Twist = 0.8, Hand = (0.38, 1.38), Blade = 1.18, Off = (0.16, 1.04) },
+        Guarded with { When = 0.34 }
+    ], (0.0, 0.12, 0.35)) { Free = 0.22, Blend = 0.03 };
+
     /// <summary>A blow is held: it pushes back.</summary>
     public static readonly Clip Held = new("held",
     [
