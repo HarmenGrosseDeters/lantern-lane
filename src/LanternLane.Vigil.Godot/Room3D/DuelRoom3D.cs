@@ -114,6 +114,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Clash/ClashScene.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--loop"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Loop/LoopScene.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--bend"))
         {
             SetProcess(false);

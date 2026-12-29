@@ -51,6 +51,7 @@ public sealed class ClashFight
     public IReadOnlyList<ClashEvent> Events => events;
     public IReadOnlyList<CellarProp> Props => props;
     public double Clock { get; private set; }
+    public double MaxGuardHp { get; }
     public int GulpsLeft { get; private set; } = Gulps;
     public int ParryChain { get; private set; }
     public bool Angry { get; private set; }
@@ -68,12 +69,22 @@ public sealed class ClashFight
     public bool Ready => Guard.Act == Act.Broken && Guard.Time < GuardMoves.Broken.Free - 0.15 && Apart < 2.2 && Facing(Hunter, Guard);
     private double Apart => Math.Abs(Hunter.X - Guard.X);
 
-    public ClashFight(uint seed)
+    public ClashFight(uint seed, double guardHp = GuardHp)
     {
+        MaxGuardHp = guardHp;
         mind = new Mind(seed);
         Hunter = new Fighter(Build.Hunter, HunterMoves.Stand, 6.0, 1, HunterHp);
-        Guard = new Fighter(Build.Guard, GuardMoves.Stand, 10.4, -1, GuardHp);
+        Guard = new Fighter(Build.Guard, GuardMoves.Stand, 10.4, -1, guardHp);
         for (int i = 0; i < Mind.Late; i++) past.Enqueue(See());
+    }
+
+    /// <summary>Carries Hunter health, gulps, and entry position into the boss room from an outer loop.</summary>
+    public void SyncHunter(double hp, int gulps, double x)
+    {
+        Hunter.Hp = Math.Clamp(hp, 1, HunterHp);
+        GulpsLeft = Math.Clamp(gulps, 0, Gulps);
+        Hunter.X = Math.Clamp(x, Left, Right);
+        Hunter.Feet.Snap(Hunter.X, Hunter.Side);
     }
 
     private Seen See() => new(Hunter.X, Hunter.Side, Hunter.Speed, Hunter.Act, Hunter.Time, step);
@@ -281,7 +292,7 @@ public sealed class ClashFight
         if (g.Blow is { Leaps: true } && !landed && g.Time >= 0.75) { landed = true; Tell(ClashHappened.Landed, new Vector2d(g.X + 1.0 * g.Side, 0), false); BreakPropsNear(g.X + 1.0 * g.Side, 1.5); }
 
         bool link = g.Blow is { } b && g.Time >= b.Link && g.Time < b.Clip.Free;
-        var own = new Own(g.X, g.Side, g.Act, g.Time, g.Free, link, outcome, g.Hp / GuardHp, Angry, Math.Min(g.X - Left, Right - g.X), g.Shaken / 100);
+        var own = new Own(g.X, g.Side, g.Act, g.Time, g.Free, link, outcome, g.Hp / MaxGuardHp, Angry, Math.Min(g.X - Left, Right - g.X), g.Shaken / 100);
         var o = mind.Next(seen, own);
         outcome = Outcome.None;
         if (mind.JustLearned) Tell(ClashHappened.Learned, g.Body.Head, false, (int)(mind.LearnedHabit ?? Custom.Parries));
@@ -524,7 +535,7 @@ public sealed class ClashFight
     {
         var g = Guard;
         g.Hp -= much;
-        if (g.Hp <= 0 && Practice) g.Hp = GuardHp;
+        if (g.Hp <= 0 && Practice) g.Hp = MaxGuardHp;
         if (g.Hp <= 0)
         {
             g.Hp = 0;
@@ -534,7 +545,7 @@ public sealed class ClashFight
             Tell(ClashHappened.Won, at, true);
             return true;
         }
-        if (!Angry && g.Hp <= GuardHp / 2)
+        if (!Angry && g.Hp <= MaxGuardHp / 2)
         {
             Angry = true;
             Tell(ClashHappened.Angry, g.Body.Head, false);
