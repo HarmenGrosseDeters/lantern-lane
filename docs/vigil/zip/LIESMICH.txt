@@ -87,6 +87,19 @@ Rüstung (Versuch)
   Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
   Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
 
+Schwerttanz (Versuch)
+  "Schwerttanz.bat" (oder LanternLaneVigil.exe -- --dance): ein schnellerer 3D-Zweikampf in der Halle mit exakten
+  Klingentreffern — ohne Rüstungsteile abzutrennen. Die Kamera bleibt standardmäßig auf dem Wächter.
+    WASD / Pfeile          um den Wächter kreisen (A/D seitlich, W/S Abstand)
+    Leertaste + Richtung   ausweichen durch echte Körperhaltung: A/D Seitenschritt (Stich/Schlag von oben),
+                           S oder neutral Ducken (hohe Schwünge), W Sprung (tiefe Feger)
+    F                      Tritt / Schubsen: stößt ihn zurück (an Wand oder Pfeiler = Aufprall mit viel Haltungsschaden!).
+                           Im Ausweichen gedrückt: Ausweich-Tritt -> Linksklick = direkter Gegenschlag
+    Linksklick             kurz: 3er-Folge / Gegenschlag / Vollenden, halten (oder E): schwerer Hieb
+    Rechtsklick            Klingen-Deckung; knapp vor dem Treffer gehoben = Parieren (Takt +1, Gegenschlag frei)
+    Tab (mittlere Taste)   Fokus auf dem Wächter an/aus
+    H / R / Esc            Balken an/aus, neu beginnen, Pause (dort auch Übung ohne Verlieren)
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
