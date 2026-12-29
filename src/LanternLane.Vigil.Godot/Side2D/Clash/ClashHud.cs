@@ -73,13 +73,22 @@ public sealed partial class ClashHud : Control
         if (Fight is not { } f) return;
         if (Bars)
         {
-            Bar(new Rect2(38, 34, 300, 13), (float)(f.Hunter.Hp / ClashFight.HunterHp), hunterLate, new Color(0.62f, 0.17f, 0.13f), new Color(0.13f, 0.07f, 0.07f));
+            var hpRect = new Rect2(38, 34, 300, 13);
+            Bar(hpRect, (float)(f.Hunter.Hp / ClashFight.HunterHp), hunterLate, new Color(0.62f, 0.17f, 0.13f), new Color(0.13f, 0.07f, 0.07f));
+            if (f.RallyPool > 0.1)
+            {
+                float x0 = hpRect.Position.X + hpRect.Size.X * (float)(f.Hunter.Hp / ClashFight.HunterHp);
+                float rw = hpRect.Size.X * (float)Math.Min(f.RallyPool / ClashFight.HunterHp, 1 - f.Hunter.Hp / ClashFight.HunterHp);
+                float pulse = 0.65f + 0.35f * Mathf.Sin(time * 12f);
+                DrawRect(new Rect2(x0, hpRect.Position.Y, rw, hpRect.Size.Y), new Color(1.0f, 0.68f, 0.22f, 0.85f * pulse));
+            }
             Stance(new Vector2(188, 64), 150, (float)f.Hunter.Shaken / 100, f.Hunter.Act == Act.Broken);
             Words("Der Wächter", new Vector2(340, 640), 21, new Color(0.93f, 0.90f, 0.80f));
-            Bar(new Rect2(340, 652, 600, 12), (float)(f.Guard.Hp / ClashFight.GuardHp), guardLate, new Color(0.50f, 0.19f, 0.16f), new Color(0.12f, 0.07f, 0.08f));
+            Bar(new Rect2(340, 652, 600, 12), (float)(f.Guard.Hp / f.MaxGuardHp), guardLate, new Color(0.50f, 0.19f, 0.16f), new Color(0.12f, 0.07f, 0.08f));
             Stance(new Vector2(640, 680), 300, (float)f.Guard.Shaken / 100, f.Guard.Act == Act.Broken);
         }
         for (int i = 0; i < ClashFight.Gulps; i++) Flame(new Vector2(52 + i * 32, 98), i < f.GulpsLeft, i);
+        Words(f.Weapon == WeaponKind.Halberd ? "Hellebarde  [Q]" : "Säbel  [Q]", new Vector2(126, 106), 16, new Color(0.90f, 0.82f, 0.66f, 0.88f));
 
         if (Times != "") Words(Times, new Vector2(0, 26), 17, new Color(0.80f, 0.92f, 0.86f), HorizontalAlignment.Right, Size.X - 24);
         if (title < 2.2f && !Paused)
@@ -94,7 +103,7 @@ public sealed partial class ClashHud : Control
             float a = Mathf.Min(1, help);
             var c = new Color(0.93f, 0.91f, 0.82f, a);
             Words("A/D gehen    Linke Maus schlagen, gehalten: schwerer Hieb    Rechte Maus decken, im letzten Moment: parieren", new Vector2(0, 138), 18, c, HorizontalAlignment.Center, Size.X);
-            Words("Leertaste ausweichen (nach vorn: hindurch)    E Licht atmen    0 Übung    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("Leertaste ausweichen (nach vorn: hindurch / ablenken)    Q/Tab Waffe    E Licht atmen    0 Übung    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
             Words("L Streulicht an/aus    T alter Keller    V stiller Keller    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
         }
         if (over > 1.6f && !Paused)
@@ -110,10 +119,10 @@ public sealed partial class ClashHud : Control
         [
             "Linke Maus: drei Schläge nacheinander, der dritte ist ein langer Stich.",
             "Halten und loslassen: ein schwerer Hieb, der die Deckung durchbricht.",
-            "Rechte Maus: Deckung. Trifft sein Schlag gleich nach dem Drücken, ist er pariert und sein Stand wankt.",
-            "Ist sein Stand gebrochen (der Balken unten ist voll), geh nah heran und schlage: der große Stich.",
-            "Senkt er die Schulter und leuchtet das Visier, hält keine Deckung. Weiche aus, am besten durch ihn hindurch.",
-            "Er merkt sich, was du immer wieder tust. Er sieht dich aber nur, er kennt deine Tasten nicht.",
+            "Rechte Maus: Deckung. Trifft sein Schlag gleich nach dem Drücken, ist er pariert; danach schlagen: Gegenschlag.",
+            "Q / Tab: zwischen Säbel und Uhrwerk-Hellebarde wechseln (mehr Reichweite, schwerer, engeres Parieren).",
+            "Geraubte Flamme: Nach einem Treffer leuchtet deine Glut am Gegner. Triff ihn bald, um Leben zurückzuholen.",
+            "Senkt er die Schulter und leuchtet das Visier: nach vorn hindurch ausweichen lenkt den Stoß ab.",
             "",
             "Esc: weiter    R: neu    0: Übung, niemand stirbt    H: Balken an und aus    F11: Vollbild    X: beenden",
             "T: alter oder neuer Keller    V: stiller oder lebendiger Keller    L: Streulicht an und aus    F3: Zeiten"

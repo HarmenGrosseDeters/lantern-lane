@@ -343,7 +343,7 @@ public static class GuardMoves
         new(0.08) { Hip = (-0.06, 0.82), Lean = -0.12, Bend = -0.14, Nod = 0.18, Twist = -0.4, Hand = (-0.06, 1.70), Blade = 1.75 },
         new(0.22) { Hip = (-0.05, 0.82), Lean = -0.06, Bend = -0.06, Nod = 0.08, Hand = (-0.02, 1.50), Blade = 1.60 },
         Ready with { When = 0.50 }
-    ], (0, 0.12, -0.12)) { Free = 0.22, Blend = 0.02 };
+    ], (0, 0.12, -0.12)) { Free = 0.22, Blend = 0.055 };
 
     /// <summary>The last one was thrown back: he is open for a moment.</summary>
     public static readonly Clip Thrown = new("thrown",

@@ -35,7 +35,8 @@ public sealed partial class LoopScene : Node2D
     private LoopBot? bot;
     private uint seed = 1;
     private LoopRoomId startRoom = LoopRoomId.Porch;
-    private bool paused, strike, block, dodge, heal, interact;
+    private WeaponKind startWeapon = WeaponKind.Sabre;
+    private bool paused, strike, block, dodge, heal, interact, switchWeapon;
     private float behind, camera = 6, clock, turnHunter = 1, turnGuard = -1, lampPower = 1;
     private Vector2 shake;
     private readonly RandomNumberGenerator dice = new() { Seed = 9 };
@@ -50,6 +51,7 @@ public sealed partial class LoopScene : Node2D
         foreach (string a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
+            if (a.StartsWith("--weapon=") && a[9..].Equals("halberd", StringComparison.OrdinalIgnoreCase)) startWeapon = WeaponKind.Halberd;
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
             if (a.StartsWith("--smoke=")) smoke = a[8..];
@@ -139,7 +141,8 @@ public sealed partial class LoopScene : Node2D
 
     private void Restart()
     {
-        world = new LoopWorld(seed, startRoom);
+        world = new LoopWorld(seed, startRoom, startWeapon);
+        hunterFig.SetWeapon(world.Weapon);
         hud.World = world;
         BuildFoes();
         sparks.Clear();
@@ -171,6 +174,7 @@ public sealed partial class LoopScene : Node2D
         {
             case Key.Space when !paused: dodge = true; break;
             case Key.E when !paused: heal = true; interact = true; break;
+            case Key.Q or Key.Tab when !paused: switchWeapon = true; break;
             case Key.Escape: hud.Paused = paused = !paused; cellar.Paused = paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
             case Key.R: paused = false; hud.Paused = false; seed++; Restart(); break;
@@ -185,8 +189,8 @@ public sealed partial class LoopScene : Node2D
         if (bot is not null) return bot.Next(world);
         static bool Down(Key k) => Input.IsPhysicalKeyPressed(k);
         var keys = new LoopKeys((Down(Key.D) || Down(Key.Right) ? 1 : 0) - (Down(Key.A) || Down(Key.Left) ? 1 : 0),
-            strike || Input.IsMouseButtonPressed(MouseButton.Left), block || Input.IsMouseButtonPressed(MouseButton.Right), dodge, heal, interact);
-        strike = block = dodge = heal = interact = false;
+            strike || Input.IsMouseButtonPressed(MouseButton.Left), block || Input.IsMouseButtonPressed(MouseButton.Right), dodge, heal, interact, switchWeapon);
+        strike = block = dodge = heal = interact = switchWeapon = false;
         return keys;
     }
 
@@ -252,12 +256,21 @@ public sealed partial class LoopScene : Node2D
                 sounds.Play("latch", -4, 0.62f);
                 hud.ShowNote("Abkürzung zum Vorhof geöffnet.", new Color(1.0f, 0.86f, 0.58f));
                 break;
+            case LoopHappened.WeaponSwitched:
+                hunterFig.SetWeapon(world.Weapon);
+                sounds.Play("latch", -5, 1.15f);
+                sounds.Play("steel", -11, world.Weapon == WeaponKind.Halberd ? 0.88f : 1.32f);
+                sparks.Wave(at, 44, new Color(1.0f, 0.84f, 0.46f, 0.65f), 0.18f);
+                break;
             case LoopHappened.EnemyHit:
-                sounds.Play("clank", -5, 1.08f);
-                sounds.Play("thump", -6, 1.0f);
-                sparks.Burst(at, new Vector2(world.Hunter.Side, -0.35f), 14, 420, new Color(0.95f, 0.86f, 0.72f), 0.8f);
+            {
+                bool halberd = world.Weapon == WeaponKind.Halberd;
+                sounds.Play("clank", -5, halberd ? 0.86f : 1.08f);
+                sounds.Play("thump", -6, halberd ? 0.88f : 1.0f);
+                sparks.Burst(at, new Vector2(world.Hunter.Side, -0.35f), 14, 420, halberd ? new Color(1.0f, 0.82f, 0.44f) : new Color(0.95f, 0.86f, 0.72f), 0.8f);
                 shake = new Vector2(5, 3);
                 break;
+            }
             case LoopHappened.EnemyParried or LoopHappened.HunterParried:
                 if (e.What == LoopHappened.HunterParried)
                 {
@@ -278,13 +291,14 @@ public sealed partial class LoopScene : Node2D
                 lampPower = 0.4f;
                 shake = new Vector2(8, 5);
                 break;
-            case LoopHappened.HunterSwing: sounds.Play("swish", -8, e.Much >= 2 ? 0.78f : 1.08f); break;
+            case LoopHappened.HunterSwing: sounds.Play("swish", -8, (e.Much >= 2 ? 0.78f : 1.08f) * (world.Weapon == WeaponKind.Halberd ? 0.80f : 1.0f)); break;
             case LoopHappened.HunterDodged: sounds.Play("cloth", -6, 1.15f); break;
             case LoopHappened.HunterHealed:
                 sounds.Play("glass", -6, 0.75f);
                 lampPower = 2.1f;
                 break;
             case LoopHappened.Respawned:
+                hunterFig.SetWeapon(world.Weapon);
                 camera = (float)world.Hunter.X;
                 lampPower = 1.6f;
                 hud.ShowTitle("Der Vorhof");
@@ -296,12 +310,29 @@ public sealed partial class LoopScene : Node2D
     {
         var at = Pos(e.At);
         float way = world.Hunter.Side;
+        bool halberd = world.Weapon == WeaponKind.Halberd;
         switch (e.What)
         {
-            case ClashHappened.Swing or ClashHappened.Riposte: sounds.Play("swish", -8, 1.15f); break;
+            case ClashHappened.WeaponSwitched:
+                hunterFig.SetWeapon(world.Weapon);
+                sounds.Play("latch", -5, 1.15f);
+                sounds.Play("steel", -11, halberd ? 0.88f : 1.32f);
+                sparks.Wave(at, 44, new Color(1.0f, 0.84f, 0.46f, 0.65f), 0.18f);
+                break;
+            case ClashHappened.FlameStolen:
+                lampPower = Mathf.Min(lampPower, 0.42f);
+                sparks.Burst(at, new Vector2(way, -0.4f), 16, 260, new Color(1.0f, 0.62f, 0.18f), 0.7f, -40, false, 0.55f, 3.0f);
+                break;
+            case ClashHappened.FlameReclaimed:
+                lampPower = Mathf.Max(lampPower, 1.65f);
+                sounds.Play("glass", -6, 1.22f);
+                sounds.Play("bell", -16, 1.65f);
+                sparks.Burst(at, (hunterGroup.Position + hunterFig.Glass * hunterFig.Scale - at).Normalized(), 16, 420, new Color(1.0f, 0.76f, 0.30f), 0.45f, -60, false, 0.42f, 3.0f);
+                break;
+            case ClashHappened.Swing or ClashHappened.Riposte: sounds.Play("swish", -8, 1.15f * (halberd ? 0.80f : 1.0f)); break;
             case ClashHappened.Hit or ClashHappened.HeavyHit:
-                sounds.Play(e.What == ClashHappened.HeavyHit ? "plate" : "clank", -3, 0.95f);
-                sparks.Burst(at, new Vector2(way, -0.3f), e.What == ClashHappened.HeavyHit ? 24 : 12, 520, new Color(0.75f, 0.88f, 1.0f));
+                sounds.Play(e.What == ClashHappened.HeavyHit ? "plate" : "clank", -3, 0.95f * (halberd ? 0.84f : 1.0f));
+                sparks.Burst(at, new Vector2(way, -0.3f), e.What == ClashHappened.HeavyHit ? 24 : 12, 520, halberd ? new Color(1.0f, 0.82f, 0.44f) : new Color(0.75f, 0.88f, 1.0f));
                 shake = new Vector2(e.What == ClashHappened.HeavyHit ? 8 : 3, 4);
                 break;
             case ClashHappened.Parried or ClashHappened.Deflected:
@@ -350,12 +381,13 @@ public sealed partial class LoopScene : Node2D
 
         turnHunter = Mathf.MoveToward(turnHunter, h.Side, dt * 28);
         float kh = PerMetre / hunterFig.PerMetre;
+        hunterFig.SetWeapon(world.Weapon);
         hunterFig.Show(h, 1);
         hunterFig.Scale = new Vector2(kh * (Mathf.Abs(turnHunter) < 0.62f ? 0.62f * h.Side : turnHunter), kh);
         hunterGroup.Position = new Vector2((float)h.X * PerMetre, Floor - (float)world.FloorHeight(h.X) * PerMetre);
 
         var glass = hunterGroup.Position + hunterFig.Glass * hunterFig.Scale;
-        lampPower = Mathf.Lerp(lampPower, world.Dead ? 0 : 1, 1 - Mathf.Exp(-4 * dt));
+        lampPower = Mathf.Lerp(lampPower, world.Dead ? 0 : (float)world.LanternGlow, 1 - Mathf.Exp(-4 * dt));
         float flicker = 1 + 0.04f * Mathf.Sin(clock * 9) + 0.03f * Mathf.Sin(clock * 23);
         lamp.Position = lampHalo.Position = glass;
         lamp.Energy = 1.0f * lampPower * flicker;
@@ -391,6 +423,24 @@ public sealed partial class LoopScene : Node2D
         {
             sparks.Dot(glass, 7, new Color(1, 0.72f, 0.30f, 0.55f * lampPower));
             sparks.Dot(glass, 4, new Color(1, 0.95f, 0.75f, lampPower));
+        }
+
+        if (world.RallyPool > 0.1)
+        {
+            float pulse = 0.75f + 0.25f * Mathf.Sin(clock * 14f);
+            float fade = Mathf.Clamp((float)(world.RallyTimer / ClashFight.RallyDuration), 0.2f, 1.0f);
+            Vector2? emberAt = null;
+            if (showBoss) emberAt = guardGroup.Position + new Vector2(turnGuard * 10, -118);
+            else if (world.Room == LoopRoomId.DiningHall)
+            {
+                var nearest = world.DiningFoes.Where(f => f.Alive).OrderBy(f => Math.Abs(f.X - h.X)).FirstOrDefault();
+                if (nearest is not null) emberAt = new Vector2((float)nearest.X * PerMetre, Floor - (float)world.FloorHeight(nearest.X) * PerMetre - 108);
+            }
+            if (emberAt is { } eAt)
+            {
+                sparks.Dot(eAt, 13 * pulse * fade + 6, new Color(1.0f, 0.58f, 0.16f, 0.65f * fade));
+                sparks.Dot(eAt, 5.2f * pulse, new Color(1.0f, 0.92f, 0.62f, 0.95f * fade));
+            }
         }
 
         foreach (var (g, puppet, m, foe) in foes)

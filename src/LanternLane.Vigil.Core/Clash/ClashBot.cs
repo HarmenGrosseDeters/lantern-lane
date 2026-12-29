@@ -106,9 +106,9 @@ public sealed class ClashBot
     }
 
     /// <summary>One whole fight.</summary>
-    public static (bool Won, double Time, double Hp) Play(ClashHabit habit, uint seed, double most = 240)
+    public static (bool Won, double Time, double Hp) Play(ClashHabit habit, uint seed, double most = 240, WeaponKind weapon = WeaponKind.Sabre)
     {
-        var f = new ClashFight(seed);
+        var f = new ClashFight(seed, weapon: weapon);
         var bot = new ClashBot(habit, seed);
         while (!f.Over && f.Clock < most) f.Pass(bot.Next(f));
         return (f.Won, f.Clock, f.Hunter.Hp);

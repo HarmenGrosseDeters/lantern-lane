@@ -28,7 +28,8 @@ public enum LoopHappened
     HunterDodged,
     Respawned,
     BossStarted,
-    BossDefeated
+    BossDefeated,
+    WeaponSwitched
 }
 
 public readonly record struct LoopEvent(LoopHappened What, Vector2d At, int TargetId = -1, double Much = 1);

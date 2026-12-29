@@ -32,6 +32,10 @@ public sealed class LoopWorld
     public IReadOnlyList<ClashEvent> BossEvents => bossEvents;
     public double Clock { get; private set; }
     public int GulpsLeft { get; private set; } = ClashFight.Gulps;
+    public double RallyPool { get; private set; }
+    public double RallyTimer { get; private set; }
+    public double LanternGlow { get; private set; } = 1.0;
+    public WeaponKind Weapon => Hunter.Weapon;
     public bool BrazierLit { get; private set; }
     public bool ShortcutUnlocked { get; private set; }
     public bool ShortcutUsed { get; private set; }
@@ -39,13 +43,23 @@ public sealed class LoopWorld
     public bool Dead { get; private set; }
     public int Respawns { get; private set; }
     public bool Frozen => Room == LoopRoomId.Cellar && BossFight is not null ? BossFight.Frozen : freeze > 0;
-    public bool ParryOpen => Hunter.Act == Act.Guard && parryAge < ClashFight.ParryTime;
+    public bool ParryOpen => Hunter.Act == Act.Guard && parryAge < (IsHalberd ? HalberdMoves.ParryTime : ClashFight.ParryTime);
     public bool Safe => Hunter.Act is Act.Dash or Act.Hop && Hunter.Time >= ClashFight.SafeFrom && Hunter.Time < (dodges > 1 ? ClashFight.SafeAgain : ClashFight.SafeTo) || safe > 0;
     public bool NearBrazier => Room == LoopRoomId.Porch && Math.Abs(Hunter.X - BrazierX) < 1.35;
     public bool NearShortcutGate => (Room == LoopRoomId.Porch && Math.Abs(Hunter.X - PorchGateX) < 1.25)
         || (Room == LoopRoomId.Cellar && Math.Abs(Hunter.X - CellarGateX) < 1.35);
 
-    public LoopWorld(uint seed, LoopRoomId startRoom = LoopRoomId.Porch)
+    private bool IsHalberd => Hunter.Weapon == WeaponKind.Halberd;
+    private Clip StandClip => IsHalberd ? HalberdMoves.Stand : HunterMoves.Stand;
+    private Clip GuardClip => IsHalberd ? HalberdMoves.Guard : HunterMoves.Guard;
+    private Clip ChargeClip => IsHalberd ? HalberdMoves.Charge : HunterMoves.Charge;
+    private Blow FirstBlow => IsHalberd ? HalberdMoves.Sweep1 : HunterMoves.First;
+    private Blow SecondBlow => IsHalberd ? HalberdMoves.Sweep2 : HunterMoves.Second;
+    private Blow ThirdBlow => IsHalberd ? HalberdMoves.Lunge : HunterMoves.Third;
+    private Blow HeavyBlow => IsHalberd ? HalberdMoves.Crush : HunterMoves.Heavy;
+    private Blow RiposteBlow => IsHalberd ? HalberdMoves.Riposte : HunterMoves.Riposte;
+
+    public LoopWorld(uint seed, LoopRoomId startRoom = LoopRoomId.Porch, WeaponKind weapon = WeaponKind.Sabre)
     {
         this.seed = seed;
         DiningFoes =
@@ -53,7 +67,7 @@ public sealed class LoopWorld
             new LoopEnemy(0, LoopEnemyKind.Bearer, 7.4),
             new LoopEnemy(1, LoopEnemyKind.Hound, 13.0)
         ];
-        Hunter = new Fighter(Build.Hunter, HunterMoves.Stand, 4.4, 1, ClashFight.HunterHp);
+        Hunter = new Fighter(Build.Hunter, weapon == WeaponKind.Halberd ? HalberdMoves.Stand : HunterMoves.Stand, 4.4, 1, ClashFight.HunterHp) { Weapon = weapon };
         if (startRoom != LoopRoomId.Porch) EnterRoom(startRoom, startRoom == LoopRoomId.DiningHall ? 2.6 : 3.2, 1);
     }
 
@@ -85,6 +99,7 @@ public sealed class LoopWorld
                 BossFight.Pass(default);
                 bossEvents.AddRange(BossFight.Events);
                 Hunter = BossFight.Hunter;
+                (RallyPool, RallyTimer, LanternGlow) = (0, 0, 0);
             }
             else Hunter.Pass(RoomLeft, RoomRight);
             if (respawnTimer <= 0) RespawnAtBrazier();
@@ -101,8 +116,18 @@ public sealed class LoopWorld
 
         if (freeze > 0) { freeze -= Dt; last = keys; return; }
 
+        if (keys.SwitchWeapon && !last.SwitchWeapon && Hunter.Free)
+        {
+            Hunter.Weapon = Hunter.Weapon == WeaponKind.Sabre ? WeaponKind.Halberd : WeaponKind.Sabre;
+            Hunter.Begin(Act.Stand, StandClip);
+            events.Add(new LoopEvent(LoopHappened.WeaponSwitched, Hunter.Body.Hand, Much: (int)Hunter.Weapon));
+        }
+
         StepExplorer(keys);
         if (Room == LoopRoomId.DiningHall) StepDiningFoes();
+        if (RallyTimer > 0 && (RallyTimer -= Dt) <= 0) RallyPool = 0;
+        double glowTarget = Dead ? 0 : RallyPool > 0 ? 0.48 : 1.0;
+        LanternGlow += (glowTarget - LanternGlow) * (1 - Math.Exp(-4.0 * Dt));
         CheckTriggers(keys);
         last = keys;
     }
@@ -110,11 +135,14 @@ public sealed class LoopWorld
     private void StepBossRoom(in LoopKeys keys)
     {
         var bf = BossFight!;
-        var ck = new ClashKeys(keys.Walk, keys.Strike, keys.Guard, keys.Dodge, keys.Heal);
+        var ck = new ClashKeys(keys.Walk, keys.Strike, keys.Guard, keys.Dodge, keys.Heal, keys.SwitchWeapon);
         bf.Pass(ck);
         bossEvents.AddRange(bf.Events);
         Hunter = bf.Hunter;
         GulpsLeft = bf.GulpsLeft;
+        RallyPool = bf.RallyPool;
+        RallyTimer = bf.RallyTimer;
+        LanternGlow = bf.LanternGlow;
 
         if (bf.Won && !BossDefeated)
         {
@@ -156,7 +184,7 @@ public sealed class LoopWorld
             if (h.Time > ClashFight.MostCharge || !keys.Strike)
             {
                 bool full = h.Time >= ClashFight.FullCharge;
-                var b = full ? HunterMoves.Heavy : HunterMoves.First;
+                var b = full ? HeavyBlow : FirstBlow;
                 struckHit = false;
                 h.Begin(Act.Strike, b.Clip, b);
                 events.Add(new LoopEvent(LoopHappened.HunterSwing, h.Body.Hand, Much: full ? 2 : 1));
@@ -166,15 +194,15 @@ public sealed class LoopWorld
             return;
         }
 
-        if (h.Act == Act.Strike && h.Blow == HunterMoves.First && !wound && h.Time >= 0.105)
+        if (h.Act == Act.Strike && h.Blow == FirstBlow && !wound && h.Time >= (IsHalberd ? 0.12 : 0.105))
         {
             wound = true;
-            if (keys.Strike) { h.Begin(Act.Charge, HunterMoves.Charge); charged = false; h.Pass(RoomLeft, RoomRight); return; }
+            if (keys.Strike) { h.Begin(Act.Charge, ChargeClip); charged = false; h.Pass(RoomLeft, RoomRight); return; }
         }
 
-        if (h.Act == Act.Guard && !keys.Guard && h.Time > 0.10) h.Begin(Act.Stand, HunterMoves.Stand);
+        if (h.Act == Act.Guard && !keys.Guard && h.Time > 0.10) h.Begin(Act.Stand, StandClip);
 
-        if (dodgeDown && (h.Free || (h.Act == Act.Strike && h.Time < 0.08)) && !(sinceDodge < 0.65 && dodges >= 2))
+        if (dodgeDown && (h.Free || (h.Act == Act.Strike && h.Time < (IsHalberd ? 0.10 : 0.08))) && !(sinceDodge < 0.65 && dodges >= 2))
         {
             dodges = sinceDodge < ClashFight.Winded ? dodges + 1 : 1;
             sinceDodge = 0;
@@ -184,10 +212,10 @@ public sealed class LoopWorld
             h.Begin(back ? Act.Hop : Act.Dash, back ? HunterMoves.Hop : HunterMoves.Dash);
             events.Add(new LoopEvent(LoopHappened.HunterDodged, new Vector2d(h.X, FloorHeight(h.X))));
         }
-        else if (guardDown && (h.Free || (h.Act == Act.Strike && h.Time < 0.08)))
+        else if (guardDown && (h.Free || (h.Act == Act.Strike && h.Time < (IsHalberd ? 0.10 : 0.08))))
         {
             parryAge = 0;
-            h.Begin(Act.Guard, HunterMoves.Guard);
+            h.Begin(Act.Guard, GuardClip);
         }
         else if (strikeDown && h.Free)
         {
@@ -197,14 +225,14 @@ public sealed class LoopWorld
                 wound = true;
                 step = 1;
                 h.Speed *= 0.35;
-                h.Begin(Act.Strike, HunterMoves.Riposte.Clip, HunterMoves.Riposte);
+                h.Begin(Act.Strike, RiposteBlow.Clip, RiposteBlow);
                 events.Add(new LoopEvent(LoopHappened.HunterSwing, h.Body.Hand, Much: 3));
             }
             else
             {
-                step = h.Act == Act.Strike && h.Blow == HunterMoves.First ? 2
-                    : h.Act == Act.Strike && h.Blow == HunterMoves.Second || h.Act == Act.Dash ? 3 : 1;
-                var blow = step switch { 1 => HunterMoves.First, 2 => HunterMoves.Second, _ => HunterMoves.Third };
+                step = h.Act == Act.Strike && h.Blow == FirstBlow ? 2
+                    : h.Act == Act.Strike && h.Blow == SecondBlow || h.Act == Act.Dash ? 3 : 1;
+                var blow = step switch { 1 => FirstBlow, 2 => SecondBlow, _ => ThirdBlow };
                 struckHit = false;
                 wound = false;
                 h.Speed *= 0.4;
@@ -217,10 +245,10 @@ public sealed class LoopWorld
             GulpsLeft--;
             healed = false;
             h.Speed = 0;
-            h.Begin(Act.Heal, HunterMoves.Heal);
+            h.Begin(Act.Heal, IsHalberd ? HalberdMoves.Heal : HunterMoves.Heal);
         }
         else if (h.Act is not (Act.Stand or Act.Guard or Act.Charge) && (h.Time >= h.Clip.Length || h.Time >= h.Clip.Free + 0.05 && keys.Walk != 0))
-            h.Begin(Act.Stand, HunterMoves.Stand);
+            h.Begin(Act.Stand, StandClip);
 
         if (h.Act is Act.Stand or Act.Guard)
         {
@@ -236,6 +264,16 @@ public sealed class LoopWorld
         ResolveHunterMelee();
     }
 
+    private void ReclaimFlame(double amount)
+    {
+        if (RallyPool <= 0) return;
+        double take = Math.Min(RallyPool, amount);
+        Hunter.Hp = Math.Min(ClashFight.HunterHp, Hunter.Hp + take);
+        RallyPool -= take;
+        if (RallyPool < 0.1) (RallyPool, RallyTimer) = (0, 0);
+        LanternGlow = 1.55;
+    }
+
     private void ResolveHunterMelee()
     {
         if (Room != LoopRoomId.DiningHall || Hunter.Blow is not { } blow || !Hunter.Hits || struckHit) return;
@@ -243,11 +281,13 @@ public sealed class LoopWorld
         {
             if (!foe.Alive) continue;
             double dx = (foe.X - Hunter.X) * Hunter.Side;
-            double reach = blow == HunterMoves.Third || blow == HunterMoves.Riposte ? 2.15 : blow.Heavy ? 2.0 : 1.85;
+            double baseReach = blow == ThirdBlow || blow == RiposteBlow ? 2.15 : blow.Heavy ? 2.0 : 1.85;
+            double reach = baseReach * (IsHalberd ? 1.25 : 1.0);
             if (dx < -0.25 || dx > reach) continue;
             struckHit = true;
-            double dmg = foe.Staggered ? 42 : blow.Heavy ? 24 : blow == HunterMoves.Riposte ? 36 : blow == HunterMoves.Third ? 15 : 13;
+            double dmg = foe.Staggered ? 42 : blow.Heavy ? (IsHalberd ? 30 : 24) : blow == RiposteBlow ? 36 : blow == ThirdBlow ? 15 : 13;
             foe.Hurt(dmg, Hunter.Side);
+            ReclaimFlame(blow.Heavy ? 12 : 7);
             freeze = blow.Heavy || foe.Staggered ? 0.09 : 0.05;
             events.Add(new LoopEvent(LoopHappened.EnemyHit, new Vector2d(foe.X, FloorHeight(foe.X) + 0.9), foe.Id, dmg));
             if (!foe.Alive) events.Add(new LoopEvent(LoopHappened.EnemyDied, new Vector2d(foe.X, FloorHeight(foe.X) + 0.8), foe.Id));
@@ -272,11 +312,12 @@ public sealed class LoopWorld
 
             foe.AttackMet = true;
             bool facing = (foe.X - Hunter.X) * Hunter.Side > 0;
-            if (facing && Hunter.Act == Act.Guard && parryAge < ClashFight.ParryTime)
+            if (facing && Hunter.Act == Act.Guard && parryAge < (IsHalberd ? HalberdMoves.ParryTime : ClashFight.ParryTime))
             {
                 parryAge = 99;
                 Hunter.Begin(Act.Parry, HunterMoves.Parry);
                 foe.Parry(Hunter.Side);
+                ReclaimFlame(5);
                 freeze = 0.09;
                 events.Add(new LoopEvent(LoopHappened.HunterParried, pos, foe.Id));
                 events.Add(new LoopEvent(LoopHappened.EnemyParried, pos, foe.Id));
@@ -296,12 +337,20 @@ public sealed class LoopWorld
             if (Hunter.Hp <= 0)
             {
                 Hunter.Hp = 0;
+                (RallyPool, RallyTimer, LanternGlow) = (0, 0, 0);
                 Hunter.Begin(Act.Fall, HunterMoves.Fall);
                 Dead = true;
                 respawnTimer = 1.8;
             }
             else
             {
+                if (RallyPool > 0) (RallyPool, RallyTimer, LanternGlow) = (0, 0, 0.40);
+                else
+                {
+                    RallyPool = Math.Min(foe.Damage * 0.32, ClashFight.HunterHp - Hunter.Hp);
+                    RallyTimer = ClashFight.RallyDuration;
+                    LanternGlow = 0.45;
+                }
                 Hunter.Side = foe.X > Hunter.X ? 1 : -1;
                 Hunter.Begin(Act.Hurt, HunterMoves.Hurt);
             }
@@ -323,6 +372,7 @@ public sealed class LoopWorld
             {
                 Hunter.Hp = ClashFight.HunterHp;
                 GulpsLeft = ClashFight.Gulps;
+                (RallyPool, RallyTimer, LanternGlow) = (0, 0, 1.0);
                 foreach (var f in DiningFoes) f.Reset();
                 events.Add(new LoopEvent(LoopHappened.BrazierRested, new Vector2d(BrazierX, 1.0)));
                 return;
@@ -367,16 +417,17 @@ public sealed class LoopWorld
 
     private void EnterRoom(LoopRoomId next, double x, int side)
     {
+        var weapon = Hunter.Weapon;
         Room = next;
         Hunter.X = x;
         Hunter.Side = side;
         Hunter.Speed = 0;
-        Hunter.Begin(Act.Stand, HunterMoves.Stand);
+        Hunter.Begin(Act.Stand, StandClip);
         Hunter.Feet.Snap(x, side);
         if (next == LoopRoomId.Cellar && !BossDefeated)
         {
-            BossFight = new ClashFight(seed, BossHp);
-            BossFight.SyncHunter(Hunter.Hp, GulpsLeft, Math.Max(ClashFight.Left + 1.2, x));
+            BossFight = new ClashFight(seed, BossHp, weapon);
+            BossFight.SyncHunter(Hunter.Hp, GulpsLeft, Math.Max(ClashFight.Left + 1.2, x), weapon);
             Hunter = BossFight.Hunter;
             if (!bossStartedOnce)
             {
@@ -389,12 +440,14 @@ public sealed class LoopWorld
 
     public void RespawnAtBrazier()
     {
+        var weapon = Hunter.Weapon;
         Dead = false;
         Respawns++;
         Room = LoopRoomId.Porch;
         BrazierLit = true;
-        Hunter = new Fighter(Build.Hunter, HunterMoves.Stand, BrazierX, 1, ClashFight.HunterHp);
+        Hunter = new Fighter(Build.Hunter, weapon == WeaponKind.Halberd ? HalberdMoves.Stand : HunterMoves.Stand, BrazierX, 1, ClashFight.HunterHp) { Weapon = weapon };
         GulpsLeft = ClashFight.Gulps;
+        (RallyPool, RallyTimer, LanternGlow) = (0, 0, 1.0);
         foreach (var f in DiningFoes) f.Reset();
         if (!BossDefeated) BossFight = null;
         events.Add(new LoopEvent(LoopHappened.Respawned, new Vector2d(BrazierX, 1.0)));

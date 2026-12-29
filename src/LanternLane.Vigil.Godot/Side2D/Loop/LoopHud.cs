@@ -51,7 +51,15 @@ public sealed partial class LoopHud : Control
     public override void _Draw()
     {
         if (World is not { } w) return;
-        Bar(new Rect2(38, 34, 300, 13), (float)(w.Hunter.Hp / ClashFight.HunterHp), new Color(0.62f, 0.17f, 0.13f), new Color(0.13f, 0.07f, 0.07f));
+        var hpRect = new Rect2(38, 34, 300, 13);
+        Bar(hpRect, (float)(w.Hunter.Hp / ClashFight.HunterHp), new Color(0.62f, 0.17f, 0.13f), new Color(0.13f, 0.07f, 0.07f));
+        if (w.RallyPool > 0.1)
+        {
+            float x0 = hpRect.Position.X + hpRect.Size.X * (float)(w.Hunter.Hp / ClashFight.HunterHp);
+            float rw = hpRect.Size.X * (float)Math.Min(w.RallyPool / ClashFight.HunterHp, 1 - w.Hunter.Hp / ClashFight.HunterHp);
+            float pulse = 0.65f + 0.35f * Mathf.Sin(time * 12f);
+            DrawRect(new Rect2(x0, hpRect.Position.Y, rw, hpRect.Size.Y), new Color(1.0f, 0.68f, 0.22f, 0.85f * pulse));
+        }
         for (int i = 0; i < ClashFight.Gulps; i++)
         {
             var at = new Vector2(52 + i * 32, 74);
@@ -60,6 +68,7 @@ public sealed partial class LoopHud : Control
             DrawCircle(at, 7, lit ? new Color(1.0f, 0.62f, 0.20f) : new Color(0.24f, 0.25f, 0.28f));
             if (lit) DrawCircle(at + new Vector2(0, -1), 3.4f, new Color(1, 0.92f, 0.62f));
         }
+        Words(w.Weapon == WeaponKind.Halberd ? "Hellebarde  [Q]" : "Säbel  [Q]", new Vector2(126, 80), 16, new Color(0.90f, 0.82f, 0.66f, 0.88f));
 
         if (w.Room == LoopRoomId.Cellar && w.BossFight is { } bf && !w.BossDefeated)
         {
@@ -91,7 +100,8 @@ public sealed partial class LoopHud : Control
         string[] lines =
         [
             "A / D: gehen    Linke Maus: schlagen (gehalten: schwer)    Rechte Maus: decken / parieren",
-            "Leertaste: ausweichen    E: Licht atmen / am Feuer rasten / Tor öffnen",
+            "Leertaste: ausweichen    Q / Tab: Waffe wechseln    E: Licht atmen / Feuer / Tor",
+            "Geraubte Flamme: Nach einem Treffer leuchtet deine Glut am Gegner. Triff ihn, um Leben zurückzuholen.",
             "Im Keller wartet der Wächter. Fällt er, öffnet sich das eiserne Tor zurück zum Vorhof.",
             "",
             "Esc: weiter    R: neu beginnen    F11: Vollbild    X: beenden"

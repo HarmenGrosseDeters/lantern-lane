@@ -42,7 +42,8 @@ public sealed partial class ClashScene : Node2D
     private ClashFight fight = null!;
     private ClashBot? bot;
     private uint seed = 1;
-    private bool paused, practice, dodge, heal, strike, block;
+    private WeaponKind startWeapon = WeaponKind.Sabre;
+    private bool paused, practice, dodge, heal, strike, block, switchWeapon;
     private float behind, clock, camera = 8, zoom = 1.6f, punch, slow, lampPower = 1, eyes = 0.4f, fade;
     private Vector2 shake, kick;
     private CellarDust dust = null!;
@@ -72,6 +73,7 @@ public sealed partial class ClashScene : Node2D
             if (a == "--still") still = true;
             if (a == "--direct") direct = true;
             if (a == "--times") times = true;
+            if (a.StartsWith("--weapon=") && a[9..].Equals("halberd", StringComparison.OrdinalIgnoreCase)) startWeapon = WeaponKind.Halberd;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
@@ -127,7 +129,9 @@ public sealed partial class ClashScene : Node2D
 
     private void Restart()
     {
-        fight = new ClashFight(seed) { Practice = practice };
+        fight = new ClashFight(seed, weapon: startWeapon) { Practice = practice };
+        ((HunterFigure)hunter.Figure).SetWeapon(fight.Weapon);
+        blades.Clear();
         props.UpdateProps(fight.Props);
         hud.Fight = fight;
         hud.Begin(practice ? "Übung" : "Der Heizkeller");
@@ -312,6 +316,7 @@ public sealed partial class ClashScene : Node2D
         {
             case Key.Space when !paused: dodge = true; break;
             case Key.E when !paused: heal = true; break;
+            case Key.Q or Key.Tab when !paused: switchWeapon = true; break;
             case Key.Escape: hud.Paused = paused = !paused; cellar.Paused = paused; hud.QueueRedraw(); break;
             case Key.X when paused: GetTree().Quit(); break;
             case Key.T: Deepen(flat); Bounce(!direct); if (paused) Show(0); hud.Note(flat ? "Alter Keller" : "Neuer Keller", new Color(0.90f, 0.88f, 0.80f)); break;
@@ -335,8 +340,8 @@ public sealed partial class ClashScene : Node2D
         if (bot is not null) return bot.Next(fight);
         static bool Down(Key k) => Input.IsPhysicalKeyPressed(k);
         var keys = new ClashKeys((Down(Key.D) || Down(Key.Right) ? 1 : 0) - (Down(Key.A) || Down(Key.Left) ? 1 : 0),
-            strike || Input.IsMouseButtonPressed(MouseButton.Left), block || Input.IsMouseButtonPressed(MouseButton.Right), dodge, heal);
-        strike = block = dodge = heal = false;
+            strike || Input.IsMouseButtonPressed(MouseButton.Left), block || Input.IsMouseButtonPressed(MouseButton.Right), dodge, heal, switchWeapon);
+        strike = block = dodge = heal = switchWeapon = false;
         return keys;
     }
 
@@ -421,11 +426,34 @@ public sealed partial class ClashScene : Node2D
     {
         var at = At(e.At);
         float way = fight.Hunter.Side;
+        bool halberd = fight.Weapon == WeaponKind.Halberd;
         var hot = new Color(1.0f, 0.80f, 0.42f);
         switch (e.What)
         {
-            case ClashHappened.Swing: sounds.Play("swish", -9, e.Much >= 3 ? 1.25f : 1.05f); break;
-            case ClashHappened.HeavySwing: sounds.Play("swish", -4, 0.72f); if (e.ByHunter) sounds.Play("cloth", -8, 0.8f); break;
+            case ClashHappened.WeaponSwitched:
+                ((HunterFigure)hunter.Figure).SetWeapon(fight.Weapon);
+                blades.Clear();
+                sounds.Play("latch", -5, 1.15f);
+                sounds.Play("steel", -11, halberd ? 0.88f : 1.32f);
+                sparks.Wave(at, 44, new Color(1.0f, 0.84f, 0.46f, 0.65f), 0.18f);
+                break;
+            case ClashHappened.FlameStolen:
+                lampPower = Mathf.Min(lampPower, 0.42f);
+                sparks.Burst(at, new Vector2(way, -0.4f), 16, 260, new Color(1.0f, 0.62f, 0.18f), 0.7f, -40, false, 0.55f, 3.0f);
+                break;
+            case ClashHappened.FlameReclaimed:
+            {
+                var glassPos = hunter.On(((HunterFigure)hunter.Figure).Glass);
+                var toLamp = (glassPos - at).Normalized();
+                lampPower = Mathf.Max(lampPower, 1.65f);
+                sounds.Play("glass", -6, 1.22f);
+                sounds.Play("bell", -16, 1.65f);
+                sparks.Burst(at, toLamp, 18, 420, new Color(1.0f, 0.76f, 0.30f), 0.45f, -60, false, 0.42f, 3.2f);
+                sparks.Wave(glassPos, 48, new Color(1.0f, 0.82f, 0.40f, 0.85f), 0.22f);
+                break;
+            }
+            case ClashHappened.Swing: sounds.Play("swish", -9, (e.Much >= 3 ? 1.25f : 1.05f) * (halberd ? 0.78f : 1.0f)); break;
+            case ClashHappened.HeavySwing: sounds.Play("swish", -4, 0.72f * (halberd ? 0.84f : 1.0f)); if (e.ByHunter) sounds.Play("cloth", -8, 0.8f); break;
             case ClashHappened.Charged:
                 sounds.Play("glass", -12, 1.6f);
                 sparks.Wave(at, 34, new Color(1, 0.92f, 0.7f, 0.9f), 0.2f);
@@ -436,16 +464,17 @@ public sealed partial class ClashScene : Node2D
                 sparks.Burst(at, new Vector2(-way, -0.4f), 9, 120, new Color(0.5f, 0.46f, 0.55f, 0.4f), 0.8f, 60, false, 0.5f, 5);
                 break;
             case ClashHappened.Riposte:
-                sounds.Play("swish", -3, 1.38f);
+                sounds.Play("swish", -3, 1.38f * (halberd ? 0.82f : 1.0f));
                 hunter.Figure.KickCloth(way * 260);
                 sparks.Wave(at, 46, new Color(1, 0.92f, 0.66f, 0.72f), 0.16f);
                 break;
             case ClashHappened.Hit or ClashHappened.HeavyHit:
             {
                 bool heavy = e.What == ClashHappened.HeavyHit;
-                sounds.Play(heavy ? "plate" : "clank", heavy ? 0 : -5, heavy ? 0.8f : 1.05f);
-                sounds.Play("thump", heavy ? -2 : -7, 1.0f);
-                sparks.Burst(at, new Vector2(way, -0.3f), heavy ? 26 : 13, heavy ? 620 : 430, new Color(0.72f, 0.88f, 1.0f), 0.7f);
+                var hitTint = halberd ? new Color(1.0f, 0.82f, 0.44f) : new Color(0.72f, 0.88f, 1.0f);
+                sounds.Play(heavy ? "plate" : "clank", heavy ? 0 : -5, (heavy ? 0.8f : 1.05f) * (halberd ? 0.82f : 1.0f));
+                sounds.Play("thump", heavy ? -2 : -7, halberd ? 0.88f : 1.0f);
+                sparks.Burst(at, new Vector2(way, -0.3f), heavy ? 26 : 13, heavy ? 620 : 430, hitTint, 0.7f);
                 guard.Flash = heavy ? 0.9f : 0.55f;
                 if (heavy) guard.Figure.KickCloth(-way * 360);
                 Flash(at, heavy ? 0.6f : 0.22f);
@@ -671,7 +700,7 @@ public sealed partial class ClashScene : Node2D
         front.Position = new Vector2(SideStage.Screen.X / 2 - x * PerMetre * z * 1.25f + 60, 0) + wobble * 1.3f;
 
         sparks.NoDots();
-        lampPower = Mathf.Lerp(lampPower, fight.Lost ? 0 : h.Act == Act.Heal ? 1.7f : 1, 1 - Mathf.Exp(-(fight.Lost ? 1.6f : 3.5f) * dt));
+        lampPower = Mathf.Lerp(lampPower, fight.Lost ? 0 : h.Act == Act.Heal ? 1.7f : (float)fight.LanternGlow, 1 - Mathf.Exp(-(fight.Lost ? 1.6f : 3.5f) * dt));
         float flicker = 1 + 0.04f * Mathf.Sin(clock * 9) + 0.03f * Mathf.Sin(clock * 23), burn = 1 + 0.10f * Mathf.Sin(clock * 7.3f) + 0.07f * Mathf.Sin(clock * 17.1f);
         fire.Energy = 1.0f * burn;
         fireHalo.Modulate = Fire with { A = 0.26f * burn };
@@ -717,6 +746,16 @@ public sealed partial class ClashScene : Node2D
             sparks.Dot(glass, 4.5f, new Color(1, 0.95f, 0.75f, Mathf.Min(1, lampPower)));
         }
 
+        // stolen flame pulses on the guard's chest so the player reads the rally window without another bar
+        if (fight.RallyPool > 0.1)
+        {
+            float pulse = 0.75f + 0.25f * Mathf.Sin(clock * 14f);
+            float fade = Mathf.Clamp((float)(fight.RallyTimer / ClashFight.RallyDuration), 0.2f, 1.0f);
+            var stolenAt = guard.Group.Position + new Vector2(guard.Turned * 10, -118);
+            sparks.Dot(stolenAt, 14 * pulse * fade + 6, new Color(1.0f, 0.58f, 0.16f, 0.65f * fade));
+            sparks.Dot(stolenAt, 5.5f * pulse, new Color(1.0f, 0.92f, 0.62f, 0.95f * fade));
+        }
+
         // the eyes of the guard say how he is: brighter when he has learned something, bright before the blow that no guard holds
         bool ram = g.Blow is { Rams: true } && g.Time < g.Clip.Active.To;
         eyes = Mathf.Lerp(eyes, g.Act == Act.Fall ? 0 : ram ? 3.4f : g.Act is Act.Broken or Act.Tired ? 0.25f : fight.Angry ? 1.3f : 0.7f, 1 - Mathf.Exp(-(ram ? 16 : 3) * dt));
@@ -728,7 +767,10 @@ public sealed partial class ClashScene : Node2D
             if (ram) sparks.Dot(eye, 20, Cold with { A = 0.22f });
         }
 
-        Trail(hunter, h, 1, new Color(1.0f, 0.90f, 0.70f, h.Blow is { Heavy: true } ? 0.95f : 0.7f));
+        var hunterTrail = fight.Weapon == WeaponKind.Halberd
+            ? new Color(1.0f, 0.76f, 0.34f, h.Blow is { Heavy: true } ? 0.95f : 0.75f)
+            : new Color(1.0f, 0.90f, 0.70f, h.Blow is { Heavy: true } ? 0.95f : 0.7f);
+        Trail(hunter, h, 1, hunterTrail);
         Trail(guard, g, 2, new Color(0.66f, 0.82f, 1.0f, 0.85f));
         Steps(hunter, h, -17, 1.1f);
         Steps(guard, g, -9, 0.7f);
