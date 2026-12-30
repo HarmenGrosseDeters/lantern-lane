@@ -67,6 +67,8 @@ public sealed class Player
         if (!g.CanShoot) return false;
         var seen = Predict(1.6);
         var targets = seen.Select(s => s.Pos).Concat(g.W.Catapults.Where(c => c.Alive).Select(c => c.Pos.xy)).ToList();
+        // A click on a wall cuts the wall and hurts nobody, so for enemies at a wall a player aims a little beside them.
+        targets.AddRange(seen.Where(s => s.Pos.Length > 1).SelectMany(s => new[] { s.Pos * (1 + 9 / s.Pos.Length), s.Pos * (1 - 9 / s.Pos.Length) }));
         if (targets.Count == 0) return false;
         var blocks = g.Sim.Wall.Blocks;
         Vector2d best = default;
