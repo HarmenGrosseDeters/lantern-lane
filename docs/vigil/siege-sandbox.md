@@ -17,12 +17,15 @@ Run `Belagerung.bat` from the Windows release folder (or pass `-- --siege` to `L
 | `B` / `G` | Breach NW / SE High Dam (or **re-seal** sluice when `II Ost` Waterworks or `Eisenschleusen` is active) |
 | `U` | Open **Rat der Zitadelle** 3-card upgrade draft (`1`/`2`/`3` or click) when a level-up or wave-clear draft is queued |
 | `F1`–`F5` | Camera presets: Full 512 m Overview / North / East / South / West wards |
+| `F6` | Graphics setting: high / medium / low |
 | `Space` | Start next wave (Build) / fire Trebuchet (Active) |
 | `F` / `N` / `R` | Free Sandbox toggle / new seeded valley / reset |
 | `WASD` / Arrows, right-drag or `Q`/`E`, wheel | Pan, rotate, zoom (`42..420 m`) |
 | `H` / `Esc` / `F11` | Toggle HUD bar / help & pause (with `Weiter`, `Neustart`, `Beenden`) / fullscreen |
 
-CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
+CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`, `--picture=low|medium|high`, `--without=corners,glow`.
+
+The look is a low warm evening sun with cool shade. High and medium add contact shadows (SSAO) and glow; low has neither. High smooths edges with MSAA 4×, the others with 2×, and low draws a smaller picture. Without the flag the graphics card decides, as in the villa.
 
 ## Progression & Reward Systems
 

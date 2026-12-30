@@ -378,7 +378,7 @@ public sealed partial class SiegeHud : Control
             "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl bei Aufstieg & nach jeder Welle)",
             "Gegner: Pulverläufer (Kette/Wasser löscht!) · Schildträger (Pfeilschutz) · Kletterer · Schamane (Heilaura) · Belagerungsturm",
             "Bezirke: I Nord=Steinbruch · II Ost=Wasserwerk · III Süd=Waffenkammer · IV West=Gießerei",
-            $"F1: Gesamtübersicht · F2–F5: Flanken · Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
+            $"F1: Gesamtübersicht · F2–F5: Flanken · F6: Grafik hoch/mittel/niedrig · Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
         };
         for (int i = 0; i < lines.Length; i++)
             Text(lines[i], new Vector2(hcx, hcy + 42 + i * 24), 14, pale, 0.5f);
