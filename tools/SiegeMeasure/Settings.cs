@@ -14,6 +14,7 @@ public sealed record Settings
     public double LandingSeconds { get; init; }      // >0: tower damage when it lands, at TowerReach (game: at the shot, 9.5 m)
     public double TowerReach { get; init; } = 9.5;
     public double TowerRadius { get; init; } = 15.0;
+    public double NotchRadius { get; init; }        // >0: a shot at an own tower reaches under it (game: 4.6 m, from outside)
     public bool FreeStone { get; init; }             // broken on purpose
     public bool Harmless { get; init; }              // broken on purpose
     public double Think { get; init; } = 1.0;        // the players: seconds between moves

@@ -197,14 +197,14 @@ public sealed class Game
 
     public bool CanShoot => Time >= nextShotAt;
 
-    public void Shoot(Vector3d target, bool hitsWall, Act act)
+    public void Shoot(Vector3d target, bool hitsWall, Act act, double radius = SiegeSimulation.DefaultCraterRadius)
     {
         var move = Record(act);
         nextShotAt = Time + Set.Reload;
         var origin = Sim.NextTrebuchetOrigin(target);
-        Fire(origin, target, hitsWall, false, SiegeSimulation.DefaultCraterRadius, move);
+        Fire(origin, target, hitsWall, false, radius, move);
         if (W.Progression.Has(SiegeUpgradeId.TwinSalvo))
-            Fire(origin, target + new Vector3d((Rng.NextDouble() - 0.5) * 8.0, (Rng.NextDouble() - 0.5) * 8.0, 0), hitsWall, false, SiegeSimulation.DefaultCraterRadius, move);
+            Fire(origin, target + new Vector3d((Rng.NextDouble() - 0.5) * 8.0, (Rng.NextDouble() - 0.5) * 8.0, 0), hitsWall, false, radius, move);
     }
 
     public double BlockCost => Set.BlockCost ?? W.Progression.BlockStoneCost;

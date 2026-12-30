@@ -13,6 +13,7 @@ public sealed class Player
     private double nextMove;
     private readonly List<(Vector2d Pos, double Time)> patched = new();
     private readonly Dictionary<int, double> towerShot = new();
+    private readonly Dictionary<int, int> towerNotches = new();
 
     public Player(string name, Game game)
     {
@@ -128,9 +129,18 @@ public sealed class Player
         }
         if (best == null) return false;
         var centre = best.Bounds.Center.xy;
-        var aim = centre + centre.Normalized * (best.Bounds.Width * 0.35);
+        var outward = centre.Normalized;
+        double radius = SiegeSimulation.DefaultCraterRadius;
+        Vector2d aim = centre + outward * (best.Bounds.Width * 0.35);
+        if (g.Set.NotchRadius > 0)
+        {
+            // Two notches at the outer corners, as in the test Tower_notched_at_base_topples_toward_enemy.
+            int n = towerNotches[best.Id] = towerNotches.GetValueOrDefault(best.Id) + 1;
+            aim = centre + outward * 2.8 + new Vector2d(-outward.y, outward.x) * (n % 2 == 1 ? 3.2 : -3.2);
+            radius = g.Set.NotchRadius;
+        }
         towerShot[best.Id] = g.Time;
-        g.Shoot(new Vector3d(aim.x, aim.y, best.Bounds.Min.z + 3.0), true, SiegeMeasure.Act.Topple);
+        g.Shoot(new Vector3d(aim.x, aim.y, best.Bounds.Min.z + (g.Set.NotchRadius > 0 ? 2.2 : 3.0)), true, SiegeMeasure.Act.Topple, radius);
         return true;
     }
 
