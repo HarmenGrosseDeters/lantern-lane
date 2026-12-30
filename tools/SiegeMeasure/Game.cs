@@ -20,6 +20,12 @@ public sealed class Game
 {
     public const double Dt = 1.0 / 30.0;
     public const double TimeCap = 20 * 60;
+    /// <summary>A wave in which nothing happens for this long never ends (no kill, no damage, no cut).</summary>
+    public const double StallAfter = 180;
+    private double lastChange;
+    private (int, double, int, double) state;
+    public bool Stalled => W.Phase == SiegePhase.WaveActive && Time - lastChange > StallAfter;
+    public string Survivors => string.Join(" ", W.Enemies.Where(e => e.Alive).GroupBy(e => e.Kind).Select(g => $"{g.Key}:{g.Count()}@r{g.Average(e => e.Pos.xy.Length):0}"));
 
     public readonly SiegeSimulation Sim;
     public readonly Settings Set;
@@ -29,6 +35,7 @@ public sealed class Game
     public readonly List<Move> Moves = new();
     public readonly List<(double Start, double End)> Waves = new();
     public double LastOpen;
+    public double MinKeep = 100;
     public ulong Hash = 14695981039346656037UL;
     public int Cuts, Topples, ToppleHits, Patches;
     public double StoneMax, StoneSpent, Salvaged;
@@ -52,7 +59,7 @@ public sealed class Game
         if (set.StartStone is { } s) W.StoneBudget = s;
     }
 
-    public bool Over => W.Phase is SiegePhase.Victory or SiegePhase.Defeat || Time >= TimeCap;
+    public bool Over => W.Phase is SiegePhase.Victory or SiegePhase.Defeat || Time >= TimeCap || Stalled;
 
     /// <summary>The enemies as a player saw them <paramref name="age"/> seconds ago.</summary>
     public List<Seen> SeenAgo(double age)
@@ -131,6 +138,9 @@ public sealed class Game
         if (Set.FreeStone) W.StoneBudget = 1e6;
         StoneMax = Math.Max(StoneMax, W.StoneBudget);
         if (Danger() < 0.25) LastOpen = Time;
+        MinKeep = Math.Min(MinKeep, W.KeepHp);
+        var now = (W.AliveEnemyCount, Math.Round(W.KeepHp), Cuts, Math.Round(W.Districts.First(d => d.Id == 5).Control, 1));
+        if (now != state) { state = now; lastChange = Time; }
 
         history.AddFirst(W.Enemies.Where(e => e.Alive && !e.Launched).Select(e => new Seen(e.Id, e.Kind, e.Pos.xy)).ToList());
         if (history.Count > 120) history.RemoveLast();

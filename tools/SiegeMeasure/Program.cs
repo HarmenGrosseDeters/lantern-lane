@@ -44,14 +44,14 @@ if (outFile.Length > 0)
 }
 
 Console.WriteLine($"set={settings.Name}");
-Console.WriteLine("player          games  wave med [q1..q3]  wins  seconds  open-until  warn-s  lowest  topples/hit  blocks  stoneMax  dead-max  dead>10s  moves");
+Console.WriteLine("player          games  wave med [q1..q3]  wins  seconds  stalled  open-until  warn-s  lowest  topples/hit  blocks  stoneMax  dead-max  dead>10s  moves");
 foreach (var grp in sorted.GroupBy(r => r.Player))
 {
     var l = grp.ToList();
     var lost = l.Where(r => r.Outcome == "Defeat").ToList();
     var all = l.SelectMany(r => r.Mix.Split(';', StringSplitOptions.RemoveEmptyEntries)).Select(x => x.Split(':')).GroupBy(x => x[0]).ToDictionary(x => x.Key, x => x.Sum(y => int.Parse(y[1])));
     double total = all.Values.Sum();
-    Console.WriteLine($"{grp.Key,-15} {l.Count,5}  {Q(l, r => r.WaveReached, .5),4:0.0} [{Q(l, r => r.WaveReached, .25):0.0}..{Q(l, r => r.WaveReached, .75):0.0}]  {l.Count(r => r.Outcome == "Victory"),4}  {Q(l, r => r.Seconds, .5),7:0}  {Q(l, r => r.OpenUntil, .5),10:0.00}  {(lost.Count > 0 ? Q(lost, r => r.WarningSeconds, .5).ToString("0") : "-"),6}  {Q(l, r => r.LowestKeep, .5),6:0}  {l.Sum(r => r.Topples),5}/{l.Sum(r => r.ToppleHits),-5}  {Q(l, r => r.Patches, .5),6:0}  {Q(l, r => r.StoneMax, .5),8:0}  {Q(l, r => r.DeadMax, .5),8:0.0}  {Q(l, r => r.DeadShare, .5),8:0.00}  "
+    Console.WriteLine($"{grp.Key,-15} {l.Count,5}  {Q(l, r => r.WaveReached, .5),4:0.0} [{Q(l, r => r.WaveReached, .25):0.0}..{Q(l, r => r.WaveReached, .75):0.0}]  {l.Count(r => r.Outcome == "Victory"),4}  {Q(l, r => r.Seconds, .5),7:0}  {l.Count(r => r.Outcome == "Stalled"),7}  {Q(l, r => r.OpenUntil, .5),10:0.00}  {(lost.Count > 0 ? Q(lost, r => r.WarningSeconds, .5).ToString("0") : "-"),6}  {Q(l, r => r.LowestKeep, .5),6:0}  {l.Sum(r => r.Topples),5}/{l.Sum(r => r.ToppleHits),-5}  {Q(l, r => r.Patches, .5),6:0}  {Q(l, r => r.StoneMax, .5),8:0}  {Q(l, r => r.DeadMax, .5),8:0.0}  {Q(l, r => r.DeadShare, .5),8:0.00}  "
         + string.Join(" ", all.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {100 * x.Value / total:0}%")));
 }
 return;
@@ -96,12 +96,12 @@ static Row Run(string playerName, uint seed, Settings set)
         Set = set.Name,
         Player = playerName,
         Seed = seed,
-        Outcome = won ? "Victory" : g.W.Phase == SiegePhase.Defeat ? "Defeat" : "TimeCap",
+        Outcome = won ? "Victory" : g.W.Phase == SiegePhase.Defeat ? "Defeat" : g.Stalled ? "Stalled" : "TimeCap",
         WaveReached = won ? 6 : g.W.WaveNumber,
         Seconds = Math.Round(g.Time, 1),
         OpenUntil = Math.Round(g.LastOpen / g.Time, 3),
         WarningSeconds = Math.Round(g.Time - g.LastOpen, 1),
-        LowestKeep = Math.Round(g.W.KeepHp, 1),
+        LowestKeep = Math.Round(g.MinKeep, 1),
         Topples = g.Topples,
         ToppleHits = g.ToppleHits,
         Cuts = g.Cuts,
@@ -114,7 +114,8 @@ static Row Run(string playerName, uint seed, Settings set)
         DeadShare = Math.Round(waveTime > 0 ? deadOver / waveTime : 0, 3),
         Mix = string.Join(";", g.Moves.GroupBy(m => m.Act).OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Count()}")),
         Mattered = g.Moves.Count(m => m.Mattered),
-        Hash = g.Hash.ToString("x16")
+        Hash = g.Hash.ToString("x16"),
+        Survivors = won ? "" : g.Survivors
     };
 }
 
@@ -142,4 +143,5 @@ public sealed record Row
     public string Mix { get; init; } = "";
     public int Mattered { get; init; }
     public string Hash { get; init; } = "";
+    public string Survivors { get; init; } = "";
 }
