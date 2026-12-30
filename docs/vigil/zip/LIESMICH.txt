@@ -96,15 +96,19 @@ Belagerung (Versuch)
   F1 zeigt die Gesamtübersicht, F2-F5 springen zu Nord-, Ost-, Süd- und West-Bezirk.
     1 / Linksklick         4-Ecken-Tribock feuern (wählt automatisch die Bastion zur Zielflanke)
     2 / ziehen             graben oder Damm öffnen (Shift + ziehen schüttet Erde auf)
-    3 / Linksklick         Steinblock setzen (Bresche schließen oder Wasser stauen · 14 m³ Stein)
+    3 / Linksklick         Steinblock setzen (Bresche schließen / stauen · Basalt nach Upgrade: -40% Kratergröße)
     4 / Linksklick         Stabwächter rufen oder sammeln (pariert & schleudert Gegner in Kettenstöße)
-    5                      Gegenangriff! (4 frische Wächter & Sturm auf gefallenen Bezirk · 35 m³)
-    B / G                  Nordwest-Damm / Südost-Damm sprengen (fluten den Ringgraben!)
+    5                      Gegenangriff! (mit Kriegshorn-Relikt 1× pro Welle FREI!)
+    B / G                  NW- / SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)
+    U                      Rat der Zitadelle: 3-Karten-Upgrade-Wahl (1/2/3 oder Klick) bei Aufstieg & Welle
     Leertaste              nächste Welle starten (Bauphase) · im Angriff: Tribock feuern
     F                      Freies Spiel an/aus · N: neues Tal · R: Reset · H: Leiste · Esc: Hilfe
+  Bezirks-Spezialisierungen: I Nord = Steinbruch (+Stein & Schrottbergung), II Ost = Wasserwerk (3× Quelle & Schleusen),
+  III Süd = Waffenkammer (4 Ladungen, schneller, stärkere Schützen), IV West = Gießerei (+35% Tribock & größerer Splash).
+  Physik-Kombos (Einsturz-Treffer, Flutwelle-Serie, Domino-Serie ×3/×6) liefern Stein & XP für Stufenaufstiege.
+  Verwundbare Bosse (goldener Ring) erleiden ×2,5 Schaden; besiegte Bosse schalten dauerhafte Relikte auf der Hochburg
+  frei (Gegengewicht, Kriegshorn, Titanenherz). Nach Welle 5 startet auf Wunsch der Endlosmodus (Welle 6+).
   Das Radar unten rechts zeigt alle 3 Ringmauern, Flutwasser, Bezirke, Feinde und pulsierende Bosse.
-  Geflutete oder stark bewachte Flanken werden von klügeren Angreifern umgangen; offene Breschen
-  werden sofort genutzt. Die Berechnung läuft im Hintergrund, während die Steine fliegen.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".

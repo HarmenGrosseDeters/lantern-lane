@@ -38,6 +38,8 @@ public sealed class SiegeSimulation
     public double TotalBreachedVolume { get; private set; }
     public int TotalCollapsedCount { get; private set; }
     public double LastBooleanMs { get; private set; }
+    public bool NwDamBreached { get; private set; }
+    public bool SeDamBreached { get; private set; }
 
     private int shotSeq;
     private double navRefreshTimer;
@@ -88,9 +90,20 @@ public sealed class SiegeSimulation
 
     public (SiegeDistrict? Target, bool Ok) LaunchCounterAttack(SiegeStepEvents? events = null)
     {
-        if (!TrySpendStone(SiegeWaveDirector.CounterAttackCost))
+        bool usedFree = false;
+        if (Waves.Progression.Relics.StolenWarhorn && Waves.Progression.FreeCounterAttackReady)
+        {
+            Waves.Progression.FreeCounterAttackReady = false;
+            usedFree = true;
+        }
+        else if (!TrySpendStone(Waves.Progression.CounterAttackCost))
+        {
             return (null, false);
-        return (Waves.LaunchCounterAttack(Terrain, events), true);
+        }
+        var target = Waves.LaunchCounterAttack(Terrain, events);
+        if (usedFree)
+            events?.Toasts.Add($"Kriegshorn-Gegenangriff auf {target.Name}! (FREI)");
+        return (target, true);
     }
 
     public void RebuildNavigation()
@@ -121,13 +134,32 @@ public sealed class SiegeSimulation
         return p;
     }
 
-    public void RecordImpact(WallImpactResult result)
+    public void RecordImpact(WallImpactResult result, SiegeStepEvents? events = null)
     {
         Hits++;
         TotalBreachedVolume += result.BreachedVolume;
         TotalCollapsedCount += result.CollapsedCount;
         LastBooleanMs = result.ElapsedMs;
+
+        // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath falling masonry!
+        if (result.CollapsedCount > 0 || result.BreachedVolume > 120.0)
+        {
+            int crushed = Waves.ApplyCollapseCrush(result.HitPoint, 20.0, events);
+            if (crushed > 0)
+                events?.CrushImpacts.Add(result.HitPoint);
+        }
+
         RebuildNavigation();
+    }
+
+    public void RecordRubbleSettled(double volume)
+    {
+        if (volume <= 0.0) return;
+        if (!Waves.HasDistrictPerk(DistrictPerk.Quarry) && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
+            return;
+        double salvaged = Math.Min(12.0, volume * 0.35);
+        Waves.StoneBudget += salvaged;
+        Waves.RecordRubbleSalvage(salvaged);
     }
 
     public double ImpactTerrain(Vector3d target, double radius = 9.0, double depth = 4.5)
@@ -155,6 +187,7 @@ public sealed class SiegeSimulation
             if (curZ > targetZ)
                 Terrain.Dig(pt, 24.0, curZ - targetZ + 2.5);
         }
+        NwDamBreached = true;
     }
 
     /// <summary>Breaches the Southeast High Mountain Reservoir dam rim so water cascades straight into the S/E circular moat!</summary>
@@ -171,6 +204,51 @@ public sealed class SiegeSimulation
             if (curZ > targetZ)
                 Terrain.Dig(pt, 24.0, curZ - targetZ + 2.5);
         }
+        SeDamBreached = true;
+    }
+
+    public bool ToggleNorthwestDam(SiegeStepEvents? events = null)
+    {
+        if (!NwDamBreached)
+        {
+            BreachDam();
+            events?.Toasts.Add("Nordwest-Damm gesprengt — Flutwelle im Ringgraben!");
+            return true;
+        }
+        if (!Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks)))
+        {
+            events?.Toasts.Add("Damm bereits gesprengt! (II Ost-Bezirk / Eisenschleusen nötig)");
+            return false;
+        }
+        if (Terrain.RestoreDamRim(isNorthwest: true))
+        {
+            NwDamBreached = false;
+            events?.Toasts.Add("NW-Schleuse geschlossen — Wasserwerk staut wieder!");
+            return true;
+        }
+        return false;
+    }
+
+    public bool ToggleSoutheastDam(SiegeStepEvents? events = null)
+    {
+        if (!SeDamBreached)
+        {
+            BreachMiddleDam();
+            events?.Toasts.Add("Südost-Damm gesprengt — Flutwelle von Süden!");
+            return true;
+        }
+        if (!Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks)))
+        {
+            events?.Toasts.Add("Damm bereits gesprengt! (II Ost-Bezirk / Eisenschleusen nötig)");
+            return false;
+        }
+        if (Terrain.RestoreDamRim(isNorthwest: false))
+        {
+            SeDamBreached = false;
+            events?.Toasts.Add("SO-Schleuse geschlossen — Wasserwerk staut wieder!");
+            return true;
+        }
+        return false;
     }
 
     public void ConnectMoatToRiver()
@@ -200,12 +278,14 @@ public sealed class SiegeSimulation
     public WallBlock PlaceBlock(Vector3d center)
     {
         BlocksPlaced++;
-        var block = Wall.AddBlock(center, Terrain);
+        bool isBasalt = Waves.Progression.Has(SiegeUpgradeId.BasaltMasonry);
+        var block = Wall.AddBlock(center, Terrain, isBasalt);
         RebuildNavigation();
         return block;
     }
 
-    public void StepWater(double dt) => Water.Step(dt);
+    public void StepWater(double dt) =>
+        Water.Step(dt, Waves.Progression.SpringRefillMultiplier(Waves.HasDistrictPerk(DistrictPerk.Waterworks)));
 
     public SiegeStepEvents StepBattle(double dt)
     {

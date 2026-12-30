@@ -13,35 +13,53 @@ Run `Belagerung.bat` from the Windows release folder (or pass `-- --siege` to `L
 | `Shift` + `2` + drag | Raise earth to build or patch a dam |
 | `3` + left click | Place an oriented masonry block (`14 m³` stone) |
 | `4` + left click | Deploy/rally autonomous Staff Defenders (`15 m³`, up to `24`) |
-| `5` | Launch Counter-Attack (`35 m³` stone): spawns 4 fresh Staff Defenders and rallies all alive defenders to recapture a fallen district |
-| `B` / `G` | Breach NW High Dam / SE High Dam (carves sloping spillways straight into the circular moat) |
+| `5` | Launch Counter-Attack (`35 m³` stone, reduced by `Sturmbanner`, **free 1×/wave** with `Kriegshorn` relic) |
+| `B` / `G` | Breach NW / SE High Dam (or **re-seal** sluice when `II Ost` Waterworks or `Eisenschleusen` is active) |
+| `U` | Open **Rat der Zitadelle** 3-card upgrade draft (`1`/`2`/`3` or click) when a level-up or wave-clear draft is queued |
 | `F1`–`F5` | Camera presets: Full 512 m Overview / North / East / South / West wards |
 | `Space` | Start next wave (Build) / fire Trebuchet (Active) |
 | `F` / `N` / `R` | Free Sandbox toggle / new seeded valley / reset |
 | `WASD` / Arrows, right-drag or `Q`/`E`, wheel | Pan, rotate, zoom (`42..420 m`) |
-| `H` / `Esc` / `F11` | Toggle HUD bar / help & pause / fullscreen |
+| `H` / `Esc` / `F11` | Toggle HUD bar / help & pause (with `Weiter`, `Neustart`, `Beenden`) / fullscreen |
 
 CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
+
+## Progression & Reward Systems
+
+- **District Specializations (I–IV):**
+  - `I Nord` (**Quarry** / crane & stone blocks): `+25 m³` stone every `15 s` during active waves + settled rubble salvage.
+  - `II Ost` (**Waterworks** / aqueduct & wheel): `3×` headwater spring refill + re-sealable NW/SE dams (`RestoreDamRim`).
+  - `III Süd` (**Armory** / forge pavilion & anvil): max defender charge `4`, parry reach `7.8 m`, sprint `19.5 m/s`, archer dmg `15`.
+  - `IV West` (**Foundry** / smelter chimney & crucible): `+35%` Trebuchet dmg, `+6 m` splash radius, longer Boss stagger.
+- **Physics-Combo Rewards:**
+  - **Wall-Collapse Crush (`Einsturz-Treffer!`):** falling/heavily breached masonry damages enemies within `20 m` (`220` normal / `420` Boss + Boss stagger), awarding `+40 m³` stone and `+45 XP`.
+  - **Flood Sweep Streaks:** every 3rd drown within `4 s` awards `+25 m³` stone, `+30 m³` earth, and `+30 XP`.
+  - **Domino Bowling Chains:** combo milestones `×3` and `×6` award `+15 m³` stone, `+25 XP`, and `+1` charge to the nearest defender.
+  - **Exact Rubble Salvage:** settled `RigidBody3D` rubble chunks refund `35%` volume (capped at `12 m³`) when Quarry or `Meistermaurer` is active.
+- **XP, Level-Up & 3-Card Citadel Council Draft (`[U]`):**
+  - Pure-C# `SiegeProgression` tracks `Level`/`Xp` (`240 + (Level - 1) * 160` per level, `+8%` dmg, `+40 m³` stone, `+8%` Keep HP per level) and queues a 3-card draft on every level-up and wave clear.
+  - 12 upgrades up to Rank 3 each: `Doppelsalve`, `Auto-Bastionen`, `Splittermunition`, `Eisenschleusen`, `Grabenpfähle`, `Tiefgräber`, `Basaltmauer` (`-40%` crater radius on placed blocks), `Sina-Ballisten`, `Meistermaurer`, `Kettenstoß-Meister`, `Boss-Konter`, `Sturmbanner`.
+- **Boss Stagger Windows & Relics:**
+  - Bosses expose (`ExposedTimer`: `2.5×` damage, `0.35×` speed, golden halo ring + pulsing gold HP bar) from heavy Trebuchet hits, wall collapses, or full-charge / `Boss-Konter` parries, guarded by an anti-stunlock `ExposeCooldown`.
+  - Defeating each Boss unlocks a permanent High Keep spire trophy & relic badge: `Gegengewicht` (`+35%` Trebuchet dmg, larger boulders), `Kriegshorn` (1× free counter-attack/wave & `+22%` defender speed), and `Titanenherz` (`+150 m³` stone & `+25%` Keep HP).
+- **Endless Mode (Wave 6+):** After Wave 5 victory, players may continue into escalating Endless waves with multi-Boss flanks (`BossBreaker` at Wave 7+, `BossWarlord` at Wave 9+).
 
 ## Architecture
 
 ### Pure-C# Core (`src/LanternLane.Vigil.Core/Siege/`)
-- **`SiegeTerrain.cs`**: `129×129` (`512×512 m`, `CellSize=4.0 m`) concentric heightfield with **Wall Maria (`R=112 m`, `z=3 m`)**, **Wall Rose (`R=66 m`, `z=11 m`)**, **Wall Sina (`R=32 m`, `z=21 m`)**, circular dry moat (`R=121..141 m`), 4 cardinal switchback ramps & land bridges, 4 siege camps (`R=192 m`), dual opposite reservoirs (NW `z=22.5 m`, SE `z=20.8 m`), snow-rimmed alpine basin, and `TerrainGridTin` + `TerrainBasins` (`UpAxis = Z`).
-- **`SiegeWater.cs`**: `128×128` 2D virtual-pipe shallow-water simulation (`PipeArea=16.0`, `Damping=0.992`) with headwater springs feeding both mountain lakes and perimeter drainage.
-- **`SiegeWall.cs`**: 64 closed manifold oriented `DMesh3` blocks across 3 concentric rings (16/12/8-sided + 16 watchtowers), all tagged with `FlankDir`. Cardinal gate segments split into 2 vertical courses for boolean breaches and tier-scoped collapse BFS.
+- **`SiegeProgression.cs`**: Level/XP progression, 12-upgrade catalog, Fisher-Yates 3-card draft roller, Boss relics, and perk/multiplier helpers.
+- **`SiegeTerrain.cs`**: `129×129` (`512×512 m`, `CellSize=4.0 m`) concentric heightfield with **Wall Maria (`R=112 m`, `z=3 m`)**, **Wall Rose (`R=66 m`, `z=11 m`)**, **Wall Sina (`R=32 m`, `z=21 m`)**, circular dry moat (`R=121..141 m`), 4 cardinal switchback ramps & land bridges, 4 siege camps (`R=192 m`), dual opposite reservoirs (NW `z=22.5 m`, SE `z=20.8 m`), snow-rimmed alpine basin, `RestoreDamRim`, and `TerrainGridTin` + `TerrainBasins` (`UpAxis = Z`).
+- **`SiegeWater.cs`**: `128×128` 2D virtual-pipe shallow-water simulation (`PipeArea=16.0`, `Damping=0.992`) with scalable headwater spring inflow (`springMultiplier`).
+- **`SiegeWall.cs`**: 64 closed manifold oriented `DMesh3` blocks across 3 concentric rings (16/12/8-sided + 16 watchtowers), `FlankDir` tagging, `IsBasalt` tracking with lazy `0.60×` radius crater cutting, 2-course cardinal gate segments, and tier-scoped collapse BFS.
 - **`SiegeNavGrid.cs`**: `128×128` navigation and Dijkstra flow-field grid targeting `(0,0)` using 2-slice 2D distance + `+X` ray-parity fill across arbitrarily rotated ring triangles, exposing `HasBreachOnFlank(tier, flank)`.
-- **`SiegeUnits.cs`**: 5-wave `SiegeWaveDirector` attacking across 2 → 3 → 4 cardinal flanks simultaneously:
-  - **5 capturable/recapturable districts:** `I Nord-Bezirk`, `II Ost-Bezirk`, `III Süd-Bezirk`, `IV West-Bezirk`, `V Zitadelle`.
-  - **Tactical AI:** live flank scoring steers reinforcements away from flooded/heavily defended flanks; raiders hold inside uncaptured outer wards to unlock forward spawns and pivot to exploit open boolean breaches.
-  - **3 Boss archetypes:** `Ramm-Koloss` (`1,600 HP`, `5.8 m` craters), `Belagerungs-Kriegsherr` (`1,400 HP`, `28 m` speed aura & summons, launch-resistant above 50% HP), and `Titan-Erschütterer` (`2,800 HP`, `22 m` giant, `7.2 m` craters, shallow-water resistant).
-  - **Deduplicated friendly-fire bowling (`LastFfHitId`):** prevents flying raiders from multi-hitting the same Boss every physics tick.
-- **`SiegeSimulation.cs`**: Coordinates 4 corner Citadel Trebuchets (`NextTrebuchetOrigin(toward)`), dual sloping dam-rim spillways (`BreachDam`, `BreachMiddleDam`), navigation, and budgets.
+- **`SiegeUnits.cs`**: 5-wave + Endless `SiegeWaveDirector` attacking across 2 → 3 → 4 cardinal flanks simultaneously, 5 specialized capturable districts, tactical flank scoring, 3 Boss archetypes with `ExposedTimer`/`ExposeCooldown`, deduplicated FF bowling (`LastFfHitId`), Quarry income, Auto-Bastion shots, and collapse crush/flood-streak bounties.
+- **`SiegeSimulation.cs`**: Coordinates 4 corner Citadel Trebuchets, toggleable dual dam-rim spillways, rubble salvage, collapse crush hooks, Basalt block placement, navigation, and budgets.
 
 ### Godot 3D Scene (`src/LanternLane.Vigil.Godot/Siege/`)
-- `SiegeRoom.cs`, `SiegeEnvironmentBuilder.cs` (alpine ring to `±640 m`, High Keep + 4 Trebuchet bastions, ~90 `MultiMeshInstance3D` ring town houses, 5 animated capture flags, ~280 scaled pines & ~160 boulders), `SiegeUnitRenderer.cs` (`160`-raider batches + articulated `Ramm-Koloss` / `Kriegsherr` / `Titan-Erschütterer` Boss rigs), `SiegeHud.cs` (5-district strip, crimson Boss HP bar, live **360° Tactical Minimap Radar**), `SiegeMeshBuilder.cs`, `SiegeRubble.cs`, `SiegeAudio.cs`.
+- `SiegeRoom.cs`, `SiegeEnvironmentBuilder.cs` (alpine ring to `±640 m`, High Keep + 4 Trebuchet bastions + 3 Boss relic spire trophies, 4 district specialization landmarks, ~90 `MultiMeshInstance3D` town houses, 5 animated capture flags, ~280 pines & ~160 boulders), `SiegeUnitRenderer.cs` (golden Boss stagger halo ring + core glow swap), `SiegeHud.cs` (Level/XP bar, dedicated Relic badge row, perk-labeled district strip, high-contrast flashing gold Boss bar, pulsing `[U]` draft button, 3-card **Rat der Zitadelle** modal, dynamic dam/counter-attack toolbar labels, Endless victory & Help buttons, **360° Tactical Minimap Radar**), `SiegeMeshBuilder.cs`, `SiegeRubble.cs` (rubble salvage hook), `SiegeAudio.cs`.
 
 ## Verification Summary
-- **`SiegeSandboxTests`:** **10/10 passed** (512 m determinism + `TerrainBasins`, dry moat + dual dam breach flood, East flank 360° boolean volume conservation, lower-wall collapse, East breach traversal, tactical flank-pivoting AI, Boss HP/aura/Titan breach, district capture/recapture, Staff FF bowling, 5-wave 4-flank Boss escalation).
-- **Godot builds:** `Debug` and `ExportRelease` **0 errors**.
-- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke`): `SMOKE_OK siege seed=7 size=512 basins=66 districts=5 hits=2 breachVol=1161.05 collapsed=0 moatWater=125.4 bossHp=1812 bossKilled=0 keepHp=100 maxBoolMs=729`, exit code 0, zero shader/script/exception errors.
-- **OpenGL3 action capture** (`--demo --seed=7 --at=40,120,210,300`): 0 errors; shows all 3 concentric rings, 3 simultaneous Bosses, live minimap radar, `breached=1119.3 m³`, `moat=79.7 m³`, `defenders=16`, `ffHits=64`, `ffKills=24`, and `Ramm-Koloss` surviving cleanly (`326/1600 HP` at step 300).
+- **`SiegeSandboxTests`:** **15/15 passed** (adds tests for district specializations & dam re-sealing, XP level-up & 3-card draft + `MasterMasons`, Boss `ExposedTimer`/`ExposeCooldown` & permanent relics, wall-collapse crush damage & bounty, and Endless Wave 6+ + Basalt crater reduction).
+- **Godot builds:** `Debug` and `ExportRelease` **0 errors** (0 warnings in `Siege/`).
+- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke`): `SMOKE_OK siege seed=7 size=512 basins=66 districts=5 lvl=4 xp=1229 hits=2 breachVol=1161.05 collapsed=0 moatWater=125.4 bossHp=0 bossKilled=1 keepHp=100 maxBoolMs=784`, exit code `0`, zero shader/script/exception errors.
+- **OpenGL3 action capture** (`--demo --seed=7 --at=40,120,210,300`): `0` errors; verified readable white text on gold Boss stagger bar, dedicated `Gegengewicht` relic badge row with zero overlap, physical district landmarks, golden stagger halo rings, `lvl=1→2→3`, `xp=0→217→394→518`, `breached=1119.3 m³`, `moat=79.9 m³`, `defenders=16`, `ffHits=57`, `ffKills=24`, and `ExposeCooldown` returning the Titan bar cleanly to crimson by step 300.

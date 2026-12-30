@@ -84,7 +84,7 @@ public sealed class SiegeWater
         }
     }
 
-    public void Step(double dt)
+    public void Step(double dt, double springMultiplier = 1.0)
     {
         SyncBed();
         double clampedDt = Math.Clamp(dt, 0.0, 0.05);
@@ -94,6 +94,7 @@ public sealed class SiegeWater
         double subDt = clampedDt / substeps;
         double accel = PipeArea * Gravity * subDt / SiegeTerrain.CellSize;
         double area = SiegeTerrain.CellArea;
+        double springRate = 0.28 * Math.Max(0.1, springMultiplier);
 
         for (int s = 0; s < substeps; s++)
         {
@@ -104,7 +105,7 @@ public sealed class SiegeWater
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
                     if (surf < SiegeTerrain.ReservoirWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.ReservoirWaterZ - 0.6)
-                        Depth[cx, cy] += Math.Min(0.28 * subDt, SiegeTerrain.ReservoirWaterZ + 0.15 - surf);
+                        Depth[cx, cy] += Math.Min(springRate * subDt, SiegeTerrain.ReservoirWaterZ + 0.15 - surf);
                 }
             }
 
@@ -115,7 +116,7 @@ public sealed class SiegeWater
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
                     if (surf < SiegeTerrain.MidCisternWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.MidCisternWaterZ - 0.6)
-                        Depth[cx, cy] += Math.Min(0.28 * subDt, SiegeTerrain.MidCisternWaterZ + 0.15 - surf);
+                        Depth[cx, cy] += Math.Min(springRate * subDt, SiegeTerrain.MidCisternWaterZ + 0.15 - surf);
                 }
             }
 

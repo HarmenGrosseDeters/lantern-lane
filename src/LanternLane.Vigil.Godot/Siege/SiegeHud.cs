@@ -17,6 +17,7 @@ public sealed partial class SiegeHud : Control
     public bool ShowStats { get; set; } = true;
     public bool ComputingCut { get; set; }
     public bool ShowHelp { get; set; }
+    public bool ShowDraft { get; set; }
     public bool Quiet { get; set; }
 
     public uint Seed { get; set; } = 7;
@@ -52,6 +53,9 @@ public sealed partial class SiegeHud : Control
     public event Action? ResetClicked;
     public event Action? ResumeClicked;
     public event Action? QuitClicked;
+    public event Action<SiegeUpgradeId>? UpgradeChosen;
+    public event Action? OpenDraftClicked;
+    public event Action? ContinueEndlessClicked;
 
     private Font font = null!;
     private double hintFade = 24.0;
@@ -80,7 +84,7 @@ public sealed partial class SiegeHud : Control
     {
         Size = GetViewportRect().Size;
         pulseClock += delta;
-        if (!ShowHelp) hintFade -= delta;
+        if (!ShowHelp && !ShowDraft) hintFade -= delta;
         toastTime = Math.Max(0.0, toastTime - delta);
         QueueRedraw();
     }
@@ -97,15 +101,20 @@ public sealed partial class SiegeHud : Control
         Color hpLow = new(0.86f, 0.20f, 0.18f);
         Color allyBlue = new(0.20f, 0.60f, 0.95f);
         Color contestedAmber = new(0.95f, 0.68f, 0.18f);
+        Color xpGold = new(0.98f, 0.82f, 0.24f);
+        var prog = Sim?.Waves.Progression;
+        bool isEndless = Sim?.Waves.EndlessMode == true;
 
         if (ShowStats)
         {
+            string waveTag = isEndless ? $"Welle {WaveNumber}" : $"Welle {WaveNumber}/{MaxWaves}";
+            string nextTag = isEndless ? $"Welle {WaveNumber + 1}" : $"Welle {Math.Min(MaxWaves, WaveNumber + 1)}/{MaxWaves}";
             string phaseTxt = SandboxMode
                 ? "Freies Spiel"
                 : Phase == SiegePhase.Build
-                    ? $"Welle {Math.Min(MaxWaves, WaveNumber + 1)}/{MaxWaves} · Bauen"
+                    ? $"{nextTag} · Bauen"
                     : Phase == SiegePhase.WaveActive
-                        ? $"Welle {WaveNumber}/{MaxWaves} · 360°-Angriff"
+                        ? $"{waveTag} · 360°-Angriff"
                         : Phase == SiegePhase.Victory
                             ? "Sieg!"
                             : "Gefallen";
@@ -116,76 +125,133 @@ public sealed partial class SiegeHud : Control
             DrawRect(new Rect2(14, 10, 3, 26), accent);
             Text(line, new Vector2(26, 28), 13, pale, 0);
 
-            // 5-District capture strip
+            // 5-District capture strip with specialization perk labels
             float dx = 14f, dy = 41f;
             foreach (var d in Districts)
             {
-                string shortName = d.Id switch { 1 => "I Nord", 2 => "II Ost", 3 => "III Süd", 4 => "IV West", _ => "V Zitadelle" };
+                string shortName = d.Id switch { 1 => "I Nord·Stein", 2 => "II Ost·Pumpe", 3 => "III Süd·Dojo", 4 => "IV West·Guss", _ => "V Zitadelle" };
                 Color ownerCol = d.Owner switch { DistrictOwner.Defender => allyBlue, DistrictOwner.Enemy => hpLow, _ => contestedAmber };
-                float dw = 104f;
+                float dw = 112f;
                 DrawRect(new Rect2(dx, dy, dw, 20), bg);
                 float ctrlFrac = (float)Math.Clamp((d.Control + 1.0) * 0.5, 0.0, 1.0);
                 DrawRect(new Rect2(dx + 2, dy + 2, (dw - 4) * ctrlFrac, 16), new Color(ownerCol, 0.55f));
                 DrawRect(new Rect2(dx, dy, 3, 20), ownerCol);
-                Text(d.Owner == DistrictOwner.Contested ? $"{shortName}!" : shortName, new Vector2(dx + dw * 0.5f, dy + 14), 11, pale, 0.5f);
+                Text(d.Owner == DistrictOwner.Contested ? $"{shortName}!" : shortName, new Vector2(dx + dw * 0.5f, dy + 14), 10, pale, 0.5f);
                 dx += dw + 5f;
             }
 
             // Keep HP bar
             float hpFrac = (float)Math.Clamp(KeepHp / Math.Max(1.0, KeepMaxHp), 0.0, 1.0);
-            var barRect = new Rect2(dx + 4, dy, 132, 20);
+            var barRect = new Rect2(dx + 4, dy, 124, 20);
             DrawRect(barRect, bg);
             DrawRect(new Rect2(barRect.Position.X + 2, dy + 2, Math.Max(0, (barRect.Size.X - 4) * hpFrac), 16), hpFrac > 0.55f ? hpGood : hpFrac > 0.28f ? hpWarn : hpLow);
             Text($"Burgfried {KeepHp:0}%", new Vector2(barRect.Position.X + barRect.Size.X * 0.5f, dy + 14), 11, pale, 0.5f);
 
-            // Giant Crimson Boss HP Bar if any Boss is active!
+            // Level & XP Progress Bar + Boss Relic Badges on dedicated row below XP bar
+            if (prog != null)
+            {
+                float lx = 14f, ly = 65f, lw = 210f;
+                DrawRect(new Rect2(lx, ly, lw, 18), bg);
+                float xpFrac = (float)Math.Clamp((double)prog.Xp / Math.Max(1, prog.XpToNextLevel), 0.0, 1.0);
+                DrawRect(new Rect2(lx + 2, ly + 2, (lw - 4) * xpFrac, 14), new Color(xpGold, 0.78f));
+                DrawRect(new Rect2(lx, ly, 3, 18), xpGold);
+                Text($"Stufe {prog.Level}  ·  XP {prog.Xp}/{prog.XpToNextLevel}", new Vector2(lx + lw * 0.5f, ly + 13), 10, pale, 0.5f);
+
+                float rx = 14f, ry = 87f;
+                if (prog.Relics.ColossusCounterweight)
+                {
+                    DrawRect(new Rect2(rx, ry, 92, 18), new Color(0.28f, 0.16f, 0.08f, 0.90f));
+                    DrawRect(new Rect2(rx, ry, 3, 18), accent);
+                    Text("Gegengewicht", new Vector2(rx + 48, ry + 13), 10, accent, 0.5f);
+                    rx += 97f;
+                }
+                if (prog.Relics.StolenWarhorn)
+                {
+                    DrawRect(new Rect2(rx, ry, 78, 18), new Color(0.28f, 0.16f, 0.08f, 0.90f));
+                    DrawRect(new Rect2(rx, ry, 3, 18), accent);
+                    Text("Kriegshorn", new Vector2(rx + 40, ry + 13), 10, accent, 0.5f);
+                    rx += 83f;
+                }
+                if (prog.Relics.TitanHeart)
+                {
+                    DrawRect(new Rect2(rx, ry, 82, 18), new Color(0.08f, 0.22f, 0.28f, 0.90f));
+                    DrawRect(new Rect2(rx, ry, 3, 18), new Color(0.32f, 0.92f, 1.0f));
+                    Text("Titanenherz", new Vector2(rx + 42, ry + 13), 10, new Color(0.55f, 0.96f, 1.0f), 0.5f);
+                }
+            }
+
+            // Giant Crimson/Gold Boss HP Bar if any Boss is active!
             var boss = Sim?.Waves.ActiveBoss;
             if (boss != null)
             {
-                float bw = 380f, bossH = 22f;
+                bool exposed = boss.ExposedTimer > 0.0;
+                float flash = exposed ? 0.65f + 0.35f * (float)Math.Abs(Math.Sin(pulseClock * 9.0)) : 1.0f;
+                float bw = 430f, bossH = 24f;
                 float bx = Size.X * 0.5f - bw * 0.5f, by = 68f;
-                DrawRect(new Rect2(bx, by, bw, bossH), new Color(0.08f, 0.02f, 0.02f, 0.88f));
+                DrawRect(new Rect2(bx, by, bw, bossH), new Color(0.08f, 0.02f, 0.02f, 0.90f));
                 float bFrac = (float)Math.Clamp(boss.Hp / Math.Max(1.0, boss.MaxHp), 0.0, 1.0);
-                DrawRect(new Rect2(bx + 2, by + 2, (bw - 4) * bFrac, bossH - 4), new Color(0.86f, 0.16f, 0.14f, 0.95f));
-                DrawRect(new Rect2(bx, by, bw, 2), new Color(1.0f, 0.62f, 0.20f, 0.90f));
-                Text($"BOSS: {SiegeWaveDirector.BossName(boss.Kind)}  ({boss.Hp:0}/{boss.MaxHp:0})", new Vector2(Size.X * 0.5f, by + 16), 12, pale, 0.5f);
+                Color barCol = exposed ? new Color(0.84f, 0.60f, 0.08f, flash) : new Color(0.86f, 0.16f, 0.14f, 0.95f);
+                DrawRect(new Rect2(bx + 2, by + 2, (bw - 4) * bFrac, bossH - 4), barCol);
+                DrawRect(new Rect2(bx, by, bw, 2), exposed ? xpGold : new Color(1.0f, 0.62f, 0.20f, 0.90f));
+                string tag = exposed ? " [VERWUNDBAR ×2.5!]" : "";
+                Text($"BOSS: {SiegeWaveDirector.BossName(boss.Kind)}  ({boss.Hp:0}/{boss.MaxHp:0}){tag}", new Vector2(Size.X * 0.5f, by + 17), 12, pale, 0.5f);
             }
 
             if (Sim != null)
                 DrawMinimap(Sim);
         }
 
-        if (toastTime > 0 && !ShowHelp && !Quiet && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
+        if (toastTime > 0 && !ShowHelp && !ShowDraft && !Quiet && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
         {
             float a = (float)Math.Min(1.0, toastTime * 1.7);
             float tw = font.GetStringSize(toast, HorizontalAlignment.Left, -1, 18).X + 32;
-            DrawRect(new Rect2(Size.X * 0.5f - tw * 0.5f, 98, tw, 30), new Color(0.06f, 0.07f, 0.10f, 0.78f * a));
-            Text(toast, new Vector2(Size.X * 0.5f, 119), 18, new Color(accent, a), 0.5f);
+            DrawRect(new Rect2(Size.X * 0.5f - tw * 0.5f, 100, tw, 30), new Color(0.06f, 0.07f, 0.10f, 0.78f * a));
+            Text(toast, new Vector2(Size.X * 0.5f, 121), 18, new Color(accent, a), 0.5f);
         }
 
         if (Quiet) return;
 
-        if (Phase == SiegePhase.Build && !SandboxMode && !ShowHelp)
+        // Top-right action buttons: Start Wave + Pulsing Upgrade Draft button!
+        float trY = 10f;
+        if (Phase == SiegePhase.Build && !SandboxMode && !ShowHelp && !ShowDraft)
         {
-            string waveLabel = $"[Leertaste] Welle {Math.Min(MaxWaves, WaveNumber + 1)} starten";
+            string waveLabel = isEndless ? $"[Leertaste] Welle {WaveNumber + 1} starten" : $"[Leertaste] Welle {Math.Min(MaxWaves, WaveNumber + 1)} starten";
             float bw = font.GetStringSize(waveLabel, HorizontalAlignment.Left, -1, 14).X + 28;
-            var wr = new Rect2(Size.X - bw - 16, 10, bw, 36);
+            var wr = new Rect2(Size.X - bw - 16, trY, bw, 34);
             DrawRect(wr, new Color(0.46f, 0.24f, 0.08f, 0.94f));
             DrawRect(new Rect2(wr.Position, new Vector2(wr.Size.X, 3)), accent);
-            Text(waveLabel, new Vector2(wr.Position.X + wr.Size.X * 0.5f, wr.Position.Y + 23), 14, new Color(1.0f, 0.92f, 0.68f), 0.5f);
+            Text(waveLabel, new Vector2(wr.Position.X + wr.Size.X * 0.5f, wr.Position.Y + 22), 14, new Color(1.0f, 0.92f, 0.68f), 0.5f);
             buttons.Add((wr, () => StartWaveClicked?.Invoke()));
+            trY += 40f;
+        }
+        if (prog != null && prog.PendingDrafts > 0 && !ShowHelp && !ShowDraft)
+        {
+            float pulse = 0.72f + 0.28f * (float)Math.Abs(Math.Sin(pulseClock * 5.0));
+            string upLabel = $"[U] Aufstieg! Upgrade ({prog.PendingDrafts})";
+            float uw = font.GetStringSize(upLabel, HorizontalAlignment.Left, -1, 14).X + 28;
+            var ur = new Rect2(Size.X - uw - 16, trY, uw, 34);
+            DrawRect(ur, new Color(0.32f, 0.26f, 0.06f, 0.96f));
+            DrawRect(ur, new Color(xpGold, pulse), false, 2.0f);
+            Text(upLabel, new Vector2(ur.Position.X + ur.Size.X * 0.5f, ur.Position.Y + 22), 14, xpGold, 0.5f);
+            buttons.Add((ur, () => OpenDraftClicked?.Invoke()));
         }
 
-        // Bottom toolbar
+        // Bottom toolbar with dynamic labels for dam re-sealing & free Warhorn counter-attack!
+        bool canReseal = prog?.CanResealDams(Sim?.Waves.HasDistrictPerk(DistrictPerk.Waterworks) == true) == true;
+        bool freeHorn = prog?.Relics.StolenWarhorn == true && prog.FreeCounterAttackReady;
+        string nwLabel = Sim?.NwDamBreached == true && canReseal ? "[B] NW-Schleuse" : "[B] NW-Damm";
+        string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
+        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 35:0})";
+
         (string Label, bool Active, Action Click)[] items =
         {
             ("[1] Tribock", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
             ("[2] Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
-            ("[3] Mauer", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+            ($"[3] Mauer ({prog?.BlockStoneCost ?? 14:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
             ("[4] Stabwächter", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
-            ("[5] Gegenangriff!", false, () => CounterAttackClicked?.Invoke()),
-            ("[B] NW-Damm", false, () => BreachClicked?.Invoke()),
-            ("[G] SO-Damm", false, () => MiddleBreachClicked?.Invoke()),
+            (caLabel, freeHorn, () => CounterAttackClicked?.Invoke()),
+            (nwLabel, false, () => BreachClicked?.Invoke()),
+            (seLabel, false, () => MiddleBreachClicked?.Invoke()),
             ("[F] Frei", SandboxMode, () => SandboxToggled?.Invoke()),
             ("[N] Neu", false, () => NewValleyClicked?.Invoke())
         };
@@ -194,7 +260,7 @@ public sealed partial class SiegeHud : Control
         float[] widths = new float[items.Length];
         for (int i = 0; i < items.Length; i++)
         {
-            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 13).X + 18;
+            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 12).X + 16;
             totalW += widths[i] + pad;
         }
         float x = (Size.X - totalW) * 0.5f, y = Size.Y - 60;
@@ -203,52 +269,139 @@ public sealed partial class SiegeHud : Control
             var rect = new Rect2(x, y, widths[i], bh);
             DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
             if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3)), accent);
-            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 13, items[i].Active ? accent : pale, 0.5f);
+            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 12, items[i].Active ? accent : pale, 0.5f);
             buttons.Add((rect, items[i].Click));
             x += widths[i] + pad;
         }
 
-        if (hintFade > 0 && !ShowHelp && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
+        if (hintFade > 0 && !ShowHelp && !ShowDraft && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
         {
             float a = (float)Math.Min(1.0, hintFade * 0.65);
-            Text("WASD Kamera  ·  F1–F5 Übersicht/Flanken  ·  Rechtsklick / Q,E drehen  ·  Mausrad Zoom  ·  H Leiste  ·  Esc Hilfe",
+            Text("WASD Kamera  ·  F1–F5 Übersicht/Flanken  ·  U Upgrades  ·  Rechtsklick / Q,E drehen  ·  Mausrad Zoom  ·  H Leiste  ·  Esc Hilfe",
                 new Vector2(Size.X * 0.5f, Size.Y - 12), 12, new Color(dim, a), 0.5f);
+        }
+
+        // 3-Card Citadel Council Upgrade Draft Modal
+        if (ShowDraft && prog != null && prog.CurrentChoices.Count > 0)
+        {
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.02f, 0.03f, 0.06f, 0.76f));
+            float cx = Size.X * 0.5f;
+            float topY = Size.Y * 0.5f - 150f;
+            Text("Rat der Zitadelle — Wähle ein Upgrade", new Vector2(cx, topY), 28, xpGold, 0.5f);
+            Text($"Stufe {prog.Level}  ·  Ausstehende Wahlen: {prog.PendingDrafts}  ·  Taste [1] / [2] / [3] oder Klick", new Vector2(cx, topY + 28), 14, dim, 0.5f);
+
+            float cardW = 260f, cardH = 190f, gap = 22f;
+            float rowW = prog.CurrentChoices.Count * cardW + (prog.CurrentChoices.Count - 1) * gap;
+            float startX = cx - rowW * 0.5f;
+            float cardY = topY + 52f;
+            for (int i = 0; i < prog.CurrentChoices.Count; i++)
+            {
+                var card = prog.CurrentChoices[i];
+                int curRank = prog.Rank(card.Id);
+                var rect = new Rect2(startX + i * (cardW + gap), cardY, cardW, cardH);
+                DrawRect(rect, new Color(0.09f, 0.11f, 0.16f, 0.96f));
+                DrawRect(rect, new Color(accent, 0.78f), false, 2.0f);
+                DrawRect(new Rect2(rect.Position, new Vector2(cardW, 5)), accent);
+
+                Text($"[{i + 1}]  {card.Category.ToUpperInvariant()}", new Vector2(rect.Position.X + cardW * 0.5f, rect.Position.Y + 28), 12, accent, 0.5f);
+                Text(card.Title, new Vector2(rect.Position.X + cardW * 0.5f, rect.Position.Y + 62), 20, pale, 0.5f);
+                TextWrapped(card.Subtitle, new Vector2(rect.Position.X + 18, rect.Position.Y + 100), cardW - 36, 14, dim);
+                Text($"Rang {curRank}/{SiegeProgression.MaxUpgradeRank}  →  {Math.Min(SiegeProgression.MaxUpgradeRank, curRank + 1)}/{SiegeProgression.MaxUpgradeRank}",
+                    new Vector2(rect.Position.X + cardW * 0.5f, rect.Position.Y + cardH - 22), 12, xpGold, 0.5f);
+
+                var id = card.Id;
+                buttons.Add((rect, () => UpgradeChosen?.Invoke(id)));
+            }
+            return;
         }
 
         if ((Phase == SiegePhase.Victory || Phase == SiegePhase.Defeat) && !ShowHelp)
         {
             DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.74f));
-            float cx = Size.X * 0.5f, cy = 170;
+            float cx = Size.X * 0.5f, cy = 160;
             bool won = Phase == SiegePhase.Victory;
             Text(won ? "Sieg! Die 360°-Zitadelle steht!" : "Niederlage — Die Zitadelle ist gefallen", new Vector2(cx, cy), 32, won ? accent : hpLow, 0.5f);
             string[] stats =
             {
-                $"Wellen: {WaveNumber}/{MaxWaves}  ·  Bosse besiegt: {BossesDefeated}  ·  Rückeroberungen: {Recaptures}",
-                $"Angreifer besiegt: {DefeatedEnemies}  (ertrunken: {DrownedEnemies} · Friendly Fire: {FriendlyFireKills})",
-                $"Mauerbruch gesamt: {BreachedVol:0} m³  ·  Eingestürzte Blöcke: {CollapsedCount}  ·  Burgfried: {KeepHp:0}%"
+                $"Wellen: {WaveNumber}{(isEndless ? " (Endlos)" : $"/{MaxWaves}")}  ·  Stufe: {prog?.Level ?? 1}  ·  Bosse besiegt: {BossesDefeated}  ·  Rückeroberungen: {Recaptures}",
+                $"Angreifer besiegt: {DefeatedEnemies}  (ertrunken: {DrownedEnemies} · Friendly Fire: {FriendlyFireKills} · Einsturz: {Sim?.Waves.TotalCrushKills ?? 0})",
+                $"Mauerbruch gesamt: {BreachedVol:0} m³  ·  Eingestürzte Blöcke: {CollapsedCount}  ·  Schrott geborgen: {Sim?.Waves.TotalRubbleSalvaged ?? 0:0} m³  ·  Burgfried: {KeepHp:0}%"
             };
             for (int i = 0; i < stats.Length; i++)
-                Text(stats[i], new Vector2(cx, cy + 56 + i * 28), 16, pale, 0.5f);
+                Text(stats[i], new Vector2(cx, cy + 56 + i * 28), 15, pale, 0.5f);
+
+            var vBtns = new List<(string Label, Action Click)>();
+            if (won) vBtns.Add(("Endlosmodus (Welle 6+)", () => ContinueEndlessClicked?.Invoke()));
+            vBtns.Add(("Nochmal", () => ResetClicked?.Invoke()));
+            vBtns.Add(("Neues Tal", () => NewValleyClicked?.Invoke()));
+            DrawModalButtonRow(vBtns, cx, cy + 165);
             return;
         }
 
         if (!ShowHelp) return;
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.76f));
-        float hcx = Size.X * 0.5f, hcy = 120;
+        float hcx = Size.X * 0.5f, hcy = 104;
         Text("Belagerung — 512×512m 360°-Zitadelle", new Vector2(hcx, hcy), 28, pale, 0.5f);
         string[] lines =
         {
             "1 / Linksklick: 4-Ecken-Tribock (wählt automatisch die Bastion zur Zielflanke)",
             "2 / Ziehen: Graben oder Damm durchgraben · Shift + Ziehen: Erde aufschütten",
-            "3 / Linksklick: Steinblock setzen (Bresche schließen / stauen — 14 m³ Stein)",
+            "3 / Linksklick: Steinblock setzen (Basalt nach Upgrade: -40% Kratergröße)",
             "4 / Linksklick: Stabwächter rufen (pariert & schleudert Gegner in Kettenstöße)",
-            "5: Gegenangriff! (ruft 4 frische Wächter & stürmt gefallenen Bezirk — 35 m³)",
-            "B: NW-Damm sprengen · G: SO-Damm sprengen (fluten den Ringgraben!)",
-            "F1: Gesamtübersicht · F2–F5: Nord / Ost / Süd / West-Bezirk",
-            $"Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
+            "5: Gegenangriff! (mit Kriegshorn-Relikt 1× pro Welle FREI!)",
+            "B / G: NW- & SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)",
+            "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl bei Aufstieg & nach jeder Welle)",
+            "Bezirke: I Nord=Steinbruch · II Ost=Wasserwerk · III Süd=Waffenkammer · IV West=Gießerei",
+            $"F1: Gesamtübersicht · F2–F5: Flanken · Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
         };
         for (int i = 0; i < lines.Length; i++)
-            Text(lines[i], new Vector2(hcx, hcy + 44 + i * 24), 14, pale, 0.5f);
+            Text(lines[i], new Vector2(hcx, hcy + 42 + i * 24), 14, pale, 0.5f);
+
+        DrawModalButtonRow(new List<(string, Action)>
+        {
+            ("Weiter", () => ResumeClicked?.Invoke()),
+            ("Neustart", () => ResetClicked?.Invoke()),
+            ("Beenden", () => QuitClicked?.Invoke())
+        }, hcx, hcy + 42 + lines.Length * 24 + 28);
+    }
+
+    private void DrawModalButtonRow(List<(string Label, Action Click)> list, float cx, float y)
+    {
+        float gap = 14f, bh = 38f;
+        var ws = list.Select(b => font.GetStringSize(b.Label, HorizontalAlignment.Left, -1, 14).X + 34f).ToArray();
+        float total = ws.Sum() + gap * (list.Count - 1);
+        float bx = cx - total * 0.5f;
+        Color accent = new(0.95f, 0.74f, 0.30f);
+        Color pale = new(0.95f, 0.94f, 0.92f);
+        for (int i = 0; i < list.Count; i++)
+        {
+            var r = new Rect2(bx, y, ws[i], bh);
+            DrawRect(r, new Color(0.16f, 0.14f, 0.10f, 0.96f));
+            DrawRect(new Rect2(r.Position, new Vector2(r.Size.X, 3)), accent);
+            Text(list[i].Label, new Vector2(r.Position.X + r.Size.X * 0.5f, r.Position.Y + 24), 14, pale, 0.5f);
+            buttons.Add((r, list[i].Click));
+            bx += ws[i] + gap;
+        }
+    }
+
+    private void TextWrapped(string s, Vector2 at, float maxW, int size, Color c)
+    {
+        var words = s.Split(' ');
+        string line = "";
+        float y = at.Y;
+        foreach (var word in words)
+        {
+            string test = line.Length == 0 ? word : $"{line} {word}";
+            if (font.GetStringSize(test, HorizontalAlignment.Left, -1, size).X > maxW && line.Length > 0)
+            {
+                Text(line, new Vector2(at.X + maxW * 0.5f, y), size, c, 0.5f);
+                line = word;
+                y += size + 5;
+            }
+            else line = test;
+        }
+        if (line.Length > 0)
+            Text(line, new Vector2(at.X + maxW * 0.5f, y), size, c, 0.5f);
     }
 
     private void DrawMinimap(SiegeSimulation sim)

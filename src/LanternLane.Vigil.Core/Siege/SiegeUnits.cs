@@ -27,6 +27,8 @@ public sealed class SiegeStepEvents
     public readonly List<StaffLaunchEvent> StaffLaunches = new();
     public readonly List<FriendlyFireEvent> FriendlyFireHits = new();
     public readonly List<BossSlamEvent> BossSlams = new();
+    public readonly List<EnemyShotRequest> AutoTrebuchetShots = new();
+    public readonly List<Vector3d> CrushImpacts = new();
     public readonly List<string> Toasts = new();
     public bool KeepDamaged;
     public bool TerrainChanged;
@@ -38,6 +40,7 @@ public sealed class SiegeDistrict
     public required string Name { get; init; }
     public FlankDir Flank { get; init; }
     public int Tier { get; init; }
+    public DistrictPerk Perk { get; init; }
     public Vector3d Center { get; init; }
     public double CaptureRadius { get; init; } = 22.0;
 
@@ -66,6 +69,8 @@ public sealed class SiegeEnemy
     public double SubmergedTime { get; set; }
     public double ActionTimer { get; set; }
     public double SpecialTimer { get; set; } = 10.0;
+    public double ExposedTimer { get; set; }
+    public double ExposeCooldown { get; set; }
     public double WalkPhase { get; set; }
     public bool Launched { get; set; }
     public Vector3d Vel { get; set; }
@@ -144,6 +149,7 @@ public sealed class SiegeWaveDirector
         _ => ""
     };
 
+    public readonly SiegeProgression Progression;
     public readonly List<SiegeDistrict> Districts = new();
     public readonly List<SiegeEnemy> Enemies = new();
     public readonly List<SiegeStaffDefender> Defenders = new();
@@ -156,6 +162,7 @@ public sealed class SiegeWaveDirector
 
     public SiegePhase Phase { get; private set; } = SiegePhase.Build;
     public int WaveNumber { get; private set; }
+    public bool EndlessMode { get; private set; }
     public bool SandboxMode { get; set; }
     public double KeepHp { get; set; } = 100.0;
     public double KeepMaxHp { get; init; } = 100.0;
@@ -173,12 +180,19 @@ public sealed class SiegeWaveDirector
     public int StaffLaunchesCount { get; private set; }
     public int FriendlyFireHitsCount { get; private set; }
     public int FriendlyFireKills { get; private set; }
+    public int TotalCrushKills { get; private set; }
+    public double TotalRubbleSalvaged { get; private set; }
 
     public int AliveEnemyCount => Enemies.Count(e => e.Alive);
     public int AliveDefenderCount => Defenders.Count(d => d.Alive);
     public int AliveCatapultCount => Catapults.Count(c => c.Alive);
     public int AliveArcherCount => Archers.Count(a => a.Active);
     public SiegeEnemy? ActiveBoss => Enemies.FirstOrDefault(e => e.Alive && e.IsBoss);
+
+    public bool HasDistrictPerk(DistrictPerk perk) =>
+        perk != DistrictPerk.None && Districts.Any(d => d.Perk == perk && d.Owner == DistrictOwner.Defender);
+
+    public void RecordRubbleSalvage(double volume) => TotalRubbleSalvaged += volume;
 
     private readonly Random rng;
     private int nextEnemyId = 1;
@@ -188,9 +202,14 @@ public sealed class SiegeWaveDirector
     private int pendingPulses;
     private double ffToastCooldown;
     private double flankEvalTimer;
+    private double quarryTimer = 15.0;
+    private double autoBastionTimer = 6.5;
+    private int floodStreakCount;
+    private double floodStreakTimer;
 
     public SiegeWaveDirector(uint seed)
     {
+        Progression = new SiegeProgression(seed);
         rng = new Random(unchecked((int)(seed * 48611u + 97)));
         InitDistricts();
     }
@@ -198,11 +217,11 @@ public sealed class SiegeWaveDirector
     private void InitDistricts()
     {
         Districts.Clear();
-        Districts.Add(new SiegeDistrict { Id = 1, Name = "I Nord-Bezirk", Flank = FlankDir.North, Tier = 1, Center = new Vector3d(0.0, 90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
-        Districts.Add(new SiegeDistrict { Id = 2, Name = "II Ost-Bezirk", Flank = FlankDir.East, Tier = 1, Center = new Vector3d(90.0, 0.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
-        Districts.Add(new SiegeDistrict { Id = 3, Name = "III Süd-Bezirk", Flank = FlankDir.South, Tier = 1, Center = new Vector3d(0.0, -90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
-        Districts.Add(new SiegeDistrict { Id = 4, Name = "IV West-Bezirk", Flank = FlankDir.West, Tier = 1, Center = new Vector3d(-90.0, 0.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
-        Districts.Add(new SiegeDistrict { Id = 5, Name = "V Zitadelle", Flank = FlankDir.North, Tier = 3, Center = new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z), CaptureRadius = 24.0 });
+        Districts.Add(new SiegeDistrict { Id = 1, Name = "I Nord-Bezirk", Flank = FlankDir.North, Tier = 1, Perk = DistrictPerk.Quarry, Center = new Vector3d(0.0, 90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
+        Districts.Add(new SiegeDistrict { Id = 2, Name = "II Ost-Bezirk", Flank = FlankDir.East, Tier = 1, Perk = DistrictPerk.Waterworks, Center = new Vector3d(90.0, 0.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
+        Districts.Add(new SiegeDistrict { Id = 3, Name = "III Süd-Bezirk", Flank = FlankDir.South, Tier = 1, Perk = DistrictPerk.Armory, Center = new Vector3d(0.0, -90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
+        Districts.Add(new SiegeDistrict { Id = 4, Name = "IV West-Bezirk", Flank = FlankDir.West, Tier = 1, Perk = DistrictPerk.Foundry, Center = new Vector3d(-90.0, 0.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
+        Districts.Add(new SiegeDistrict { Id = 5, Name = "V Zitadelle", Flank = FlankDir.North, Tier = 3, Perk = DistrictPerk.None, Center = new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z), CaptureRadius = 24.0 });
     }
 
     public void InitDefenders(SiegeTerrain terrain)
@@ -241,11 +260,12 @@ public sealed class SiegeWaveDirector
     public SiegeDistrict LaunchCounterAttack(SiegeTerrain terrain, SiegeStepEvents? events = null)
     {
         var target = Districts.FirstOrDefault(d => d.Owner != DistrictOwner.Defender) ?? Districts[0];
-        for (int i = 0; i < 4 && AliveDefenderCount < MaxStaffDefenders; i++)
+        int spawnCount = Progression.CounterAttackSpawnCount;
+        for (int i = 0; i < spawnCount && AliveDefenderCount < MaxStaffDefenders; i++)
         {
             var u = SiegeTerrain.FlankUnit(target.Flank);
             var t = new Vector2d(-u.y, u.x);
-            var sp = u * 24.0 + t * ((i - 1.5) * 6.5);
+            var sp = u * 24.0 + t * ((i - (spawnCount - 1) * 0.5) * 6.0);
             var p = new Vector3d(sp.x, sp.y, terrain.SampleHeight(sp.x, sp.y));
             Defenders.Add(new SiegeStaffDefender { Id = nextDefenderId++, Pos = p, HomePos = target.Center });
         }
@@ -339,21 +359,47 @@ public sealed class SiegeWaveDirector
         if (Phase == SiegePhase.Victory || Phase == SiegePhase.Defeat) return;
         if (Phase == SiegePhase.WaveActive && AliveEnemyCount > 0) return;
 
-        WaveNumber = Math.Min(MaxWaves, WaveNumber + 1);
+        WaveNumber = EndlessMode ? WaveNumber + 1 : Math.Min(MaxWaves, WaveNumber + 1);
         Phase = SiegePhase.WaveActive;
         waveElapsed = 0.0;
         pendingPulses = 2;
+        quarryTimer = 15.0;
+        autoBastionTimer = 5.5;
         Enemies.RemoveAll(e => !e.Alive);
         Catapults.RemoveAll(c => !c.Alive);
         SyncArchers(wall);
+        Progression.OnWaveStarted();
 
         var activeFlanks = GetWaveFlanks(WaveNumber);
         PrimaryFlank = activeFlanks[0];
         var (raiders, sappers, rams, breakers, cats, boss) = GetWaveRoster(WaveNumber);
         SpawnTacticalWave(terrain, activeFlanks, raiders, sappers, rams, breakers, cats, boss);
 
+        if (EndlessMode && WaveNumber >= 7)
+        {
+            var bf2 = activeFlanks[1 % activeFlanks.Length];
+            SpawnEnemy(EnemyKind.BossBreaker, PickSpawnPoint(terrain, bf2, 8.0, 4.0), bf2);
+            if (WaveNumber >= 9)
+            {
+                var bf3 = activeFlanks[2 % activeFlanks.Length];
+                SpawnEnemy(EnemyKind.BossWarlord, PickSpawnPoint(terrain, bf3, 8.0, 4.0), bf3);
+            }
+        }
+
         string bossTag = boss.HasValue ? $" + BOSS: {BossName(boss.Value)}!" : "";
-        events?.Toasts.Add($"Welle {WaveNumber}/{MaxWaves} — {activeFlanks.Length}-Seiten-Angriff{bossTag}");
+        string waveCap = EndlessMode ? $"Welle {WaveNumber} (Endlos)" : $"Welle {WaveNumber}/{MaxWaves}";
+        events?.Toasts.Add($"{waveCap} — {activeFlanks.Length}-Seiten-Angriff{bossTag}");
+    }
+
+    public void ContinueEndless(SiegeTerrain terrain, SiegeWall wall, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegePhase.Victory) return;
+        EndlessMode = true;
+        Phase = SiegePhase.Build;
+        StoneBudget += 220.0;
+        EarthBudget = 220.0;
+        Progression.QueueWaveDraft();
+        events?.Toasts.Add("Endlosmodus aktiv! +220 m³ Stein · [U] Upgrade wählen");
     }
 
     private static FlankDir[] GetWaveFlanks(int wave) => wave switch
@@ -364,14 +410,22 @@ public sealed class SiegeWaveDirector
         _ => new[] { FlankDir.North, FlankDir.East, FlankDir.South, FlankDir.West }
     };
 
-    private static (int Raiders, int Sappers, int Rams, int Breakers, int Cats, EnemyKind? Boss) GetWaveRoster(int wave) => wave switch
+    private static (int Raiders, int Sappers, int Rams, int Breakers, int Cats, EnemyKind? Boss) GetWaveRoster(int wave)
     {
-        1 => (24, 4, 2, 1, 2, null),
-        2 => (32, 6, 2, 2, 3, EnemyKind.BossBreaker),
-        3 => (40, 8, 3, 2, 4, EnemyKind.BossWarlord),
-        4 => (52, 10, 3, 3, 4, EnemyKind.BossBreaker),
-        _ => (64, 12, 4, 4, 4, EnemyKind.BossTitan)
-    };
+        if (wave > MaxWaves)
+        {
+            int extra = wave - MaxWaves;
+            return (64 + extra * 14, 12 + extra * 2, 4 + extra / 2, 4 + extra, 4, EnemyKind.BossTitan);
+        }
+        return wave switch
+        {
+            1 => (24, 4, 2, 1, 2, null),
+            2 => (32, 6, 2, 2, 3, EnemyKind.BossBreaker),
+            3 => (40, 8, 3, 2, 4, EnemyKind.BossWarlord),
+            4 => (52, 10, 3, 3, 4, EnemyKind.BossBreaker),
+            _ => (64, 12, 4, 4, 4, EnemyKind.BossTitan)
+        };
+    }
 
     private void SpawnTacticalWave(
         SiegeTerrain terrain, FlankDir[] flanks,
@@ -444,22 +498,93 @@ public sealed class SiegeWaveDirector
         SandboxMode = true;
     }
 
+    public void ExposeBoss(SiegeEnemy boss, double duration, SiegeStepEvents? events = null)
+    {
+        if (!boss.Alive || !boss.IsBoss || boss.ExposeCooldown > 0.0) return;
+        boss.ExposedTimer = duration;
+        boss.ExposeCooldown = duration + 9.0;
+        events?.Toasts.Add($"{BossName(boss.Kind)} ist VERWUNDBAR (×2.5)!");
+    }
+
+    public bool ApplyDamageToEnemy(SiegeEnemy e, double rawDamage, bool isFf, bool isDrown, SiegeStepEvents? events = null)
+    {
+        if (!e.Alive) return false;
+        double dmg = e.ExposedTimer > 0.0 ? rawDamage * 2.5 : rawDamage;
+        e.Hp -= dmg;
+        if (e.Hp > 0) return false;
+
+        e.Hp = 0;
+        e.Alive = false;
+        EnemiesDefeated++;
+        if (isDrown)
+        {
+            e.Drowned = true;
+            EnemiesDrowned++;
+            floodStreakCount++;
+            floodStreakTimer = 4.0;
+            if (floodStreakCount >= 3)
+            {
+                floodStreakCount = 0;
+                StoneBudget += 25.0;
+                EarthBudget += 30.0;
+                Progression.AddXp(30, this, events);
+                events?.Toasts.Add("Flutwelle-Serie! +25 m³ Stein");
+            }
+        }
+        if (isFf) FriendlyFireKills++;
+        if (e.Kind == EnemyKind.Sapper) SappersStopped++;
+
+        if (e.IsBoss)
+        {
+            BossesDefeated++;
+            Progression.AddXp(250, this, events);
+            events?.Toasts.Add($"BOSS BESIEGT: {BossName(e.Kind)}!");
+            Progression.GrantRelicFor(e.Kind, this, events);
+        }
+        else
+        {
+            Progression.AddXp(isFf ? 22 : isDrown ? 18 : 10, this, events);
+        }
+        return true;
+    }
+
+    public int ApplyCollapseCrush(Vector3d hitPoint, double radius, SiegeStepEvents? events = null)
+    {
+        int hitCount = 0;
+        double r2 = radius * radius;
+        foreach (var e in Enemies)
+        {
+            if (!e.Alive) continue;
+            if (e.Pos.xy.DistanceSquared(hitPoint.xy) > r2) continue;
+            hitCount++;
+            double dmg = e.IsBoss ? 420.0 : 220.0;
+            bool killed = ApplyDamageToEnemy(e, dmg, isFf: false, isDrown: false, events);
+            if (killed) TotalCrushKills++;
+            else if (e.IsBoss) ExposeBoss(e, 5.5, events);
+        }
+        if (hitCount > 0)
+        {
+            StoneBudget += 40.0;
+            Progression.AddXp(45, this, events);
+            events?.Toasts.Add("Einsturz-Treffer! +40 m³ Stein!");
+        }
+        return hitCount;
+    }
+
     public int ApplySplash(Vector3d center, double radius, double damage, SiegeStepEvents? events = null)
     {
         int killed = 0;
         double r2 = radius * radius;
+        bool hasFoundry = HasDistrictPerk(DistrictPerk.Foundry);
         foreach (var e in Enemies)
         {
             if (!e.Alive) continue;
             if (e.Pos.DistanceSquared(center) > r2) continue;
             double falloff = 1.0 - 0.50 * (e.Pos.Distance(center) / radius);
-            e.Hp -= damage * falloff;
-            if (e.Hp <= 0)
-            {
-                e.Hp = 0; e.Alive = false; killed++; EnemiesDefeated++;
-                if (e.Kind == EnemyKind.Sapper) SappersStopped++;
-                if (e.IsBoss) { BossesDefeated++; events?.Toasts.Add($"BOSS BESIEGT: {BossName(e.Kind)}!"); }
-            }
+            if (ApplyDamageToEnemy(e, damage * falloff, isFf: false, isDrown: false, events))
+                killed++;
+            else if (e.IsBoss && e.Pos.xy.Distance(center.xy) <= 16.0)
+                ExposeBoss(e, hasFoundry ? 5.5 : 4.5, events);
         }
         foreach (var c in Catapults)
         {
@@ -513,11 +638,49 @@ public sealed class SiegeWaveDirector
         if (clampedDt <= 0 || Phase == SiegePhase.Victory || Phase == SiegePhase.Defeat)
             return events;
 
+        floodStreakTimer = Math.Max(0.0, floodStreakTimer - clampedDt);
+        if (floodStreakTimer <= 0.0) floodStreakCount = 0;
+
         flankEvalTimer -= clampedDt;
         if (flankEvalTimer <= 0.0)
         {
             flankEvalTimer = 1.5;
             EvaluateTacticalFlanks(terrain, water, nav);
+        }
+
+        // District Perk I Nord (Quarry): steady stone income during active waves!
+        if (Phase == SiegePhase.WaveActive && HasDistrictPerk(DistrictPerk.Quarry))
+        {
+            quarryTimer -= clampedDt;
+            if (quarryTimer <= 0.0)
+            {
+                quarryTimer = 15.0;
+                StoneBudget += 25.0;
+                events.Toasts.Add("Steinbruch: +25 m³ Stein");
+            }
+        }
+
+        // Upgrade: Auto-Bastions fire trebuchet boulders from High Keep corners at Bosses & Catapults!
+        if (Phase == SiegePhase.WaveActive && Progression.Has(SiegeUpgradeId.AutoBastions))
+        {
+            autoBastionTimer -= clampedDt;
+            if (autoBastionTimer <= 0.0)
+            {
+                autoBastionTimer = Math.Max(2.8, 6.5 - Progression.Rank(SiegeUpgradeId.AutoBastions) * 0.9);
+                Vector3d? autoTarget = ActiveBoss?.Pos;
+                if (autoTarget == null)
+                {
+                    var cat = Catapults.FirstOrDefault(c => c.Alive);
+                    if (cat != null) autoTarget = cat.Pos;
+                }
+                if (autoTarget != null)
+                {
+                    var flank = SiegeTerrain.ClassifyFlank(autoTarget.Value.x, autoTarget.Value.y);
+                    var u = SiegeTerrain.FlankUnit(flank);
+                    var origin = new Vector3d(u.x * 18.0, u.y * 18.0, SiegeTerrain.Tier3Z + 22.0);
+                    events.AutoTrebuchetShots.Add(new EnemyShotRequest(origin, autoTarget.Value, 4.8));
+                }
+            }
         }
 
         // Tactical multi-pulse reinforcements choose the smartest / driest / weakest flank!
@@ -565,7 +728,8 @@ public sealed class SiegeWaveDirector
 
         if (Phase == SiegePhase.WaveActive && pendingPulses == 0 && AliveEnemyCount == 0 && !SandboxMode)
         {
-            if (WaveNumber >= MaxWaves)
+            double bonusStone = 180.0 + (Progression.Has(SiegeUpgradeId.MasterMasons) ? 40.0 : 0.0);
+            if (!EndlessMode && WaveNumber >= MaxWaves)
             {
                 Phase = SiegePhase.Victory;
                 events.Toasts.Add("Sieg! Die 360°-Zitadelle hat alle 5 Wellen überstanden!");
@@ -573,9 +737,10 @@ public sealed class SiegeWaveDirector
             else
             {
                 Phase = SiegePhase.Build;
-                StoneBudget += 180.0;
+                StoneBudget += bonusStone;
                 EarthBudget = 180.0;
-                events.Toasts.Add($"Welle {WaveNumber} abgewehrt! +180 m³ Stein");
+                Progression.QueueWaveDraft();
+                events.Toasts.Add($"Welle {WaveNumber} abgewehrt! +{bonusStone:0} m³ Stein · [U] Upgrade wählen");
             }
         }
 
@@ -636,6 +801,15 @@ public sealed class SiegeWaveDirector
 
     private void StepDefenders(double dt, SiegeTerrain terrain, SiegeWater water, SiegeNavGrid nav, SiegeStepEvents events)
     {
+        bool hasArmory = HasDistrictPerk(DistrictPerk.Armory);
+        int maxCharge = hasArmory ? 4 : 3;
+        double parryReach = hasArmory ? 7.8 : 6.2;
+        double hornSpeedMul = Progression.Relics.StolenWarhorn ? 1.22 : 1.0;
+        double chaseSpeed = (hasArmory ? 19.5 : 15.5) * hornSpeedMul;
+        double returnSpeed = (hasArmory ? 17.5 : 14.5) * hornSpeedMul;
+        bool hasBossParry = Progression.Has(SiegeUpgradeId.BossParryCounter);
+        double launchSpeedBonus = 1.0 + Progression.Rank(SiegeUpgradeId.PinballMastery) * 0.14;
+
         foreach (var d in Defenders)
         {
             if (!d.Alive)
@@ -654,7 +828,7 @@ public sealed class SiegeWaveDirector
             d.AttackCooldown = Math.Max(0.0, d.AttackCooldown - dt);
             d.StaffSpin += dt * (4.5 + d.Charge * 2.5);
 
-            // Engage closest live enemy within 65 m of post (prioritize intruders on same flank!)
+            // Engage closest live enemy within 68 m of post (prioritize intruders on same flank!)
             SiegeEnemy? target = null;
             double bestDist = 68.0;
             foreach (var e in Enemies)
@@ -670,15 +844,24 @@ public sealed class SiegeWaveDirector
                 var toT = (target.Pos.xy - d.Pos.xy);
                 if (toT.LengthSquared > 1e-4) d.FacingYaw = Math.Atan2(toT.x, toT.y);
 
-                if (dNow <= 6.2)
+                if (dNow <= parryReach)
                 {
                     if (d.ParryCooldown <= 0.0)
                     {
                         d.ParryCooldown = 1.6;
                         d.ParryFlashTimer = 0.45;
-                        d.Charge = Math.Min(3, d.Charge + 1);
+                        d.Charge = Math.Min(maxCharge, d.Charge + 1);
                         StaffParriesCount++;
                         events.StaffParries.Add(new StaffParryEvent(d.Pos + new Vector3d(0, 0, 2.2), d.Charge));
+
+                        if (hasBossParry || d.Charge >= 4)
+                        {
+                            foreach (var b in Enemies)
+                            {
+                                if (b.Alive && b.IsBoss && b.Pos.xy.Distance(d.Pos.xy) <= 12.0)
+                                    ExposeBoss(b, 5.0, events);
+                            }
+                        }
                     }
 
                     if (d.AttackCooldown <= 0.0)
@@ -692,7 +875,7 @@ public sealed class SiegeWaveDirector
                             d.Charge = 0;
                             // Aim throw toward nearest enemy cluster OR outward toward flooded moat!
                             var aimDir = FindLaunchDirection(target, water, terrain);
-                            double speed = 22.0 + usedCharge * 5.0;
+                            double speed = (22.0 + usedCharge * 5.0) * launchSpeedBonus;
                             target.Launched = true;
                             target.LaunchTime = 0.0;
                             target.LaunchStartZ = target.Pos.z;
@@ -703,21 +886,15 @@ public sealed class SiegeWaveDirector
                         }
                         else
                         {
-                            target.Hp -= 26.0 + d.Charge * 10.0;
-                            if (target.Hp <= 0)
-                            {
-                                target.Hp = 0; target.Alive = false; EnemiesDefeated++;
-                                if (target.IsBoss) { BossesDefeated++; events.Toasts.Add($"BOSS BESIEGT: {BossName(target.Kind)}!"); }
-                            }
+                            ApplyDamageToEnemy(target, (26.0 + d.Charge * 10.0) * Progression.LevelDamageMultiplier, isFf: false, isDrown: false, events);
                         }
                     }
                 }
                 else
                 {
                     var dir = toT.Normalized;
-                    double speed = 15.5;
-                    var nx = Math.Clamp(d.Pos.x + dir.x * speed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
-                    var ny = Math.Clamp(d.Pos.y + dir.y * speed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
+                    var nx = Math.Clamp(d.Pos.x + dir.x * chaseSpeed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
+                    var ny = Math.Clamp(d.Pos.y + dir.y * chaseSpeed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
                     d.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
                     d.WalkPhase += dt * 10.0;
                 }
@@ -725,9 +902,8 @@ public sealed class SiegeWaveDirector
             else if (d.Pos.xy.Distance(d.HomePos.xy) > 3.5)
             {
                 var dir = (d.HomePos.xy - d.Pos.xy).Normalized;
-                double speed = 14.5;
-                var nx = d.Pos.x + dir.x * speed * dt;
-                var ny = d.Pos.y + dir.y * speed * dt;
+                var nx = d.Pos.x + dir.x * returnSpeed * dt;
+                var ny = d.Pos.y + dir.y * returnSpeed * dt;
                 d.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
                 d.FacingYaw = Math.Atan2(dir.x, dir.y);
                 d.WalkPhase += dt * 9.0;
@@ -760,6 +936,10 @@ public sealed class SiegeWaveDirector
         Vector3d keepPos,
         SiegeStepEvents events)
     {
+        bool hasSpikes = Progression.Has(SiegeUpgradeId.MoatSpikes);
+        int dominoCap = Progression.DominoChainCap;
+        int maxDefCharge = HasDistrictPerk(DistrictPerk.Armory) ? 4 : 3;
+
         // Reset Warlord speed aura
         foreach (var e in Enemies) e.WarlordBuffed = false;
         foreach (var w in Enemies)
@@ -774,6 +954,8 @@ public sealed class SiegeWaveDirector
         {
             if (!e.Alive) continue;
             e.Attacking = false;
+            if (e.ExposedTimer > 0.0) e.ExposedTimer = Math.Max(0.0, e.ExposedTimer - dt);
+            if (e.ExposeCooldown > 0.0) e.ExposeCooldown = Math.Max(0.0, e.ExposeCooldown - dt);
 
             if (e.Launched)
             {
@@ -791,18 +973,23 @@ public sealed class SiegeWaveDirector
                     if (other.Pos.xy.Distance(next.xy) <= 4.2 && Math.Abs(other.Pos.z - next.z) <= 5.5)
                     {
                         e.LastFfHitId = other.Id;
-                        other.Hp -= other.IsBoss ? 14.0 : 34.0;
                         FriendlyFireHitsCount++;
                         int nextCombo = e.LaunchCombo + 1;
                         events.FriendlyFireHits.Add(new FriendlyFireEvent(other.Pos + new Vector3d(0, 0, 2.2), nextCombo));
                         vel.x *= 0.72; vel.y *= 0.72;
-                        if (other.Hp <= 0)
+
+                        bool killed = ApplyDamageToEnemy(other, (other.IsBoss ? 14.0 : 34.0) * Progression.LevelDamageMultiplier, isFf: true, isDrown: false, events);
+
+                        if (nextCombo == 3 || nextCombo == 6)
                         {
-                            other.Hp = 0; other.Alive = false; FriendlyFireKills++; EnemiesDefeated++;
-                            if (other.Kind == EnemyKind.Sapper) SappersStopped++;
-                            if (other.IsBoss) { BossesDefeated++; events.Toasts.Add($"BOSS BESIEGT: {BossName(other.Kind)}!"); }
+                            StoneBudget += 15.0;
+                            Progression.AddXp(25, this, events);
+                            var nearDef = Defenders.Where(d => d.Alive).OrderBy(d => d.Pos.xy.DistanceSquared(other.Pos.xy)).FirstOrDefault();
+                            if (nearDef != null) nearDef.Charge = Math.Min(maxDefCharge, nearDef.Charge + 1);
+                            events.Toasts.Add($"Domino-Serie ×{nextCombo}! +15 m³ Stein");
                         }
-                        else if (!other.IsBoss && other.Kind != EnemyKind.BatteringRam && other.Kind != EnemyKind.Breaker && nextCombo <= 4)
+
+                        if (!killed && !other.IsBoss && other.Kind != EnemyKind.BatteringRam && other.Kind != EnemyKind.Breaker && nextCombo <= dominoCap)
                         {
                             other.Launched = true; other.LaunchTime = 0.0; other.LaunchStartZ = other.Pos.z; other.LaunchCombo = nextCombo; other.LastFfHitId = 0;
                             other.Vel = new Vector3d(vel.x * 0.75, vel.y * 0.75, 9.0);
@@ -820,13 +1007,11 @@ public sealed class SiegeWaveDirector
                     if (landDepth > 0.45)
                     {
                         events.Splashes.Add(new SplashEvent(new Vector3d(next.x, next.y, ground + landDepth), 1.6));
-                        e.Hp -= 28.0;
-                        if (e.Hp <= 0) { e.Hp = 0; e.Alive = false; e.Drowned = true; EnemiesDrowned++; FriendlyFireKills++; EnemiesDefeated++; }
+                        ApplyDamageToEnemy(e, 28.0, isFf: true, isDrown: true, events);
                     }
                     else
                     {
-                        e.Hp -= 18.0 + Math.Max(0.0, drop) * 3.5;
-                        if (e.Hp <= 0) { e.Hp = 0; e.Alive = false; FriendlyFireKills++; EnemiesDefeated++; }
+                        ApplyDamageToEnemy(e, 18.0 + Math.Max(0.0, drop) * 3.5, isFf: true, isDrown: false, events);
                     }
                 }
                 else
@@ -836,7 +1021,7 @@ public sealed class SiegeWaveDirector
                 continue;
             }
 
-            // Flash-flood sweeping & drowning (BossTitan resists shallow floodwater!)
+            // Flash-flood sweeping & drowning (BossTitan resists shallow floodwater unless MoatSpikes!)
             var flowSample = water.FlowAt(e.Pos.xy);
             double depth = flowSample.Depth;
             double waterSpeed = flowSample.Velocity.Length;
@@ -851,18 +1036,15 @@ public sealed class SiegeWaveDirector
                 double nx = Math.Clamp(e.Pos.x + pushDir.x * push * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
                 double ny = Math.Clamp(e.Pos.y + pushDir.y * push * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
                 e.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
-                e.Hp -= (depth > 1.3 ? 52.0 : 34.0) * dt;
-                if (e.Hp <= 0)
-                {
-                    e.Hp = 0; e.Alive = false; e.Drowned = true; EnemiesDrowned++; EnemiesDefeated++;
-                    if (e.Kind == EnemyKind.Sapper) SappersStopped++;
+                double drownDps = (depth > 1.3 ? 52.0 : 34.0) * (hasSpikes ? 2.0 : 1.0);
+                if (ApplyDamageToEnemy(e, drownDps * dt, isFf: false, isDrown: true, events))
                     events.Splashes.Add(new SplashEvent(new Vector3d(e.Pos.x, e.Pos.y, flowSample.SurfaceZ), 1.3));
-                }
                 continue;
             }
             else e.SweptByWater = false;
 
-            double speedMul = (depth > 0.35 && e.Kind != EnemyKind.BossTitan) ? 0.55 : 1.0;
+            double speedMul = (depth > 0.35 && (e.Kind != EnemyKind.BossTitan || hasSpikes)) ? 0.55 : 1.0;
+            if (e.ExposedTimer > 0.0 && e.IsBoss) speedMul *= 0.35;
             if (e.WarlordBuffed && !e.IsBoss) speedMul *= 1.32;
             double baseSpeed = e.Kind switch
             {
@@ -1041,13 +1223,17 @@ public sealed class SiegeWaveDirector
 
     private void StepArchers(double dt, SiegeStepEvents events)
     {
+        double baseDmg = HasDistrictPerk(DistrictPerk.Armory) ? 15.0 : 10.0;
+        bool hasBallistas = Progression.Has(SiegeUpgradeId.SinaBallistas);
+        double lvlMul = Progression.LevelDamageMultiplier;
+
         foreach (var a in Archers)
         {
             if (!a.Active) continue;
             a.Cooldown -= dt;
             if (a.Cooldown > 0.0) continue;
             SiegeEnemy? target = null;
-            double best = 78.0;
+            double best = hasBallistas && a.Tier == 3 ? 115.0 : 78.0;
             foreach (var e in Enemies)
             {
                 if (!e.Alive) continue;
@@ -1056,13 +1242,11 @@ public sealed class SiegeWaveDirector
             }
             if (target == null) continue;
             a.Cooldown = 2.6 + rng.NextDouble() * 0.8;
-            target.Hp -= 10.0;
+            double dmg = baseDmg * lvlMul;
+            if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker))
+                dmg *= 3.2;
+            ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events);
             events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), target.Pos + new Vector3d(0, 0, 2.0), 58.0));
-            if (target.Hp <= 0)
-            {
-                target.Hp = 0; target.Alive = false; EnemiesDefeated++;
-                if (target.IsBoss) { BossesDefeated++; events.Toasts.Add($"BOSS BESIEGT: {BossName(target.Kind)}!"); }
-            }
         }
     }
 }

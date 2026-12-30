@@ -17,6 +17,7 @@ public sealed class WallBlock
     public int Course { get; init; }
     public int Tier { get; init; } = 1;
     public FlankDir Flank { get; init; } = FlankDir.North;
+    public bool IsBasalt { get; init; }
 }
 
 public sealed record RubblePiece(
@@ -101,14 +102,14 @@ public sealed class SiegeWall
         }
     }
 
-    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank)
+    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false)
     {
-        var block = MakeBlock(nextId++, mesh, isTower, course, tier, flank);
+        var block = MakeBlock(nextId++, mesh, isTower, course, tier, flank, isBasalt);
         blocks.Add(block);
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -122,11 +123,12 @@ public sealed class SiegeWall
             IsTower = isTower,
             Course = course,
             Tier = tier,
-            Flank = flank
+            Flank = flank,
+            IsBasalt = isBasalt
         };
     }
 
-    public WallBlock AddBlock(Vector3d center, SiegeTerrain terrain)
+    public WallBlock AddBlock(Vector3d center, SiegeTerrain terrain, bool isBasalt = false)
     {
         const double hx = 5.5, hy = 3.6, hz = 3.8;
         double ground = terrain.SampleHeight(center.x, center.y);
@@ -140,7 +142,7 @@ public sealed class SiegeWall
         WallBlock block;
         lock (sync)
         {
-            block = AddInternal(mesh, false, 0, tier, flank);
+            block = AddInternal(mesh, false, 0, tier, flank, isBasalt);
         }
         terrain.AddRubbleMound(center.xy, 6.5, Math.Min(block.Volume * 0.15, 45.0));
         return block;
@@ -182,6 +184,8 @@ public sealed class SiegeWall
         var crater = CreateCraterSolid(hitPoint, radius, seed);
         var craterBounds = crater.CachedBounds;
         craterBounds.Expand(0.06);
+        DMesh3? basaltCrater = null;
+        AxisAlignedBox3d basaltBounds = default;
 
         List<WallBlock> snapshot;
         int localNextId;
@@ -196,7 +200,8 @@ public sealed class SiegeWall
                 IsTower = b.IsTower,
                 Course = b.Course,
                 Tier = b.Tier,
-                Flank = b.Flank
+                Flank = b.Flank,
+                IsBasalt = b.IsBasalt
             }).ToList();
             localNextId = nextId;
         }
@@ -209,14 +214,28 @@ public sealed class SiegeWall
 
         foreach (var block in snapshot)
         {
-            if (!block.Bounds.Intersects(craterBounds))
+            DMesh3 activeCrater = crater;
+            AxisAlignedBox3d activeBounds = craterBounds;
+            if (block.IsBasalt)
+            {
+                if (basaltCrater == null)
+                {
+                    basaltCrater = CreateCraterSolid(hitPoint, radius * 0.60, seed);
+                    basaltBounds = basaltCrater.CachedBounds;
+                    basaltBounds.Expand(0.06);
+                }
+                activeCrater = basaltCrater;
+                activeBounds = basaltBounds;
+            }
+
+            if (!block.Bounds.Intersects(activeBounds))
             {
                 survivors.Add(block);
                 continue;
             }
 
             // 1. Exact Difference: block - crater, tracking provenance to tag fresh broken faces as Group 1
-            var diffOp = new ExactMeshBoolean(block.Mesh, crater, ExactMeshBoolean.Operations.Difference)
+            var diffOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Difference)
             {
                 TrackFaceProvenance = true
             };
@@ -245,7 +264,7 @@ public sealed class SiegeWall
             }
 
             // 2. Exact Intersection: blasted-out stone chunk
-            var interOp = new ExactMeshBoolean(block.Mesh, crater, ExactMeshBoolean.Operations.Intersection)
+            var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
             {
                 TrackFaceProvenance = true
             };
@@ -289,7 +308,7 @@ public sealed class SiegeWall
                         if (piece != null) rubble.Add(piece);
                         continue;
                     }
-                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank);
+                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt);
                     addedBlocks.Add(newBlock);
                     survivors.Add(newBlock);
                 }

@@ -21,6 +21,9 @@ public sealed class SiegeEnvironmentBuilder
         public required OmniLight3D BrazierLeft;
         public required OmniLight3D BrazierRight;
         public required Node3D[] TrebuchetMounts;
+        public required Node3D TrophyBreaker;
+        public required Node3D TrophyWarlord;
+        public required Node3D TrophyTitan;
     }
 
     public sealed class DistrictFlagRig
@@ -268,14 +271,88 @@ public sealed class SiegeEnvironmentBuilder
             return l;
         }
 
+        // Boss Relic Trophies mounted atop High Keep spire shoulders (unlocked permanently on Boss kill!)
+        var trophyBreaker = new Node3D { Position = new Vector3(-11.5f, 39.8f, -11.5f), Visible = false };
+        trophyBreaker.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.8f, 2.2f, 2.8f) }, MaterialOverride = trimMat });
+        trophyBreaker.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.1f, Height = 2.2f }, MaterialOverride = ember, Position = new Vector3(0, 2.0f, 0) });
+        root.AddChild(trophyBreaker);
+
+        var trophyWarlord = new Node3D { Position = new Vector3(11.5f, 39.8f, 11.5f), Visible = false };
+        trophyWarlord.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.4f, BottomRadius = 0.5f, Height = 4.2f, RadialSegments = 10 }, MaterialOverride = goldMat, RotationDegrees = new Vector3(0, 0, -55) });
+        root.AddChild(trophyWarlord);
+
+        var trophyTitan = new Node3D { Position = new Vector3(0, 44.5f, 0), Visible = false };
+        trophyTitan.AddChild(new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 2.1f, Height = 4.2f },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.90f, 1.0f), EmissionEnabled = true, Emission = new Color(0.20f, 0.80f, 1.0f), EmissionEnergyMultiplier = 3.2f }
+        });
+        root.AddChild(trophyTitan);
+
         return new KeepRig
         {
             Root = root,
             Banner = banner,
             BrazierLeft = MakeBrazier(new Vector3(-7.0f, 21.8f, -13.0f)),
             BrazierRight = MakeBrazier(new Vector3(7.0f, 21.8f, 13.0f)),
-            TrebuchetMounts = mounts
+            TrebuchetMounts = mounts,
+            TrophyBreaker = trophyBreaker,
+            TrophyWarlord = trophyWarlord,
+            TrophyTitan = trophyTitan
         };
+    }
+
+    /// <summary>Builds signature physical landmarks inside each of the 4 specialized outer wards.</summary>
+    public static Node3D BuildDistrictLandmarks(SiegeTerrain terrain)
+    {
+        var root = new Node3D { Name = "DistrictLandmarks" };
+        var woodMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.27f, 0.14f), Roughness = 0.90f };
+        var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.54f, 0.50f), Roughness = 0.88f };
+        var darkIron = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.23f, 0.26f), Metallic = 0.72f, Roughness = 0.42f };
+        var waterMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.56f, 0.84f), Roughness = 0.25f };
+        var coalGlow = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.46f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.06f), EmissionEnergyMultiplier = 2.8f };
+        var anvilSteel = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.38f, 0.42f), Metallic = 0.85f, Roughness = 0.32f };
+
+        // I Nord: Quarry Crane + stacked cut stone blocks
+        var qPos = SiegeMeshBuilder.ToGodot(new Vector2d(10.0, 92.0), terrain.SampleHeight(10.0, 92.0));
+        var quarry = new Node3D { Name = "QuarryCrane", Position = qPos };
+        quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.2f, 15.0f, 1.2f) }, MaterialOverride = woodMat, Position = new Vector3(0, 7.5f, 0) });
+        quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(12.0f, 0.9f, 0.9f) }, MaterialOverride = woodMat, Position = new Vector3(4.0f, 14.0f, 0), RotationDegrees = new Vector3(0, 0, -14) });
+        quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.5f, 3.0f, 4.5f) }, MaterialOverride = stoneMat, Position = new Vector3(-3.8f, 1.5f, 1.5f) });
+        quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.4f, 2.4f, 3.4f) }, MaterialOverride = stoneMat, Position = new Vector3(2.8f, 1.2f, -2.5f) });
+        root.AddChild(quarry);
+
+        // II Ost: Waterworks Aqueduct Arch + Waterwheel
+        var wPos = SiegeMeshBuilder.ToGodot(new Vector2d(92.0, 10.0), terrain.SampleHeight(92.0, 10.0));
+        var waterworks = new Node3D { Name = "Waterworks", Position = wPos };
+        waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.0f, 11.0f, 3.0f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 5.5f, -5.5f) });
+        waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.0f, 11.0f, 3.0f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 5.5f, 5.5f) });
+        waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.2f, 2.2f, 14.5f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 11.2f, 0) });
+        waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.8f, 0.8f, 13.5f) }, MaterialOverride = waterMat, Position = new Vector3(0, 12.2f, 0) });
+        waterworks.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 3.2f, OuterRadius = 4.2f, Rings = 20, RingSegments = 6 }, MaterialOverride = woodMat, Position = new Vector3(2.2f, 5.0f, 0), RotationDegrees = new Vector3(0, 0, 90) });
+        root.AddChild(waterworks);
+
+        // III Süd: Armory Forge Pavilion + Glowing Anvil Hearth
+        var aPos = SiegeMeshBuilder.ToGodot(new Vector2d(-10.0, -92.0), terrain.SampleHeight(-10.0, -92.0));
+        var armory = new Node3D { Name = "ArmoryForge", Position = aPos };
+        armory.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.5f, 1.2f, 6.5f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 0.6f, 0) });
+        foreach (var (px, pz) in new[] { (-3.4f, -2.4f), (3.4f, -2.4f), (3.4f, 2.4f), (-3.4f, 2.4f) })
+            armory.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.35f, BottomRadius = 0.45f, Height = 6.5f }, MaterialOverride = darkIron, Position = new Vector3(px, 3.8f, pz) });
+        armory.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(10.0f, 3.6f, 8.0f) }, MaterialOverride = darkIron, Position = new Vector3(0, 8.8f, 0) });
+        armory.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.6f, 1.5f, 1.4f) }, MaterialOverride = anvilSteel, Position = new Vector3(-1.4f, 1.9f, 0) });
+        armory.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.0f, Height = 1.2f }, MaterialOverride = coalGlow, Position = new Vector3(1.8f, 1.8f, 0) });
+        root.AddChild(armory);
+
+        // IV West: Foundry Smelter Chimney + Molten Crucible
+        var fPos = SiegeMeshBuilder.ToGodot(new Vector2d(-92.0, -10.0), terrain.SampleHeight(-92.0, -10.0));
+        var foundry = new Node3D { Name = "FoundrySmelter", Position = fPos };
+        foundry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.0f, 6.5f, 7.5f) }, MaterialOverride = darkIron, Position = new Vector3(0, 3.25f, 0) });
+        foundry.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.35f, BottomRadius = 2.0f, Height = 18.0f, RadialSegments = 10 }, MaterialOverride = stoneMat, Position = new Vector3(1.2f, 10.5f, 0) });
+        foundry.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.6f, BottomRadius = 1.2f, Height = 1.0f, RadialSegments = 10 }, MaterialOverride = coalGlow, Position = new Vector3(-2.6f, 3.2f, 2.8f) });
+        foundry.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.25f, Height = 1.6f }, MaterialOverride = coalGlow, Position = new Vector3(1.2f, 19.6f, 0) });
+        root.AddChild(foundry);
+
+        return root;
     }
 
     public static Node3D BuildDistrictTowns(SiegeTerrain terrain)

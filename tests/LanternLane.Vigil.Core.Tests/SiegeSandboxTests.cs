@@ -203,4 +203,175 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossTitan);
         Assert.Equal(4, sim.Waves.Enemies.Select(e => e.Flank).Distinct().Count());
     }
+
+    [Fact]
+    public void District_specializations_grant_quarry_income_armory_buff_and_waterworks_dam_reseal()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Quarry));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Waterworks));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Armory));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Foundry));
+
+        // 1. Quarry generates +25 m3 stone every 15s during active waves
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        double stoneBefore = sim.Waves.StoneBudget;
+        for (int i = 0; i < 470; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 25.0, $"Expected Quarry income >= +25 m3, got {sim.Waves.StoneBudget - stoneBefore:F1}");
+
+        // 2. Waterworks lets player re-seal a breached NW dam (and blocks resealing if lost without IronFloodgates)
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.True(sim.NwDamBreached);
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.NwDamBreached);
+
+        var east = sim.Waves.Districts.First(d => d.Perk == DistrictPerk.Waterworks);
+        east.Owner = DistrictOwner.Enemy;
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.ToggleNorthwestDam());
+        Assert.True(sim.NwDamBreached);
+
+        // 3. Armory raises defender max charge to 4
+        sim.Waves.Archers.Clear();
+        var def = sim.Waves.Defenders.First(d => d.Alive);
+        def.Charge = 3;
+        sim.Waves.Enemies.Clear();
+        var r = sim.Waves.SpawnEnemy(EnemyKind.Raider, def.Pos + new Vector3d(2.0, 0.0, 0.0), FlankDir.North);
+        foreach (var d in sim.Waves.Defenders) d.AttackCooldown = 99.0;
+        def.ParryCooldown = 0.0;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.Equal(4, def.Charge);
+        Assert.True(r.Alive);
+    }
+
+    [Fact]
+    public void Xp_level_up_and_citadel_council_draft_apply_upgrades_and_bonuses()
+    {
+        var sim = new SiegeSimulation(7);
+        var prog = sim.Waves.Progression;
+        double startStone = sim.Waves.StoneBudget;
+        Assert.Equal(1, prog.Level);
+
+        int levels = prog.AddXp(250, sim.Waves);
+        Assert.Equal(1, levels);
+        Assert.Equal(2, prog.Level);
+        Assert.Equal(1, prog.PendingDrafts);
+        Assert.Equal(3, prog.CurrentChoices.Count);
+        Assert.Equal(3, prog.CurrentChoices.Select(c => c.Id).Distinct().Count());
+        Assert.Equal(startStone + 40.0, sim.Waves.StoneBudget, 1e-6);
+
+        var pick = prog.CurrentChoices[0].Id;
+        Assert.True(prog.ChooseUpgrade(pick, sim.Waves));
+        Assert.Equal(1, prog.Rank(pick));
+        Assert.Equal(0, prog.PendingDrafts);
+
+        // Second draft explicitly testing MasterMasons instant stone + keep HP bonus
+        prog.QueueWaveDraft();
+        prog.CurrentChoices.Clear();
+        prog.CurrentChoices.Add(new SiegeUpgradeCard(SiegeUpgradeId.MasterMasons, "Meistermaurer", "test", "Festung"));
+        sim.Waves.KeepHp = 70.0;
+        double beforeMason = sim.Waves.StoneBudget;
+        Assert.True(prog.ChooseUpgrade(SiegeUpgradeId.MasterMasons, sim.Waves));
+        Assert.Equal(beforeMason + 90.0, sim.Waves.StoneBudget, 1e-6);
+        Assert.Equal(85.0, sim.Waves.KeepHp, 1e-6);
+    }
+
+    [Fact]
+    public void Boss_stagger_window_deals_bonus_damage_and_grants_permanent_relics()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        var breaker = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(0, 150, 4), FlankDir.North);
+        var warlord = sim.Waves.SpawnEnemy(EnemyKind.BossWarlord, new Vector3d(0, -150, 4), FlankDir.South);
+        var titan = sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(150, 0, 4), FlankDir.East);
+
+        double hpBefore = breaker.Hp;
+        sim.Waves.ExposeBoss(breaker, 5.0);
+        Assert.True(breaker.ExposedTimer >= 4.9);
+        Assert.True(breaker.ExposeCooldown > 5.0);
+        sim.Waves.ApplyDamageToEnemy(breaker, 100.0, isFf: false, isDrown: false);
+        Assert.Equal(hpBefore - 250.0, breaker.Hp, 1e-6);
+
+        // Kill all 3 bosses and verify all 3 permanent relics unlock!
+        sim.Waves.ApplyDamageToEnemy(breaker, 2000.0, false, false);
+        sim.Waves.ApplyDamageToEnemy(warlord, 2000.0, false, false);
+        sim.Waves.ApplyDamageToEnemy(titan, 4000.0, false, false);
+
+        var rel = sim.Waves.Progression.Relics;
+        Assert.True(rel.ColossusCounterweight);
+        Assert.True(rel.StolenWarhorn);
+        Assert.True(rel.TitanHeart);
+
+        // Warhorn grants 1 free counter-attack!
+        double stoneBefore = sim.Waves.StoneBudget;
+        var (target, ok) = sim.LaunchCounterAttack();
+        Assert.True(ok && target != null);
+        Assert.Equal(stoneBefore, sim.Waves.StoneBudget, 1e-6);
+    }
+
+    [Fact]
+    public void Wall_collapse_crush_damages_enemies_and_awards_stone_and_xp_bounty()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        var hit = new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.0);
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var boss = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(4.0, SiegeTerrain.OuterRadius + 7.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        double bossHpBefore = boss.Hp;
+        double stoneBefore = sim.Waves.StoneBudget;
+        int xpBefore = sim.Waves.Progression.TotalXp;
+
+        var res = sim.Wall.ApplyImpact(hit, 7.5, 505, sim.Terrain);
+        Assert.True(res.BreachedVolume > 120.0);
+        var ev = new SiegeStepEvents();
+        sim.RecordImpact(res, ev);
+
+        Assert.False(raider.Alive);
+        Assert.True(boss.Hp <= bossHpBefore - 420.0);
+        Assert.True(boss.ExposedTimer > 0.0);
+        Assert.True(sim.Waves.TotalCrushKills >= 1);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 40.0);
+        Assert.True(sim.Waves.Progression.TotalXp >= xpBefore + 45);
+        Assert.NotEmpty(ev.CrushImpacts);
+    }
+
+    [Fact]
+    public void Endless_wave_six_plus_and_basalt_masonry_reduce_crater_volume()
+    {
+        var sim = new SiegeSimulation(7);
+
+        // Compare identical impact on regular stone vs Basalt block
+        var regular = sim.Wall.AddBlock(new Vector3d(200.0, 200.0, sim.Terrain.SampleHeight(200.0, 200.0) + 3.8), sim.Terrain, isBasalt: false);
+        var basalt = sim.Wall.AddBlock(new Vector3d(-200.0, 200.0, sim.Terrain.SampleHeight(-200.0, 200.0) + 3.8), sim.Terrain, isBasalt: true);
+        Assert.True(basalt.IsBasalt && !regular.IsBasalt);
+
+        var rReg = sim.Wall.ApplyImpact(regular.Bounds.Center, 4.5, 77, sim.Terrain);
+        var rBas = sim.Wall.ApplyImpact(basalt.Bounds.Center, 4.5, 77, sim.Terrain);
+        output.WriteLine($"Crater vol: regular={rReg.BreachedVolume:F2} m3, basalt={rBas.BreachedVolume:F2} m3");
+        Assert.True(rBas.BreachedVolume < rReg.BreachedVolume * 0.50, "Basalt crater (-40% radius) must remove far less volume");
+
+        // Reach Wave 5 victory and transition into Endless Wave 6+
+        for (int w = 1; w <= 5; w++)
+        {
+            sim.Waves.Enemies.Clear();
+            sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        }
+        Assert.Equal(5, sim.Waves.WaveNumber);
+        sim.Waves.Enemies.Clear();
+        // Fast-forward wave timer past both reinforcement pulses
+        for (int i = 0; i < 650; i++)
+        {
+            sim.StepBattle(0.05);
+            sim.Waves.Enemies.Clear();
+            if (sim.Waves.Phase == SiegePhase.Victory) break;
+        }
+        Assert.Equal(SiegePhase.Victory, sim.Waves.Phase);
+
+        sim.Waves.ContinueEndless(sim.Terrain, sim.Wall);
+        Assert.True(sim.Waves.EndlessMode);
+        Assert.Equal(SiegePhase.Build, sim.Waves.Phase);
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.Equal(6, sim.Waves.WaveNumber);
+        Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossTitan);
+    }
 }

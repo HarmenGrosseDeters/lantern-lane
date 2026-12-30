@@ -162,6 +162,7 @@ public sealed partial class SiegeRubble : Node3D
 
         c.Body.QueueFree();
         sim.Terrain.AddRubbleMound(corePos.xy, c.Radius * 1.15, c.Volume * 0.75);
+        sim.RecordRubbleSettled(c.Volume);
         TerrainDirty = true;
     }
 }

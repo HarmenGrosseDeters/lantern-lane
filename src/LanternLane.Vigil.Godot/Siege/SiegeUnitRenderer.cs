@@ -26,13 +26,14 @@ public sealed partial class SiegeUnitRenderer : Node3D
 
     private readonly Dictionary<int, Node3D> catapultRigs = new();
     private readonly Dictionary<int, Node3D> ramRigs = new();
-    private readonly Dictionary<int, (Node3D Root, Node3D Arm)> bossRigs = new();
+    private readonly Dictionary<int, (Node3D Root, Node3D Arm, MeshInstance3D ExposedRing, MeshInstance3D CoreMesh, StandardMaterial3D BaseGlowMat)> bossRigs = new();
     private readonly List<(Vector3 From, Vector3 To, double Age, double Life)> arrows = new();
 
     private StandardMaterial3D matRaider = null!, matSapper = null!, matHelm = null!;
     private StandardMaterial3D matDefender = null!, matStaff = null!, matOrb = null!, matParry = null!;
     private StandardMaterial3D matArcher = null!, matArrow = null!;
     private StandardMaterial3D matWood = null!, matDarkWood = null!, matIron = null!, matCrimson = null!, matEmber = null!, matCyan = null!;
+    private StandardMaterial3D matGoldExposed = null!, matGoldRing = null!;
 
     private double clock;
 
@@ -53,6 +54,8 @@ public sealed partial class SiegeUnitRenderer : Node3D
         matCrimson = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.12f, 0.12f), Roughness = 0.62f };
         matEmber = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.48f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.08f), EmissionEnergyMultiplier = 3.2f };
         matCyan = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.88f, 1.0f), EmissionEnabled = true, Emission = new Color(0.22f, 0.80f, 1.0f), EmissionEnergyMultiplier = 2.8f };
+        matGoldExposed = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.92f, 0.30f), EmissionEnabled = true, Emission = new Color(1.0f, 0.80f, 0.16f), EmissionEnergyMultiplier = 4.2f };
+        matGoldRing = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.86f, 0.22f, 0.90f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
 
         MultiMeshInstance3D MakeBatch(Mesh mesh, Material mat, int cap, bool shadows = true)
         {
@@ -268,7 +271,17 @@ public sealed partial class SiegeUnitRenderer : Node3D
             root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.2f * scale, BottomRadius = 1.4f * scale, Height = 4.2f * scale }, MaterialOverride = bodyMat, Position = new Vector3(1.3f * scale, 2.1f * scale, 0) });
             // Torso + Glowing Rune Core
             root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.6f * scale, 5.2f * scale, 3.0f * scale) }, MaterialOverride = bodyMat, Position = new Vector3(0, 6.2f * scale, 0) });
-            root.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.15f * scale, Height = 2.2f * scale }, MaterialOverride = glowMat, Position = new Vector3(0, 6.4f * scale, 1.4f * scale) });
+            var coreMesh = new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.15f * scale, Height = 2.2f * scale }, MaterialOverride = glowMat, Position = new Vector3(0, 6.4f * scale, 1.4f * scale) };
+            root.AddChild(coreMesh);
+            // Golden Stagger / Exposed Halo Ring (visible when ExposedTimer > 0!)
+            var exposedRing = new MeshInstance3D
+            {
+                Mesh = new TorusMesh { InnerRadius = 4.8f * scale, OuterRadius = 5.6f * scale, Rings = 28, RingSegments = 6 },
+                MaterialOverride = matGoldRing,
+                Position = new Vector3(0, 1.2f, 0),
+                Visible = false
+            };
+            root.AddChild(exposedRing);
             // Huge Shoulder Pauldrons
             root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(7.6f * scale, 2.0f * scale, 3.4f * scale) }, MaterialOverride = isWarlord ? matIron : matCrimson, Position = new Vector3(0, 8.2f * scale, 0) });
             // Head + Glowing Visor/Eyes
@@ -294,9 +307,18 @@ public sealed partial class SiegeUnitRenderer : Node3D
             }
 
             AddChild(root);
-            entry = (root, armPivot);
+            entry = (root, armPivot, exposedRing, coreMesh, glowMat);
             bossRigs[e.Id] = entry;
         }
+
+        bool exposed = e.ExposedTimer > 0.0;
+        entry.ExposedRing.Visible = exposed;
+        if (exposed)
+        {
+            float pulse = 1.0f + 0.12f * (float)Math.Sin(clock * 10.0);
+            entry.ExposedRing.Scale = new Vector3(pulse, 1.0f, pulse);
+        }
+        entry.CoreMesh.MaterialOverride = exposed ? matGoldExposed : entry.BaseGlowMat;
 
         entry.Root.Position = SiegeMeshBuilder.ToGodot(e.Pos);
         entry.Root.Rotation = new Vector3(0, (float)(-e.FacingYaw + Math.PI), 0);
