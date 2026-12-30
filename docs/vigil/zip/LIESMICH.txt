@@ -111,7 +111,9 @@ Belagerung (Versuch)
   Gegnertypen: Pulverläufer (sprengen Mauern & Kettenexplosionen — Flutwasser löscht die Lunte!), Schildträger
   (blocken 70% Pfeilschaden, ertrinken aber 1,6× schneller), Kletterer (Enterhaken über intakte Mauern),
   Bann-Schamanen (22-m-Heilaura & kürzen Boss-Verwundbarkeit), Belagerungstürme (senken Zugbrücke & laden Angreifer ab).
-  Das Radar unten rechts zeigt alle 3 Ringmauern, Flutwasser, Bezirke, farbcodierte Gegner und pulsierende Bosse.
+  Angeschossene Türme kippen anhand ihres Schwerpunkts (Richtung Feind!) um, und Bruchstücke entstehen fugenlos
+  über SolidFracture. Flanken-Warnmarken und Bildschirmrand-Pfeile zeigen aktive Gefahren; das Radar unten rechts
+  hebt beschädigte Mauern & Breschen rot hervor (dunkles Wasser, helle Wächter). "N / Neu" fragt vor dem Neustart nach.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".

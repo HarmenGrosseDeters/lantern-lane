@@ -64,13 +64,15 @@ public sealed partial class SiegeRoom : Node3D
 
     private readonly List<ActiveShot> shots = new();
     private readonly List<Puff> puffs = new();
+    private readonly List<(MeshInstance3D Node, double Age, double Life, StandardMaterial3D Mat)> hitFlashes = new();
+    private readonly List<(int BlockId, double Age, double Life, StandardMaterial3D OverlayMat)> blockFlashes = new();
     private readonly Queue<(Vector3d Target, double Radius, int Seed)> pendingCuts = new();
     private (Vector3d Target, double Radius, int Seed)? activeCutSpec;
     private Task<WallImpactResult>? queuedCutTask;
 
-    // Dramatic aerial overview showing ALL 3 concentric circular rings, NW & SE mountain lakes, and 360-degree flanks!
-    private Vector3 camTarget = new(0.0f, 16.0f, 0.0f);
-    private double camYaw = 0.72, camPitch = 0.62, camDist = 290.0;
+    // Closer low-haze overview showing all 3 concentric rings, breaches, and danger flanks clearly
+    private Vector3 camTarget = new(0.0f, 14.0f, 0.0f);
+    private double camYaw = 0.72, camPitch = 0.68, camDist = 205.0;
     private double shakeIntensity;
     private double animClock;
     private bool orbiting;
@@ -169,8 +171,8 @@ public sealed partial class SiegeRoom : Node3D
             TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
             FogEnabled = true,
             FogLightColor = new Color(0.72f, 0.81f, 0.90f),
-            FogDensity = 0.00052f,
-            FogSkyAffect = 0.18f
+            FogDensity = 0.00014f,
+            FogSkyAffect = 0.08f
         };
         AddChild(new WorldEnvironment { Environment = env });
         AddChild(cam = new Camera3D { Fov = 52, Near = 0.8f, Far = 1450 });
@@ -234,7 +236,19 @@ public sealed partial class SiegeRoom : Node3D
         hud.BreachClicked += TriggerDamBreach;
         hud.MiddleBreachClicked += TriggerMiddleDamBreach;
         hud.SandboxToggled += ToggleSandbox;
-        hud.NewValleyClicked += () => BuildWorld(seed + 1);
+        hud.NewValleyClicked += () =>
+        {
+            if (sim.Waves.Phase == SiegePhase.Victory || sim.Waves.Phase == SiegePhase.Defeat)
+                BuildWorld(seed + 1);
+            else
+            {
+                hud.ShowHelp = false;
+                hud.ShowDraft = false;
+                hud.ShowConfirmNew = true;
+            }
+        };
+        hud.ConfirmNewClicked += () => { hud.ShowConfirmNew = false; BuildWorld(seed + 1); };
+        hud.CancelConfirmClicked += () => hud.ShowConfirmNew = false;
         hud.ResetClicked += () => BuildWorld(seed);
         hud.ResumeClicked += () => hud.ShowHelp = false;
         hud.QuitClicked += () => GetTree().Quit();
@@ -282,6 +296,9 @@ public sealed partial class SiegeRoom : Node3D
         shots.Clear();
         foreach (var p in puffs) p.Node.QueueFree();
         puffs.Clear();
+        foreach (var hf in hitFlashes) hf.Node.QueueFree();
+        hitFlashes.Clear();
+        blockFlashes.Clear();
         foreach (var kv in blockNodes) kv.Value.QueueFree();
         blockNodes.Clear();
         foreach (var kv in towerCaps) kv.Value.QueueFree();
@@ -339,6 +356,7 @@ public sealed partial class SiegeRoom : Node3D
         SyncHud(analysis.BasinCount);
         hud.ShowHelp = false;
         hud.ShowDraft = false;
+        hud.ShowConfirmNew = false;
         steps = 0; waitFrames = 0; stopIdx = 0;
     }
 
@@ -398,6 +416,7 @@ public sealed partial class SiegeRoom : Node3D
     private void SyncHud(int? basins = null)
     {
         hud.Sim = sim;
+        hud.Cam = cam;
         hud.Seed = sim.Seed;
         hud.Phase = sim.Waves.Phase;
         hud.WaveNumber = sim.Waves.WaveNumber;
@@ -509,7 +528,7 @@ public sealed partial class SiegeRoom : Node3D
     {
         switch (idx)
         {
-            case 1: camTarget = new Vector3(0.0f, 16.0f, 0.0f); camYaw = 0.72; camPitch = 0.62; camDist = 290.0; break;
+            case 1: camTarget = new Vector3(0.0f, 14.0f, 0.0f); camYaw = 0.72; camPitch = 0.68; camDist = 205.0; break;
             case 2: camTarget = new Vector3(0.0f, 8.0f, -110.0f); camYaw = 0.45; camPitch = 0.50; camDist = 115.0; break;
             case 3: camTarget = new Vector3(110.0f, 8.0f, 0.0f); camYaw = 1.95; camPitch = 0.50; camDist = 115.0; break;
             case 4: camTarget = new Vector3(0.0f, 8.0f, 110.0f); camYaw = 3.45; camPitch = 0.50; camDist = 115.0; break;
@@ -537,6 +556,17 @@ public sealed partial class SiegeRoom : Node3D
     public override void _UnhandledInput(InputEvent e)
     {
         if (shotPath != null) return;
+        if (hud.ShowConfirmNew)
+        {
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } cmb)
+                hud.TryClick(cmb.Position);
+            else if (e is InputEventKey { Pressed: true, Echo: false } ck)
+            {
+                if (ck.PhysicalKeycode is Key.Enter or Key.KpEnter) { hud.ShowConfirmNew = false; BuildWorld(seed + 1); }
+                else if (ck.PhysicalKeycode == Key.Escape) hud.ShowConfirmNew = false;
+            }
+            return;
+        }
         if (hud.ShowHelp)
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } hmb)
@@ -609,7 +639,12 @@ public sealed partial class SiegeRoom : Node3D
                 case Key.B: TriggerDamBreach(); break;
                 case Key.G: TriggerMiddleDamBreach(); break;
                 case Key.F: ToggleSandbox(); break;
-                case Key.N: BuildWorld(seed + 1); break;
+                case Key.N:
+                    if (sim.Waves.Phase == SiegePhase.Victory || sim.Waves.Phase == SiegePhase.Defeat)
+                        BuildWorld(seed + 1);
+                    else
+                        hud.ShowConfirmNew = true;
+                    break;
                 case Key.R: BuildWorld(seed); break;
                 case Key.H: hud.ShowStats = !hud.ShowStats; break;
                 case Key.F1: SetCameraPreset(1); break;
@@ -686,7 +721,45 @@ public sealed partial class SiegeRoom : Node3D
         var ev = new SiegeStepEvents();
         sim.RecordImpact(res, ev);
         foreach (int id in res.RemovedBlockIds) RemoveWallNode(id);
-        foreach (var b in res.AddedOrUpdatedBlocks) AddWallNode(b);
+        foreach (var b in res.AddedOrUpdatedBlocks)
+        {
+            AddWallNode(b);
+            if (blockNodes.TryGetValue(b.Id, out var inst))
+            {
+                var overlay = new StandardMaterial3D
+                {
+                    ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+                    Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+                    AlbedoColor = new Color(1.0f, 0.35f, 0.12f, 0.65f),
+                    EmissionEnabled = true,
+                    Emission = new Color(1.0f, 0.30f, 0.08f),
+                    EmissionEnergyMultiplier = 2.4f
+                };
+                inst.MaterialOverlay = overlay;
+                blockFlashes.Add((b.Id, 0.0, 0.75, overlay));
+            }
+        }
+
+        // Expanding glowing hit-section sphere visible even from inside the gate
+        var flashMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+            AlbedoColor = new Color(1.0f, 0.42f, 0.14f, 0.72f),
+            EmissionEnabled = true,
+            Emission = new Color(1.0f, 0.36f, 0.10f),
+            EmissionEnergyMultiplier = 2.6f
+        };
+        var flashNode = new MeshInstance3D
+        {
+            Mesh = new SphereMesh { Radius = 4.5f, Height = 9.0f, RadialSegments = 12, Rings = 8 },
+            MaterialOverride = flashMat,
+            Position = SiegeMeshBuilder.ToGodot(res.HitPoint),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+        };
+        AddChild(flashNode);
+        hitFlashes.Add((flashNode, 0.0, 0.70, flashMat));
+
         rubble.Spawn(res.Rubble, res.HitPoint);
         shakeIntensity = Math.Max(shakeIntensity, res.CollapsedCount > 0 ? 1.8 : 0.9);
         audio.PlayWallImpact();
@@ -837,6 +910,45 @@ public sealed partial class SiegeRoom : Node3D
             p.Node.Position += p.Vel * (float)dt;
         }
 
+        for (int i = blockFlashes.Count - 1; i >= 0; i--)
+        {
+            var bf = blockFlashes[i];
+            bf.Age += dt;
+            if (bf.Age >= bf.Life)
+            {
+                if (blockNodes.TryGetValue(bf.BlockId, out var inst) && IsInstanceValid(inst))
+                    inst.MaterialOverlay = null;
+                blockFlashes.RemoveAt(i);
+            }
+            else
+            {
+                float alpha = (float)(1.0 - bf.Age / bf.Life) * 0.65f;
+                bf.OverlayMat.AlbedoColor = new Color(1.0f, 0.35f, 0.12f, alpha);
+                bf.OverlayMat.EmissionEnergyMultiplier = alpha * 3.6f;
+                blockFlashes[i] = bf;
+            }
+        }
+
+        for (int i = hitFlashes.Count - 1; i >= 0; i--)
+        {
+            var hf = hitFlashes[i];
+            hf.Age += dt;
+            if (hf.Age >= hf.Life)
+            {
+                hf.Node.QueueFree();
+                hitFlashes.RemoveAt(i);
+            }
+            else
+            {
+                float t = (float)(hf.Age / hf.Life);
+                float scale = 1.0f + t * 1.45f;
+                hf.Node.Scale = new Vector3(scale, scale, scale);
+                hf.Mat.AlbedoColor = new Color(1.0f, 0.42f, 0.14f, (1.0f - t) * 0.72f);
+                hf.Mat.EmissionEnergyMultiplier = (1.0f - t) * 2.6f;
+                hitFlashes[i] = hf;
+            }
+        }
+
         keepRig.Banner.Rotation = new Vector3(0, (float)Math.Sin(animClock * 2.2) * 0.14f, 0);
         for (int i = 0; i < 4; i++)
         {
@@ -848,7 +960,7 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _Process(double delta)
     {
-        if (!hud.ShowHelp && !hud.ShowDraft && shotPath == null)
+        if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && shotPath == null)
         {
             double panSpeed = (65.0 + camDist * 0.45) * delta;
             Vector3 fwd = new((float)-Math.Sin(camYaw), 0, (float)-Math.Cos(camYaw));
@@ -893,7 +1005,7 @@ public sealed partial class SiegeRoom : Node3D
             return;
         }
 
-        if (!hud.ShowHelp && !hud.ShowDraft)
+        if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
             while (accumulator >= fixedDt) { accumulator -= fixedDt; StepSim(fixedDt); }

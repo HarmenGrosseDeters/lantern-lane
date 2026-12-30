@@ -659,4 +659,109 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         for (int i = 0; i < 90; i++) sim.StepBattle(0.05);
         Assert.True(insideDef.Pos.xy.Length <= SiegeTerrain.OuterRadius, $"Defender clipped through intact Wall Maria to r={insideDef.Pos.xy.Length:F1}");
     }
+
+    [Fact]
+    public void Tower_notched_at_base_topples_toward_enemy_with_SolidFracture_rubble_and_measured_timing()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Archers.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var towerCenter = tower.Bounds.Center;
+        var outward = towerCenter.xy.Normalized;
+        double baseZ = tower.Bounds.Min.z;
+
+        // 0. Check intact tower stability & measure MassProperties cost
+        var swStab = System.Diagnostics.Stopwatch.StartNew();
+        bool intactStable = SiegeWall.CheckTowerStability(tower.Mesh, out double intactVol, out var intactCom, out _);
+        swStab.Stop();
+        Assert.True(intactStable, "Intact watchtower must be stable");
+
+        // 1. Cut an enemy-facing notch at the tower base to extract a realistic chunk for SolidFracture benchmarking
+        var notchCenter = new Vector3d(
+            towerCenter.x + outward.x * 4.4,
+            towerCenter.y + outward.y * 4.4,
+            baseZ + 2.4);
+        var crater = SiegeWall.CreateCraterSolid(notchCenter, radius: 5.4, seed: 4242);
+
+        var swBool = System.Diagnostics.Stopwatch.StartNew();
+        var interOp = new ExactMeshBoolean(tower.Mesh, crater, ExactMeshBoolean.Operations.Intersection) { TrackFaceProvenance = true };
+        Assert.True(interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0);
+        swBool.Stop();
+        var chunk = interOp.Result;
+        double chunkVol = MeshMeasurements.VolumeArea(chunk, chunk.TriangleIndices(), chunk.GetVertex).x;
+        var seeds = SolidFracture.ImpactSeeds(chunk, notchCenter, 6.5, count: 5, randomSeed: 4242);
+        Assert.True(seeds.Count >= 2);
+
+        // 1a. Measure flat SolidFracture (Roughness = 0.0)
+        var swFlat = System.Diagnostics.Stopwatch.StartNew();
+        var fracFlat = new SolidFracture(chunk, seeds) { InteriorGroupID = WallBlock.GroupFreshBreak, MinPieceFraction = 0.02, Roughness = 0.0, RoughnessSize = 0.22, RoughnessSeed = 4242 };
+        bool okFlat = fracFlat.Compute();
+        swFlat.Stop();
+        Assert.True(okFlat && fracFlat.Status == SolidFractureStatus.Success, $"Flat SolidFracture failed: {fracFlat.Status} ({fracFlat.Error})");
+        double flatVolSum = fracFlat.Pieces.Sum(p => p.Volume);
+        Assert.True(Math.Abs(flatVolSum - chunkVol) < 0.5, $"Flat SolidFracture volume mismatch: {Math.Abs(flatVolSum - chunkVol):F4}");
+        Assert.All(fracFlat.Pieces, p => Assert.True(p.Mesh.IsClosed()));
+        Assert.NotEmpty(fracFlat.Contacts);
+
+        // 1b. Measure rough SolidFracture (Roughness = 0.025)
+        var swRough = System.Diagnostics.Stopwatch.StartNew();
+        var fracRough = new SolidFracture(chunk, seeds) { InteriorGroupID = WallBlock.GroupFreshBreak, MinPieceFraction = 0.02, Roughness = 0.025, RoughnessSize = 0.22, RoughnessSeed = 4242 };
+        bool okRough = fracRough.Compute();
+        swRough.Stop();
+        Assert.True(okRough && fracRough.Status == SolidFractureStatus.Success, $"Rough SolidFracture failed: {fracRough.Status} ({fracRough.Error})");
+        double roughVolSum = fracRough.Pieces.Sum(p => p.Volume);
+        Assert.All(fracRough.Pieces, p => Assert.True(p.Mesh.IsClosed()));
+
+        // Print SolidFracture timings first so they are always visible
+        output.WriteLine($"1-Tower Trial: intactVol={intactVol:F1}m3, intactComZ={intactCom.z:F2}, stabMs={swStab.Elapsed.TotalMilliseconds:F2}ms, chunkBoolMs={swBool.Elapsed.TotalMilliseconds:F1}ms, chunkVol={chunkVol:F1}m3");
+        output.WriteLine($"SolidFracture flat  (r=0.000): {swFlat.Elapsed.TotalMilliseconds:F1}ms, pieces={fracFlat.Pieces.Count}, contacts={fracFlat.Contacts.Count}, volDiff={Math.Abs(flatVolSum - chunkVol):F4}m3");
+        output.WriteLine($"SolidFracture rough (r=0.025): {swRough.Elapsed.TotalMilliseconds:F1}ms, pieces={fracRough.Pieces.Count}, contacts={fracRough.Contacts.Count}, volDiff={Math.Abs(roughVolSum - chunkVol):F4}m3");
+
+        // 2. Hit the enemy-facing outer base of the 11x11m tower (2 Trebuchet shots across the outer corners) -> tower must topple outward toward enemies!
+        var tangent = new Vector2d(-outward.y, outward.x);
+        var enemyAtBase = sim.Waves.SpawnEnemy(
+            EnemyKind.Raider,
+            new Vector3d(towerCenter.x + outward.x * 12.0, towerCenter.y + outward.y * 12.0, SiegeTerrain.Tier1Z),
+            tower.Flank);
+
+        var notchLeft = new Vector3d(towerCenter.x + outward.x * 2.8 + tangent.x * 3.2, towerCenter.y + outward.y * 2.8 + tangent.y * 3.2, baseZ + 2.2);
+        var notchRight = new Vector3d(towerCenter.x + outward.x * 2.8 - tangent.x * 3.2, towerCenter.y + outward.y * 2.8 - tangent.y * 3.2, baseZ + 2.2);
+
+        var swFull = System.Diagnostics.Stopwatch.StartNew();
+        var res1 = sim.Wall.ApplyImpact(notchLeft, radius: 6.2, seed: 4242, sim.Terrain);
+        var res2 = res1.Rubble.Any(r => r.IsTopple) ? res1 : sim.Wall.ApplyImpact(notchRight, radius: 6.2, seed: 4243, sim.Terrain);
+        swFull.Stop();
+
+        var toppleRes = res1.Rubble.Any(r => r.IsTopple) ? res1 : res2;
+        var topple = toppleRes.Rubble.FirstOrDefault(r => r.IsTopple);
+        if (topple == null)
+        {
+            var rem = sim.Wall.Blocks.FirstOrDefault(b => b.Id == tower.Id || (b.IsTower && b.IsDamaged));
+            if (rem != null)
+            {
+                bool st = SiegeWall.CheckTowerStability(rem.Mesh, out double rv, out var rcom, out var rdir);
+                var baseVerts = rem.Mesh.Vertices().Where(v => v.z <= rem.Mesh.CachedBounds.Min.z + 0.70).ToList();
+                double minRad = baseVerts.Min(v => (v.xy - towerCenter.xy).Dot(outward));
+                double maxRad = baseVerts.Max(v => (v.xy - towerCenter.xy).Dot(outward));
+                double comRad = (rcom.xy - towerCenter.xy).Dot(outward);
+                output.WriteLine($"After notch: id={rem.Id}, vol={rv:F1}, stable={st}, comRad={comRad:F2}, baseRad=[{minRad:F2}..{maxRad:F2}], baseVerts={baseVerts.Count}, minZ={rem.Mesh.CachedBounds.Min.z:F2}, dir=({rdir.x:F2},{rdir.y:F2})");
+                output.WriteLine($"res1: rem={res1.RemovedBlockIds.Count} add={res1.AddedOrUpdatedBlocks.Count} vol={res1.BreachedVolume:F1} | res2: rem={res2.RemovedBlockIds.Count} add={res2.AddedOrUpdatedBlocks.Count} vol={res2.BreachedVolume:F1}");
+            }
+        }
+        Assert.NotNull(topple);
+        double dotOut = new Vector2d(topple.ToppleDir.x, topple.ToppleDir.y).Normalized.Dot(outward);
+
+        var ev = new SiegeStepEvents();
+        if (res1 != toppleRes) sim.RecordImpact(res1, ev);
+        sim.RecordImpact(toppleRes, ev);
+
+        output.WriteLine($"Full topple hit: totalMs={swFull.Elapsed.TotalMilliseconds:F1}ms, internalMs={toppleRes.ElapsedMs:F1}ms, dotOut={dotOut:F3}, toppleDir=({topple.ToppleDir.x:F2},{topple.ToppleDir.y:F2}), breachSites={sim.Wall.BreachSites.Count}, enemyAlive={enemyAtBase.Alive}");
+
+        Assert.True(dotOut > 0.3, $"Notched tower should topple outward toward enemy (dotOut={dotOut:F3})");
+        Assert.NotEmpty(sim.Wall.BreachSites);
+        Assert.False(enemyAtBase.Alive, "Toppling tower must crush enemy standing in its enemy-side landing zone");
+    }
 }

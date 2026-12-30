@@ -149,6 +149,15 @@ public sealed class SiegeSimulation
                 events?.CrushImpacts.Add(result.HitPoint);
         }
 
+        // Toppling towers crash forward toward the enemy with massive crush damage!
+        foreach (var piece in result.Rubble)
+        {
+            if (!piece.IsTopple) continue;
+            var landing = piece.Centroid + piece.ToppleDir * 9.5;
+            Waves.ApplyTowerToppleCrush(landing, 15.0, events);
+            events?.CrushImpacts.Add(landing);
+        }
+
         RebuildNavigation();
     }
 

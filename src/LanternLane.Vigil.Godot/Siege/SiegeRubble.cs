@@ -52,10 +52,12 @@ public sealed partial class SiegeRubble : Node3D
 
             var body = new RigidBody3D
             {
-                Mass = (float)Math.Clamp(piece.Volume * 2.2, 0.35, 16.0),
+                Mass = piece.IsTopple
+                    ? (float)Math.Clamp(piece.Volume * 1.4, 8.0, 48.0)
+                    : (float)Math.Clamp(piece.Volume * 2.2, 0.35, 16.0),
                 Position = SiegeMeshBuilder.ToGodot(piece.Centroid),
-                LinearDamp = 0.25f,
-                AngularDamp = 0.35f
+                LinearDamp = piece.IsTopple ? 0.12f : 0.25f,
+                AngularDamp = piece.IsTopple ? 0.15f : 0.35f
             };
 
             var meshInst = new MeshInstance3D
@@ -72,16 +74,28 @@ public sealed partial class SiegeRubble : Node3D
 
             AddChild(body);
 
-            var away = piece.Centroid - blastOrigin;
-            if (away.LengthSquared < 1e-4) away = new Vector3d(rng.NextDouble() - 0.5, 1.0, 0.5);
-            away.Normalize();
-            double impulse = piece.IsCollapse ? 0.95 : 3.6 + rng.NextDouble() * 3.0;
-            double lift = piece.IsCollapse ? -0.4 + rng.NextDouble() * 0.5 : 1.2 + rng.NextDouble() * 1.4;
-            var push = SiegeMeshBuilder.ToGodot(away * impulse + new Vector3d((rng.NextDouble() - 0.5) * 1.1, piece.IsCollapse ? 1.2 : 1.4, lift));
-            body.ApplyCentralImpulse(push * body.Mass * 0.42f);
-            body.AngularVelocity = new Vector3((float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f);
+            if (piece.IsTopple)
+            {
+                var tip = piece.ToppleDir.LengthSquared > 1e-6 ? piece.ToppleDir.Normalized : new Vector3d(1, 0, 0);
+                var tipGodot = SiegeMeshBuilder.ToGodot(tip).Normalized();
+                var axis = Vector3.Up.Cross(tipGodot);
+                if (axis.LengthSquared() < 1e-6f) axis = Vector3.Right;
+                body.ApplyCentralImpulse(tipGodot * body.Mass * 3.8f);
+                body.AngularVelocity = axis.Normalized() * 1.85f;
+            }
+            else
+            {
+                var away = piece.Centroid - blastOrigin;
+                if (away.LengthSquared < 1e-4) away = new Vector3d(rng.NextDouble() - 0.5, 1.0, 0.5);
+                away.Normalize();
+                double impulse = piece.IsCollapse ? 0.95 : 3.6 + rng.NextDouble() * 3.0;
+                double lift = piece.IsCollapse ? -0.4 + rng.NextDouble() * 0.5 : 1.2 + rng.NextDouble() * 1.4;
+                var push = SiegeMeshBuilder.ToGodot(away * impulse + new Vector3d((rng.NextDouble() - 0.5) * 1.1, piece.IsCollapse ? 1.2 : 1.4, lift));
+                body.ApplyCentralImpulse(push * body.Mass * 0.42f);
+                body.AngularVelocity = new Vector3((float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f);
+            }
 
-            double radius = Math.Clamp(Math.Cbrt(piece.Volume) * 0.95, 0.45, 1.35);
+            double radius = Math.Clamp(Math.Cbrt(piece.Volume) * 0.95, 0.45, piece.IsTopple ? 3.2 : 1.35);
             live.Add(new Chunk { Body = body, Volume = piece.Volume, Radius = radius });
         }
     }

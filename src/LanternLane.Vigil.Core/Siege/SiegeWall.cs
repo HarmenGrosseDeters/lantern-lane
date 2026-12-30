@@ -18,6 +18,7 @@ public sealed class WallBlock
     public int Tier { get; init; } = 1;
     public FlankDir Flank { get; init; } = FlankDir.North;
     public bool IsBasalt { get; init; }
+    public bool IsDamaged { get; set; }
 }
 
 public sealed record RubblePiece(
@@ -25,7 +26,9 @@ public sealed record RubblePiece(
     Vector3d Centroid,
     Vector3d[] HullVertices,
     double Volume,
-    bool IsCollapse);
+    bool IsCollapse,
+    Vector3d ToppleDir = default,
+    bool IsTopple = false);
 
 public sealed record WallImpactResult(
     Vector3d HitPoint,
@@ -46,7 +49,10 @@ public sealed record WallImpactResult(
 /// </summary>
 public sealed class SiegeWall
 {
+    public static double DefaultFractureRoughness = 0.0;
+
     private readonly List<WallBlock> blocks = new();
+    private readonly List<(Vector3d Pos, double Radius)> breachSites = new();
     private int nextId = 1;
     private int version;
     private readonly object sync = new();
@@ -60,6 +66,11 @@ public sealed class SiegeWall
     public IReadOnlyList<WallBlock> Blocks
     {
         get { lock (sync) return blocks.ToList(); }
+    }
+
+    public IReadOnlyList<(Vector3d Pos, double Radius)> BreachSites
+    {
+        get { lock (sync) return breachSites.ToList(); }
     }
 
     public SiegeWall(double baseZ = SiegeTerrain.Tier1Z)
@@ -320,22 +331,45 @@ public sealed class SiegeWall
                         continue;
                     }
                     var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt);
+                    newBlock.IsDamaged = true;
                     addedBlocks.Add(newBlock);
                     survivors.Add(newBlock);
                 }
             }
 
-            // 5. Shatter blasted-out stone chunk into Voronoi convex pieces
+            // 5. Shatter blasted-out stone chunk into gap-free interlocking SolidFracture pieces
             if (cutChunk != null)
             {
-                var shards = ShatterVoronoi(cutChunk, seed + block.Id * 31, maxCells: 5, isCollapse: false);
+                var shards = ShatterSolidFracture(cutChunk, hitPoint, radius, seed + block.Id * 31, maxCells: 5, isCollapse: false, DefaultFractureRoughness);
                 rubble.AddRange(shards);
             }
         }
 
+        // 5b. Towers that topple: check exact volume & CoM against the base support polygon!
+        int collapsedCount = 0;
+        var toppledTowers = new List<WallBlock>();
+        foreach (var b in survivors)
+        {
+            if (!b.IsTower || !b.IsDamaged) continue;
+            if (!CheckTowerStability(b.Mesh, out _, out _, out var tipDir))
+            {
+                toppledTowers.Add(b);
+                collapsedCount++;
+                breachedVol += b.Volume;
+                if (!removedIds.Contains(b.Id)) removedIds.Add(b.Id);
+                addedBlocks.RemoveAll(ab => ab.Id == b.Id);
+                var topplePiece = BuildRubblePiece(b.Mesh, isCollapse: true, toppleDir: new Vector3d(tipDir.x, tipDir.y, 0.0), isTopple: true);
+                if (topplePiece != null) rubble.Add(topplePiece);
+            }
+        }
+        if (toppledTowers.Count > 0)
+        {
+            var toppleIds = new HashSet<int>(toppledTowers.Select(t => t.Id));
+            survivors.RemoveAll(b => toppleIds.Contains(b.Id));
+        }
+
         // 6. Structural support BFS: only evaluate blocks in tiers actually struck by this crater,
         //    and ground-check using the footprint corners + center so cliff-anchored towers stay solid.
-        int collapsedCount = 0;
         if (removedIds.Count > 0)
         {
             var affectedTiers = new HashSet<int>();
@@ -407,7 +441,7 @@ public sealed class SiegeWall
                 }
                 else
                 {
-                    rubble.AddRange(ShatterVoronoi(c.Mesh, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true));
+                    rubble.AddRange(ShatterSolidFracture(c.Mesh, c.Bounds.Center, c.Bounds.Diagonal.Length * 0.5, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true, DefaultFractureRoughness));
                 }
             }
         }
@@ -427,6 +461,11 @@ public sealed class SiegeWall
             {
                 nb.Id = nextId++;
                 blocks.Add(nb);
+            }
+            if ((result.RemovedBlockIds.Count > 0 || result.BreachedVolume > 1.0)
+                && !breachSites.Any(s => s.Pos.xy.Distance(result.HitPoint.xy) < 5.0))
+            {
+                breachSites.Add((result.HitPoint, 6.0));
             }
             version++;
             return true;
@@ -530,37 +569,45 @@ public sealed class SiegeWall
         return list;
     }
 
-    private static List<RubblePiece> ShatterVoronoi(DMesh3 chunk, int seed, int maxCells, bool isCollapse)
+    /// <summary>
+    /// Splits a solid into gap-free interlocking pieces using geometry3Sharp's SolidFracture.
+    /// </summary>
+    public static List<RubblePiece> ShatterSolidFracture(DMesh3 chunk, Vector3d impactPoint, double radius, int seed, int maxCells, bool isCollapse, double roughness = 0.0)
     {
         var results = new List<RubblePiece>();
         var box = chunk.CachedBounds;
         var diag = box.Diagonal;
-        if (diag.x < 0.05 || diag.y < 0.05 || diag.z < 0.05)
+        if (diag.x < 0.05 || diag.y < 0.05 || diag.z < 0.05 || chunk.TriangleCount < 4)
         {
             var single = BuildRubblePiece(chunk, isCollapse);
             if (single != null) results.Add(single);
             return results;
         }
 
-        var rng = new Random(seed);
         int count = Math.Clamp(maxCells, 2, 6);
-        var sites = Enumerable.Range(0, count)
-            .Select(_ => box.Min + new Vector3d(rng.NextDouble(), rng.NextDouble(), rng.NextDouble()) * diag)
-            .ToList();
-        var expanded = box;
-        expanded.Expand(0.06);
+        double seedRadius = Math.Max(radius * 1.4, diag.Length * 0.6);
+        var seeds = SolidFracture.ImpactSeeds(chunk, impactPoint, seedRadius, count, seed);
+        if (seeds.Count < 2)
+            seeds = SolidFracture.RandomSeeds(chunk, count, seed);
 
-        foreach (var cell in VoronoiCells(expanded, sites))
+        if (seeds.Count >= 2)
         {
-            var op = new ExactMeshBoolean(chunk, cell, ExactMeshBoolean.Operations.Intersection)
+            var frac = new SolidFracture(chunk, seeds)
             {
-                TrackFaceProvenance = true
+                InteriorGroupID = WallBlock.GroupFreshBreak,
+                MinPieceFraction = 0.02,
+                Roughness = roughness,
+                RoughnessSize = 0.22,
+                RoughnessSeed = seed
             };
-            if (!op.Compute() || op.Status != ExactMeshBoolean.BooleanStatus.Success || op.Result.TriangleCount == 0)
-                continue;
-            TagFreshGroups(op.Result, op.ResultProvenance, chunk);
-            var piece = BuildRubblePiece(op.Result, isCollapse);
-            if (piece != null) results.Add(piece);
+            if (frac.Compute() && frac.Status == SolidFractureStatus.Success && frac.Pieces.Count > 0)
+            {
+                foreach (var fp in frac.Pieces)
+                {
+                    var piece = BuildRubblePiece(fp.Mesh, isCollapse);
+                    if (piece != null) results.Add(piece);
+                }
+            }
         }
 
         if (results.Count == 0)
@@ -571,7 +618,106 @@ public sealed class SiegeWall
         return results;
     }
 
-    private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse)
+    /// <summary>
+    /// Computes exact volume and center of mass via MeshMeasurements.MassProperties and checks whether
+    /// the CoM projects inside the 2D convex hull of the tower's bottom support vertices.
+    /// Returns false when unstable, with toppleDir pointing from the support centroid toward the CoM.
+    /// </summary>
+    public static bool CheckTowerStability(DMesh3 mesh, out double volume, out Vector3d centerOfMass, out Vector2d toppleDir)
+    {
+        toppleDir = Vector2d.Zero;
+        volume = 0.0;
+        centerOfMass = Vector3d.Zero;
+        if (mesh.TriangleCount < 4) return false;
+
+        MeshMeasurements.MassProperties(mesh.Triangles(), mesh.GetVertex, out volume, out centerOfMass, out _, bodyCoords: true);
+        if (volume <= 0.05 || !double.IsFinite(volume) || !double.IsFinite(centerOfMass.x) || !double.IsFinite(centerOfMass.y))
+            return false;
+
+        double baseCutZ = mesh.CachedBounds.Min.z + 0.70;
+        var supportPts = new List<Vector2d>();
+        foreach (int vid in mesh.VertexIndices())
+        {
+            var v = mesh.GetVertex(vid);
+            if (v.z <= baseCutZ)
+                supportPts.Add(new Vector2d(v.x, v.y));
+        }
+
+        var hull = ConvexHull2D(supportPts);
+        Vector2d supportCenter = hull.Count > 0
+            ? hull.Aggregate(Vector2d.Zero, (a, p) => a + p) / hull.Count
+            : (supportPts.Count > 0 ? supportPts.Aggregate(Vector2d.Zero, (a, p) => a + p) / supportPts.Count : Vector2d.Zero);
+
+        if (hull.Count < 3 || !PointInConvexPolygon2D(centerOfMass.xy, hull, margin: -0.05))
+        {
+            var tip = centerOfMass.xy - supportCenter;
+            toppleDir = tip.LengthSquared > 1e-6
+                ? tip.Normalized
+                : (centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0));
+            return false;
+        }
+        return true;
+    }
+
+    private static List<Vector2d> ConvexHull2D(List<Vector2d> pts)
+    {
+        if (pts.Count <= 1) return pts;
+        var sorted = pts
+            .OrderBy(p => p.x)
+            .ThenBy(p => p.y)
+            .ToList();
+        var unique = new List<Vector2d>(sorted.Count);
+        foreach (var p in sorted)
+        {
+            if (unique.Count == 0 || unique[^1].DistanceSquared(p) > 1e-6)
+                unique.Add(p);
+        }
+        if (unique.Count <= 2) return unique;
+
+        static double Cross(in Vector2d o, in Vector2d a, in Vector2d b) =>
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+        var lower = new List<Vector2d>();
+        foreach (var p in unique)
+        {
+            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], p) <= 0.0)
+                lower.RemoveAt(lower.Count - 1);
+            lower.Add(p);
+        }
+        var upper = new List<Vector2d>();
+        for (int i = unique.Count - 1; i >= 0; i--)
+        {
+            var p = unique[i];
+            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], p) <= 0.0)
+                upper.RemoveAt(upper.Count - 1);
+            upper.Add(p);
+        }
+        lower.RemoveAt(lower.Count - 1);
+        upper.RemoveAt(upper.Count - 1);
+        lower.AddRange(upper);
+        return lower;
+    }
+
+    private static bool PointInConvexPolygon2D(Vector2d p, IReadOnlyList<Vector2d> ccwHull, double margin)
+    {
+        int n = ccwHull.Count;
+        if (n < 3) return false;
+        for (int i = 0; i < n; i++)
+        {
+            var a = ccwHull[i];
+            var b = ccwHull[(i + 1) % n];
+            var e = b - a;
+            double len = e.Length;
+            if (len < 1e-9) continue;
+            // Signed distance inside CCW edge (positive = inside)
+            double side = (e.x * (p.y - a.y) - e.y * (p.x - a.x)) / len;
+            if (side < margin)
+                return false;
+        }
+        return true;
+    }
+
+    private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false)
     {
         solid.CompactInPlace();
         if (solid.TriangleCount < 4) return null;
@@ -592,59 +738,7 @@ public sealed class SiegeWall
             : centered.Vertices().ToArray();
 
         if (hullVerts.Length < 4) return null;
-        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse);
-    }
-
-    private static IEnumerable<DMesh3> VoronoiCells(AxisAlignedBox3d box, IReadOnlyList<Vector3d> sites)
-    {
-        foreach (var s in sites)
-        {
-            var faces = BoxFaces(box);
-            foreach (var other in sites)
-            {
-                if (other == s) continue;
-                var n = (other - s).Normalized;
-                faces = ClipPolyhedra(faces, n, n.Dot((other + s) * 0.5));
-            }
-            var pts = faces.SelectMany(f => f).ToList();
-            if (pts.Count < 4) continue;
-            var hull = new ConvexHull3(pts);
-            if (hull.Compute() && hull.Result.TriangleCount > 0)
-                yield return hull.Result;
-        }
-    }
-
-    private static List<List<Vector3d>> BoxFaces(AxisAlignedBox3d b)
-    {
-        var c = Enumerable.Range(0, 8).Select(b.Corner).ToArray();
-        int[][] sides = { new[] { 0, 1, 2, 3 }, new[] { 4, 5, 6, 7 }, new[] { 0, 1, 5, 4 }, new[] { 1, 2, 6, 5 }, new[] { 2, 3, 7, 6 }, new[] { 3, 0, 4, 7 } };
-        return sides.Select(f => f.Select(i => c[i]).ToList()).ToList();
-    }
-
-    private static List<List<Vector3d>> ClipPolyhedra(List<List<Vector3d>> faces, Vector3d n, double d)
-    {
-        var kept = new List<List<Vector3d>>();
-        var cap = new List<Vector3d>();
-        foreach (var f in faces)
-        {
-            var g = new List<Vector3d>();
-            for (int i = 0; i < f.Count; i++)
-            {
-                Vector3d a = f[i], b = f[(i + 1) % f.Count];
-                double da = n.Dot(a) - d, db = n.Dot(b) - d;
-                if (da <= 0) g.Add(a);
-                if (da * db >= 0) continue;
-                var p = a + (b - a) * (da / (da - db));
-                g.Add(p);
-                cap.Add(p);
-            }
-            if (g.Count > 2) kept.Add(g);
-        }
-        if (cap.Count < 3) return kept;
-        var mid = cap.Aggregate(Vector3d.Zero, (x, y) => x + y) / cap.Count;
-        Vector3d u = (cap[0] - mid).Normalized, v = n.Cross(u);
-        kept.Add(cap.OrderBy(p => Math.Atan2((p - mid).Dot(v), (p - mid).Dot(u))).ToList());
-        return kept;
+        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple);
     }
 
     /// <summary>Closed outward-oriented box solid (Group 0 = old weathered masonry).</summary>

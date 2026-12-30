@@ -651,6 +651,31 @@ public sealed class SiegeWaveDirector
         return hitCount;
     }
 
+    public int ApplyTowerToppleCrush(Vector3d landingPoint, double radius, SiegeStepEvents? events = null)
+    {
+        int hitCount = 0;
+        double r2 = radius * radius;
+        int count = Enemies.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var e = Enemies[i];
+            if (!e.Alive) continue;
+            if (e.Pos.xy.DistanceSquared(landingPoint.xy) > r2) continue;
+            hitCount++;
+            double dmg = e.IsBoss ? 600.0 : 380.0;
+            bool killed = ApplyDamageToEnemy(e, dmg, isFf: false, isDrown: false, events);
+            if (killed) TotalCrushKills++;
+            else if (e.IsBoss) ExposeBoss(e, 6.5, events);
+        }
+        if (hitCount > 0)
+        {
+            StoneBudget += 25.0;
+            Progression.AddXp(60, this, events);
+            events?.Toasts.Add("Turm stürzt auf den Feind! +25 m³ Stein!");
+        }
+        return hitCount;
+    }
+
     public int ApplySplash(Vector3d center, double radius, double damage, SiegeStepEvents? events = null)
     {
         int killed = 0;
