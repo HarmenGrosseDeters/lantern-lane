@@ -1,0 +1,21 @@
+namespace SiegeMeasure;
+
+/// <summary>Balance settings tried from outside the game. All defaults leave the game as it is.</summary>
+public sealed record Settings
+{
+    public string Name { get; init; } = "base";
+    public double Reload { get; init; }              // seconds between trebuchet shots (game: none)
+    public double? StartStone { get; init; }         // game: 80
+    public double Income { get; init; } = 1.0;       // factor on every stone gain
+    public double? BlockCost { get; init; }          // game: 20
+    public double EnemyHp { get; init; } = 1.0;
+    public double EnemyCount { get; init; } = 1.0;   // share of non-boss enemies kept (<= 1)
+    public double KeepDamage { get; init; } = 1.0;
+    public double LandingSeconds { get; init; }      // >0: tower damage when it lands, at TowerReach (game: at the shot, 9.5 m)
+    public double TowerReach { get; init; } = 9.5;
+    public double TowerRadius { get; init; } = 15.0;
+    public bool FreeStone { get; init; }             // broken on purpose
+    public bool Harmless { get; init; }              // broken on purpose
+    public double Think { get; init; } = 1.0;        // the players: seconds between moves
+    public double React { get; init; } = 0.7;        // and how old the picture is that they act on
+}
