@@ -88,26 +88,23 @@ Rüstung (Versuch)
   Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
 
 Belagerung (Versuch)
-  "Belagerung.bat" (oder LanternLaneVigil.exe -- --siege): eine vertikale 96x96-m-Burgbelagerung mit
-  3 Bezirken (Tal-Bezirk -> Terrassenstadt -> Zitadelle -> Hochburg) über 5 Wellen mit Verstärkungen,
-  erober- und rückeroberbaren Bezirken sowie umschaltbarem Freiem Spiel.
+  "Belagerung.bat" (oder LanternLaneVigil.exe -- --siege): eine 512x512-m-Ringfestung im
+  360-Grad-Stil (Wall Maria -> Wall Rose -> Wall Sina -> Hochburg) mit Angriffen aus allen
+  4 Himmelsrichtungen, 5 Bezirken (erober- und rückeroberbar), taktischer KI und 3 Bossgegnern
+  (Ramm-Koloss, Belagerungs-Kriegsherr, Titan-Erschütterer).
   WASD oder Pfeile bewegen die Kamera, Q/E oder rechte Maustaste drehen, das Mausrad zoomt.
-  F1-F4 springen zwischen Gesamtübersicht und den drei Bezirken.
-    1 / Linksklick         Doppel-Tribock von der Hochburg feuern (Mauer, Brecher, Katapulte, Armee)
+  F1 zeigt die Gesamtübersicht, F2-F5 springen zu Nord-, Ost-, Süd- und West-Bezirk.
+    1 / Linksklick         4-Ecken-Tribock feuern (wählt automatisch die Bastion zur Zielflanke)
     2 / ziehen             graben oder Damm öffnen (Shift + ziehen schüttet Erde auf)
-    3 / Linksklick         Steinblock setzen (Bresche schließen oder Wasser stauen · 12 m³ Stein)
-    4 / Linksklick         Stabwächter rufen oder sammeln (pariert & schleudert Gegner in Kettenstöße
-                           oder Klippen hinab — bis zu 18 Wächter)
-    5                      Gegenangriff! (4 frische Wächter & Sturm auf gefallenen Bezirk · 35 m³ Stein)
-    B                      Nord-Damm sprengen (11-m-Wasserfall vom Bergstausee in den Graben)
-    G                      Ost-Schleuse öffnen (zweiter Wasserfall quer durch den Tal-Bezirk)
+    3 / Linksklick         Steinblock setzen (Bresche schließen oder Wasser stauen · 14 m³ Stein)
+    4 / Linksklick         Stabwächter rufen oder sammeln (pariert & schleudert Gegner in Kettenstöße)
+    5                      Gegenangriff! (4 frische Wächter & Sturm auf gefallenen Bezirk · 35 m³)
+    B / G                  Nordwest-Damm / Südost-Damm sprengen (fluten den Ringgraben!)
     Leertaste              nächste Welle starten (Bauphase) · im Angriff: Tribock feuern
-    F                      Freies Spiel an/aus (ohne Wellen und ohne Rohstoffkosten)
-    N                      neues Zufallstal · R: dasselbe Tal zurücksetzen
-    H                      Leiste oben aus- und einschalten · Esc: Hilfe, Pause und Beenden
-  Feindliche Katapulte, Rammböcke und riesige Koloss-Brecher schneiden echte Löcher in alle 3 Mauern;
-  bricht ein oberer Block weg, verstummt sein Bogenschütze. Verlierst du einen Bezirk, kannst du ihn
-  mit einem Gegenangriff (5) zurückerobern. Die Berechnung läuft im Hintergrund, während die Steine fliegen.
+    F                      Freies Spiel an/aus · N: neues Tal · R: Reset · H: Leiste · Esc: Hilfe
+  Das Radar unten rechts zeigt alle 3 Ringmauern, Flutwasser, Bezirke, Feinde und pulsierende Bosse.
+  Geflutete oder stark bewachte Flanken werden von klügeren Angreifern umgangen; offene Breschen
+  werden sofort genutzt. Die Berechnung läuft im Hintergrund, während die Steine fliegen.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".

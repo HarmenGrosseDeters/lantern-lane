@@ -5,404 +5,301 @@ using LanternLane.Vigil.Core.Siege;
 namespace LanternLane.Vigil.Godot.Siege;
 
 /// <summary>
-/// High-FPS renderer for large chaotic siege battles (80+ units):
-///   - MultiMeshInstance3D batches for Raiders/Sappers (128), Staff Defenders (24 + staffs/orbs/parry rings),
-///     Wall Archers (24), and Flying Arrows (64)
-///   - Individual Node3D hero rigs for Enemy Catapults (with aim arcs), Battering Rams, and Colossal Siege Breakers
-///   - Animated District Capture Flagpoles reflecting live Defender / Contested / Enemy control
+/// High-FPS 512x512 m renderer using MultiMeshInstance3D batches for swarms + articulated rigs for
+/// Enemy Catapults, Battering Rams, Colossal Breakers, and 3 towering Boss archetypes:
+///   - BossBreaker  (Ramm-Koloss): 14 m iron juggernaut with molten chest core &amp; giant hammer
+///   - BossWarlord  (Belagerungs-Kriegsherr): 12 m crowned crimson tyrant + 28 m aura ring
+///   - BossTitan    (Titan-Erschütterer): 22 m Attack-on-Titan-style colossal monster!
 /// </summary>
 public sealed partial class SiegeUnitRenderer : Node3D
 {
-    private const int MaxInfantry = 128;
-    private const int MaxDefenders = 24;
-    private const int MaxArchers = 24;
-    private const int MaxArrows = 64;
+    private const int MaxInfantry = 160;
+    private const int MaxDefenders = 32;
+    private const int MaxOrbs = 96;
+    private const int MaxArchers = 32;
+    private const int MaxArrows = 80;
 
-    private sealed class HeroRig
-    {
-        public required Node3D Root;
-        public required Node3D WeaponPivot;
-        public required Node3D HpBar;
-        public required MeshInstance3D HpFill;
-    }
+    private MultiMeshInstance3D raiderBodies = null!, raiderHelms = null!;
+    private MultiMeshInstance3D defenderBodies = null!, defenderStaffs = null!, defenderParries = null!, defenderOrbs = null!;
+    private MultiMeshInstance3D archerBodies = null!;
+    private MultiMeshInstance3D arrowNodes = null!;
 
-    private sealed class CatapultRig
-    {
-        public required Node3D Root;
-        public required Node3D ArmPivot;
-        public required MeshInstance3D AimRing;
-        public required MeshInstance3D AimArc;
-        public required ImmediateMesh ArcImm;
-        public required Node3D HpBar;
-        public required MeshInstance3D HpFill;
-    }
+    private readonly Dictionary<int, Node3D> catapultRigs = new();
+    private readonly Dictionary<int, Node3D> ramRigs = new();
+    private readonly Dictionary<int, (Node3D Root, Node3D Arm)> bossRigs = new();
+    private readonly List<(Vector3 From, Vector3 To, double Age, double Life)> arrows = new();
 
-    private sealed class FlyingArrow
-    {
-        public Vector3 Start, End;
-        public double Elapsed, Duration;
-    }
+    private StandardMaterial3D matRaider = null!, matSapper = null!, matHelm = null!;
+    private StandardMaterial3D matDefender = null!, matStaff = null!, matOrb = null!, matParry = null!;
+    private StandardMaterial3D matArcher = null!, matArrow = null!;
+    private StandardMaterial3D matWood = null!, matDarkWood = null!, matIron = null!, matCrimson = null!, matEmber = null!, matCyan = null!;
 
-    private MultiMeshInstance3D raiderBody = null!, raiderHead = null!, raiderShield = null!, raiderSplash = null!;
-    private MultiMeshInstance3D defBody = null!, defHat = null!, defStaff = null!, defParry = null!, defOrbs = null!;
-    private MultiMeshInstance3D archerBody = null!, archerHead = null!, arrowBatch = null!;
-
-    private readonly Dictionary<int, HeroRig> heroRigs = new();
-    private readonly Dictionary<int, CatapultRig> catapultRigs = new();
-    private readonly List<FlyingArrow> arrows = new();
-
-    private StandardMaterial3D crimsonMat = null!, darkIronMat = null!, enemyWoodMat = null!, glowRedMat = null!;
-    private StandardMaterial3D hpBgMat = null!, hpFillMat = null!, aimMat = null!;
-    private double animTime;
+    private double clock;
 
     public override void _Ready()
     {
-        crimsonMat = new StandardMaterial3D { AlbedoColor = new Color(0.70f, 0.14f, 0.12f), Roughness = 0.72f };
-        enemyWoodMat = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.15f, 0.10f), Roughness = 0.88f };
-        darkIronMat = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.22f, 0.26f), Metallic = 0.72f, Roughness = 0.40f };
-        glowRedMat = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1.0f, 0.26f, 0.12f),
-            EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.22f, 0.08f),
-            EmissionEnergyMultiplier = 3.0f
-        };
-        var skinMat = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.64f, 0.50f), Roughness = 0.85f };
-        var blueMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.44f, 0.84f), Roughness = 0.65f };
-        var goldMat = new StandardMaterial3D { AlbedoColor = new Color(0.94f, 0.76f, 0.24f), Metallic = 0.55f, Roughness = 0.36f };
-        var orbMat = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1.0f, 0.88f, 0.34f),
-            EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.76f, 0.20f),
-            EmissionEnergyMultiplier = 2.6f
-        };
-        var parryMat = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(1.0f, 0.86f, 0.28f, 0.90f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-        };
-        var splashMat = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(0.84f, 0.95f, 1.0f, 0.85f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-        };
-        var arrowMat = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1.0f, 0.90f, 0.56f),
-            EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.76f, 0.30f),
-            EmissionEnergyMultiplier = 1.6f
-        };
-        aimMat = new StandardMaterial3D
-        {
-            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-            AlbedoColor = new Color(1.0f, 0.28f, 0.18f, 0.82f),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-        };
-        hpBgMat = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.08f, 0.08f, 0.10f, 0.85f) };
-        hpFillMat = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.90f, 0.22f, 0.18f, 0.95f) };
+        matRaider = new StandardMaterial3D { AlbedoColor = new Color(0.84f, 0.22f, 0.16f), Roughness = 0.72f };
+        matSapper = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.56f, 0.14f), Roughness = 0.72f };
+        matHelm = new StandardMaterial3D { AlbedoColor = new Color(0.26f, 0.26f, 0.30f), Metallic = 0.65f, Roughness = 0.42f };
+        matDefender = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.56f, 0.96f), Roughness = 0.62f };
+        matStaff = new StandardMaterial3D { AlbedoColor = new Color(0.94f, 0.78f, 0.26f), Metallic = 0.7f, Roughness = 0.30f };
+        matOrb = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.88f, 0.28f), EmissionEnabled = true, Emission = new Color(1.0f, 0.75f, 0.18f), EmissionEnergyMultiplier = 2.4f };
+        matParry = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.90f, 0.35f, 0.78f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha };
+        matArcher = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.62f, 0.94f), Roughness = 0.65f };
+        matArrow = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.92f, 0.58f) };
+        matWood = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.30f, 0.16f), Roughness = 0.88f };
+        matDarkWood = new StandardMaterial3D { AlbedoColor = new Color(0.26f, 0.18f, 0.12f), Roughness = 0.90f };
+        matIron = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.23f, 0.26f), Metallic = 0.78f, Roughness = 0.38f };
+        matCrimson = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.12f, 0.12f), Roughness = 0.62f };
+        matEmber = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.48f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.08f), EmissionEnergyMultiplier = 3.2f };
+        matCyan = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.88f, 1.0f), EmissionEnabled = true, Emission = new Color(0.22f, 0.80f, 1.0f), EmissionEnergyMultiplier = 2.8f };
 
-        MultiMeshInstance3D Batch(Mesh mesh, Material mat, int count)
+        MultiMeshInstance3D MakeBatch(Mesh mesh, Material mat, int cap, bool shadows = true)
         {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = count, VisibleInstanceCount = 0 };
-            var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = cap, VisibleInstanceCount = 0 };
+            var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
             AddChild(inst);
             return inst;
         }
 
-        raiderBody = Batch(new CapsuleMesh { Radius = 0.34f, Height = 1.25f, RadialSegments = 7 }, crimsonMat, MaxInfantry);
-        raiderHead = Batch(new SphereMesh { Radius = 0.27f, Height = 0.52f, RadialSegments = 6, Rings = 4 }, skinMat, MaxInfantry);
-        raiderShield = Batch(new BoxMesh { Size = new Vector3(0.68f, 0.78f, 0.16f) }, darkIronMat, MaxInfantry);
-        raiderSplash = Batch(new TorusMesh { InnerRadius = 0.55f, OuterRadius = 0.85f, Rings = 12, RingSegments = 5 }, splashMat, MaxInfantry);
-
-        defBody = Batch(new CapsuleMesh { Radius = 0.36f, Height = 1.32f, RadialSegments = 8 }, blueMat, MaxDefenders);
-        defHat = Batch(new CylinderMesh { TopRadius = 0.08f, BottomRadius = 0.38f, Height = 0.36f, RadialSegments = 7 }, goldMat, MaxDefenders);
-        defStaff = Batch(new CylinderMesh { TopRadius = 0.07f, BottomRadius = 0.07f, Height = 2.85f, RadialSegments = 6 }, goldMat, MaxDefenders);
-        defParry = Batch(new TorusMesh { InnerRadius = 1.15f, OuterRadius = 1.42f, Rings = 16, RingSegments = 5 }, parryMat, MaxDefenders);
-        defOrbs = Batch(new SphereMesh { Radius = 0.18f, Height = 0.36f, RadialSegments = 6, Rings = 4 }, orbMat, MaxDefenders * 3);
-
-        archerBody = Batch(new CapsuleMesh { Radius = 0.24f, Height = 1.05f, RadialSegments = 6 }, blueMat, MaxArchers);
-        archerHead = Batch(new SphereMesh { Radius = 0.22f, Height = 0.42f, RadialSegments = 6, Rings = 4 }, goldMat, MaxArchers);
-        arrowBatch = Batch(new BoxMesh { Size = new Vector3(0.09f, 0.09f, 1.35f) }, arrowMat, MaxArrows);
+        raiderBodies = MakeBatch(new CapsuleMesh { Radius = 1.05f, Height = 4.0f, RadialSegments = 6, Rings = 2 }, matRaider, MaxInfantry);
+        raiderHelms = MakeBatch(new SphereMesh { Radius = 0.90f, Height = 1.7f, RadialSegments = 6, Rings = 3 }, matHelm, MaxInfantry, false);
+        defenderBodies = MakeBatch(new CapsuleMesh { Radius = 1.15f, Height = 4.4f, RadialSegments = 6, Rings = 2 }, matDefender, MaxDefenders);
+        defenderStaffs = MakeBatch(new CylinderMesh { TopRadius = 0.18f, BottomRadius = 0.18f, Height = 7.2f, RadialSegments = 6 }, matStaff, MaxDefenders, false);
+        defenderParries = MakeBatch(new TorusMesh { InnerRadius = 3.6f, OuterRadius = 4.6f, Rings = 18, RingSegments = 5 }, matParry, MaxDefenders, false);
+        defenderOrbs = MakeBatch(new SphereMesh { Radius = 0.55f, Height = 1.1f, RadialSegments = 6, Rings = 3 }, matOrb, MaxOrbs, false);
+        archerBodies = MakeBatch(new CapsuleMesh { Radius = 0.95f, Height = 3.6f, RadialSegments = 6, Rings = 2 }, matArcher, MaxArchers, false);
+        arrowNodes = MakeBatch(new BoxMesh { Size = new Vector3(0.26f, 0.26f, 3.2f) }, matArrow, MaxArrows, false);
     }
 
     public void ClearAll()
     {
-        foreach (var kv in heroRigs) kv.Value.Root.QueueFree();
-        heroRigs.Clear();
-        foreach (var kv in catapultRigs)
-        {
-            kv.Value.Root.QueueFree();
-            kv.Value.AimRing.QueueFree();
-            kv.Value.AimArc.QueueFree();
-        }
+        foreach (var kv in catapultRigs) kv.Value.QueueFree();
         catapultRigs.Clear();
+        foreach (var kv in ramRigs) kv.Value.QueueFree();
+        ramRigs.Clear();
+        foreach (var kv in bossRigs) kv.Value.Root.QueueFree();
+        bossRigs.Clear();
         arrows.Clear();
     }
 
-    public void SpawnArrow(ArrowEvent ev)
+    public void SpawnArrow(ArrowShot shot)
     {
-        if (arrows.Count >= MaxArrows) arrows.RemoveAt(0);
-        Vector3 s = SiegeMeshBuilder.ToGodot(ev.Start);
-        Vector3 e = SiegeMeshBuilder.ToGodot(ev.Target);
-        arrows.Add(new FlyingArrow { Start = s, End = e, Duration = Math.Clamp(s.DistanceTo(e) / 28.0, 0.28, 0.85) });
+        arrows.Add((SiegeMeshBuilder.ToGodot(shot.From), SiegeMeshBuilder.ToGodot(shot.To), 0.0, Math.Max(0.25, shot.From.Distance(shot.To) / shot.Speed)));
     }
 
     public void Sync(SiegeSimulation sim, Camera3D cam, List<SiegeEnvironmentBuilder.DistrictFlagRig> districtFlags, double dt)
     {
-        animTime += dt;
+        clock += dt;
 
-        // 1. MultiMesh Infantry (Raiders & Sappers) + splash rings
-        int rCount = 0, spCount = 0;
-        var aliveHeroes = new HashSet<int>();
+        // 1. MultiMesh infantry (raiders & sappers)
+        int ri = 0;
+        var seenRams = new HashSet<int>();
+        var seenBosses = new HashSet<int>();
         foreach (var e in sim.Waves.Enemies)
         {
             if (!e.Alive) continue;
-            if (e.Kind == EnemyKind.BatteringRam || e.Kind == EnemyKind.Breaker)
+            if (e.IsBoss)
             {
-                aliveHeroes.Add(e.Id);
-                SyncHeroEnemy(e, cam);
+                seenBosses.Add(e.Id);
+                SyncBoss(e);
                 continue;
             }
-            if (rCount >= MaxInfantry) continue;
-
-            Vector3 gp = SiegeMeshBuilder.ToGodot(e.Pos);
-            Basis rot;
-            if (e.Launched)
+            if (e.Kind == EnemyKind.BatteringRam || e.Kind == EnemyKind.Breaker)
             {
-                rot = Basis.Identity.Rotated(Vector3.Right, (float)(e.LaunchTime * 9.0)).Rotated(Vector3.Up, (float)(e.LaunchTime * 7.0));
+                seenRams.Add(e.Id);
+                SyncHeavyRig(e);
+                continue;
             }
-            else if (e.SweptByWater)
-            {
-                rot = Basis.Identity.Rotated(Vector3.Right, 1.15f).Rotated(Vector3.Up, (float)(e.SweptTime * 4.0));
-                if (spCount < MaxInfantry)
-                {
-                    float ss = 0.85f + 0.35f * (float)Math.Sin(e.SweptTime * 11.0);
-                    raiderSplash.Multimesh.SetInstanceTransform(spCount++, new Transform3D(Basis.Identity.Scaled(new Vector3(ss, 1f, ss)), gp + new Vector3(0, 0.22f, 0)));
-                }
-            }
-            else
-            {
-                float bob = (float)Math.Abs(Math.Sin(e.WalkPhase)) * 0.16f;
-                gp.Y += bob;
-                rot = Basis.Identity.Rotated(Vector3.Up, (float)e.FacingYaw);
-            }
-
-            raiderBody.Multimesh.SetInstanceTransform(rCount, new Transform3D(rot, gp + rot * new Vector3(0, 0.82f, 0)));
-            raiderHead.Multimesh.SetInstanceTransform(rCount, new Transform3D(rot, gp + rot * new Vector3(0, 1.62f, 0)));
-            raiderShield.Multimesh.SetInstanceTransform(rCount, new Transform3D(rot, gp + rot * new Vector3(-0.36f, 0.95f, 0.30f)));
-            rCount++;
+            if (ri >= MaxInfantry) continue;
+            var gp = SiegeMeshBuilder.ToGodot(e.Pos);
+            float bob = e.Launched ? 0f : (float)Math.Abs(Math.Sin(e.WalkPhase)) * 0.65f;
+            var basis = Basis.Identity.Rotated(Vector3.Up, (float)-e.FacingYaw);
+            if (e.Launched) basis = basis.Rotated(Vector3.Right, (float)(e.LaunchTime * 9.0));
+            raiderBodies.Multimesh.SetInstanceTransform(ri, new Transform3D(basis, gp + new Vector3(0, 2.0f + bob, 0)));
+            raiderBodies.Multimesh.SetInstanceColor(ri, e.Kind == EnemyKind.Sapper ? new Color(0.95f, 0.62f, 0.16f) : e.WarlordBuffed ? new Color(1.0f, 0.42f, 0.14f) : new Color(0.86f, 0.22f, 0.16f));
+            raiderHelms.Multimesh.SetInstanceTransform(ri, new Transform3D(basis, gp + new Vector3(0, 4.1f + bob, 0)));
+            ri++;
         }
-        raiderBody.Multimesh.VisibleInstanceCount = rCount;
-        raiderHead.Multimesh.VisibleInstanceCount = rCount;
-        raiderShield.Multimesh.VisibleInstanceCount = rCount;
-        raiderSplash.Multimesh.VisibleInstanceCount = spCount;
+        raiderBodies.Multimesh.VisibleInstanceCount = ri;
+        raiderHelms.Multimesh.VisibleInstanceCount = ri;
 
-        foreach (int id in heroRigs.Keys.Where(id => !aliveHeroes.Contains(id)).ToList())
-        {
-            heroRigs[id].Root.QueueFree();
-            heroRigs.Remove(id);
-        }
-
-        // 2. MultiMesh Autonomous Kampfstab Defenders
-        int dCount = 0, pCount = 0, oCount = 0;
+        // 2. Staff Defenders + spinning staves + parry flashes + charge orbs
+        int di = 0, pi = 0, oi = 0;
         foreach (var d in sim.Waves.Defenders)
         {
-            if (!d.Alive || dCount >= MaxDefenders) continue;
-            Vector3 gp = SiegeMeshBuilder.ToGodot(d.Pos) + new Vector3(0, (float)Math.Abs(Math.Sin(d.WalkPhase)) * 0.16f, 0);
-            var rot = Basis.Identity.Rotated(Vector3.Up, (float)d.FacingYaw);
-            var staffRot = d.SpinTimer > 0
-                ? rot * Basis.Identity.Rotated(Vector3.Right, (float)(d.SpinTimer * 24.0)).Rotated(Vector3.Back, 0.8f)
-                : rot * Basis.Identity.Rotated(Vector3.Right, 0.35f + (float)Math.Sin(d.WalkPhase) * 0.18f).Rotated(Vector3.Back, 0.28f);
+            if (!d.Alive || di >= MaxDefenders) continue;
+            var gp = SiegeMeshBuilder.ToGodot(d.Pos);
+            float bob = (float)Math.Abs(Math.Sin(d.WalkPhase)) * 0.55f;
+            var b = Basis.Identity.Rotated(Vector3.Up, (float)-d.FacingYaw);
+            defenderBodies.Multimesh.SetInstanceTransform(di, new Transform3D(b, gp + new Vector3(0, 2.2f + bob, 0)));
+            defenderBodies.Multimesh.SetInstanceColor(di, new Color(0.18f, 0.56f, 0.96f));
+            var sb = b.Rotated(Vector3.Forward, (float)d.StaffSpin);
+            defenderStaffs.Multimesh.SetInstanceTransform(di, new Transform3D(sb, gp + new Vector3(0, 2.9f + bob, 0)));
+            di++;
 
-            defBody.Multimesh.SetInstanceTransform(dCount, new Transform3D(rot, gp + new Vector3(0, 0.88f, 0)));
-            defHat.Multimesh.SetInstanceTransform(dCount, new Transform3D(rot, gp + new Vector3(0, 1.88f, 0)));
-            defStaff.Multimesh.SetInstanceTransform(dCount, new Transform3D(staffRot, gp + rot * new Vector3(0.45f, 1.15f, 0.15f)));
-            dCount++;
+            if (d.ParryFlashTimer > 0 && pi < MaxDefenders)
+                defenderParries.Multimesh.SetInstanceTransform(pi++, new Transform3D(Basis.Identity, gp + new Vector3(0, 2.6f, 0)));
 
-            if (d.ParryTimer > 0 && pCount < MaxDefenders)
+            for (int c = 0; c < d.Charge && oi < MaxOrbs; c++)
             {
-                float s = 1.0f + 0.5f * (1f - (float)(d.ParryTimer / 0.36));
-                defParry.Multimesh.SetInstanceTransform(pCount++, new Transform3D(Basis.Identity.Scaled(new Vector3(s, 1f, s)), gp + new Vector3(0, 1.15f, 0)));
-            }
-            for (int c = 0; c < d.Charge && oCount < MaxDefenders * 3; c++)
-            {
-                double a = animTime * 4.5 + c * (Math.PI * 2.0 / 3.0);
-                defOrbs.Multimesh.SetInstanceTransform(oCount++, new Transform3D(Basis.Identity, gp + new Vector3((float)Math.Cos(a) * 0.78f, 2.55f, (float)Math.Sin(a) * 0.78f)));
+                double ang = clock * 4.2 + c * (Math.PI * 2.0 / Math.Max(1, d.Charge));
+                var op = gp + new Vector3((float)Math.Cos(ang) * 2.6f, 4.6f + bob, (float)Math.Sin(ang) * 2.6f);
+                defenderOrbs.Multimesh.SetInstanceTransform(oi++, new Transform3D(Basis.Identity, op));
             }
         }
-        defBody.Multimesh.VisibleInstanceCount = dCount;
-        defHat.Multimesh.VisibleInstanceCount = dCount;
-        defStaff.Multimesh.VisibleInstanceCount = dCount;
-        defParry.Multimesh.VisibleInstanceCount = pCount;
-        defOrbs.Multimesh.VisibleInstanceCount = oCount;
+        defenderBodies.Multimesh.VisibleInstanceCount = di;
+        defenderStaffs.Multimesh.VisibleInstanceCount = di;
+        defenderParries.Multimesh.VisibleInstanceCount = pi;
+        defenderOrbs.Multimesh.VisibleInstanceCount = oi;
 
-        // 3. MultiMesh Wall-bound Archers
-        int aCount = 0;
-        foreach (var slot in sim.Waves.Archers)
+        // 3. Wall Archers
+        int ai = 0;
+        foreach (var a in sim.Waves.Archers)
         {
-            if (!slot.Active || aCount >= MaxArchers) continue;
-            Vector3 gp = SiegeMeshBuilder.ToGodot(slot.Pos);
-            archerBody.Multimesh.SetInstanceTransform(aCount, new Transform3D(Basis.Identity, gp + new Vector3(0, 0.65f, 0)));
-            archerHead.Multimesh.SetInstanceTransform(aCount, new Transform3D(Basis.Identity, gp + new Vector3(0, 1.32f, 0)));
-            aCount++;
+            if (!a.Active || ai >= MaxArchers) continue;
+            archerBodies.Multimesh.SetInstanceTransform(ai++, new Transform3D(Basis.Identity, SiegeMeshBuilder.ToGodot(a.Pos) + new Vector3(0, 1.8f, 0)));
         }
-        archerBody.Multimesh.VisibleInstanceCount = aCount;
-        archerHead.Multimesh.VisibleInstanceCount = aCount;
+        archerBodies.Multimesh.VisibleInstanceCount = ai;
 
-        // 4. MultiMesh Flying Arrows
-        int flCount = 0;
+        // 4. Arrows
+        int arIdx = 0;
         for (int i = arrows.Count - 1; i >= 0; i--)
         {
-            var a = arrows[i];
-            a.Elapsed += dt;
-            double u = a.Elapsed / a.Duration;
-            if (u >= 1.0) { arrows.RemoveAt(i); continue; }
-            float t = (float)u;
-            Vector3 p = a.Start.Lerp(a.End, t) + new Vector3(0, 4.5f * t * (1f - t), 0);
-            float tN = Math.Min(1f, t + 0.05f);
-            Vector3 pN = a.Start.Lerp(a.End, tN) + new Vector3(0, 4.5f * tN * (1f - tN), 0);
-            var b = p.DistanceTo(pN) > 0.02f ? Basis.LookingAt(pN - p, Vector3.Up) : Basis.Identity;
-            arrowBatch.Multimesh.SetInstanceTransform(flCount++, new Transform3D(b, p));
+            var (from, to, age, life) = arrows[i];
+            age += dt;
+            if (age >= life) { arrows.RemoveAt(i); continue; }
+            arrows[i] = (from, to, age, life);
+            if (arIdx >= MaxArrows) continue;
+            float t = (float)(age / life);
+            var p = from.Lerp(to, t) + new Vector3(0, 8.0f * t * (1f - t), 0);
+            var dir = (to - from).Normalized();
+            var b = dir.LengthSquared() > 0.01f ? Basis.LookingAt(dir, Vector3.Up) : Basis.Identity;
+            arrowNodes.Multimesh.SetInstanceTransform(arIdx++, new Transform3D(b, p));
         }
-        arrowBatch.Multimesh.VisibleInstanceCount = flCount;
+        arrowNodes.Multimesh.VisibleInstanceCount = arIdx;
 
         // 5. Enemy Catapults
-        var aliveCats = new HashSet<int>();
+        var seenCats = new HashSet<int>();
         foreach (var c in sim.Waves.Catapults)
         {
             if (!c.Alive) continue;
-            aliveCats.Add(c.Id);
+            seenCats.Add(c.Id);
             if (!catapultRigs.TryGetValue(c.Id, out var rig))
             {
-                rig = BuildCatapultRig();
-                AddChild(rig.Root); AddChild(rig.AimRing); AddChild(rig.AimArc);
+                (rig, _) = SiegeMeshBuilder.BuildCatapult();
+                rig.Scale = new Vector3(2.4f, 2.4f, 2.4f);
+                AddChild(rig);
                 catapultRigs[c.Id] = rig;
             }
-            Vector3 gp = SiegeMeshBuilder.ToGodot(c.Pos);
-            rig.Root.Position = gp - new Vector3(0, 0.1f, 0);
-            rig.Root.LookAt(SiegeMeshBuilder.ToGodot(c.Aiming ? c.AimTarget : new Vector3d(0, SiegeTerrain.WallOuterY, SiegeTerrain.Tier1Z + 2.0)), Vector3.Up);
-            rig.Root.RotateY(Mathf.Pi);
-            rig.ArmPivot.RotationDegrees = new Vector3(c.Aiming ? -18f : 28f, 0, 0);
+            rig.Position = SiegeMeshBuilder.ToGodot(c.Pos);
+            rig.LookAt(Vector3.Zero + new Vector3(0, rig.Position.Y, 0), Vector3.Up);
+            rig.RotateY(Mathf.Pi);
+        }
+        foreach (var dead in catapultRigs.Keys.Where(k => !seenCats.Contains(k)).ToList())
+        { catapultRigs[dead].QueueFree(); catapultRigs.Remove(dead); }
 
-            if (c.Aiming)
-            {
-                rig.AimRing.Visible = true;
-                rig.AimRing.Position = SiegeMeshBuilder.ToGodot(c.AimTarget) + new Vector3(0, 0.12f, 0);
-                rig.AimArc.Visible = true;
-                rig.ArcImm.ClearSurfaces();
-                rig.ArcImm.SurfaceBegin(Mesh.PrimitiveType.LineStrip);
-                var origin = new Vector3d(c.Pos.x, c.Pos.y, c.Pos.z + 2.4);
-                var plan = sim.PlanShotFrom(origin, c.AimTarget, true, true, 2.25);
-                for (int i = 0; i <= 20; i++)
-                    rig.ArcImm.SurfaceAddVertex(SiegeMeshBuilder.ToGodot(SiegeSimulation.SampleArc(plan, i / 20.0)));
-                rig.ArcImm.SurfaceEnd();
-            }
-            else { rig.AimRing.Visible = false; rig.AimArc.Visible = false; }
-            UpdateHpBar(rig.HpBar, rig.HpFill, c.Hp, c.MaxHp, cam, alwaysShow: true);
-        }
-        foreach (int id in catapultRigs.Keys.Where(id => !aliveCats.Contains(id)).ToList())
-        {
-            var r = catapultRigs[id];
-            r.Root.QueueFree(); r.AimRing.QueueFree(); r.AimArc.QueueFree();
-            catapultRigs.Remove(id);
-        }
+        foreach (var dead in ramRigs.Keys.Where(k => !seenRams.Contains(k)).ToList())
+        { ramRigs[dead].QueueFree(); ramRigs.Remove(dead); }
+
+        foreach (var dead in bossRigs.Keys.Where(k => !seenBosses.Contains(k)).ToList())
+        { bossRigs[dead].Root.QueueFree(); bossRigs.Remove(dead); }
 
         // 6. Animate District Capture Flagpoles
-        foreach (var df in districtFlags)
+        foreach (var rig in districtFlags)
         {
-            var dist = sim.Waves.Districts.FirstOrDefault(d => d.Id == df.DistrictId);
-            if (dist == null) continue;
-            float height = 1.6f + 4.8f * (float)Math.Abs(dist.Control);
-            df.FlagCloth.Position = new Vector3(1.45f, height, 0);
-            df.FlagCloth.Rotation = new Vector3(0, (float)Math.Sin(animTime * 2.5 + df.DistrictId) * 0.14f, 0);
-            Color col = dist.Owner == DistrictOwner.Defender ? new Color(0.16f, 0.48f, 0.92f)
-                      : dist.Owner == DistrictOwner.Enemy ? new Color(0.86f, 0.18f, 0.16f)
-                      : new Color(0.96f, 0.72f, 0.18f);
-            df.FlagMat.AlbedoColor = col;
-            df.RingMat.AlbedoColor = new Color(col, 0.58f);
+            var d = sim.Waves.Districts.FirstOrDefault(x => x.Id == rig.DistrictId);
+            if (d == null) continue;
+            Color col = d.Owner switch
+            {
+                DistrictOwner.Defender => new Color(0.18f, 0.58f, 0.98f),
+                DistrictOwner.Enemy => new Color(0.88f, 0.18f, 0.16f),
+                _ => new Color(0.96f, 0.72f, 0.18f)
+            };
+            rig.FlagMat.AlbedoColor = col;
+            rig.FlagMat.Emission = col * 0.7f;
+            rig.RingMat.AlbedoColor = new Color(col, 0.65f);
+            float heightFrac = (float)Math.Clamp(Math.Abs(d.Control), 0.15, 1.0);
+            rig.FlagCloth.Position = new Vector3(4.5f, 4.0f + heightFrac * 13.5f, 0);
+            rig.FlagCloth.Rotation = new Vector3(0, (float)Math.Sin(clock * 2.8 + d.Id) * 0.16f, 0);
         }
     }
 
-    private void SyncHeroEnemy(SiegeEnemy e, Camera3D cam)
+    private void SyncHeavyRig(SiegeEnemy e)
     {
-        if (!heroRigs.TryGetValue(e.Id, out var rig))
+        if (!ramRigs.TryGetValue(e.Id, out var rig))
         {
-            rig = e.Kind == EnemyKind.Breaker ? BuildBreakerRig() : BuildRamRig();
-            AddChild(rig.Root);
-            heroRigs[e.Id] = rig;
+            rig = new Node3D();
+            if (e.Kind == EnemyKind.Breaker)
+            {
+                rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.8f, 6.2f, 3.6f) }, MaterialOverride = matIron, Position = new Vector3(0, 4.2f, 0) });
+                rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6.8f, 2.2f, 4.0f) }, MaterialOverride = matCrimson, Position = new Vector3(0, 6.6f, 0) });
+                rig.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.4f, Height = 2.6f }, MaterialOverride = matIron, Position = new Vector3(0, 8.2f, 0) });
+                rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.6f, 0.5f, 0.4f) }, MaterialOverride = matEmber, Position = new Vector3(0, 8.2f, 1.35f) });
+            }
+            else
+            {
+                rig.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(5.6f, 3.8f, 10.5f) }, MaterialOverride = matDarkWood, Position = new Vector3(0, 2.8f, 0) });
+                rig.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(6.6f, 2.8f, 11.2f) }, MaterialOverride = matCrimson, Position = new Vector3(0, 6.0f, 0) });
+                rig.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.85f, BottomRadius = 0.85f, Height = 12.0f }, MaterialOverride = matWood, RotationDegrees = new Vector3(90, 0, 0), Position = new Vector3(0, 2.6f, 1.6f) });
+            }
+            AddChild(rig);
+            ramRigs[e.Id] = rig;
         }
-        Vector3 gp = SiegeMeshBuilder.ToGodot(e.Pos);
-        rig.Root.Position = gp + new Vector3(0, e.Attacking ? 0.08f : 0f, 0);
-        rig.Root.Rotation = new Vector3(0, (float)e.FacingYaw, 0);
-        if (e.Kind == EnemyKind.Breaker)
-            rig.WeaponPivot.Rotation = new Vector3(e.Attacking ? -0.8f + (float)Math.Sin(e.WalkPhase * 1.5) * 1.2f : (float)Math.Sin(e.WalkPhase) * 0.25f, 0, 0);
-        else
-            rig.WeaponPivot.Position = new Vector3(0, 1.15f, e.Attacking ? (float)Math.Sin(e.WalkPhase * 1.4) * 0.6f : 0f);
-        UpdateHpBar(rig.HpBar, rig.HpFill, e.Hp, e.MaxHp, cam, alwaysShow: true);
+        rig.Position = SiegeMeshBuilder.ToGodot(e.Pos);
+        rig.Rotation = new Vector3(0, (float)(-e.FacingYaw + Math.PI), 0);
     }
 
-    private (Node3D Root, MeshInstance3D Fill) CreateHpBar(float yHeight, float width)
+    private void SyncBoss(SiegeEnemy e)
     {
-        var bar = new Node3D { Position = new Vector3(0, yHeight, 0), Visible = false };
-        bar.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(width, 0.22f, 0.08f) }, MaterialOverride = hpBgMat });
-        var fill = new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(width - 0.06f, 0.16f, 0.10f) }, MaterialOverride = hpFillMat };
-        bar.AddChild(fill);
-        return (bar, fill);
-    }
+        if (!bossRigs.TryGetValue(e.Id, out var entry))
+        {
+            var root = new Node3D();
+            var armPivot = new Node3D();
+            bool isTitan = e.Kind == EnemyKind.BossTitan;
+            bool isWarlord = e.Kind == EnemyKind.BossWarlord;
 
-    private static void UpdateHpBar(Node3D bar, MeshInstance3D fill, double hp, double maxHp, Camera3D cam, bool alwaysShow)
-    {
-        float frac = (float)Math.Clamp(hp / Math.Max(1.0, maxHp), 0.0, 1.0);
-        bar.Visible = alwaysShow || frac < 0.99f;
-        if (!bar.Visible) return;
-        bar.LookAt(cam.GlobalPosition, Vector3.Up);
-        fill.Scale = new Vector3(Math.Max(0.02f, frac), 1f, 1f);
-    }
+            float scale = isTitan ? 2.4f : isWarlord ? 1.45f : 1.75f;
+            var bodyMat = isTitan ? new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.24f, 0.22f), Roughness = 0.72f } : isWarlord ? matCrimson : matIron;
+            var glowMat = isTitan ? matCyan : matEmber;
 
-    private HeroRig BuildBreakerRig()
-    {
-        var root = new Node3D();
-        // Towering 3.4 m dark-iron Armored Colossal Siege Breaker with glowing red visor & giant hammer
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.8f, 2.2f, 1.3f) }, MaterialOverride = darkIronMat, Position = new Vector3(0, 1.7f, 0) });
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.4f, 0.85f, 1.4f) }, MaterialOverride = crimsonMat, Position = new Vector3(0, 2.8f, 0) });
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.0f, 0.95f, 1.0f) }, MaterialOverride = darkIronMat, Position = new Vector3(0, 3.55f, 0) });
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.75f, 0.20f, 0.14f) }, MaterialOverride = glowRedMat, Position = new Vector3(0, 3.58f, 0.52f) });
-        var wp = new Node3D { Position = new Vector3(1.35f, 2.55f, 0.15f) };
-        wp.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.12f, BottomRadius = 0.12f, Height = 3.2f, RadialSegments = 6 }, MaterialOverride = enemyWoodMat, Position = new Vector3(0, 0.8f, 0) });
-        wp.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.85f, 0.85f, 1.5f) }, MaterialOverride = darkIronMat, Position = new Vector3(0, 2.3f, 0) });
-        root.AddChild(wp);
-        var (bar, fill) = CreateHpBar(4.7f, 3.0f);
-        root.AddChild(bar);
-        return new HeroRig { Root = root, WeaponPivot = wp, HpBar = bar, HpFill = fill };
-    }
+            // Legs
+            root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.2f * scale, BottomRadius = 1.4f * scale, Height = 4.2f * scale }, MaterialOverride = bodyMat, Position = new Vector3(-1.3f * scale, 2.1f * scale, 0) });
+            root.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.2f * scale, BottomRadius = 1.4f * scale, Height = 4.2f * scale }, MaterialOverride = bodyMat, Position = new Vector3(1.3f * scale, 2.1f * scale, 0) });
+            // Torso + Glowing Rune Core
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.6f * scale, 5.2f * scale, 3.0f * scale) }, MaterialOverride = bodyMat, Position = new Vector3(0, 6.2f * scale, 0) });
+            root.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.15f * scale, Height = 2.2f * scale }, MaterialOverride = glowMat, Position = new Vector3(0, 6.4f * scale, 1.4f * scale) });
+            // Huge Shoulder Pauldrons
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(7.6f * scale, 2.0f * scale, 3.4f * scale) }, MaterialOverride = isWarlord ? matIron : matCrimson, Position = new Vector3(0, 8.2f * scale, 0) });
+            // Head + Glowing Visor/Eyes
+            root.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.35f * scale, Height = 2.5f * scale }, MaterialOverride = bodyMat, Position = new Vector3(0, 9.8f * scale, 0) });
+            root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.8f * scale, 0.45f * scale, 0.4f * scale) }, MaterialOverride = glowMat, Position = new Vector3(0, 9.9f * scale, 1.25f * scale) });
 
-    private HeroRig BuildRamRig()
-    {
-        var root = new Node3D();
-        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.2f, 1.5f, 3.2f) }, MaterialOverride = enemyWoodMat, Position = new Vector3(0, 1.2f, 0) });
-        root.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(2.8f, 1.25f, 3.6f) }, MaterialOverride = crimsonMat, Position = new Vector3(0, 2.55f, 0) });
-        var wp = new Node3D { Position = new Vector3(0, 1.15f, 0) };
-        wp.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 0.24f, BottomRadius = 0.28f, Height = 4.2f, RadialSegments = 8 }, MaterialOverride = darkIronMat, Rotation = new Vector3(Mathf.Pi * 0.5f, 0, 0) });
-        root.AddChild(wp);
-        var (bar, fill) = CreateHpBar(3.9f, 2.6f);
-        root.AddChild(bar);
-        return new HeroRig { Root = root, WeaponPivot = wp, HpBar = bar, HpFill = fill };
-    }
+            // Swinging Weapon / Titan Fist Arm
+            armPivot.Position = new Vector3(3.2f * scale, 7.8f * scale, 0);
+            armPivot.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.5f * scale, 5.2f * scale, 1.5f * scale) }, MaterialOverride = bodyMat, Position = new Vector3(0, -2.4f * scale, 0) });
+            if (!isTitan)
+                armPivot.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(2.8f * scale, 1.8f * scale, 4.2f * scale) }, MaterialOverride = matIron, Position = new Vector3(0, -5.0f * scale, 0.8f * scale) });
+            root.AddChild(armPivot);
 
-    private CatapultRig BuildCatapultRig()
-    {
-        var (root, armPivot) = SiegeMeshBuilder.BuildCatapult();
-        root.Scale = new Vector3(1.25f, 1.25f, 1.25f);
-        root.AddChild(SiegeMeshBuilder.BuildBanner(new Vector3(0.95f, 0.6f, 0.85f), new Color(0.80f, 0.14f, 0.12f)));
-        var aimRing = new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 1.85f, OuterRadius = 2.25f, Rings = 22, RingSegments = 8 }, MaterialOverride = aimMat, Visible = false };
-        var arcImm = new ImmediateMesh();
-        var aimArc = new MeshInstance3D { Mesh = arcImm, MaterialOverride = aimMat, Visible = false };
-        var (hpBar, hpFill) = CreateHpBar(3.8f, 2.4f);
-        root.AddChild(hpBar);
-        return new CatapultRig { Root = root, ArmPivot = armPivot, AimRing = aimRing, AimArc = aimArc, ArcImm = arcImm, HpBar = hpBar, HpFill = hpFill };
+            // Command Aura Ring on ground for Warlord (28 m radius!)
+            if (isWarlord)
+            {
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new TorusMesh { InnerRadius = 26.5f, OuterRadius = 28.0f, Rings = 40, RingSegments = 4 },
+                    MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.25f, 0.16f, 0.42f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
+                    Position = new Vector3(0, 0.6f, 0)
+                });
+            }
+
+            AddChild(root);
+            entry = (root, armPivot);
+            bossRigs[e.Id] = entry;
+        }
+
+        entry.Root.Position = SiegeMeshBuilder.ToGodot(e.Pos);
+        entry.Root.Rotation = new Vector3(0, (float)(-e.FacingYaw + Math.PI), 0);
+        entry.Arm.RotationDegrees = new Vector3(e.Attacking ? (float)(Math.Sin(clock * 8.0) * 65.0) : (float)(Math.Sin(e.WalkPhase) * 20.0), 0, 0);
     }
 }

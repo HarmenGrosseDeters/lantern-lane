@@ -3,53 +3,68 @@ using gs;
 
 namespace LanternLane.Vigil.Core.Siege;
 
+public enum FlankDir { North = 0, East = 1, South = 2, West = 3 }
+
 public readonly record struct TerrainAnalysis(int BasinCount, double TopSpillLevel, int TinTriangles, bool Ok);
 
 /// <summary>
-/// Deterministic 81x81 (96x96 m, ~25 m vertical relief) 3-tier Attack-on-Titan-style citadel valley
-/// (Z-up: x east, y north, z up). Holds separate Ground (editable earth), Rubble (settled stone/dam blocks),
-/// and BaseGround layers.
+/// Deterministic 512x512 m (HalfExtent = 256 m, 129x129 heightfield @ 4.0 m cell size)
+/// concentric 360-degree Attack-on-Titan alpine fortress valley (Z-up: x east, y north, z up).
+///
+/// Concentric ring topology (centered at 0,0):
+///   - Inner Sanctum (Wall Sina, R=32 m, plateau z=21.0 m) + High Keep at (0,0)
+///   - Middle Ring   (Wall Rose, R=66 m, terrace z=11.0 m)
+///   - Outer Ring    (Wall Maria, R=112 m, outer wards z=3.0 m)
+///   - Circular Moat (R=122..138 m, bed z=0.2 m)
+///   - 4 Cardinal Siege Camps (N/E/S/W at R=192 m) + NW &amp; SE High Mountain Reservoirs
 /// </summary>
 public sealed class SiegeTerrain
 {
-    public const int Nodes = 81;
+    public const int Nodes = 129;
     public const int Cells = Nodes - 1;
-    public const double HalfExtent = 48.0;
+    public const double HalfExtent = 256.0;
     public const double Extent = HalfExtent * 2.0;
-    public const double CellSize = Extent / Cells;
-    public const double CellArea = CellSize * CellSize;
+    public const double CellSize = Extent / Cells; // 4.0 m
+    public const double CellArea = CellSize * CellSize; // 16.0 m^2
+
+    // Concentric Attack-on-Titan ring radii (meters from center 0,0)
+    public const double InnerRadius = 32.0;  // Wall Sina (Tier 3)
+    public const double MidRadius = 66.0;    // Wall Rose (Tier 2)
+    public const double OuterRadius = 112.0; // Wall Maria (Tier 1)
+    public const double MoatInnerR = 121.0;
+    public const double MoatOuterR = 141.0;
+    public const double CampRadius = 192.0;
 
     // 3 towering vertical district elevations
-    public const double MoatBedZ = 0.35;
-    public const double Tier1Z = 2.60;   // District 1: Tal-Bezirk (Outer Lower Town)
-    public const double Tier2Z = 8.40;   // District 2: Terrassenstadt (Middle Terraced Ward)
-    public const double Tier3Z = 15.00;  // District 3: Zitadelle (Inner High Citadel)
+    public const double MoatBedZ = 0.25;
+    public const double ValleyZ = 3.20;
+    public const double Tier1Z = 3.00;   // Outer ring (Maria wards)
+    public const double Tier2Z = 11.00;  // Middle ring (Rose terrace)
+    public const double Tier3Z = 21.00;  // Inner sanctum (Sina citadel)
 
     // Backwards-compatible aliases
     public const double PlateauZ = Tier1Z;
-
-    // 3 destructible wall Y positions (south = inner, north = outer facing enemy valley)
-    public const double WallOuterY = 16.0;   // Wall 3 / Maria (base Tier1Z = 2.60)
-    public const double WallMidY = -3.0;     // Wall 2 / Rose  (base Tier2Z = 8.40)
-    public const double WallInnerY = -25.0;  // Wall 1 / Sina  (base Tier3Z = 15.00)
+    public const double WallOuterY = OuterRadius;
+    public const double WallMidY = MidRadius;
+    public const double WallInnerY = InnerRadius;
     public const double WallY = WallOuterY;
 
-    // Dual elevated reservoirs powering vertical cliffside waterfalls
-    public const double ReservoirBedZ = 9.80;
-    public const double ReservoirWaterZ = 13.80;
-    public const double MidCisternBedZ = 9.20;
-    public const double MidCisternWaterZ = 12.60;
+    // Dual opposite elevated reservoirs powering giant 360-degree cascades
+    public const double ReservoirBedZ = 15.00;
+    public const double ReservoirWaterZ = 22.50;
+    public const double MidCisternBedZ = 14.00;
+    public const double MidCisternWaterZ = 20.80;
 
     public readonly uint Seed;
     public readonly double[,] BaseGround = new double[Nodes, Nodes];
     public readonly double[,] Ground = new double[Nodes, Nodes];
     public readonly double[,] Rubble = new double[Nodes, Nodes];
 
-    public readonly Vector2d DamSaddle;
-    public readonly Vector2d MiddleDamSaddle;
-    public readonly Vector2d MoatPlug;
-    public readonly Vector2d CatapultSpot;
-    public readonly Vector2d WestCatapultSpot;
+    public readonly Vector2d DamSaddle;        // NW reservoir breach point (floods N/W moat!)
+    public readonly Vector2d MiddleDamSaddle;  // SE reservoir breach point (floods S/E moat!)
+    public readonly Vector2d MoatPlug;         // North river-to-moat earthen plug
+    public readonly Vector2d CatapultSpot;     // NE flank battery spur
+    public readonly Vector2d WestCatapultSpot; // NW flank battery spur
 
     public int Version { get; private set; }
     public double TotalDugVolume { get; private set; }
@@ -57,8 +72,6 @@ public sealed class SiegeTerrain
 
     private readonly double phaseA;
     private readonly double phaseB;
-    private readonly double riverShift;
-    private readonly double riverAmp;
 
     public SiegeTerrain(uint seed)
     {
@@ -66,14 +79,12 @@ public sealed class SiegeTerrain
         var rng = new Random(unchecked((int)(seed * 2654435761u + 1013904223u)));
         phaseA = rng.NextDouble() * Math.PI * 2.0;
         phaseB = rng.NextDouble() * Math.PI * 2.0;
-        riverShift = (rng.NextDouble() - 0.5) * 1.4;
-        riverAmp = 0.8 + rng.NextDouble() * 0.9;
 
-        DamSaddle = new Vector2d(-19.5 + (rng.NextDouble() - 0.5) * 1.6, 24.0);
-        MiddleDamSaddle = new Vector2d(20.5 + (rng.NextDouble() - 0.5) * 1.2, 5.2);
-        MoatPlug = new Vector2d(-6.0 + (rng.NextDouble() - 0.5) * 2.0, 25.8);
-        CatapultSpot = new Vector2d(18.0, 35.0);
-        WestCatapultSpot = new Vector2d(-13.5, 37.0);
+        DamSaddle = new Vector2d(-138.0 + (rng.NextDouble() - 0.5) * 6.0, 128.0);
+        MiddleDamSaddle = new Vector2d(138.0 + (rng.NextDouble() - 0.5) * 6.0, -128.0);
+        MoatPlug = new Vector2d(0.0, 146.0);
+        CatapultSpot = new Vector2d(46.0, 168.0);
+        WestCatapultSpot = new Vector2d(-46.0, 168.0);
 
         Generate();
     }
@@ -81,10 +92,30 @@ public sealed class SiegeTerrain
     public static double NodeCoord(int i) => -HalfExtent + i * CellSize;
     public static double CellCenterCoord(int i) => -HalfExtent + (i + 0.5) * CellSize;
 
-    public double RiverCenterY(double x) => 29.8 + riverShift + riverAmp * Math.Sin(x * 0.11 + phaseA);
+    public static Vector2d FlankUnit(FlankDir dir) => dir switch
+    {
+        FlankDir.North => new Vector2d(0.0, 1.0),
+        FlankDir.East => new Vector2d(1.0, 0.0),
+        FlankDir.South => new Vector2d(0.0, -1.0),
+        _ => new Vector2d(-1.0, 0.0)
+    };
 
-    /// <summary>Winding dirt caravan road from the north siege camp down to the outer moat/wall.</summary>
-    public double RoadCenterX(double y) => y > 16.0 ? 3.5 * Math.Sin(y * 0.10 + phaseB * 0.5) : 0.0;
+    public static Vector2d FlankCampCenter(FlankDir dir) => FlankUnit(dir) * CampRadius;
+
+    public static double TierBaseZ(int tier) => tier == 1 ? Tier1Z : tier == 2 ? Tier2Z : Tier3Z;
+    public static double TierRadius(int tier) => tier == 1 ? OuterRadius : tier == 2 ? MidRadius : InnerRadius;
+
+    public static FlankDir ClassifyFlank(double x, double y)
+    {
+        if (Math.Abs(y) >= Math.Abs(x))
+            return y >= 0 ? FlankDir.North : FlankDir.South;
+        return x >= 0 ? FlankDir.East : FlankDir.West;
+    }
+
+    public double RiverCenterY(double x) => 160.0 + 9.0 * Math.Sin(x * 0.022 + phaseA);
+
+    /// <summary>Cardinal dirt approach roads running radially from the 4 siege camps toward the gates.</summary>
+    public double RoadCenterX(double y) => 6.0 * Math.Sin(y * 0.025 + phaseB * 0.5);
 
     public double Effective(int ix, int iy) => Ground[ix, iy] + Rubble[ix, iy];
 
@@ -95,14 +126,15 @@ public sealed class SiegeTerrain
     {
         double x = CellCenterCoord(cx);
         double y = CellCenterCoord(cy);
-        return x >= -17.5 && x <= 21.0 && y >= 18.8 && y <= 24.4;
+        double r = Math.Sqrt(x * x + y * y);
+        return r >= MoatInnerR && r <= MoatOuterR;
     }
 
     public bool InNorthwestReservoir(double x, double y) =>
-        x >= -42.5 && x <= -21.2 && y >= 18.5 && y <= 40.5;
+        x >= -212.0 && x <= -138.0 && y >= 132.0 && y <= 204.0;
 
     public bool InEastCistern(double x, double y) =>
-        x >= 21.8 && x <= 40.5 && y >= -5.5 && y <= 12.5;
+        x >= 138.0 && x <= 212.0 && y >= -204.0 && y <= -132.0;
 
     public bool InReservoir(double x, double y) =>
         InNorthwestReservoir(x, y) || InEastCistern(x, y);
@@ -114,9 +146,9 @@ public sealed class SiegeTerrain
     }
 
     private double Noise(double x, double y) =>
-        0.55 * Math.Sin(x * 0.13 + phaseA) * Math.Cos(y * 0.12 + phaseB)
-        + 0.30 * Math.Sin(x * 0.28 - y * 0.21 + phaseB)
-        + 0.15 * Math.Cos(x * 0.52 + y * 0.44 + phaseA);
+        0.55 * Math.Sin(x * 0.028 + phaseA) * Math.Cos(y * 0.026 + phaseB)
+        + 0.30 * Math.Sin(x * 0.064 - y * 0.052 + phaseB)
+        + 0.15 * Math.Cos(x * 0.12 + y * 0.10 + phaseA);
 
     private void Generate()
     {
@@ -126,149 +158,117 @@ public sealed class SiegeTerrain
             for (int ix = 0; ix < Nodes; ix++)
             {
                 double x = NodeCoord(ix);
-                double ax = Math.Abs(x);
+                double r = Math.Sqrt(x * x + y * y);
+                double ax = Math.Abs(x), ay = Math.Abs(y);
 
-                // Base northern valley floor around 2.8 m
-                double h = 2.85 + 0.55 * Noise(x, y);
+                // Broad rolling valley floor at ~3.2 m surrounded by giant alpine peaks near +/-256 m
+                double h = ValleyZ + 1.15 * Noise(x, y);
 
-                // Narrowing fortress gorge width per tier so all 3 walls lock into sheer mountain cliffs!
-                double corridorHalf = y < -19.5 ? 16.2 : y < 2.0 ? 20.4 : 24.5;
-                double cliffMask = Smooth(corridorHalf - 0.5, corridorHalf + 9.5, ax);
-                if (y < 24.0)
-                    h = Math.Max(h, 2.8 + cliffMask * (19.5 + 1.8 * Noise(x * 0.6, y * 0.6)));
-                else
-                {
-                    // Gentle valley ridges framing the northern siege camp
-                    double campRidge = Smooth(26.5, HalfExtent, ax);
-                    h += campRidge * (13.5 + 1.5 * Noise(x * 0.6, y * 0.6));
-                }
+                // Outer alpine bowl rising around the entire 512x512 rim (with passes at N/E/S/W siege camps)
+                double rim = Smooth(202.0, 254.0, Math.Max(ax, ay));
+                double cardPass = Math.Exp(-Math.Pow(Math.Min(ax, ay) / 38.0, 2));
+                h += rim * (28.0 + 14.0 * Noise(x * 0.8, y * 0.8)) * (1.0 - 0.55 * cardPass);
 
-                // Southern alpine backstop behind the Inner Citadel Keep
-                double backS = Smooth(-38.5, -HalfExtent, y);
-                h += backS * 9.5;
+                // Outer ring plateau (District I wards, R <= 118 m, z = 3.0 m)
+                double t1Mask = 1.0 - Smooth(OuterRadius + 3.0, OuterRadius + 9.0, r);
+                h = h * (1.0 - t1Mask) + Tier1Z * t1Mask;
 
-                // District 3: Inner High Citadel Plateau (z = 15.0 m)
-                double d3x = 1.0 - Smooth(15.2, 20.5, ax);
-                double d3y = Smooth(-43.0, -37.0, y) * (1.0 - Smooth(-24.2, -21.0, y));
-                double d3Mask = d3x * d3y;
-                if (d3Mask > 0)
-                    h = h * (1.0 - d3Mask) + Tier3Z * d3Mask;
-
-                // Upper stone switchback ramp connecting District 2 (8.4 m) <-> District 3 (15.0 m)
-                if (y >= -24.5 && y <= -17.5 && ax <= 8.5)
-                {
-                    double rx = 1.0 - Smooth(4.8, 7.6, ax);
-                    double ry = Smooth(-24.5, -23.0, y) * (1.0 - Smooth(-18.5, -17.2, y));
-                    double tRamp = Math.Clamp((y - (-18.5)) / ((-23.5) - (-18.5)), 0.0, 1.0);
-                    double rampZ = Tier2Z + (Tier3Z - Tier2Z) * tRamp;
-                    h = h * (1.0 - rx * ry) + rampZ * (rx * ry);
-                }
-
-                // District 2: Middle Terraced Ward (z = 8.4 m)
-                double d2x = 1.0 - Smooth(19.0, 23.8, ax);
-                double d2y = Smooth(-19.8, -16.8, y) * (1.0 - Smooth(-2.6, 0.2, y));
-                double d2Mask = d2x * d2y;
-                if (d2Mask > 0)
-                    h = h * (1.0 - d2Mask) + Tier2Z * d2Mask;
-
-                // Middle ramp connecting District 1 (2.6 m) <-> District 2 (8.4 m)
-                if (y >= -3.0 && y <= 4.6 && ax <= 9.6)
-                {
-                    double rx = 1.0 - Smooth(5.6, 8.6, ax);
-                    double ry = Smooth(-3.0, -1.6, y) * (1.0 - Smooth(3.2, 4.5, y));
-                    double tRamp = Math.Clamp((y - 3.5) / (-2.0 - 3.5), 0.0, 1.0);
-                    double rampZ = Tier1Z + (Tier2Z - Tier1Z) * tRamp;
-                    h = h * (1.0 - rx * ry) + rampZ * (rx * ry);
-                }
-
-                // District 1: Outer Lower Town (z = 2.6 m)
-                double d1x = 1.0 - Smooth(22.6, 27.2, ax);
-                double d1y = Smooth(2.2, 5.2, y) * (1.0 - Smooth(17.2, 19.6, y));
-                double d1Mask = d1x * d1y;
-                if (d1Mask > 0)
-                    h = h * (1.0 - d1Mask) + Tier1Z * d1Mask;
-
-                // Outer Dry Moat (z = 0.35 m) directly north of Wall Maria (y = 16.0), east of NW dam wall
-                double mx = Smooth(-19.0, -17.0, x) * (1.0 - Smooth(21.0, 24.5, x));
-                double my = Smooth(18.0, 20.0, y) * (1.0 - Smooth(23.6, 25.2, y));
-                double moatMask = mx * my;
+                // Circular dry outer moat encircling the entire citadel (R = 121..141 m, bed 0.25 m)
+                double moatIn = Smooth(MoatInnerR - 4.0, MoatInnerR + 2.5, r);
+                double moatOut = 1.0 - Smooth(MoatOuterR - 2.5, MoatOuterR + 4.5, r);
+                double moatMask = moatIn * moatOut;
                 if (moatMask > 0)
                     h = h * (1.0 - moatMask) + MoatBedZ * moatMask;
 
-                // Winding valley river across the northern approach
-                double ryCenter = RiverCenterY(x);
-                double distRiver = Math.Abs(y - ryCenter);
-                double riverMask = 1.0 - Smooth(1.8, 4.2, distRiver);
-                if (riverMask > 0 && x > -17.0)
+                // Middle Ring terrace (Wall Rose plateau, R <= 71 m, z = 11.0 m)
+                double t2Mask = 1.0 - Smooth(MidRadius + 2.0, MidRadius + 14.0, r);
+                h = h * (1.0 - t2Mask) + Tier2Z * t2Mask;
+
+                // Inner Sanctum plateau (Wall Sina crown, R <= 36 m, z = 21.0 m)
+                double t3Mask = 1.0 - Smooth(InnerRadius + 1.5, InnerRadius + 12.0, r);
+                h = h * (1.0 - t3Mask) + Tier3Z * t3Mask;
+
+                // 4 wide cardinal switchback ramps (N/E/S/W) climbing smoothly across Tier 1 -> Tier 2 -> Tier 3
+                double nearAxis = Math.Min(ax, ay);
+                if (nearAxis < 14.0)
                 {
-                    double slope = (x + HalfExtent) / Extent;
-                    double riverBed = 1.25 - 0.35 * slope;
-                    h = h * (1.0 - riverMask) + riverBed * riverMask;
+                    double rampWidth = 1.0 - Smooth(7.5, 13.5, nearAxis);
+                    if (r >= MidRadius - 2.0 && r <= MidRadius + 24.0)
+                    {
+                        double u = Math.Clamp((r - (MidRadius - 1.0)) / 24.0, 0.0, 1.0);
+                        double rampZ = Tier2Z + (Tier1Z - Tier2Z) * u;
+                        h = h * (1.0 - rampWidth) + rampZ * rampWidth;
+                    }
+                    if (r >= InnerRadius - 2.0 && r <= InnerRadius + 20.0)
+                    {
+                        double u = Math.Clamp((r - (InnerRadius - 1.0)) / 19.0, 0.0, 1.0);
+                        double rampZ = Tier3Z + (Tier2Z - Tier3Z) * u;
+                        h = h * (1.0 - rampWidth) + rampZ * rampWidth;
+                    }
                 }
 
-                // Earthen plug between river and outer moat (with shallow notch at MoatPlug.x)
-                if (y >= 24.4 && y <= 27.4 && ax < 24.0)
+                // 4 shallow land bridges crossing the circular moat on N/E/S/W axes so armies can march dry until flooded
+                if (r >= MoatInnerR - 5.0 && r <= MoatOuterR + 5.0 && nearAxis < 13.0)
                 {
-                    double notch = Math.Exp(-Math.Pow((x - MoatPlug.x) / 3.8, 2));
-                    double plugMin = 3.60 - 0.45 * notch;
-                    double band = Math.Exp(-Math.Pow((y - MoatPlug.y) / 0.95, 2));
-                    h = Math.Max(h, h * (1.0 - band) + Math.Max(h, plugMin) * band);
+                    double bridgeW = 1.0 - Smooth(8.0, 13.0, nearAxis);
+                    double bridgeZ = Tier1Z + 0.15;
+                    h = Math.Max(h, h * (1.0 - bridgeW) + bridgeZ * bridgeW);
                 }
 
-                // Northwest High Mountain Reservoir (bed 9.8 m, water 13.8 m -> 11.2 m waterfall!)
-                double nwX = Smooth(-45.0, -40.5, x) * (1.0 - Smooth(-22.5, -18.5, x));
-                double nwY = Smooth(16.5, 20.5, y) * (1.0 - Smooth(37.5, 42.0, y));
-                double nwMask = nwX * nwY;
+                // NW High Mountain Reservoir (bed 15.0 m, water 22.5 m -> giant cascade into N/W moat!)
+                double nwBoxX = Smooth(-220.0, -206.0, x) * (1.0 - Smooth(-142.0, -128.0, x));
+                double nwBoxY = Smooth(126.0, 138.0, y) * (1.0 - Smooth(198.0, 212.0, y));
+                double nwMask = nwBoxX * nwBoxY;
+                // Raise enclosing highland plateau around NW lake so water stays bottled until [B]
+                double nwRimX = Smooth(-234.0, -214.0, x) * (1.0 - Smooth(-128.0, -110.0, x));
+                double nwRimY = Smooth(114.0, 130.0, y) * (1.0 - Smooth(206.0, 224.0, y));
+                double nwRim = nwRimX * nwRimY;
+                if (nwRim > 0)
+                    h = Math.Max(h, h * (1.0 - nwRim) + 25.4 * nwRim);
                 if (nwMask > 0)
                 {
-                    double bed = ReservoirBedZ + 0.25 * Noise(x * 1.1, y * 1.1);
+                    double bed = ReservoirBedZ + 0.45 * Noise(x * 2.0, y * 2.0);
                     h = h * (1.0 - nwMask) + bed * nwMask;
                 }
 
-                // Northwest Dam ridge holding back the high reservoir at DamSaddle (sealed until [B]!)
-                double nwDamDist = Math.Sqrt(Math.Pow((x - DamSaddle.x) / 4.2, 2) + Math.Pow((y - DamSaddle.y) / 8.0, 2));
-                if (x >= -24.5 && x <= -14.5 && y >= 15.5 && y <= 43.0)
+                // SE High Mountain Reservoir (bed 14.0 m, water 20.8 m -> floods S/E moat when [G] is triggered!)
+                double seBoxX = Smooth(128.0, 142.0, x) * (1.0 - Smooth(206.0, 220.0, x));
+                double seBoxY = Smooth(-212.0, -198.0, y) * (1.0 - Smooth(-138.0, -126.0, y));
+                double seMask = seBoxX * seBoxY;
+                double seRimX = Smooth(110.0, 128.0, x) * (1.0 - Smooth(214.0, 234.0, x));
+                double seRimY = Smooth(-224.0, -206.0, y) * (1.0 - Smooth(-130.0, -114.0, y));
+                double seRim = seRimX * seRimY;
+                if (seRim > 0)
+                    h = Math.Max(h, h * (1.0 - seRim) + 23.8 * seRim);
+                if (seMask > 0)
                 {
-                    double damBand = Math.Exp(-Math.Pow((x - (-19.8)) / 2.2, 2));
-                    double ySpan = Smooth(15.5, 19.0, y) * (1.0 - Smooth(39.5, 43.0, y));
-                    double crest = 15.8 - 0.70 * Math.Exp(-Math.Pow((y - DamSaddle.y) / 3.0, 2));
-                    h = Math.Max(h, h * (1.0 - damBand * ySpan) + Math.Max(h, crest) * (damBand * ySpan));
-                }
-                else if (nwDamDist < 1.2)
-                {
-                    double w = 1.0 - Smooth(0.4, 1.2, nwDamDist);
-                    h = Math.Max(h, 15.2 * w);
-                }
-
-                // East Cliffside Sluice Cistern (bed 9.2 m, water 12.6 m -> waterfall straight into District 1!)
-                double ecX = Smooth(21.2, 24.5, x) * (1.0 - Smooth(38.0, 42.5, x));
-                double ecY = Smooth(-6.8, -3.8, y) * (1.0 - Smooth(10.5, 13.8, y));
-                double ecMask = ecX * ecY;
-                if (ecMask > 0)
-                {
-                    double bed = MidCisternBedZ + 0.22 * Noise(x * 1.2, y * 1.2);
-                    h = h * (1.0 - ecMask) + bed * ecMask;
-                }
-                // East cistern dam ridge facing District 1
-                if (x >= 18.0 && x <= 24.0 && y >= -6.5 && y <= 13.5)
-                {
-                    double damBand = Math.Exp(-Math.Pow((x - 21.3) / 1.9, 2));
-                    double ySpan = Smooth(-6.0, -3.2, y) * (1.0 - Smooth(10.0, 12.8, y));
-                    double crest = 14.1 - 0.65 * Math.Exp(-Math.Pow((y - MiddleDamSaddle.y) / 3.0, 2));
-                    h = Math.Max(h, h * (1.0 - damBand * ySpan) + Math.Max(h, crest) * (damBand * ySpan));
+                    double bed = MidCisternBedZ + 0.45 * Noise(x * 2.0, y * 2.0);
+                    h = h * (1.0 - seMask) + bed * seMask;
                 }
 
-                // Raised dry northern siege spurs for enemy catapult batteries
-                void RaiseSpur(Vector2d spot, double rx, double ry, double targetZ)
+                // Flat dry siege battery spurs outside all 4 cardinal camps
+                void RaiseSpur(Vector2d spot, double rad, double targetZ)
                 {
-                    double d = Math.Sqrt(Math.Pow((x - spot.x) / rx, 2) + Math.Pow((y - spot.y) / ry, 2));
-                    double m = 1.0 - Smooth(0.45, 1.2, d);
+                    double d = Math.Sqrt((x - spot.x) * (x - spot.x) + (y - spot.y) * (y - spot.y)) / rad;
+                    double m = 1.0 - Smooth(0.45, 1.15, d);
                     if (m > 0) h = h * (1.0 - m) + Math.Max(h, targetZ) * m;
                 }
-                RaiseSpur(CatapultSpot, 6.2, 4.8, 6.2);
-                RaiseSpur(WestCatapultSpot, 5.8, 4.5, 6.8);
+                RaiseSpur(CatapultSpot, 14.0, 6.2);
+                RaiseSpur(WestCatapultSpot, 14.0, 6.2);
+                RaiseSpur(new Vector2d(168.0, 42.0), 14.0, 6.0);
+                RaiseSpur(new Vector2d(-168.0, -42.0), 14.0, 6.0);
+                RaiseSpur(new Vector2d(42.0, -168.0), 14.0, 6.0);
 
-                BaseGround[ix, iy] = Ground[ix, iy] = Math.Clamp(h, -1.0, 28.0);
+                // Winding shallow northern moat-edge stream far east of NW dam
+                if (x > -90.0 && x < 140.0 && y > 148.0 && y < 176.0)
+                {
+                    double dR = Math.Abs(y - RiverCenterY(x));
+                    double rMask = 1.0 - Smooth(4.0, 9.5, dR);
+                    if (rMask > 0)
+                        h = h * (1.0 - rMask) + 1.65 * rMask;
+                }
+
+                BaseGround[ix, iy] = Ground[ix, iy] = Math.Clamp(h, -1.0, 46.0);
                 Rubble[ix, iy] = 0.0;
             }
         }
@@ -347,7 +347,7 @@ public sealed class SiegeTerrain
                 double u = Math.Sqrt(d2) / radius;
                 double w = 1.0 - u * u * (3.0 - 2.0 * u);
                 double before = Ground[ix, iy];
-                double after = Math.Min(28.0, before + height * w);
+                double after = Math.Min(46.0, before + height * w);
                 double delta = after - before;
                 if (delta > 0)
                 {
@@ -365,8 +365,8 @@ public sealed class SiegeTerrain
     }
 
     /// <summary>
-    /// Raises the Rubble layer by distributing <paramref name="volume"/> (m^3) across a smooth mound,
-    /// so fallen wall masonry and placed stone blocks physically block and redirect water flow.
+    /// Raises the Rubble layer by distributing <paramref name="volume"/> (m^3) across a mound,
+    /// capped to prevent tall vertical heightfield spikes while still physically damming water.
     /// </summary>
     public void AddRubbleMound(Vector2d center, double radius, double volume)
     {
@@ -402,15 +402,15 @@ public sealed class SiegeTerrain
                 if (d2 >= r2) continue;
                 double u = Math.Sqrt(d2) / radius;
                 double w = 1.0 - u * u * (3.0 - 2.0 * u);
-                double add = Math.Min(w * scale, 2.0);
-                Rubble[ix, iy] = Math.Min(3.2, Rubble[ix, iy] + add);
+                double add = Math.Min(w * scale, 2.2);
+                Rubble[ix, iy] = Math.Min(4.0, Rubble[ix, iy] + add);
             }
         }
         Version++;
     }
 
     /// <summary>Runs geometry3Sharp's TerrainGridTin and TerrainBasins on the current effective terrain.</summary>
-    public TerrainAnalysis AnalyzeBasins(double epsilon = 0.38)
+    public TerrainAnalysis AnalyzeBasins(double epsilon = 0.75)
     {
         var heights = new double[Nodes * Nodes];
         for (int iy = 0; iy < Nodes; iy++)

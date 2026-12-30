@@ -1,6 +1,6 @@
-# 3-District Vertical Citadel Siege (`Belagerung.bat` / `--siege`)
+# 512×512 m 360° Concentric Citadel Siege (`Belagerung.bat` / `--siege`)
 
-A playable **96×96 m**, **~25 m vertical-relief** Attack-on-Titan–style 3-district castle siege (**Build → Defend → Repair → Counter-Attack**) across **5 multi-pulse waves** (plus `[F] Freies Spiel` unlimited sandbox mode), combining real **`geometry3Sharp` boolean wall breaches**, **capturable & recapturable terraced districts**, **dual cliffside waterfall dams**, **Colossal Siege Breakers**, **twin alternating Citadel Trebuchets**, and up to **18 autonomous Kampfstab friendly-fire defenders**.
+A playable **512×512 m** Attack-on-Titan–style **360° concentric triple-ring citadel siege** (**Build → Defend → Repair → Counter-Attack**) across **5 escalating multi-flank waves**, combining real **`geometry3Sharp` boolean wall breaches**, **5 capturable & recapturable districts**, **tactical flank-switching AI**, **3 towering Boss archetypes**, **4 corner Citadel Trebuchets**, **dual mountain reservoir dams**, a **live 360° tactical minimap radar**, and up to **24 autonomous Kampfstab friendly-fire defenders**.
 
 ## Launch and Controls
 
@@ -8,41 +8,40 @@ Run `Belagerung.bat` from the Windows release folder (or pass `-- --siege` to `L
 
 | Input | Action |
 |---|---|
-| `1` + left click | Fire the alternating twin Citadel Trebuchets (splash damage against raiders, sappers, rams, Breakers, catapults, dams, or walls) |
-| `2` + drag | Dig terrain / open a dam saddle or moat channel |
+| `1` + left click | Fire the 4-corner Citadel Trebuchets (auto-selects the bastion facing your target flank) |
+| `2` + drag | Dig terrain / open a dam rim or drainage channel |
 | `Shift` + `2` + drag | Raise earth to build or patch a dam |
-| `3` + left click | Place a stone block (plug breaches or dam water flow; `12 m³` stone) |
-| `4` + left click | Deploy a new autonomous Staff Defender (`15 m³` stone, up to `18`) or rally alive defenders |
-| `5` | Launch Counter-Attack (`35 m³` stone): spawns 4 fresh Staff Defenders and orders all alive defenders to storm the lowest enemy/contested district |
-| `B` | Breach the Northwest High Mountain Reservoir dam (`11.2 m` vertical waterfall into the outer moat) |
-| `G` | Open the East Cliffside Sluice Cistern (second waterfall straight across District I) |
-| `F1`–`F4` | Camera presets: Overview / I Tal-Bezirk / II Terrassenstadt / III Zitadelle |
-| `Space` | Start next wave during Build phase / fire Trebuchet during battle |
-| `F` | Toggle Free Sandbox mode (unlimited stone & earthwork, no waves) |
-| `N` / `R` | Generate a new seeded valley / reset current valley |
-| `WASD` / Arrows, right-drag or `Q`/`E`, wheel | Pan, rotate, zoom camera |
+| `3` + left click | Place an oriented masonry block (`14 m³` stone) |
+| `4` + left click | Deploy/rally autonomous Staff Defenders (`15 m³`, up to `24`) |
+| `5` | Launch Counter-Attack (`35 m³` stone): spawns 4 fresh Staff Defenders and rallies all alive defenders to recapture a fallen district |
+| `B` / `G` | Breach NW High Dam / SE High Dam (carves sloping spillways straight into the circular moat) |
+| `F1`–`F5` | Camera presets: Full 512 m Overview / North / East / South / West wards |
+| `Space` | Start next wave (Build) / fire Trebuchet (Active) |
+| `F` / `N` / `R` | Free Sandbox toggle / new seeded valley / reset |
+| `WASD` / Arrows, right-drag or `Q`/`E`, wheel | Pan, rotate, zoom (`42..420 m`) |
 | `H` / `Esc` / `F11` | Toggle HUD bar / help & pause / fullscreen |
 
-CLI flags supported by `SiegeScene.tscn`: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
+CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
 
 ## Architecture
 
 ### Pure-C# Core (`src/LanternLane.Vigil.Core/Siege/`)
-- **`SiegeTerrain.cs`**: `81×81` (`96×96 m`, `CellSize=1.20 m`) layered heightfield (`BaseGround`, `Ground`, `Rubble` capped at `3.2 m`) generating 3 ascending terraced districts (**District I `Tal-Bezirk` at `z=2.60 m`**, **District II `Terrassenstadt` at `z=8.40 m`**, **District III `Zitadelle` at `z=15.00 m`**), switchback ramps, dry outer moat (`z=0.35 m`), shallow fordable northern river, **dual elevated reservoirs** (NW High Reservoir `z=13.80 m` and East Cistern `z=12.60 m`), sealed dam ridges, raised dry catapult spurs, and `gs.TerrainGridTin` + `gs.TerrainBasins` (`UpAxis = TerrainUpAxis.Z`).
-- **`SiegeWater.cs`**: `80×80` 2D virtual-pipe shallow-water simulation (2 substeps, headwater springs for both reservoirs, proportional outflow clamp for non-negative finite depths).
-- **`SiegeWall.cs`**: ~60 closed manifold `DMesh3` masonry blocks across **3 staggered curtain walls + 6 flanking towers** (**Wall Maria `y=+16`**, **Wall Rose `y=-3`**, **Wall Sina `y=-25`**). Off-thread impacts run `ExactMeshBoolean` (`Difference` + `Intersection`, `TrackFaceProvenance`), `Reducer` capping (`480` tris), `MeshConnectedComponents`, Voronoi half-space clipping + `ConvexHull3` rubble shatter, `MeshMeasurements.VolumeArea`, and tier-scoped structural support BFS with corner terrain grounding.
-- **`SiegeNavGrid.cs`**: `80×80` navigation and Dijkstra flow-field grid derived from exact `DMesh3` triangles using 3-slice 2D edge proximity + `+X` ray-parity even-odd fill across the pedestrian slab `[ground + 0.35, ground + 2.35]`, so thick intact walls never leave hollow unblocked center cells while boolean breaches unlock immediately.
-- **`SiegeUnits.cs`**: 5-wave multi-pulse `SiegeWaveDirector` (up to `52` raiders + `10` sappers + `3` rams + `3` **Colossal Siege Breakers** + `4` catapults in Wave 5, plus mid-wave reinforcements spawning from the north camp or enemy-captured districts). Manages **3 capturable/recapturable `SiegeDistrict` zones** (recapturing grants `+120 m³` stone + 2 fresh Staff Defenders), **18 wall-bound Archers** (6 per tier), **up to 18 autonomous Kampfstab friendly-fire defenders** (starts with 8; parry chains launch raiders into domino bowling & vertical cliff-throw slam shockwaves), and flash-flood drowning (`34/50 HP/s`).
-- **`SiegeSimulation.cs`**: Coordinates terrain, water, 3-tier wall, navigation, wave director, dual alternating Citadel Trebuchets, dual dam breaches (`BreachDam`, `BreachMiddleDam`), splash damage, and counter-attack commands.
+- **`SiegeTerrain.cs`**: `129×129` (`512×512 m`, `CellSize=4.0 m`) concentric heightfield with **Wall Maria (`R=112 m`, `z=3 m`)**, **Wall Rose (`R=66 m`, `z=11 m`)**, **Wall Sina (`R=32 m`, `z=21 m`)**, circular dry moat (`R=121..141 m`), 4 cardinal switchback ramps & land bridges, 4 siege camps (`R=192 m`), dual opposite reservoirs (NW `z=22.5 m`, SE `z=20.8 m`), snow-rimmed alpine basin, and `TerrainGridTin` + `TerrainBasins` (`UpAxis = Z`).
+- **`SiegeWater.cs`**: `128×128` 2D virtual-pipe shallow-water simulation (`PipeArea=16.0`, `Damping=0.992`) with headwater springs feeding both mountain lakes and perimeter drainage.
+- **`SiegeWall.cs`**: 64 closed manifold oriented `DMesh3` blocks across 3 concentric rings (16/12/8-sided + 16 watchtowers), all tagged with `FlankDir`. Cardinal gate segments split into 2 vertical courses for boolean breaches and tier-scoped collapse BFS.
+- **`SiegeNavGrid.cs`**: `128×128` navigation and Dijkstra flow-field grid targeting `(0,0)` using 2-slice 2D distance + `+X` ray-parity fill across arbitrarily rotated ring triangles, exposing `HasBreachOnFlank(tier, flank)`.
+- **`SiegeUnits.cs`**: 5-wave `SiegeWaveDirector` attacking across 2 → 3 → 4 cardinal flanks simultaneously:
+  - **5 capturable/recapturable districts:** `I Nord-Bezirk`, `II Ost-Bezirk`, `III Süd-Bezirk`, `IV West-Bezirk`, `V Zitadelle`.
+  - **Tactical AI:** live flank scoring steers reinforcements away from flooded/heavily defended flanks; raiders hold inside uncaptured outer wards to unlock forward spawns and pivot to exploit open boolean breaches.
+  - **3 Boss archetypes:** `Ramm-Koloss` (`1,600 HP`, `5.8 m` craters), `Belagerungs-Kriegsherr` (`1,400 HP`, `28 m` speed aura & summons, launch-resistant above 50% HP), and `Titan-Erschütterer` (`2,800 HP`, `22 m` giant, `7.2 m` craters, shallow-water resistant).
+  - **Deduplicated friendly-fire bowling (`LastFfHitId`):** prevents flying raiders from multi-hitting the same Boss every physics tick.
+- **`SiegeSimulation.cs`**: Coordinates 4 corner Citadel Trebuchets (`NextTrebuchetOrigin(toward)`), dual sloping dam-rim spillways (`BreachDam`, `BreachMiddleDam`), navigation, and budgets.
 
 ### Godot 3D Scene (`src/LanternLane.Vigil.Godot/Siege/`)
-- `SiegeScene.tscn`, `SiegeRoom.cs` (twin mounted Trebuchets, sequential off-thread `ExactMeshBoolean` queue, `F1`–`F4` presets, demo & smoke runners), `SiegeMeshBuilder.cs` (3-tier vertex-colored terrain + crack-free indexed water mesh), `SiegeEnvironmentBuilder.cs` (outer alpine mountain ring, High Keep + twin Trebuchet bastions, solid-skirt District I/II cobblestone plazas, ~38 `MultiMeshInstance3D` half-timbered town houses, 3 animated capture flagpoles, dynamic tower roofs, ~180 pine trees & ~120 boulders), `SiegeUnitRenderer.cs` (`MultiMeshInstance3D` batches for raiders/sappers, defenders, staffs/orbs, archers, arrows + articulated catapults, rams, and `3.4 m` Colossal Siege Breakers), `SiegeAudio.cs`, `SiegeRubble.cs`, `SiegeHud.cs` (3-district capture strip + dual-dam & counter-attack toolbar).
-- Shaders under `Shaders/`: `siege_terrain.gdshader`, `siege_water.gdshader`, `siege_stone.gdshader`.
-- Routing: `DuelRoom3D.cs` dispatches `--siege` to `res://Siege/SiegeScene.tscn`.
+- `SiegeRoom.cs`, `SiegeEnvironmentBuilder.cs` (alpine ring to `±640 m`, High Keep + 4 Trebuchet bastions, ~90 `MultiMeshInstance3D` ring town houses, 5 animated capture flags, ~280 scaled pines & ~160 boulders), `SiegeUnitRenderer.cs` (`160`-raider batches + articulated `Ramm-Koloss` / `Kriegsherr` / `Titan-Erschütterer` Boss rigs), `SiegeHud.cs` (5-district strip, crimson Boss HP bar, live **360° Tactical Minimap Radar**), `SiegeMeshBuilder.cs`, `SiegeRubble.cs`, `SiegeAudio.cs`.
 
 ## Verification Summary
-
-- **Core unit tests** (`tests/LanternLane.Vigil.Core.Tests/SiegeSandboxTests.cs`): **13/13 passed** — covers deterministic valley + `TerrainBasins`, dry moat & dam breach flooding, boolean volume conservation + convex rubble, lower-wall structural collapse, rubble/block damming, bounded triangle counts, thick-wall slice occupancy & breach traversal, flash-flood drowning, sapper drainage digging, wave progression & Keep damage, autonomous Staff Defender parry/friendly-fire bowling, district capture/recapture via counter-attack, and 5-wave swarm + Colossal Breaker escalation.
-- **Godot builds**: `Debug` and `ExportRelease` both succeed with **0 errors**.
-- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke=...`): `SMOKE_OK siege seed=7 basins=30 districts=3 hits=3 breachVol=150.78 collapsed=3 moatWater=224.4 drowned=4 ffHits=0 ffKills=0 keepHp=100 maxBoolMs=711`, zero shader/script/exception errors.
-- **OpenGL3 action capture** (`--demo --seed=7 --at=45,140,240,340`): 0 errors; `step 45` shows all 3 intact vertical walls, walled town houses, NW reservoir, and 30 advancing enemies (`drowned=0`); `step 140` shows Wall Maria breached (`150.8 m³`, `collapsed=3`) while Wall Rose & Wall Sina remain intact; `step 240` shows dual dam breach (`moat=134.6 m³`), 12 Staff Defenders charging into District I, and `ffHits=62, ffKills=19`; `step 340` shows `moat=250.2 m³`, `ffHits=66, ffKills=24`, and `keepHp=100%`.
+- **`SiegeSandboxTests`:** **10/10 passed** (512 m determinism + `TerrainBasins`, dry moat + dual dam breach flood, East flank 360° boolean volume conservation, lower-wall collapse, East breach traversal, tactical flank-pivoting AI, Boss HP/aura/Titan breach, district capture/recapture, Staff FF bowling, 5-wave 4-flank Boss escalation).
+- **Godot builds:** `Debug` and `ExportRelease` **0 errors**.
+- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke`): `SMOKE_OK siege seed=7 size=512 basins=66 districts=5 hits=2 breachVol=1161.05 collapsed=0 moatWater=125.4 bossHp=1812 bossKilled=0 keepHp=100 maxBoolMs=729`, exit code 0, zero shader/script/exception errors.
+- **OpenGL3 action capture** (`--demo --seed=7 --at=40,120,210,300`): 0 errors; shows all 3 concentric rings, 3 simultaneous Bosses, live minimap radar, `breached=1119.3 m³`, `moat=79.7 m³`, `defenders=16`, `ffHits=64`, `ffKills=24`, and `Ramm-Koloss` surviving cleanly (`326/1600 HP` at step 300).

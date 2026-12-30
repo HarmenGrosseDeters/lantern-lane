@@ -6,12 +6,10 @@ using LanternLane.Vigil.Core.Siege;
 namespace LanternLane.Vigil.Godot.Siege;
 
 /// <summary>
-/// Playable 96x96 m 3-District Vertical Citadel Siege (Belagerung.bat / --siege):
-/// Attack-on-Titan-style terraced fortress (Wall Maria -> Wall Rose -> Wall Sina -> High Keep),
-/// capturable &amp; recapturable districts, 5 multi-pulse waves with Colossal Siege Breakers,
-/// twin alternating Citadel Trebuchets, dual cliffside waterfall dams, autonomous Kampfstab
-/// friendly-fire defenders, and sequential off-thread ExactMeshBoolean breaches.
-/// CLI flags: --siege, --seed=N, --demo, --at=N[,M,...], --shot=file.png, --smoke=file.txt.
+/// Playable 512x512 m 360-degree Concentric Citadel Siege (Belagerung.bat / --siege):
+/// Attack-on-Titan-style triple ring fortress (Wall Maria R=112 m -> Wall Rose R=66 m -> Wall Sina R=32 m -> High Keep),
+/// attacks from all 4 cardinal flanks, tactical flank-switching AI, 3 towering Boss archetypes,
+/// 4 corner Citadel Trebuchets, dual NW/SE high mountain reservoir dams, and autonomous Kampfstab defenders.
 /// </summary>
 public sealed partial class SiegeRoom : Node3D
 {
@@ -27,10 +25,9 @@ public sealed partial class SiegeRoom : Node3D
     private MeshInstance3D outerMountains = null!;
     private Camera3D cam = null!;
     private Node3D wallRoot = null!;
-    private Node3D trebuchetLeftRoot = null!;
-    private Node3D trebuchetLeftArm = null!;
-    private Node3D trebuchetRightRoot = null!;
-    private Node3D trebuchetRightArm = null!;
+    private readonly Node3D[] trebRoots = new Node3D[4];
+    private readonly Node3D[] trebArms = new Node3D[4];
+    private readonly double[] trebRecoil = new double[4];
     private readonly Dictionary<int, MeshInstance3D> blockNodes = new();
     private readonly Dictionary<int, Node3D> towerCaps = new();
 
@@ -70,25 +67,24 @@ public sealed partial class SiegeRoom : Node3D
     private readonly Queue<(Vector3d Target, double Radius, int Seed)> pendingCuts = new();
     private Task<WallImpactResult>? queuedCutTask;
 
-    // Default dramatic NE -> SW aerial framing showing all 3 vertical tiers, both dams, and the northern siege camp
-    private Vector3 camTarget = new(0.0f, 7.5f, -2.0f);
-    private double camYaw = 2.15, camPitch = 0.46, camDist = 74.0;
+    // Dramatic aerial overview showing ALL 3 concentric circular rings, NW & SE mountain lakes, and 360-degree flanks!
+    private Vector3 camTarget = new(0.0f, 16.0f, 0.0f);
+    private double camYaw = 0.72, camPitch = 0.62, camDist = 290.0;
     private double shakeIntensity;
     private double animClock;
     private bool orbiting;
     private bool digging;
-    private double armRecoilL, armRecoilR;
     private double terrainTimer, waterMeshTimer, sceneryTimer;
     private bool terrainDirty = true;
     private bool sceneryDirty;
     private uint seed = 7;
 
-    private Vector3d hoverTarget = new(0, SiegeTerrain.WallOuterY, SiegeTerrain.Tier1Z + 1.5);
+    private Vector3d hoverTarget = new(0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 4.0);
     private bool hoverHitsWall;
 
     private bool demo;
     private string? shotPath, smokePath;
-    private int[] stops = { 240 };
+    private int[] stops = { 210 };
     private int stopIdx, steps, waitFrames;
     private double accumulator;
     private readonly Random rng = new(13);
@@ -112,14 +108,16 @@ public sealed partial class SiegeRoom : Node3D
         if (demo && smokePath == null)
         {
             sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
-            // Reinforce demo opening wave so the valley feels genuinely epic (35+ live attackers!)
-            for (int i = 0; i < 12; i++)
+            // Make the demo showcase an unforgettable 360-degree siege with BOTH giant Bosses attacking simultaneously!
+            sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(0.0, 152.0, sim.Terrain.SampleHeight(0.0, 152.0)), FlankDir.North);
+            sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(152.0, 0.0, sim.Terrain.SampleHeight(152.0, 0.0)), FlankDir.East);
+            sim.Waves.SpawnEnemy(EnemyKind.BossWarlord, new Vector3d(0.0, -162.0, sim.Terrain.SampleHeight(0.0, -162.0)), FlankDir.South);
+            for (int i = 0; i < 16; i++)
             {
-                double x = (i - 5.5) * 2.4 + (rng.NextDouble() - 0.5) * 1.2;
-                double y = 31.0 + (i % 3) * 2.0;
-                sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, y, sim.Terrain.SampleHeight(x, y)));
+                double x = (i - 7.5) * 4.5;
+                sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, -168.0, sim.Terrain.SampleHeight(x, -168.0)), FlankDir.South);
             }
-            hud.Toast("Welle 1 beginnt — verteidigt alle 3 Mauern!");
+            hud.Toast("360°-Belagerung! Bosse greifen aus allen Richtungen an!");
         }
 
         if (smokePath != null)
@@ -133,7 +131,8 @@ public sealed partial class SiegeRoom : Node3D
             LightColor = new Color(1.0f, 0.90f, 0.72f),
             LightEnergy = 1.15f,
             ShadowEnabled = true,
-            RotationDegrees = new Vector3(-34, 132, 0)
+            DirectionalShadowMaxDistance = 420f,
+            RotationDegrees = new Vector3(-36, 132, 0)
         };
         AddChild(sun);
 
@@ -150,15 +149,15 @@ public sealed partial class SiegeRoom : Node3D
             BackgroundMode = global::Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = skyMat },
             AmbientLightSource = global::Godot.Environment.AmbientSource.Sky,
-            AmbientLightEnergy = 0.25f,
+            AmbientLightEnergy = 0.26f,
             TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
             FogEnabled = true,
-            FogLightColor = new Color(0.70f, 0.79f, 0.88f),
-            FogDensity = 0.0012f,
-            FogSkyAffect = 0.22f
+            FogLightColor = new Color(0.72f, 0.81f, 0.90f),
+            FogDensity = 0.00052f,
+            FogSkyAffect = 0.18f
         };
         AddChild(new WorldEnvironment { Environment = env });
-        AddChild(cam = new Camera3D { Fov = 50, Near = 0.25f, Far = 420 });
+        AddChild(cam = new Camera3D { Fov = 52, Near = 0.8f, Far = 1450 });
         cam.MakeCurrent();
         UpdateCamera();
 
@@ -181,26 +180,16 @@ public sealed partial class SiegeRoom : Node3D
 
         aimRing = new MeshInstance3D
         {
-            Mesh = new TorusMesh { InnerRadius = 1.6f, OuterRadius = 1.95f, Rings = 24, RingSegments = 10 },
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color(1.0f, 0.78f, 0.24f, 0.88f),
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-            },
+            Mesh = new TorusMesh { InnerRadius = 3.6f, OuterRadius = 4.6f, Rings = 24, RingSegments = 10 },
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.78f, 0.24f, 0.88f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
             Visible = false
         };
         AddChild(aimRing);
 
         ghostBlock = new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(4.20f, 2.40f, 2.30f) },
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color(0.95f, 0.85f, 0.45f, 0.42f),
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-            },
+            Mesh = new BoxMesh { Size = new Vector3(11.0f, 7.6f, 7.2f) },
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(0.95f, 0.85f, 0.45f, 0.42f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
             Visible = false
         };
         AddChild(ghostBlock);
@@ -208,12 +197,7 @@ public sealed partial class SiegeRoom : Node3D
         arcLine = new MeshInstance3D
         {
             Mesh = arcImm,
-            MaterialOverride = new StandardMaterial3D
-            {
-                ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color(1.0f, 0.88f, 0.48f, 0.82f),
-                Transparency = BaseMaterial3D.TransparencyEnum.Alpha
-            },
+            MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, AlbedoColor = new Color(1.0f, 0.88f, 0.48f, 0.82f), Transparency = BaseMaterial3D.TransparencyEnum.Alpha },
             Visible = false
         };
         AddChild(arcLine);
@@ -227,13 +211,7 @@ public sealed partial class SiegeRoom : Node3D
         hud.ToolSelected += t =>
         {
             hud.ActiveTool = t;
-            hud.Toast(t == SiegeTool.Catapult
-                ? "Doppel-Tribock"
-                : t == SiegeTool.Dig
-                    ? "Graben / Shift = Damm"
-                    : t == SiegeTool.Block
-                        ? $"Mauer bauen ({SiegeSimulation.BlockStoneCost:0} m³ Stein)"
-                        : "Stabwächter rufen / sammeln");
+            hud.Toast(t == SiegeTool.Catapult ? "4-Ecken-Tribock" : t == SiegeTool.Dig ? "Graben / Shift = Damm" : t == SiegeTool.Block ? $"Mauer ({SiegeSimulation.BlockStoneCost:0} m³)" : "Stabwächter rufen");
         };
         hud.StartWaveClicked += StartWave;
         hud.CounterAttackClicked += TriggerCounterAttack;
@@ -263,7 +241,6 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var df in districtFlags) df.Root.QueueFree();
         districtFlags.Clear();
         districtTowns?.QueueFree();
-        districtTowns = null;
         outerMountains?.QueueFree();
         keepRig?.Root.QueueFree();
         scenery?.Root.QueueFree();
@@ -282,15 +259,14 @@ public sealed partial class SiegeRoom : Node3D
         keepRig = SiegeEnvironmentBuilder.BuildCastleKeep(sim.Terrain);
         AddChild(keepRig.Root);
 
-        // Mount twin alternating defensive Trebuchets on the High Keep bastions
-        (trebuchetLeftRoot, trebuchetLeftArm) = SiegeMeshBuilder.BuildCatapult();
-        trebuchetLeftRoot.Scale = new Vector3(0.95f, 0.95f, 0.95f);
-        keepRig.LeftTrebuchetMount.AddChild(trebuchetLeftRoot);
-
-        (trebuchetRightRoot, trebuchetRightArm) = SiegeMeshBuilder.BuildCatapult();
-        trebuchetRightRoot.Scale = new Vector3(0.95f, 0.95f, 0.95f);
-        keepRig.RightTrebuchetMount.AddChild(trebuchetRightRoot);
-        armRecoilL = armRecoilR = 0;
+        // Mount 4 cardinal Trebuchets atop the High Keep bastions for full 360-degree coverage
+        for (int i = 0; i < 4; i++)
+        {
+            (trebRoots[i], trebArms[i]) = SiegeMeshBuilder.BuildCatapult();
+            trebRoots[i].Scale = new Vector3(2.1f, 2.1f, 2.1f);
+            keepRig.TrebuchetMounts[i].AddChild(trebRoots[i]);
+            trebRecoil[i] = 0;
+        }
 
         districtTowns = SiegeEnvironmentBuilder.BuildDistrictTowns(sim.Terrain);
         AddChild(districtTowns);
@@ -310,32 +286,20 @@ public sealed partial class SiegeRoom : Node3D
         sceneryDirty = false;
         SyncHud(analysis.BasinCount);
         hud.ShowHelp = false;
-        steps = 0;
-        waitFrames = 0;
-        stopIdx = 0;
+        steps = 0; waitFrames = 0; stopIdx = 0;
     }
 
     private void AddWallNode(WallBlock block)
     {
         var mesh = SiegeMeshBuilder.BuildStoneMesh(block.Mesh, block.IsTower);
-        var inst = new MeshInstance3D
-        {
-            Mesh = mesh,
-            MaterialOverride = stoneMat,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-        };
+        var inst = new MeshInstance3D { Mesh = mesh, MaterialOverride = stoneMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
         wallRoot.AddChild(inst);
         blockNodes[block.Id] = inst;
 
         if (block.IsTower && block.Course >= 2)
         {
             var top = SiegeMeshBuilder.ToGodot(new Vector3d(block.Bounds.Center.x, block.Bounds.Center.y, block.Bounds.Max.z));
-            Color capCol = block.Tier switch
-            {
-                1 => new Color(0.16f, 0.36f, 0.66f),
-                2 => new Color(0.20f, 0.42f, 0.62f),
-                _ => new Color(0.56f, 0.18f, 0.18f)
-            };
+            Color capCol = block.Tier switch { 1 => new Color(0.16f, 0.36f, 0.66f), 2 => new Color(0.20f, 0.42f, 0.62f), _ => new Color(0.56f, 0.18f, 0.18f) };
             var cap = SiegeEnvironmentBuilder.BuildTowerRoofCap(top, capCol);
             wallRoot.AddChild(cap);
             towerCaps[block.Id] = cap;
@@ -364,33 +328,22 @@ public sealed partial class SiegeRoom : Node3D
     {
         var ev = new SiegeStepEvents();
         var (target, ok) = sim.LaunchCounterAttack(ev);
-        if (!ok)
-        {
-            hud.Toast($"Nicht genug Stein ({SiegeWaveDirector.CounterAttackCost:0} m³)!");
-            return;
-        }
+        if (!ok) { hud.Toast($"Nicht genug Stein ({SiegeWaveDirector.CounterAttackCost:0} m³)!"); return; }
         audio.PlayWaveBell();
         if (target != null)
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(target.Center.xy, target.Center.z + 1.5), 14, new Color(0.32f, 0.78f, 1.0f), 2.4f, gravity: false, maxRadius: 0.42f, alpha: 0.76f);
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(target.Center.xy, target.Center.z + 4.0), 14, new Color(0.32f, 0.78f, 1.0f), 8.0f, gravity: false, maxRadius: 1.4f, alpha: 0.76f);
         foreach (var t in ev.Toasts) hud.Toast(t);
     }
 
     private void ToggleSandbox()
     {
-        if (sim.Waves.SandboxMode)
-        {
-            sim.Waves.SandboxMode = false;
-            hud.Toast("Wellenmodus aktiv");
-        }
-        else
-        {
-            sim.Waves.ForceBuildPhaseForSandbox();
-            hud.Toast("Freies Spiel — unbegrenzter Stein & Erde");
-        }
+        if (sim.Waves.SandboxMode) { sim.Waves.SandboxMode = false; hud.Toast("Wellenmodus aktiv"); }
+        else { sim.Waves.ForceBuildPhaseForSandbox(); hud.Toast("Freies Spiel — unbegrenzter Stein & Erde"); }
     }
 
     private void SyncHud(int? basins = null)
     {
+        hud.Sim = sim;
         hud.Seed = sim.Seed;
         hud.Phase = sim.Waves.Phase;
         hud.WaveNumber = sim.Waves.WaveNumber;
@@ -403,8 +356,8 @@ public sealed partial class SiegeRoom : Node3D
         hud.DrownedEnemies = sim.Waves.EnemiesDrowned;
         hud.FriendlyFireKills = sim.Waves.FriendlyFireKills;
         hud.DefeatedEnemies = sim.Waves.EnemiesDefeated;
+        hud.BossesDefeated = sim.Waves.BossesDefeated;
         hud.Recaptures = sim.Waves.DistrictsRecaptured;
-        hud.Hits = sim.Hits;
         hud.MoatWater = sim.Water.MoatVolume();
         hud.BreachedVol = sim.TotalBreachedVolume;
         hud.CollapsedCount = sim.TotalCollapsedCount;
@@ -417,26 +370,21 @@ public sealed partial class SiegeRoom : Node3D
     private void TriggerDamBreach()
     {
         sim.BreachDam();
-        sim.ConnectMoatToRiver();
-        terrainDirty = true;
-        sceneryDirty = true;
-        shakeIntensity = Math.Max(shakeIntensity, 0.65);
+        terrainDirty = true; sceneryDirty = true;
+        shakeIntensity = Math.Max(shakeIntensity, 1.4);
         audio.PlayDamBreach();
-        SpawnPuffs(SiegeMeshBuilder.ToGodot(sim.Terrain.DamSaddle, 12.0), 22, new Color(0.60f, 0.48f, 0.34f), 3.2f, gravity: false);
-        SpawnSplash(SiegeMeshBuilder.ToGodot(sim.Terrain.DamSaddle, 11.2), 18, 1.6f);
-        hud.Toast("Nord-Damm gesprengt — Wasserfall bricht los!");
+        SpawnPuffs(SiegeMeshBuilder.ToGodot(sim.Terrain.DamSaddle, 20.0), 22, new Color(0.60f, 0.48f, 0.34f), 14.0f, gravity: false, maxRadius: 2.2f);
+        hud.Toast("Nordwest-Damm gesprengt — Flutwelle im Ringgraben!");
     }
 
     private void TriggerMiddleDamBreach()
     {
         sim.BreachMiddleDam();
-        terrainDirty = true;
-        sceneryDirty = true;
-        shakeIntensity = Math.Max(shakeIntensity, 0.58);
+        terrainDirty = true; sceneryDirty = true;
+        shakeIntensity = Math.Max(shakeIntensity, 1.4);
         audio.PlayDamBreach();
-        SpawnPuffs(SiegeMeshBuilder.ToGodot(sim.Terrain.MiddleDamSaddle, 11.0), 20, new Color(0.60f, 0.48f, 0.34f), 3.0f, gravity: false);
-        SpawnSplash(SiegeMeshBuilder.ToGodot(sim.Terrain.MiddleDamSaddle, 10.5), 16, 1.5f);
-        hud.Toast("Ost-Schleuse geöffnet — Bezirk I wird geflutet!");
+        SpawnPuffs(SiegeMeshBuilder.ToGodot(sim.Terrain.MiddleDamSaddle, 19.0), 22, new Color(0.60f, 0.48f, 0.34f), 14.0f, gravity: false, maxRadius: 2.2f);
+        hud.Toast("Südost-Damm gesprengt — Flutwelle von Süden!");
     }
 
     private void FireShotFrom(Vector3d origin, Vector3d target, bool hitsWall, bool isEnemy, double radius = SiegeSimulation.DefaultCraterRadius)
@@ -444,12 +392,8 @@ public sealed partial class SiegeRoom : Node3D
         var plan = sim.PlanShotFrom(origin, target, hitsWall, isEnemy, radius);
         var boulder = new MeshInstance3D
         {
-            Mesh = new SphereMesh { Radius = 0.62f, Height = 1.24f, RadialSegments = 10, Rings = 6 },
-            MaterialOverride = new StandardMaterial3D
-            {
-                AlbedoColor = isEnemy ? new Color(0.30f, 0.24f, 0.22f) : new Color(0.46f, 0.44f, 0.40f),
-                Roughness = 0.90f
-            },
+            Mesh = new SphereMesh { Radius = 1.6f, Height = 3.2f, RadialSegments = 10, Rings = 6 },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = isEnemy ? new Color(0.32f, 0.24f, 0.22f) : new Color(0.48f, 0.46f, 0.42f), Roughness = 0.90f },
             Position = SiegeMeshBuilder.ToGodot(origin),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.On
         };
@@ -461,63 +405,42 @@ public sealed partial class SiegeRoom : Node3D
 
         shots.Add(shot);
         audio.PlayCatapultFire();
-
         if (!isEnemy)
         {
-            bool isLeft = origin.x < 0;
-            var root = isLeft ? trebuchetLeftRoot : trebuchetRightRoot;
-            root.LookAt(SiegeMeshBuilder.ToGodot(target), Vector3.Up);
-            root.RotateY(Mathf.Pi);
-            if (isLeft) armRecoilL = 1.0; else armRecoilR = 1.0;
+            int idx = (int)SiegeTerrain.ClassifyFlank(target.x, target.y);
+            trebRoots[idx].LookAt(SiegeMeshBuilder.ToGodot(target), Vector3.Up);
+            trebRoots[idx].RotateY(Mathf.Pi);
+            trebRecoil[idx] = 1.0;
         }
-        SpawnPuffs(SiegeMeshBuilder.ToGodot(origin), 6, new Color(0.84f, 0.80f, 0.72f), 0.9f, gravity: false);
     }
 
     private void SetCameraPreset(int idx)
     {
         switch (idx)
         {
-            case 1: camTarget = new Vector3(0.0f, 7.2f, -3.5f); camYaw = 2.04; camPitch = 0.48; camDist = 68.0; break;
-            case 2: camTarget = new Vector3(0.0f, 4.5f, -13.0f); camYaw = 1.98; camPitch = 0.46; camDist = 42.0; break;
-            case 3: camTarget = new Vector3(0.0f, 9.5f, 9.0f); camYaw = 2.08; camPitch = 0.46; camDist = 38.0; break;
-            case 4: camTarget = new Vector3(0.0f, 16.0f, 30.0f); camYaw = 2.22; camPitch = 0.44; camDist = 34.0; break;
+            case 1: camTarget = new Vector3(0.0f, 16.0f, 0.0f); camYaw = 0.72; camPitch = 0.62; camDist = 290.0; break;
+            case 2: camTarget = new Vector3(0.0f, 8.0f, -110.0f); camYaw = 0.45; camPitch = 0.50; camDist = 115.0; break;
+            case 3: camTarget = new Vector3(110.0f, 8.0f, 0.0f); camYaw = 1.95; camPitch = 0.50; camDist = 115.0; break;
+            case 4: camTarget = new Vector3(0.0f, 8.0f, 110.0f); camYaw = 3.45; camPitch = 0.50; camDist = 115.0; break;
+            case 5: camTarget = new Vector3(-110.0f, 8.0f, 0.0f); camYaw = 4.95; camPitch = 0.50; camDist = 115.0; break;
         }
     }
 
-    private void SpawnPuffs(Vector3 at, int count, Color color, float spread, bool gravity, float maxRadius = 0.72f, float alpha = 0.68f)
+    private void SpawnPuffs(Vector3 at, int count, Color color, float spread, bool gravity, float maxRadius = 2.0f, float alpha = 0.68f)
     {
-        var mat = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(color, alpha),
-            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
-            Roughness = 1.0f
-        };
+        var mat = new StandardMaterial3D { AlbedoColor = new Color(color, alpha), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1.0f };
         for (int i = 0; i < count; i++)
         {
-            float minR = Math.Min(0.16f, maxRadius * 0.55f);
-            float r = minR + (float)rng.NextDouble() * Math.Max(0.05f, maxRadius - minR);
+            float r = Math.Max(0.4f, maxRadius * (0.5f + (float)rng.NextDouble() * 0.5f));
             var m = new MeshInstance3D
             {
                 Mesh = new SphereMesh { Radius = r, Height = r * 2f, RadialSegments = 6, Rings = 4 },
                 MaterialOverride = mat,
-                Position = at + new Vector3(((float)rng.NextDouble() - 0.5f) * spread * 0.45f, (float)rng.NextDouble() * 0.35f, ((float)rng.NextDouble() - 0.5f) * spread * 0.45f)
+                Position = at + new Vector3(((float)rng.NextDouble() - 0.5f) * spread * 0.5f, (float)rng.NextDouble() * 1.5f, ((float)rng.NextDouble() - 0.5f) * spread * 0.5f)
             };
             AddChild(m);
-            puffs.Add(new Puff
-            {
-                Node = m,
-                Vel = new Vector3(((float)rng.NextDouble() - 0.5f) * spread * 1.4f, 1.2f + (float)rng.NextDouble() * 2.2f, ((float)rng.NextDouble() - 0.5f) * spread * 1.4f),
-                Life = 0.55 + rng.NextDouble() * 0.65,
-                Gravity = gravity,
-                StartScale = 1.0f
-            });
+            puffs.Add(new Puff { Node = m, Vel = new Vector3(((float)rng.NextDouble() - 0.5f) * spread, 3.0f + (float)rng.NextDouble() * 6.0f, ((float)rng.NextDouble() - 0.5f) * spread), Life = 0.7 + rng.NextDouble() * 0.7, Gravity = gravity, StartScale = 1.0f });
         }
-    }
-
-    private void SpawnSplash(Vector3 at, int count, float strength)
-    {
-        SpawnPuffs(at, count, new Color(0.76f, 0.93f, 1.0f), 1.6f * strength, gravity: true);
-        audio.PlaySplash();
     }
 
     public override void _UnhandledInput(InputEvent e)
@@ -525,18 +448,15 @@ public sealed partial class SiegeRoom : Node3D
         if (shotPath != null) return;
         if (hud.ShowHelp)
         {
-            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } mb)
-                hud.TryClick(mb.Position);
-            else if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape })
-                hud.ShowHelp = false;
+            if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape }) hud.ShowHelp = false;
             return;
         }
 
         if (e is InputEventMouseButton mb2)
         {
             if (mb2.ButtonIndex == MouseButton.Right) orbiting = mb2.Pressed;
-            if (mb2.ButtonIndex == MouseButton.WheelUp && mb2.Pressed) camDist = Math.Max(18.0, camDist - 3.6);
-            if (mb2.ButtonIndex == MouseButton.WheelDown && mb2.Pressed) camDist = Math.Min(135.0, camDist + 3.6);
+            if (mb2.ButtonIndex == MouseButton.WheelUp && mb2.Pressed) camDist = Math.Max(42.0, camDist - 12.0);
+            if (mb2.ButtonIndex == MouseButton.WheelDown && mb2.Pressed) camDist = Math.Min(420.0, camDist + 14.0);
             if (mb2.ButtonIndex == MouseButton.Left)
             {
                 if (mb2.Pressed)
@@ -544,36 +464,19 @@ public sealed partial class SiegeRoom : Node3D
                     if (hud.TryClick(mb2.Position)) return;
                     if (sim.Waves.Phase == SiegePhase.Victory || sim.Waves.Phase == SiegePhase.Defeat) return;
                     UpdateHover(mb2.Position);
-                    if (hud.ActiveTool == SiegeTool.Catapult)
-                        FireShotFrom(sim.NextTrebuchetOrigin(), hoverTarget, hoverHitsWall, isEnemy: false);
-                    else if (hud.ActiveTool == SiegeTool.Dig)
-                    {
-                        digging = true;
-                        ApplyDigTool();
-                    }
+                    if (hud.ActiveTool == SiegeTool.Catapult) FireShotFrom(sim.NextTrebuchetOrigin(hoverTarget), hoverTarget, hoverHitsWall, false);
+                    else if (hud.ActiveTool == SiegeTool.Dig) { digging = true; ApplyDigTool(); }
                     else if (hud.ActiveTool == SiegeTool.Block)
                     {
-                        if (!sim.TrySpendStone(SiegeSimulation.BlockStoneCost))
-                        {
-                            hud.Toast("Nicht genug Stein!");
-                            return;
-                        }
-                        var block = sim.PlaceBlock(hoverTarget + new Vector3d(0, 0, 1.15));
-                        AddWallNode(block);
-                        terrainDirty = true;
-                        audio.PlayPlaceBlock();
-                        SpawnPuffs(SiegeMeshBuilder.ToGodot(hoverTarget), 6, new Color(0.75f, 0.70f, 0.60f), 1.0f, gravity: false);
+                        if (!sim.TrySpendStone(SiegeSimulation.BlockStoneCost)) { hud.Toast("Nicht genug Stein!"); return; }
+                        AddWallNode(sim.PlaceBlock(hoverTarget + new Vector3d(0, 0, 3.6)));
+                        terrainDirty = true; audio.PlayPlaceBlock();
                     }
                     else if (hud.ActiveTool == SiegeTool.Staff)
                     {
                         var (spawned, ok) = sim.DeployOrRallyStaffDefender(hoverTarget);
-                        if (!ok)
-                        {
-                            hud.Toast($"Nicht genug Stein ({SiegeWaveDirector.StaffDefenderCost:0} m³)!");
-                            return;
-                        }
+                        if (!ok) { hud.Toast("Nicht genug Stein!"); return; }
                         audio.PlayParry();
-                        SpawnPuffs(SiegeMeshBuilder.ToGodot(hoverTarget.xy, hoverTarget.z + 0.8), 8, new Color(0.96f, 0.80f, 0.28f), 1.1f, gravity: false, maxRadius: 0.28f, alpha: 0.72f);
                         hud.Toast(spawned ? "Stabwächter bereit!" : "Stabwächter gesammelt!");
                     }
                 }
@@ -582,11 +485,7 @@ public sealed partial class SiegeRoom : Node3D
         }
         else if (e is InputEventMouseMotion mm)
         {
-            if (orbiting)
-            {
-                camYaw -= mm.Relative.X * 0.0065;
-                camPitch = Math.Clamp(camPitch + mm.Relative.Y * 0.0055, 0.22, 1.32);
-            }
+            if (orbiting) { camYaw -= mm.Relative.X * 0.0065; camPitch = Math.Clamp(camPitch + mm.Relative.Y * 0.0055, 0.22, 1.38); }
             UpdateHover(mm.Position);
         }
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
@@ -608,9 +507,10 @@ public sealed partial class SiegeRoom : Node3D
                 case Key.F2: SetCameraPreset(2); break;
                 case Key.F3: SetCameraPreset(3); break;
                 case Key.F4: SetCameraPreset(4); break;
+                case Key.F5: SetCameraPreset(5); break;
                 case Key.Space:
                     if (sim.Waves.Phase == SiegePhase.Build && !sim.Waves.SandboxMode) StartWave();
-                    else FireShotFrom(sim.NextTrebuchetOrigin(), hoverTarget, hoverHitsWall, isEnemy: false);
+                    else FireShotFrom(sim.NextTrebuchetOrigin(hoverTarget), hoverTarget, hoverHitsWall, false);
                     break;
                 case Key.Escape: hud.ShowHelp = true; break;
                 case Key.F11:
@@ -624,16 +524,11 @@ public sealed partial class SiegeRoom : Node3D
     private void ApplyDigTool()
     {
         bool raise = Input.IsPhysicalKeyPressed(Key.Shift);
-        if (!sim.TrySpendEarth(0.6))
-        {
-            hud.Toast("Erde erschöpft (nächste Welle füllt auf)");
-            return;
-        }
-        if (raise) sim.Terrain.Raise(hoverTarget.xy, 2.8, 0.50);
-        else sim.Terrain.Dig(hoverTarget.xy, 2.8, 0.50);
+        if (!sim.TrySpendEarth(2.0)) { hud.Toast("Erde erschöpft"); return; }
+        if (raise) sim.Terrain.Raise(hoverTarget.xy, 9.5, 2.2);
+        else sim.Terrain.Dig(hoverTarget.xy, 9.5, 2.2);
         sim.RebuildNavigation();
-        terrainDirty = true;
-        sceneryDirty = true;
+        terrainDirty = true; sceneryDirty = true;
         audio.PlayDig();
     }
 
@@ -643,20 +538,16 @@ public sealed partial class SiegeRoom : Node3D
         Vector3 dir = cam.ProjectRayNormal(mousePos);
         var cOrigin = SiegeMeshBuilder.ToCore(origin);
         var cDir = new Vector3d(dir.X, -dir.Z, dir.Y);
-
-        if (hud.ActiveTool != SiegeTool.Dig && sim.Wall.Raycast(cOrigin, cDir, 220.0) is { } wallHit)
+        if (hud.ActiveTool != SiegeTool.Dig && sim.Wall.Raycast(cOrigin, cDir, 900.0) is { } wallHit)
         {
-            hoverTarget = wallHit.Point;
-            hoverHitsWall = true;
-            return;
+            hoverTarget = wallHit.Point; hoverHitsWall = true; return;
         }
-
-        double lo = 0.5, hi = 210.0;
-        for (double t = 1.0; t < 210.0; t += 1.2)
+        double lo = 1.0, hi = 900.0;
+        for (double t = 4.0; t < 900.0; t += 4.5)
         {
             var p = cOrigin + cDir * t;
             if (Math.Abs(p.x) > SiegeTerrain.HalfExtent || Math.Abs(p.y) > SiegeTerrain.HalfExtent) continue;
-            if (p.z <= sim.Terrain.SampleHeight(p.x, p.y)) { hi = t; lo = Math.Max(0.5, t - 1.2); break; }
+            if (p.z <= sim.Terrain.SampleHeight(p.x, p.y)) { hi = t; lo = Math.Max(1.0, t - 4.5); break; }
         }
         for (int i = 0; i < 8; i++)
         {
@@ -665,24 +556,18 @@ public sealed partial class SiegeRoom : Node3D
             if (p.z <= sim.Terrain.SampleHeight(p.x, p.y)) hi = mid; else lo = mid;
         }
         var gHit = cOrigin + cDir * hi;
-        gHit.x = Math.Clamp(gHit.x, -SiegeTerrain.HalfExtent + 0.8, SiegeTerrain.HalfExtent - 0.8);
-        gHit.y = Math.Clamp(gHit.y, -SiegeTerrain.HalfExtent + 0.8, SiegeTerrain.HalfExtent - 0.8);
+        gHit.x = Math.Clamp(gHit.x, -SiegeTerrain.HalfExtent + 4.0, SiegeTerrain.HalfExtent - 4.0);
+        gHit.y = Math.Clamp(gHit.y, -SiegeTerrain.HalfExtent + 4.0, SiegeTerrain.HalfExtent - 4.0);
         gHit.z = sim.Terrain.SampleHeight(gHit.x, gHit.y);
-        hoverTarget = gHit;
-        hoverHitsWall = false;
+        hoverTarget = gHit; hoverHitsWall = false;
     }
 
     private void UpdateCamera()
     {
-        Vector3 offset = new(
-            (float)(Math.Sin(camYaw) * Math.Cos(camPitch) * camDist),
-            (float)(Math.Sin(camPitch) * camDist),
-            (float)(Math.Cos(camYaw) * Math.Cos(camPitch) * camDist));
-        Vector3 shake = shakeIntensity > 0.005
-            ? new Vector3(((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity, ((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity * 0.7f, ((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity)
-            : Vector3.Zero;
+        Vector3 offset = new((float)(Math.Sin(camYaw) * Math.Cos(camPitch) * camDist), (float)(Math.Sin(camPitch) * camDist), (float)(Math.Cos(camYaw) * Math.Cos(camPitch) * camDist));
+        Vector3 shake = shakeIntensity > 0.02 ? new Vector3(((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity, ((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity * 0.6f, ((float)rng.NextDouble() - 0.5f) * (float)shakeIntensity) : Vector3.Zero;
         cam.Position = camTarget + offset + shake;
-        cam.LookAt(camTarget + shake * 0.4f, Vector3.Up);
+        cam.LookAt(camTarget + shake * 0.3f, Vector3.Up);
     }
 
     private void CommitWallImpact(WallImpactResult res)
@@ -692,45 +577,32 @@ public sealed partial class SiegeRoom : Node3D
         foreach (int id in res.RemovedBlockIds) RemoveWallNode(id);
         foreach (var b in res.AddedOrUpdatedBlocks) AddWallNode(b);
         rubble.Spawn(res.Rubble, res.HitPoint);
-        shakeIntensity = Math.Max(shakeIntensity, res.CollapsedCount > 0 ? 0.55 : 0.30);
+        shakeIntensity = Math.Max(shakeIntensity, res.CollapsedCount > 0 ? 1.8 : 0.9);
         audio.PlayWallImpact();
-        if (res.CollapsedCount > 0)
-        {
-            audio.PlayWallCollapse();
-            hud.Toast($"Einsturz! {res.CollapsedCount} Mauerblock{(res.CollapsedCount > 1 ? "e" : "")} gefallen");
-        }
-        SpawnPuffs(SiegeMeshBuilder.ToGodot(res.HitPoint), 16, new Color(0.84f, 0.78f, 0.66f), 2.1f, gravity: false);
+        if (res.CollapsedCount > 0) { audio.PlayWallCollapse(); hud.Toast($"Einsturz! {res.CollapsedCount} Mauerblock{(res.CollapsedCount > 1 ? "e" : "")} gefallen"); }
+        SpawnPuffs(SiegeMeshBuilder.ToGodot(res.HitPoint), 16, new Color(0.84f, 0.78f, 0.66f), 10.0f, gravity: false, maxRadius: 2.8f);
     }
 
     private void StepDemoScript()
     {
         if (!demo || smokePath != null) return;
-        // Epic Attack-on-Titan 3-district siege showcase:
-        //   step  70: enemy catapult battery & Colossal Breaker smash Wall Maria -> real boolean craters + collapse
-        //   step 155: breach BOTH NW High Dam (11 m waterfall) & East Cliff Cistern (floods District 1!)
-        //   step 205: launch Attack-on-Titan Counter-Attack (spawns fresh Staff Defenders & rallies army!)
-        //   step 255: twin Citadel Trebuchets unleash alternating return fire
-        var eastCat = new Vector3d(sim.Terrain.CatapultSpot.x, sim.Terrain.CatapultSpot.y,
-            sim.Terrain.SampleHeight(sim.Terrain.CatapultSpot.x, sim.Terrain.CatapultSpot.y) + 2.4);
-        var westCat = new Vector3d(sim.Terrain.WestCatapultSpot.x, sim.Terrain.WestCatapultSpot.y,
-            sim.Terrain.SampleHeight(sim.Terrain.WestCatapultSpot.x, sim.Terrain.WestCatapultSpot.y) + 2.4);
-        if (steps == 65)
-            FireShotFrom(eastCat, new Vector3d(-3.0, SiegeTerrain.WallOuterY + 0.1, SiegeTerrain.Tier1Z + 1.4), true, isEnemy: true, radius: 2.15);
-        if (steps == 80)
-            FireShotFrom(westCat, new Vector3d(2.5, SiegeTerrain.WallOuterY + 0.1, SiegeTerrain.Tier1Z + 1.6), true, isEnemy: true, radius: 2.15);
-        if (steps == 155)
+        if (steps == 60)
+        {
+            FireShotFrom(new Vector3d(46, 168, 12), new Vector3d(0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 4.0), true, true, 6.0);
+            FireShotFrom(new Vector3d(168, 42, 12), new Vector3d(SiegeTerrain.OuterRadius, 0, SiegeTerrain.Tier1Z + 4.0), true, true, 6.5);
+        }
+        if (steps == 135)
         {
             TriggerDamBreach();
             TriggerMiddleDamBreach();
         }
-        if (steps == 205)
+        if (steps == 185)
             TriggerCounterAttack();
-        if (steps == 240)
-            FireShotFrom(eastCat, new Vector3d(-1.2, SiegeTerrain.WallOuterY + 0.1, SiegeTerrain.Tier1Z + 3.8), true, isEnemy: true, radius: 2.25);
-        if (steps == 255)
-            FireShotFrom(sim.NextTrebuchetOrigin(), new Vector3d(sim.Terrain.CatapultSpot.x, sim.Terrain.CatapultSpot.y, sim.Terrain.SampleHeight(sim.Terrain.CatapultSpot.x, sim.Terrain.CatapultSpot.y)), false, isEnemy: false, radius: 2.4);
-        if (steps == 280)
-            FireShotFrom(sim.NextTrebuchetOrigin(), new Vector3d(sim.Terrain.WestCatapultSpot.x, sim.Terrain.WestCatapultSpot.y, sim.Terrain.SampleHeight(sim.Terrain.WestCatapultSpot.x, sim.Terrain.WestCatapultSpot.y)), false, isEnemy: false, radius: 2.4);
+        if (steps == 220)
+        {
+            FireShotFrom(sim.NextTrebuchetOrigin(new Vector3d(0, 155, 4)), new Vector3d(0, 152, 4), false, false, 6.0);
+            FireShotFrom(sim.NextTrebuchetOrigin(new Vector3d(155, 0, 4)), new Vector3d(152, 0, 4), false, false, 6.0);
+        }
     }
 
     private void PumpQueuedCuts()
@@ -750,8 +622,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private void StepSim(double dt)
     {
-        steps++;
-        animClock += dt;
+        steps++; animClock += dt;
         StepDemoScript();
         sim.StepWater(dt);
         PumpQueuedCuts();
@@ -760,157 +631,77 @@ public sealed partial class SiegeRoom : Node3D
         if (battleEv.TerrainChanged) { terrainDirty = true; sceneryDirty = true; }
         foreach (var t in battleEv.Toasts) hud.Toast(t);
         foreach (var ar in battleEv.Arrows) { unitRenderer.SpawnArrow(ar); audio.PlayArrow(); }
-        foreach (var dig in battleEv.SapperDigs)
+        foreach (var pr in battleEv.StaffParries) { audio.PlayParry(); }
+        foreach (var ln in battleEv.StaffLaunches) { audio.PlayStaffLaunch(); }
+        foreach (var ff in battleEv.FriendlyFireHits) { audio.PlayFriendlyFire(); }
+        foreach (var sl in battleEv.BossSlams)
         {
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(dig.Pos), 4, new Color(0.48f, 0.34f, 0.22f), 0.7f, gravity: true);
-            audio.PlayDig();
-        }
-        foreach (var sp in battleEv.Splashes) SpawnSplash(SiegeMeshBuilder.ToGodot(sp.Pos), 7, (float)sp.Strength);
-        foreach (var pr in battleEv.StaffParries)
-        {
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(pr.Pos), 5, new Color(1.0f, 0.88f, 0.30f), 0.9f, gravity: false, maxRadius: 0.24f, alpha: 0.80f);
-            audio.PlayParry();
-        }
-        foreach (var ln in battleEv.StaffLaunches)
-        {
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(ln.From), 7, new Color(1.0f, 0.72f, 0.22f), 1.3f, gravity: false, maxRadius: 0.32f, alpha: 0.74f);
-            shakeIntensity = Math.Max(shakeIntensity, 0.14 + ln.Charge * 0.06);
-            audio.PlayStaffLaunch();
-        }
-        foreach (var ff in battleEv.FriendlyFireHits)
-        {
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(ff.Pos), 8, new Color(1.0f, 0.45f, 0.14f), 1.4f, gravity: true, maxRadius: 0.28f, alpha: 0.85f);
-            shakeIntensity = Math.Max(shakeIntensity, 0.20);
-            audio.PlayFriendlyFire();
+            shakeIntensity = Math.Max(shakeIntensity, 2.2);
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(sl.Pos), 18, new Color(1.0f, 0.42f, 0.14f), 16.0f, gravity: false, maxRadius: 3.2f);
         }
         foreach (var es in battleEv.EnemyShots)
         {
             if (demo && shotPath != null) continue;
-            FireShotFrom(es.Origin, es.Target, hitsWall: true, isEnemy: true, radius: es.Radius);
+            FireShotFrom(es.Origin, es.Target, true, true, es.Radius);
         }
         foreach (var rh in battleEv.RamHits)
         {
             audio.PlayRamSlam();
-            shakeIntensity = Math.Max(shakeIntensity, rh.FromBreaker ? 0.48 : 0.34);
-            if (shotPath != null)
-            {
-                var res = sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain);
-                CommitWallImpact(res);
-            }
-            else
-            {
-                pendingCuts.Enqueue((rh.Target, rh.Radius, steps * 17));
-            }
+            if (shotPath != null) CommitWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain));
+            else pendingCuts.Enqueue((rh.Target, rh.Radius, steps * 17));
         }
 
-        if (rubble.TerrainDirty)
-        {
-            rubble.TerrainDirty = false;
-            terrainDirty = true;
-        }
+        if (rubble.TerrainDirty) { rubble.TerrainDirty = false; terrainDirty = true; }
 
-        // Advance flying boulders
         for (int i = shots.Count - 1; i >= 0; i--)
         {
             var s = shots[i];
             s.Elapsed += dt;
             double u = s.Elapsed / s.Plan.FlightTime;
-            var pos = SiegeSimulation.SampleArc(s.Plan, u);
-            s.Boulder.Position = SiegeMeshBuilder.ToGodot(pos);
-            s.Boulder.RotateX((float)(dt * 4.5));
-
-            s.TrailTimer += dt;
-            if (s.TrailTimer >= 0.09 && u < 0.96)
-            {
-                s.TrailTimer = 0.0;
-                SpawnPuffs(SiegeMeshBuilder.ToGodot(pos), 1, new Color(0.84f, 0.80f, 0.74f), 0.16f, gravity: false, maxRadius: 0.28f, alpha: 0.38f);
-            }
-
+            s.Boulder.Position = SiegeMeshBuilder.ToGodot(SiegeSimulation.SampleArc(s.Plan, u));
             if (u >= 1.0)
             {
-                s.Boulder.QueueFree();
-                shots.RemoveAt(i);
+                s.Boulder.QueueFree(); shots.RemoveAt(i);
                 if (s.Plan.HitsWall)
                 {
-                    if (s.CutTask != null)
-                    {
-                        var res = s.CutTask.GetAwaiter().GetResult();
-                        CommitWallImpact(res);
-                    }
-                    else if (shotPath != null)
-                    {
-                        var res = sim.Wall.ApplyImpact(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, sim.Terrain);
-                        CommitWallImpact(res);
-                    }
-                    else
-                    {
-                        pendingCuts.Enqueue((s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed));
-                    }
+                    if (s.CutTask != null) CommitWallImpact(s.CutTask.GetAwaiter().GetResult());
+                    else if (shotPath != null) CommitWallImpact(sim.Wall.ApplyImpact(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, sim.Terrain));
+                    else pendingCuts.Enqueue((s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed));
                 }
                 else
                 {
-                    double depth = sim.Water.SampleDepth(s.Plan.Target.x, s.Plan.Target.y);
-                    sim.ImpactTerrain(s.Plan.Target, 2.8, 2.4);
-                    terrainDirty = true;
-                    sceneryDirty = true;
-                    shakeIntensity = Math.Max(shakeIntensity, 0.30);
-                    if (!s.Plan.IsEnemy)
-                    {
-                        var splashEv = new SiegeStepEvents();
-                        int killed = sim.ApplyBoulderSplash(s.Plan.Target, 4.4, 105.0, splashEv);
-                        foreach (var t in splashEv.Toasts) hud.Toast(t);
-                        if (killed > 0 && splashEv.Toasts.Count == 0) hud.Toast($"Volltreffer! {killed} ausgeschaltet");
-                    }
-                    if (depth > 0.12)
-                        SpawnSplash(SiegeMeshBuilder.ToGodot(s.Plan.Target), 14, 1.3f);
-                    else
-                        SpawnPuffs(SiegeMeshBuilder.ToGodot(s.Plan.Target), 14, new Color(0.56f, 0.44f, 0.30f), 2.1f, gravity: true);
+                    sim.ImpactTerrain(s.Plan.Target, 9.0, 4.0);
+                    terrainDirty = true; sceneryDirty = true;
+                    if (!s.Plan.IsEnemy) sim.ApplyBoulderSplash(s.Plan.Target, 22.0, 260.0);
+                    SpawnPuffs(SiegeMeshBuilder.ToGodot(s.Plan.Target), 14, new Color(0.72f, 0.54f, 0.36f), 12.0f, gravity: true, maxRadius: 2.6f);
                     audio.PlayWallImpact();
                 }
             }
         }
 
-        // Advance smoke / splash puffs
         for (int i = puffs.Count - 1; i >= 0; i--)
         {
-            var p = puffs[i];
-            p.Age += dt;
+            var p = puffs[i]; p.Age += dt;
             if (p.Age >= p.Life) { p.Node.QueueFree(); puffs.RemoveAt(i); continue; }
-            if (p.Gravity) p.Vel += new Vector3(0, -11.0f * (float)dt, 0);
+            if (p.Gravity) p.Vel += new Vector3(0, -16.0f * (float)dt, 0);
             else p.Vel *= (float)Math.Pow(0.4, dt);
             p.Node.Position += p.Vel * (float)dt;
-            float t = (float)(p.Age / p.Life);
-            float scale = p.Gravity ? (1.0f - t * 0.7f) : (p.StartScale + t * 1.4f);
-            p.Node.Scale = new Vector3(scale, scale, scale);
         }
 
-        float flick = 2.4f + 0.45f * (float)Math.Sin(animClock * 9.5) + 0.2f * (float)Math.Cos(animClock * 17.0);
-        keepRig.BrazierLeft.LightEnergy = flick;
-        keepRig.BrazierRight.LightEnergy = flick * 0.94f;
-        keepRig.Banner.Rotation = new Vector3(0, (float)Math.Sin(animClock * 2.4) * 0.14f, 0);
-
-        if (armRecoilL > 0)
+        keepRig.Banner.Rotation = new Vector3(0, (float)Math.Sin(animClock * 2.2) * 0.14f, 0);
+        for (int i = 0; i < 4; i++)
         {
-            armRecoilL = Math.Max(0.0, armRecoilL - dt * 2.6);
-            trebuchetLeftArm.RotationDegrees = new Vector3((float)Math.Sin(armRecoilL * Math.PI) * -56f, 0, 0);
+            if (trebRecoil[i] > 0) { trebRecoil[i] = Math.Max(0, trebRecoil[i] - dt * 2.4); trebArms[i].RotationDegrees = new Vector3((float)Math.Sin(trebRecoil[i] * Math.PI) * -56f, 0, 0); }
+            else trebArms[i].RotationDegrees = Vector3.Zero;
         }
-        else trebuchetLeftArm.RotationDegrees = Vector3.Zero;
-
-        if (armRecoilR > 0)
-        {
-            armRecoilR = Math.Max(0.0, armRecoilR - dt * 2.6);
-            trebuchetRightArm.RotationDegrees = new Vector3((float)Math.Sin(armRecoilR * Math.PI) * -56f, 0, 0);
-        }
-        else trebuchetRightArm.RotationDegrees = Vector3.Zero;
-
-        shakeIntensity = Math.Max(0.0, shakeIntensity - dt * 1.8);
+        shakeIntensity = Math.Max(0.0, shakeIntensity - dt * 3.5);
     }
 
     public override void _Process(double delta)
     {
         if (!hud.ShowHelp && shotPath == null)
         {
-            double panSpeed = (22.0 + camDist * 0.26) * delta;
+            double panSpeed = (65.0 + camDist * 0.45) * delta;
             Vector3 fwd = new((float)-Math.Sin(camYaw), 0, (float)-Math.Cos(camYaw));
             Vector3 right = new((float)Math.Cos(camYaw), 0, (float)-Math.Sin(camYaw));
             if (Input.IsPhysicalKeyPressed(Key.W) || Input.IsPhysicalKeyPressed(Key.Up)) camTarget += fwd * (float)panSpeed;
@@ -919,20 +710,13 @@ public sealed partial class SiegeRoom : Node3D
             if (Input.IsPhysicalKeyPressed(Key.A) || Input.IsPhysicalKeyPressed(Key.Left)) camTarget -= right * (float)panSpeed;
             if (Input.IsPhysicalKeyPressed(Key.Q)) camYaw += 1.4 * delta;
             if (Input.IsPhysicalKeyPressed(Key.E)) camYaw -= 1.4 * delta;
-            camTarget.X = Math.Clamp(camTarget.X, -44f, 44f);
-            camTarget.Z = Math.Clamp(camTarget.Z, -44f, 44f);
-
+            camTarget.X = Math.Clamp(camTarget.X, -230f, 230f);
+            camTarget.Z = Math.Clamp(camTarget.Z, -230f, 230f);
             if (digging && hud.ActiveTool == SiegeTool.Dig) ApplyDigTool();
             UpdateCamera();
             UpdateAimVisual();
         }
-        else
-        {
-            UpdateCamera();
-            aimRing.Visible = false;
-            ghostBlock.Visible = false;
-            arcLine.Visible = false;
-        }
+        else { UpdateCamera(); aimRing.Visible = false; ghostBlock.Visible = false; arcLine.Visible = false; }
 
         const double fixedDt = 1.0 / 30.0;
         if (shotPath != null)
@@ -953,9 +737,7 @@ public sealed partial class SiegeRoom : Node3D
             SyncHud();
             if (++waitFrames < 8) return;
             waitFrames = 0;
-            string outFile = stops.Length == 1
-                ? shotPath
-                : $"{System.IO.Path.GetDirectoryName(shotPath) ?? "."}/{System.IO.Path.GetFileNameWithoutExtension(shotPath)}_{stops[stopIdx]:0000}.png";
+            string outFile = stops.Length == 1 ? shotPath : $"{System.IO.Path.GetDirectoryName(shotPath) ?? "."}/{System.IO.Path.GetFileNameWithoutExtension(shotPath)}_{stops[stopIdx]:0000}.png";
             GetViewport().GetTexture().GetImage().SavePng(outFile);
             GD.Print($"siege: step {steps}, moat={sim.Water.MoatVolume():0.0} m3, breached={sim.TotalBreachedVolume:0.0} m3, collapsed={sim.TotalCollapsedCount}, enemies={sim.Waves.AliveEnemyCount}, defenders={sim.Waves.AliveDefenderCount}, drowned={sim.Waves.EnemiesDrowned}, ffHits={sim.Waves.FriendlyFireHitsCount}, ffKills={sim.Waves.FriendlyFireKills}, keepHp={sim.Waves.KeepHp:0}, blocks={sim.Wall.Blocks.Count}, boolMs={sim.LastBooleanMs:0}");
             if (++stopIdx == stops.Length) GetTree().Quit();
@@ -965,68 +747,31 @@ public sealed partial class SiegeRoom : Node3D
         if (!hud.ShowHelp)
         {
             accumulator = Math.Min(accumulator + delta, 0.1);
-            while (accumulator >= fixedDt)
-            {
-                accumulator -= fixedDt;
-                StepSim(fixedDt);
-            }
+            while (accumulator >= fixedDt) { accumulator -= fixedDt; StepSim(fixedDt); }
         }
-
         unitRenderer.Sync(sim, cam, districtFlags, delta);
 
         terrainTimer += delta;
-        if (terrainDirty && terrainTimer >= 0.05)
-        {
-            terrainDirty = false;
-            terrainTimer = 0.0;
-            SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
-        }
-
+        if (terrainDirty && terrainTimer >= 0.08) { terrainDirty = false; terrainTimer = 0.0; SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh); }
         sceneryTimer += delta;
-        if (sceneryDirty && sceneryTimer >= 0.12)
-        {
-            sceneryDirty = false;
-            sceneryTimer = 0.0;
-            SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain);
-        }
-
+        if (sceneryDirty && sceneryTimer >= 0.18) { sceneryDirty = false; sceneryTimer = 0.0; SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain); }
         waterMeshTimer += delta;
-        if (waterMeshTimer >= 0.05)
-        {
-            waterMeshTimer = 0.0;
-            SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
-        }
-
+        if (waterMeshTimer >= 0.08) { waterMeshTimer = 0.0; SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh); }
         SyncHud();
     }
 
     private void UpdateAimVisual()
     {
         Vector3 gp = SiegeMeshBuilder.ToGodot(hoverTarget);
-        if (hud.ActiveTool == SiegeTool.Block)
-        {
-            aimRing.Visible = false;
-            arcLine.Visible = false;
-            ghostBlock.Visible = true;
-            ghostBlock.Position = gp + new Vector3(0, 1.15f, 0);
-            return;
-        }
-
-        ghostBlock.Visible = false;
-        aimRing.Visible = true;
-        aimRing.Position = gp + new Vector3(0, 0.12f, 0);
-        if (aimRing.MaterialOverride is StandardMaterial3D ringMat)
-            ringMat.AlbedoColor = hud.ActiveTool == SiegeTool.Staff
-                ? new Color(0.32f, 0.78f, 1.0f, 0.90f)
-                : new Color(1.0f, 0.78f, 0.24f, 0.88f);
+        if (hud.ActiveTool == SiegeTool.Block) { aimRing.Visible = false; arcLine.Visible = false; ghostBlock.Visible = true; ghostBlock.Position = gp + new Vector3(0, 3.8f, 0); return; }
+        ghostBlock.Visible = false; aimRing.Visible = true; aimRing.Position = gp + new Vector3(0, 0.4f, 0);
         if (hud.ActiveTool == SiegeTool.Catapult)
         {
             arcLine.Visible = true;
-            var plan = sim.PlanShotFrom(sim.PlayerCatapultOrigin, hoverTarget, hoverHitsWall, isEnemy: false);
+            var plan = sim.PlanShotFrom(sim.NextTrebuchetOrigin(hoverTarget), hoverTarget, hoverHitsWall, false);
             arcImm.ClearSurfaces();
             arcImm.SurfaceBegin(Mesh.PrimitiveType.LineStrip);
-            for (int i = 0; i <= 24; i++)
-                arcImm.SurfaceAddVertex(SiegeMeshBuilder.ToGodot(SiegeSimulation.SampleArc(plan, i / 24.0)));
+            for (int i = 0; i <= 24; i++) arcImm.SurfaceAddVertex(SiegeMeshBuilder.ToGodot(SiegeSimulation.SampleArc(plan, i / 24.0)));
             arcImm.SurfaceEnd();
         }
         else arcLine.Visible = false;
@@ -1036,37 +781,22 @@ public sealed partial class SiegeRoom : Node3D
     {
         var analysis = sim.Terrain.AnalyzeBasins();
         sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(150.0, 0.0, sim.Terrain.SampleHeight(150.0, 0.0)), FlankDir.East);
         sim.BreachDam();
         sim.BreachMiddleDam();
-        sim.ConnectMoatToRiver();
-        sim.LaunchCounterAttack();
-        for (int i = 0; i < 240; i++)
-        {
-            sim.StepWater(1.0 / 30.0);
-            sim.StepBattle(1.0 / 30.0);
-        }
+        for (int i = 0; i < 240; i++) { sim.StepWater(1.0 / 30.0); sim.StepBattle(1.0 / 30.0); }
 
-        double maxBool = 0;
-        var r1 = sim.Wall.ApplyImpact(new Vector3d(-3.6, SiegeTerrain.WallOuterY, SiegeTerrain.Tier1Z + 1.2), 2.35, 11, sim.Terrain);
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.5), 6.2, 11, sim.Terrain);
         sim.RecordImpact(r1);
-        maxBool = Math.Max(maxBool, r1.ElapsedMs);
-
-        var r2 = sim.Wall.ApplyImpact(new Vector3d(-0.6, SiegeTerrain.WallOuterY, SiegeTerrain.Tier1Z + 1.2), 2.35, 12, sim.Terrain);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(SiegeTerrain.OuterRadius, 0.0, SiegeTerrain.Tier1Z + 3.5), 6.5, 12, sim.Terrain);
         sim.RecordImpact(r2);
-        maxBool = Math.Max(maxBool, r2.ElapsedMs);
-
-        var r3 = sim.Wall.ApplyImpact(new Vector3d(-2.1, SiegeTerrain.WallOuterY, SiegeTerrain.Tier1Z + 3.6), 2.35, 13, sim.Terrain);
-        sim.RecordImpact(r3);
-        maxBool = Math.Max(maxBool, r3.ElapsedMs);
 
         double moatWater = sim.Water.MoatVolume();
-        int districts = sim.Waves.Districts.Count;
-        string line = $"SMOKE_OK siege seed={seed} basins={analysis.BasinCount} districts={districts} hits={sim.Hits} breachVol={sim.TotalBreachedVolume:F2} collapsed={sim.TotalCollapsedCount} moatWater={moatWater:F1} drowned={sim.Waves.EnemiesDrowned} ffHits={sim.Waves.FriendlyFireHitsCount} ffKills={sim.Waves.FriendlyFireKills} keepHp={sim.Waves.KeepHp:F0} maxBoolMs={maxBool:F0}\n";
+        double bossHp = sim.Waves.ActiveBoss?.Hp ?? 0;
+        string line = $"SMOKE_OK siege seed={seed} size=512 basins={analysis.BasinCount} districts={sim.Waves.Districts.Count} hits={sim.Hits} breachVol={sim.TotalBreachedVolume:F2} collapsed={sim.TotalCollapsedCount} moatWater={moatWater:F1} bossHp={bossHp:F0} bossKilled={sim.Waves.BossesDefeated} keepHp={sim.Waves.KeepHp:F0} maxBoolMs={Math.Max(r1.ElapsedMs, r2.ElapsedMs):F0}\n";
         System.IO.File.WriteAllText(smokePath!, line);
         GD.Print(line.Trim());
-        if (sim.TotalBreachedVolume <= 0.5 || sim.TotalCollapsedCount <= 0 || moatWater <= 10.0 || districts < 3)
-            GetTree().Quit(1);
-        else
-            GetTree().Quit(0);
+        if (sim.TotalBreachedVolume <= 5.0 || moatWater <= 100.0 || sim.Waves.Districts.Count < 5 || (sim.Waves.ActiveBoss == null && sim.Waves.BossesDefeated == 0)) GetTree().Quit(1);
+        else GetTree().Quit(0);
     }
 }

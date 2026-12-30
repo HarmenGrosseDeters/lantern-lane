@@ -5,12 +5,12 @@ using LanternLane.Vigil.Core.Siege;
 namespace LanternLane.Vigil.Godot.Siege;
 
 /// <summary>
-/// Builds the towering Attack-on-Titan-style citadel environment:
-///   - Seamless outer alpine mountain range (+/-48 -> +/-190 m)
-///   - Grand High Keep (Hochburg) + twin flanking Trebuchet Bastions at Tier 3 (15 m elevation)
-///   - ~38 MultiMesh half-timbered medieval houses lining Districts 1 &amp; 2
-///   - 3 animated District Capture Flagpoles with glowing ground rings
-///   - Dynamic tower parapet roofs + ~180 pine trees &amp; ~120 granite boulders strictly clear of water
+/// Builds the colossal 512x512 m 360-degree Attack-on-Titan concentric citadel environment:
+///   - Outer alpine mountain ring (+/-256 -> +/-640 m) with snow-capped summits
+///   - Monumental central High Keep (Hochburg) + 4 cardinal Trebuchet Bastions at Tier 3 (21 m)
+///   - ~84 MultiMesh half-timbered town houses across the 4 outer wards and middle ring
+///   - 5 glowing District Capture Flagpoles (N/E/S/W Outer Wards + Central Citadel)
+///   - Dynamic watchtower roofs + ~260 alpine pines &amp; ~160 boulders scaled for 512 m vista
 /// </summary>
 public sealed class SiegeEnvironmentBuilder
 {
@@ -20,8 +20,7 @@ public sealed class SiegeEnvironmentBuilder
         public required Node3D Banner;
         public required OmniLight3D BrazierLeft;
         public required OmniLight3D BrazierRight;
-        public required Node3D LeftTrebuchetMount;
-        public required Node3D RightTrebuchetMount;
+        public required Node3D[] TrebuchetMounts;
     }
 
     public sealed class DistrictFlagRig
@@ -50,8 +49,8 @@ public sealed class SiegeEnvironmentBuilder
 
     public static MeshInstance3D BuildSurroundingMountains(SiegeTerrain terrain, Material terrainMat)
     {
-        const int res = 76;
-        const double outerHalf = 190.0;
+        const int res = 68;
+        const double outerHalf = 640.0;
         const double innerHalf = SiegeTerrain.HalfExtent;
 
         var verts = new List<Vector3>(res * res * 2);
@@ -70,24 +69,20 @@ public sealed class SiegeEnvironmentBuilder
             if (dist < 1e-4) return SampleEdgeZ(x, y);
 
             double edgeH = SampleEdgeZ(x, y);
-            double blend = Math.Clamp(dist / 36.0, 0.0, 1.0);
+            double blend = Math.Clamp(dist / 120.0, 0.0, 1.0);
             blend = blend * blend * (3.0 - 2.0 * blend);
-
-            double northOpen = y > innerHalf ? Math.Clamp(1.0 - Math.Abs(x) / 60.0, 0.0, 0.72) : 0.0;
-            double southBias = y < 0 ? 1.35 : 0.90;
-            double ridge = Math.Clamp(dist / 110.0, 0.0, 1.0);
-            double waves = 0.55 * Math.Sin(x * 0.032 + 1.1) * Math.Cos(y * 0.028 - 0.7)
-                         + 0.30 * Math.Sin(x * 0.075 - y * 0.055 + 0.4)
-                         + 0.15 * Math.Cos(x * 0.13 + y * 0.12);
-            double mountainBase = Math.Max(edgeH, 4.0);
-            double mountainH = mountainBase + ridge * (44.0 * southBias + 22.0 * waves) * (1.0 - northOpen * 0.65);
-            return edgeH * (1.0 - blend) + Math.Max(2.0, mountainH) * blend - 0.12;
+            double ridge = Math.Clamp(dist / 360.0, 0.0, 1.0);
+            double waves = 0.55 * Math.Sin(x * 0.011 + 1.1) * Math.Cos(y * 0.010 - 0.7)
+                         + 0.30 * Math.Sin(x * 0.025 - y * 0.019 + 0.4)
+                         + 0.15 * Math.Cos(x * 0.044 + y * 0.040);
+            double mountainH = Math.Max(edgeH, 16.0) + ridge * (145.0 + 75.0 * waves);
+            return edgeH * (1.0 - blend) + mountainH * blend - 0.5;
         }
 
         Color grassLow = new(0.17f, 0.28f, 0.13f);
         Color pineSlope = new(0.14f, 0.23f, 0.13f);
         Color alpineRock = new(0.32f, 0.31f, 0.32f);
-        Color snow = new(0.80f, 0.84f, 0.90f);
+        Color snow = new(0.84f, 0.88f, 0.94f);
 
         var gridIdx = new int[res + 1, res + 1];
         for (int iy = 0; iy <= res; iy++)
@@ -96,289 +91,251 @@ public sealed class SiegeEnvironmentBuilder
 
         double step = (outerHalf * 2.0) / res;
         bool InsidePlayable(double x, double y) =>
-            Math.Abs(x) < innerHalf - 0.5 && Math.Abs(y) < innerHalf - 0.5;
+            Math.Abs(x) < innerHalf - 3.0 && Math.Abs(y) < innerHalf - 3.0;
 
-        int Ensure(int ix, int iy)
+        for (int iy = 0; iy <= res; iy++)
         {
-            if (gridIdx[ix, iy] >= 0) return gridIdx[ix, iy];
-            double x = -outerHalf + ix * step;
             double y = -outerHalf + iy * step;
-            double z = SampleOuterZ(x, y);
-            verts.Add(SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)));
+            for (int ix = 0; ix <= res; ix++)
+            {
+                double x = -outerHalf + ix * step;
+                if (InsidePlayable(x, y)) continue;
+                double h = SampleOuterZ(x, y);
+                verts.Add(SiegeMeshBuilder.ToGodot(new Vector3d(x, y, h)));
 
-            double hx0 = SampleOuterZ(x - 2.5, y);
-            double hx1 = SampleOuterZ(x + 2.5, y);
-            double hy0 = SampleOuterZ(x, y - 2.5);
-            double hy1 = SampleOuterZ(x, y + 2.5);
-            var n = new Vector3d(-(hx1 - hx0) / 5.0, -(hy1 - hy0) / 5.0, 1.0).Normalized;
-            norms.Add(new Vector3((float)n.x, (float)n.z, (float)-n.y));
+                double hL = SampleOuterZ(x - step * 0.5, y);
+                double hR = SampleOuterZ(x + step * 0.5, y);
+                double hD = SampleOuterZ(x, y - step * 0.5);
+                double hU = SampleOuterZ(x, y + step * 0.5);
+                var n = new Vector3d(-(hR - hL) / step, -(hU - hD) / step, 1.0).Normalized;
+                norms.Add(new Vector3((float)n.x, (float)n.z, (float)-n.y));
 
-            double slope = 1.0 - n.z;
-            Color c = grassLow.Lerp(pineSlope, (float)Math.Clamp((z - 6.0) / 14.0, 0.0, 1.0));
-            if (slope > 0.14 || z > 21.0)
-                c = c.Lerp(alpineRock, (float)Math.Clamp(Math.Max((slope - 0.14) / 0.25, (z - 21.0) / 10.0), 0.0, 0.94));
-            if (z > 32.0)
-                c = c.Lerp(snow, (float)Math.Clamp((z - 32.0) / 12.0, 0.0, 0.90));
-            c.A = 0f;
-            cols.Add(c);
-            return gridIdx[ix, iy] = verts.Count - 1;
+                float slope = (float)(1.0 - n.z);
+                Color c = grassLow.Lerp(pineSlope, (float)Math.Clamp((h - 14.0) / 40.0, 0.0, 1.0));
+                if (slope > 0.12f || h > 55.0)
+                    c = c.Lerp(alpineRock, Math.Clamp(Math.Max((slope - 0.12f) * 3.0f, (float)(h - 55.0) / 45.0f), 0.0f, 0.92f));
+                if (h > 92.0)
+                    c = c.Lerp(snow, (float)Math.Clamp((h - 92.0) / 45.0, 0.0, 0.92));
+                c.A = 0f;
+                cols.Add(c);
+                gridIdx[ix, iy] = verts.Count - 1;
+            }
         }
 
         for (int iy = 0; iy < res; iy++)
         {
-            double yc = -outerHalf + (iy + 0.5) * step;
             for (int ix = 0; ix < res; ix++)
             {
-                double xc = -outerHalf + (ix + 0.5) * step;
-                if (InsidePlayable(xc, yc)) continue;
-                int a = Ensure(ix, iy);
-                int b = Ensure(ix + 1, iy);
-                int c = Ensure(ix + 1, iy + 1);
-                int d = Ensure(ix, iy + 1);
+                int a = gridIdx[ix, iy], b = gridIdx[ix + 1, iy], c = gridIdx[ix + 1, iy + 1], d = gridIdx[ix, iy + 1];
+                if (a < 0 || b < 0 || c < 0 || d < 0) continue;
                 indices.Add(a); indices.Add(c); indices.Add(b);
                 indices.Add(a); indices.Add(d); indices.Add(c);
             }
         }
 
+        var mesh = new ArrayMesh();
         var arrays = new global::Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
         arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
-
-        var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, NoShapes, NoDistances);
-        return new MeshInstance3D
-        {
-            Name = "AlpineMountains",
-            Mesh = mesh,
-            MaterialOverride = terrainMat,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
+
+        return new MeshInstance3D { Mesh = mesh, MaterialOverride = terrainMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
     }
 
     public static KeepRig BuildCastleKeep(SiegeTerrain terrain)
     {
-        var root = new Node3D { Name = "HighCitadelKeep" };
-        Vector3 keepOrigin = SiegeMeshBuilder.ToGodot(new Vector3d(0, -35.5, SiegeTerrain.Tier3Z));
-        root.Position = keepOrigin;
+        var keepOrigin = SiegeMeshBuilder.ToGodot(new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z));
+        var root = new Node3D { Name = "HighKeep", Position = keepOrigin };
 
-        var stone = new StandardMaterial3D { AlbedoColor = new Color(0.37f, 0.35f, 0.32f), Roughness = 0.90f };
-        var darkStone = new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.24f, 0.22f), Roughness = 0.94f };
-        var cobble = new StandardMaterial3D { AlbedoColor = new Color(0.33f, 0.31f, 0.29f), Roughness = 0.92f };
-        var timber = new StandardMaterial3D { AlbedoColor = new Color(0.29f, 0.18f, 0.11f), Roughness = 0.88f };
-        var slate = new StandardMaterial3D { AlbedoColor = new Color(0.17f, 0.22f, 0.30f), Roughness = 0.70f };
-        var windowGlow = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1.0f, 0.74f, 0.30f),
-            EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.62f, 0.20f),
-            EmissionEnergyMultiplier = 2.6f
-        };
-        var ember = new StandardMaterial3D
-        {
-            AlbedoColor = new Color(1.0f, 0.52f, 0.12f),
-            EmissionEnabled = true,
-            Emission = new Color(1.0f, 0.44f, 0.08f),
-            EmissionEnergyMultiplier = 3.2f
-        };
-        var iron = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.19f, 0.22f), Metallic = 0.75f, Roughness = 0.45f };
+        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.53f, 0.48f), Roughness = 0.88f };
+        var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.38f, 0.36f, 0.33f), Roughness = 0.85f };
+        var roofMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.30f, 0.56f), Roughness = 0.72f };
+        var goldMat = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.74f, 0.24f), Metallic = 0.55f, Roughness = 0.35f };
+        var bannerMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.42f, 0.84f), Roughness = 0.70f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        var winMat = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.14f, 0.18f), Roughness = 0.90f };
 
-        void Box(Node3D parent, Vector3 size, Vector3 pos, Material mat, Vector3 rot = default)
-        {
-            parent.AddChild(new MeshInstance3D
-            {
-                Mesh = new BoxMesh { Size = size },
-                MaterialOverride = mat,
-                Position = pos,
-                Rotation = rot,
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
-            });
-        }
-
-        // Stone Inner Citadel courtyard
-        Box(root, new Vector3(28.0f, 0.22f, 15.0f), new Vector3(0, 0.06f, -3.5f), cobble);
-
-        // Towering main Donjon (11 x 9 x 12 m + pitched slate roof spire reaching z ~ 32 m!)
-        Box(root, new Vector3(13.2f, 1.8f, 10.6f), new Vector3(0, 0.9f, 0), darkStone);
-        Box(root, new Vector3(11.0f, 10.5f, 8.8f), new Vector3(0, 6.2f, 0), stone);
-        foreach (float bx in new[] { -5.6f, 5.6f })
-            foreach (float bz in new[] { -4.5f, 4.5f })
-                Box(root, new Vector3(1.5f, 9.6f, 1.5f), new Vector3(bx, 4.8f, bz), darkStone);
-
-        // Overhanging wooden hoarding & grand slate spire
-        Box(root, new Vector3(12.2f, 1.4f, 9.8f), new Vector3(0, 11.8f, 0), timber);
+        // Grand central stone plinth + keep body rising ~34 m above the Tier 3 plateau
         root.AddChild(new MeshInstance3D
         {
-            Mesh = new PrismMesh { Size = new Vector3(12.8f, 5.6f, 10.6f) },
-            MaterialOverride = slate,
-            Position = new Vector3(0, 15.2f, 0),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            Mesh = new BoxMesh { Size = new Vector3(26.0f, 20.0f, 26.0f) },
+            MaterialOverride = wallMat,
+            Position = new Vector3(0, 10.0f, 0)
+        });
+        root.AddChild(new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(27.4f, 2.2f, 27.4f) },
+            MaterialOverride = trimMat,
+            Position = new Vector3(0, 20.4f, 0)
+        });
+        root.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 19.2f, Height = 12.5f, RadialSegments = 4 },
+            MaterialOverride = roofMat,
+            RotationDegrees = new Vector3(0, 45, 0),
+            Position = new Vector3(0, 27.2f, 0)
         });
 
-        // Twin side corner turrets on the Donjon
-        foreach (float tx in new[] { -6.0f, 6.0f })
+        // 4 monumental corner spires around the High Keep
+        foreach (var (sx, sz) in new[] { (-11.5f, -11.5f), (11.5f, -11.5f), (11.5f, 11.5f), (-11.5f, 11.5f) })
         {
-            Box(root, new Vector3(3.4f, 12.8f, 3.4f), new Vector3(tx, 6.4f, -3.6f), darkStone);
             root.AddChild(new MeshInstance3D
             {
-                Mesh = new CylinderMesh { TopRadius = 0.14f, BottomRadius = 2.8f, Height = 3.8f, RadialSegments = 6 },
-                MaterialOverride = slate,
-                Position = new Vector3(tx, 14.6f, -3.6f),
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+                Mesh = new CylinderMesh { TopRadius = 4.2f, BottomRadius = 4.6f, Height = 28.0f, RadialSegments = 10 },
+                MaterialOverride = wallMat,
+                Position = new Vector3(sx, 14.0f, sz)
+            });
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 5.2f, Height = 10.5f, RadialSegments = 10 },
+                MaterialOverride = roofMat,
+                Position = new Vector3(sx, 33.2f, sz)
+            });
+            root.AddChild(new MeshInstance3D
+            {
+                Mesh = new SphereMesh { Radius = 0.7f, Height = 1.4f },
+                MaterialOverride = goldMat,
+                Position = new Vector3(sx, 38.6f, sz)
             });
         }
 
-        // Arched wooden citadel gate & warm glowing windows
-        Box(root, new Vector3(3.2f, 3.8f, 0.45f), new Vector3(0, 2.0f, -4.45f), timber);
-        foreach (float wx in new[] { -3.0f, 0.0f, 3.0f })
-            Box(root, new Vector3(0.55f, 1.55f, 0.2f), new Vector3(wx, 6.8f, -4.42f), windowGlow);
-        foreach (float wx in new[] { -3.0f, 3.0f })
-            Box(root, new Vector3(0.55f, 1.55f, 0.2f), new Vector3(wx, 9.6f, -4.42f), windowGlow);
-
-        // Twin elevated Trebuchet Bastions at (+/-10.5, -31.0, Tier3Z + 6.5) -> local (+/-10.5, 6.5, -4.5)
-        Node3D MakeBastion(float x, string name)
+        // Tall arched windows on all 4 facades so the Keep reads rich from 360 degrees
+        for (int face = 0; face < 4; face++)
         {
-            Box(root, new Vector3(5.6f, 6.2f, 5.6f), new Vector3(x, 3.1f, -4.5f), darkStone);
-            Box(root, new Vector3(6.2f, 0.45f, 6.2f), new Vector3(x, 6.25f, -4.5f), stone);
-            var mount = new Node3D { Name = name, Position = new Vector3(x, 6.48f, -4.5f) };
-            root.AddChild(mount);
-            return mount;
+            float yaw = face * Mathf.Pi * 0.5f;
+            var dir = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw)) * 13.08f;
+            foreach (float off in new[] { -5.5f, 0f, 5.5f })
+            {
+                var side = new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * off;
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(2.2f, 5.2f, 0.35f) },
+                    MaterialOverride = winMat,
+                    Rotation = new Vector3(0, yaw, 0),
+                    Position = dir + side + new Vector3(0, 12.5f, 0)
+                });
+            }
         }
-        var mountL = MakeBastion(-10.5f, "LeftTrebuchetMount");
-        var mountR = MakeBastion(10.5f, "RightTrebuchetMount");
 
-        // Tall gold-and-blue Keep banner
-        var banner = SiegeMeshBuilder.BuildBanner(new Vector3(0, 18.0f, 0), new Color(0.14f, 0.40f, 0.78f));
-        banner.Scale = new Vector3(1.55f, 1.55f, 1.55f);
+        // Central fluttering Royal Banner spire
+        var banner = new Node3D { Position = new Vector3(0, 34.0f, 0) };
+        banner.AddChild(new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.32f, BottomRadius = 0.40f, Height = 11.0f },
+            MaterialOverride = trimMat,
+            Position = new Vector3(0, 5.0f, 0)
+        });
+        banner.AddChild(new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new Vector3(8.5f, 4.2f, 0.25f) },
+            MaterialOverride = bannerMat,
+            Position = new Vector3(4.5f, 8.6f, 0)
+        });
         root.AddChild(banner);
 
-        OmniLight3D MakeBrazier(float x)
+        // 4 cardinal Trebuchet Bastions (N, E, S, W) so the player can shoot 360 degrees!
+        var mounts = new Node3D[4];
+        Vector3[] mountPos =
         {
-            root.AddChild(new MeshInstance3D
+            new(0, 21.8f, -18.0f), // North (core +y -> godot -z)
+            new(18.0f, 21.8f, 0),  // East
+            new(0, 21.8f, 18.0f),  // South
+            new(-18.0f, 21.8f, 0)  // West
+        };
+        for (int i = 0; i < 4; i++)
+        {
+            var pad = new MeshInstance3D
             {
-                Mesh = new CylinderMesh { TopRadius = 0.55f, BottomRadius = 0.28f, Height = 1.4f, RadialSegments = 8 },
-                MaterialOverride = iron,
-                Position = new Vector3(x, 0.7f, -5.8f)
-            });
-            root.AddChild(new MeshInstance3D
-            {
-                Mesh = new SphereMesh { Radius = 0.34f, Height = 0.56f, RadialSegments = 8, Rings = 4 },
-                MaterialOverride = ember,
-                Position = new Vector3(x, 1.55f, -5.8f)
-            });
-            var light = new OmniLight3D
-            {
-                Position = new Vector3(x, 2.2f, -5.8f),
-                LightColor = new Color(1.0f, 0.62f, 0.24f),
-                LightEnergy = 2.8f,
-                OmniRange = 14.0f,
-                ShadowEnabled = false
+                Mesh = new CylinderMesh { TopRadius = 5.0f, BottomRadius = 5.6f, Height = 2.6f, RadialSegments = 10 },
+                MaterialOverride = trimMat,
+                Position = mountPos[i] - new Vector3(0, 1.3f, 0)
             };
-            root.AddChild(light);
-            return light;
+            root.AddChild(pad);
+            var m = new Node3D { Position = mountPos[i] };
+            root.AddChild(m);
+            mounts[i] = m;
         }
 
-        // Cobblestone road pads with solid stone skirts for District 1 & 2 plazas so edges never float
-        var plazaMat = new StandardMaterial3D { AlbedoColor = new Color(0.38f, 0.35f, 0.31f), Roughness = 0.94f };
-        root.AddChild(new MeshInstance3D
+        // Warm braziers flanking the Keep crest
+        var ember = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.65f, 0.20f), EmissionEnabled = true, Emission = new Color(1.0f, 0.55f, 0.14f), EmissionEnergyMultiplier = 3.0f };
+        OmniLight3D MakeBrazier(Vector3 p)
         {
-            Mesh = new BoxMesh { Size = new Vector3(36.0f, 1.40f, 10.0f) },
-            MaterialOverride = plazaMat,
-            Position = SiegeMeshBuilder.ToGodot(new Vector3d(0, 9.6, SiegeTerrain.Tier1Z - 0.64)) - keepOrigin
-        });
-        root.AddChild(new MeshInstance3D
-        {
-            Mesh = new BoxMesh { Size = new Vector3(28.0f, 1.40f, 10.5f) },
-            MaterialOverride = plazaMat,
-            Position = SiegeMeshBuilder.ToGodot(new Vector3d(0, -11.2, SiegeTerrain.Tier2Z - 0.64)) - keepOrigin
-        });
+            root.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.0f, Height = 1.6f }, MaterialOverride = ember, Position = p });
+            var l = new OmniLight3D { Position = p + new Vector3(0, 1.2f, 0), LightColor = new Color(1.0f, 0.66f, 0.28f), LightEnergy = 3.5f, OmniRange = 46.0f, ShadowEnabled = false };
+            root.AddChild(l);
+            return l;
+        }
 
         return new KeepRig
         {
             Root = root,
             Banner = banner,
-            BrazierLeft = MakeBrazier(-2.9f),
-            BrazierRight = MakeBrazier(2.9f),
-            LeftTrebuchetMount = mountL,
-            RightTrebuchetMount = mountR
+            BrazierLeft = MakeBrazier(new Vector3(-7.0f, 21.8f, -13.0f)),
+            BrazierRight = MakeBrazier(new Vector3(7.0f, 21.8f, 13.0f)),
+            TrebuchetMounts = mounts
         };
     }
 
-    /// <summary>
-    /// Builds ~38 Attack-on-Titan-style half-timbered medieval town houses via MultiMeshInstance3D
-    /// lining the flanks of District 1 (Tal-Bezirk) and District 2 (Terrassenstadt).
-    /// </summary>
     public static Node3D BuildDistrictTowns(SiegeTerrain terrain)
     {
-        var root = new Node3D { Name = "WalledTownHouses" };
+        var root = new Node3D { Name = "ConcentricWalledVillages" };
         var houses = new List<(Vector3 Pos, float Yaw, Vector3 Scale, bool Terracotta)>();
-        var rng = new Random(unchecked((int)(terrain.Seed * 3571u + 91)));
+        var rng = new Random(unchecked((int)(terrain.Seed * 7919u + 41)));
 
-        // District 1 flanks (|x| in [10.8, 20.5], y in [5.5, 13.0])
-        foreach (double side in new[] { -1.0, 1.0 })
+        // Outer ring half-timbered districts (R in [80, 102], avoiding the 4 cardinal road lanes!)
+        for (int i = 0; i < 64; i++)
         {
-            for (int r = 0; r < 2; r++)
-            {
-                double y = 6.2 + r * 4.8;
-                for (int c = 0; c < 3; c++)
-                {
-                    double x = side * (11.2 + c * 3.8 + (rng.NextDouble() - 0.5) * 0.6);
-                    double z = terrain.SampleHeight(x, y);
-                    houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
-                        (float)((rng.NextDouble() - 0.5) * 0.22 + (side > 0 ? Math.PI : 0)),
-                        new Vector3(0.95f + (float)rng.NextDouble() * 0.35f, 0.85f + (float)rng.NextDouble() * 0.55f, 0.95f + (float)rng.NextDouble() * 0.3f),
-                        rng.NextDouble() < 0.72));
-                }
-            }
+            double ang = (i + 0.35 + rng.NextDouble() * 0.3) * (Math.PI * 2.0 / 64.0);
+            double x = Math.Cos(ang) * (82.0 + rng.NextDouble() * 19.0);
+            double y = Math.Sin(ang) * (82.0 + rng.NextDouble() * 19.0);
+            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 15.0) continue; // keep cardinal roads clear
+            double z = terrain.SampleHeight(x, y);
+            houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                (float)(-ang + Math.PI * 0.5),
+                new Vector3(1.1f + (float)rng.NextDouble() * 0.5f, 0.95f + (float)rng.NextDouble() * 0.7f, 1.0f + (float)rng.NextDouble() * 0.4f),
+                rng.NextDouble() < 0.74));
         }
 
-        // District 2 flanks (|x| in [9.8, 16.8], y in [-16.0, -7.2])
-        foreach (double side in new[] { -1.0, 1.0 })
+        // Middle terraced ring town (R in [43, 57])
+        for (int i = 0; i < 28; i++)
         {
-            for (int r = 0; r < 2; r++)
-            {
-                double y = -15.2 + r * 5.2;
-                for (int c = 0; c < 2; c++)
-                {
-                    double x = side * (10.5 + c * 3.9 + (rng.NextDouble() - 0.5) * 0.5);
-                    double z = terrain.SampleHeight(x, y);
-                    houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
-                        (float)((rng.NextDouble() - 0.5) * 0.20),
-                        new Vector3(1.0f + (float)rng.NextDouble() * 0.3f, 1.0f + (float)rng.NextDouble() * 0.5f, 0.95f + (float)rng.NextDouble() * 0.3f),
-                        rng.NextDouble() < 0.55));
-                }
-            }
+            double ang = (i + 0.25 + rng.NextDouble() * 0.4) * (Math.PI * 2.0 / 28.0);
+            double x = Math.Cos(ang) * (44.0 + rng.NextDouble() * 12.0);
+            double y = Math.Sin(ang) * (44.0 + rng.NextDouble() * 12.0);
+            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 13.0) continue;
+            double z = terrain.SampleHeight(x, y);
+            houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                (float)(-ang + Math.PI * 0.5),
+                new Vector3(1.2f + (float)rng.NextDouble() * 0.4f, 1.15f + (float)rng.NextDouble() * 0.7f, 1.1f + (float)rng.NextDouble() * 0.4f),
+                rng.NextDouble() < 0.52));
         }
 
-        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.76f, 0.71f, 0.62f), Roughness = 0.90f };
-        var roofTerra = new StandardMaterial3D { AlbedoColor = new Color(0.60f, 0.25f, 0.16f), Roughness = 0.82f };
-        var roofSlate = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.28f, 0.35f), Roughness = 0.76f };
+        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.75f, 0.66f), Roughness = 0.90f };
+        var roofTerra = new StandardMaterial3D { AlbedoColor = new Color(0.64f, 0.26f, 0.16f), Roughness = 0.80f };
+        var roofSlate = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.30f, 0.39f), Roughness = 0.76f };
 
-        var bodyMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(2.4f, 2.5f, 2.2f) }, InstanceCount = houses.Count };
+        var bodyMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(5.6f, 5.2f, 5.0f) }, InstanceCount = houses.Count };
         var terraList = houses.Where(h => h.Terracotta).ToList();
         var slateList = houses.Where(h => !h.Terracotta).ToList();
-        var terraMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(2.8f, 1.85f, 2.65f) }, InstanceCount = terraList.Count };
-        var slateMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(2.8f, 1.85f, 2.65f) }, InstanceCount = slateList.Count };
+        var terraMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(6.4f, 4.0f, 5.8f) }, InstanceCount = terraList.Count };
+        var slateMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(6.4f, 4.0f, 5.8f) }, InstanceCount = slateList.Count };
 
         for (int i = 0; i < houses.Count; i++)
         {
             var h = houses[i];
-            var b = Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale);
-            bodyMm.SetInstanceTransform(i, new Transform3D(b, h.Pos + new Vector3(0, 1.15f * h.Scale.Y, 0)));
+            bodyMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 2.3f * h.Scale.Y, 0)));
         }
         for (int i = 0; i < terraList.Count; i++)
         {
             var h = terraList[i];
-            var b = Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale);
-            terraMm.SetInstanceTransform(i, new Transform3D(b, h.Pos + new Vector3(0, 3.25f * h.Scale.Y, 0)));
+            terraMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 6.8f * h.Scale.Y, 0)));
         }
         for (int i = 0; i < slateList.Count; i++)
         {
             var h = slateList[i];
-            var b = Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale);
-            slateMm.SetInstanceTransform(i, new Transform3D(b, h.Pos + new Vector3(0, 3.25f * h.Scale.Y, 0)));
+            slateMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 6.8f * h.Scale.Y, 0)));
         }
 
         root.AddChild(new MultiMeshInstance3D { Multimesh = bodyMm, MaterialOverride = wallMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
@@ -398,41 +355,43 @@ public sealed class SiegeEnvironmentBuilder
             var root = new Node3D { Position = SiegeMeshBuilder.ToGodot(d.Center) };
             root.AddChild(new MeshInstance3D
             {
-                Mesh = new CylinderMesh { TopRadius = 1.4f, BottomRadius = 1.8f, Height = 0.45f, RadialSegments = 12 },
+                Mesh = new CylinderMesh { TopRadius = 3.2f, BottomRadius = 4.0f, Height = 1.0f, RadialSegments = 12 },
                 MaterialOverride = stoneMat,
-                Position = new Vector3(0, 0.22f, 0)
+                Position = new Vector3(0, 0.5f, 0)
             });
             root.AddChild(new MeshInstance3D
             {
-                Mesh = new CylinderMesh { TopRadius = 0.10f, BottomRadius = 0.14f, Height = 7.4f, RadialSegments = 8 },
+                Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 0.35f, Height = 20.0f, RadialSegments = 8 },
                 MaterialOverride = poleMat,
-                Position = new Vector3(0, 3.8f, 0)
+                Position = new Vector3(0, 10.0f, 0)
             });
 
             var ringMat = new StandardMaterial3D
             {
                 ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
-                AlbedoColor = new Color(0.20f, 0.62f, 1.0f, 0.62f),
+                AlbedoColor = new Color(0.20f, 0.62f, 1.0f, 0.65f),
                 Transparency = BaseMaterial3D.TransparencyEnum.Alpha
             };
             root.AddChild(new MeshInstance3D
             {
-                Mesh = new TorusMesh { InnerRadius = (float)d.CaptureRadius - 0.35f, OuterRadius = (float)d.CaptureRadius, Rings = 32, RingSegments = 6 },
+                Mesh = new TorusMesh { InnerRadius = (float)d.CaptureRadius - 1.2f, OuterRadius = (float)d.CaptureRadius, Rings = 40, RingSegments = 6 },
                 MaterialOverride = ringMat,
-                Position = new Vector3(0, 0.24f, 0)
+                Position = new Vector3(0, 0.55f, 0)
             });
 
             var flagMat = new StandardMaterial3D
             {
-                AlbedoColor = new Color(0.16f, 0.45f, 0.88f),
-                CullMode = BaseMaterial3D.CullModeEnum.Disabled,
-                Roughness = 0.65f
+                AlbedoColor = new Color(0.18f, 0.56f, 0.96f),
+                EmissionEnabled = true,
+                Emission = new Color(0.12f, 0.42f, 0.84f),
+                EmissionEnergyMultiplier = 0.55f,
+                CullMode = BaseMaterial3D.CullModeEnum.Disabled
             };
             var cloth = new MeshInstance3D
             {
-                Mesh = new BoxMesh { Size = new Vector3(2.8f, 1.5f, 0.12f) },
+                Mesh = new BoxMesh { Size = new Vector3(8.5f, 4.8f, 0.25f) },
                 MaterialOverride = flagMat,
-                Position = new Vector3(1.45f, 6.4f, 0)
+                Position = new Vector3(4.5f, 17.5f, 0)
             };
             root.AddChild(cloth);
 
@@ -441,87 +400,88 @@ public sealed class SiegeEnvironmentBuilder
         return list;
     }
 
-    public static Node3D BuildTowerRoofCap(Vector3 localTopCenter, Color bannerColor)
+    public static Node3D BuildTowerRoofCap(Vector3 topWorldPos, Color roofColor)
     {
-        var cap = new Node3D { Position = localTopCenter };
-        var slate = new StandardMaterial3D { AlbedoColor = new Color(0.17f, 0.22f, 0.30f), Roughness = 0.70f };
-        var timber = new StandardMaterial3D { AlbedoColor = new Color(0.29f, 0.18f, 0.11f), Roughness = 0.88f };
-
-        cap.AddChild(new MeshInstance3D
+        var root = new Node3D { Position = topWorldPos };
+        var roofMat = new StandardMaterial3D { AlbedoColor = roofColor, Roughness = 0.72f };
+        var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.76f, 0.28f), Metallic = 0.5f, Roughness = 0.35f };
+        root.AddChild(new MeshInstance3D
         {
-            Mesh = new BoxMesh { Size = new Vector3(4.85f, 0.58f, 4.85f) },
-            MaterialOverride = timber,
-            Position = new Vector3(0, 0.28f, 0)
+            Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 7.4f, Height = 9.0f, RadialSegments = 4 },
+            MaterialOverride = roofMat,
+            RotationDegrees = new Vector3(0, 45, 0),
+            Position = new Vector3(0, 4.4f, 0)
         });
-        cap.AddChild(new MeshInstance3D
+        root.AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.18f, BottomRadius = 3.65f, Height = 3.1f, RadialSegments = 4 },
-            MaterialOverride = slate,
-            Position = new Vector3(0, 2.05f, 0),
-            Rotation = new Vector3(0, Mathf.Pi * 0.25f, 0),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            Mesh = new SphereMesh { Radius = 0.65f, Height = 1.3f },
+            MaterialOverride = trimMat,
+            Position = new Vector3(0, 9.1f, 0)
         });
-        var flag = SiegeMeshBuilder.BuildBanner(new Vector3(0, 3.6f, 0), bannerColor);
-        cap.AddChild(flag);
-        return cap;
+        return root;
     }
 
     public static ScenerySet BuildScenery(SiegeTerrain terrain, SiegeWater water)
     {
-        var rng = new Random(unchecked((int)(terrain.Seed * 7919u + 313)));
-        var root = new Node3D { Name = "Scenery" };
+        var root = new Node3D { Name = "AlpineForest" };
+        var rng = new Random(unchecked((int)(terrain.Seed * 9199u + 7)));
+        var trees = new List<(Vector2d, double, double, double)>();
+        var rocks = new List<(Vector2d, double, double, double)>();
 
-        var trees = new List<(Vector2d Pos, double BaseZ, double Scale, double Yaw)>();
-        for (int attempt = 0; attempt < 2200 && trees.Count < 180; attempt++)
+        bool ClearOfWater(double x, double y, double pad)
         {
-            double x = (rng.NextDouble() * 2.0 - 1.0) * 45.5;
-            double y = (rng.NextDouble() * 2.0 - 1.0) * 45.5;
-            if (water.SampleDepth(x, y) > 0.02
-                || water.SampleDepth(x - 1.6, y) > 0.02 || water.SampleDepth(x + 1.6, y) > 0.02
-                || water.SampleDepth(x, y - 1.6) > 0.02 || water.SampleDepth(x, y + 1.6) > 0.02) continue;
-            if (terrain.InReservoir(x, y)) continue;
-            if (y < 24.5 && y > -41.0 && Math.Abs(x) < (y < -20 ? 17.5 : y < 2 ? 21.5 : 25.5)) continue; // keep inside of fortress clean
-            if (Math.Abs(y - terrain.RiverCenterY(x)) < 4.5 && x > -22.0) continue;
-            if (Math.Abs(x - terrain.RoadCenterX(y)) < 4.0 && y > 16.0) continue;
-            if (new Vector2d(x, y).Distance(terrain.CatapultSpot) < 5.5) continue;
-            if (new Vector2d(x, y).Distance(terrain.WestCatapultSpot) < 5.5) continue;
-            if (trees.Any(t => t.Pos.DistanceSquared(new Vector2d(x, y)) < 3.4 * 3.4)) continue;
-
-            trees.Add((new Vector2d(x, y), terrain.SampleHeight(x, y), 0.95 + rng.NextDouble() * 0.72, rng.NextDouble() * Math.PI * 2.0));
+            if (terrain.InReservoir(x, y)) return false;
+            double r = Math.Sqrt(x * x + y * y);
+            if (r >= SiegeTerrain.MoatInnerR - pad && r <= SiegeTerrain.MoatOuterR + pad) return false;
+            return water.SampleDepth(x, y) < 0.08;
         }
 
-        var rocks = new List<(Vector2d Pos, double BaseZ, double Scale, double Yaw)>();
-        for (int attempt = 0; attempt < 900 && rocks.Count < 120; attempt++)
+        for (int tries = 0; tries < 1800 && trees.Count < 280; tries++)
         {
-            double x = (rng.NextDouble() * 2.0 - 1.0) * 46.0;
-            double y = (rng.NextDouble() * 2.0 - 1.0) * 46.0;
-            if (water.SampleDepth(x, y) > 0.05) continue;
-            if (y < 24.0 && y > -40.0 && Math.Abs(x) < 22.0) continue;
-            rocks.Add((new Vector2d(x, y), terrain.SampleHeight(x, y), 0.65 + rng.NextDouble() * 1.15, rng.NextDouble() * Math.PI * 2.0));
+            double x = (rng.NextDouble() * 2.0 - 1.0) * 238.0;
+            double y = (rng.NextDouble() * 2.0 - 1.0) * 238.0;
+            double r = Math.Sqrt(x * x + y * y);
+            if (r < 146.0) continue; // keep concentric fortress interior clear!
+            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 26.0 && r < 225.0) continue; // keep 4 siege roads open!
+            if (!ClearOfWater(x, y, 8.0)) continue;
+            double z = terrain.SampleHeight(x, y);
+            if (z < 1.8) continue;
+            trees.Add((new Vector2d(x, y), z, 2.4 + rng.NextDouble() * 1.4, rng.NextDouble() * Math.PI * 2.0));
         }
 
-        MultiMeshInstance3D MakeBatch(Mesh mesh, Material mat, int count, bool castShadow)
+        for (int tries = 0; tries < 900 && rocks.Count < 160; tries++)
         {
-            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = mesh, InstanceCount = count };
-            var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat, CastShadow = castShadow ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off };
+            double x = (rng.NextDouble() * 2.0 - 1.0) * 236.0;
+            double y = (rng.NextDouble() * 2.0 - 1.0) * 236.0;
+            double r = Math.Sqrt(x * x + y * y);
+            if (r < 144.0) continue;
+            if (!ClearOfWater(x, y, 5.0)) continue;
+            double z = terrain.SampleHeight(x, y);
+            rocks.Add((new Vector2d(x, y), z, 2.6 + rng.NextDouble() * 3.0, rng.NextDouble() * Math.PI * 2.0));
+        }
+
+        var trunkMat = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.19f, 0.12f), Roughness = 0.94f };
+        var pineLowMat = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.24f, 0.11f), Roughness = 0.88f };
+        var pineMidMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.29f, 0.13f), Roughness = 0.86f };
+        var pineTopMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.34f, 0.16f), Roughness = 0.84f };
+        var rockMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.41f, 0.39f), Roughness = 0.94f };
+
+        MultiMeshInstance3D MakeMm(Mesh m, Material mat, int count)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = m, InstanceCount = count };
+            var inst = new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
             root.AddChild(inst);
             return inst;
         }
 
-        var bark = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.16f, 0.10f), Roughness = 0.94f };
-        var pineA = new StandardMaterial3D { AlbedoColor = new Color(0.08f, 0.19f, 0.09f), Roughness = 0.92f };
-        var pineB = new StandardMaterial3D { AlbedoColor = new Color(0.10f, 0.24f, 0.11f), Roughness = 0.90f };
-        var pineC = new StandardMaterial3D { AlbedoColor = new Color(0.13f, 0.28f, 0.13f), Roughness = 0.88f };
-        var granite = new StandardMaterial3D { AlbedoColor = new Color(0.35f, 0.34f, 0.32f), Roughness = 0.92f };
-
         var set = new ScenerySet
         {
             Root = root,
-            Trunks = MakeBatch(new CylinderMesh { TopRadius = 0.14f, BottomRadius = 0.24f, Height = 1.6f, RadialSegments = 6 }, bark, trees.Count, true),
-            FoliageLow = MakeBatch(new CylinderMesh { TopRadius = 0.18f, BottomRadius = 1.2f, Height = 1.8f, RadialSegments = 7 }, pineA, trees.Count, true),
-            FoliageMid = MakeBatch(new CylinderMesh { TopRadius = 0.14f, BottomRadius = 0.92f, Height = 1.55f, RadialSegments = 7 }, pineB, trees.Count, false),
-            FoliageTop = MakeBatch(new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.62f, Height = 1.35f, RadialSegments = 7 }, pineC, trees.Count, false),
-            Boulders = MakeBatch(new SphereMesh { Radius = 0.65f, Height = 0.85f, RadialSegments = 6, Rings = 4 }, granite, rocks.Count, true),
+            Trunks = MakeMm(new CylinderMesh { TopRadius = 0.24f, BottomRadius = 0.38f, Height = 2.6f, RadialSegments = 6 }, trunkMat, trees.Count),
+            FoliageLow = MakeMm(new CylinderMesh { TopRadius = 0.15f, BottomRadius = 2.15f, Height = 3.2f, RadialSegments = 7 }, pineLowMat, trees.Count),
+            FoliageMid = MakeMm(new CylinderMesh { TopRadius = 0.12f, BottomRadius = 1.65f, Height = 2.8f, RadialSegments = 7 }, pineMidMat, trees.Count),
+            FoliageTop = MakeMm(new CylinderMesh { TopRadius = 0.04f, BottomRadius = 1.15f, Height = 2.4f, RadialSegments = 7 }, pineTopMat, trees.Count),
+            Boulders = MakeMm(new SphereMesh { Radius = 1.0f, Height = 1.6f, RadialSegments = 6, Rings = 4 }, rockMat, rocks.Count),
             Trees = trees,
             Rocks = rocks
         };
@@ -533,25 +493,24 @@ public sealed class SiegeEnvironmentBuilder
     {
         for (int i = 0; i < set.Trees.Count; i++)
         {
-            var t = set.Trees[i];
-            double h = terrain.SampleHeight(t.Pos.x, t.Pos.y);
-            float s = Math.Abs(h - t.BaseZ) < 1.2 ? (float)t.Scale : 0.0001f;
-            var basis = Basis.Identity.Rotated(Vector3.Up, (float)t.Yaw).Scaled(new Vector3(s, s, s));
-            Vector3 p = SiegeMeshBuilder.ToGodot(new Vector3d(t.Pos.x, t.Pos.y, h));
-            set.Trunks.Multimesh.SetInstanceTransform(i, new Transform3D(basis, p + new Vector3(0, 0.7f * s, 0)));
-            set.FoliageLow.Multimesh.SetInstanceTransform(i, new Transform3D(basis, p + new Vector3(0, 1.85f * s, 0)));
-            set.FoliageMid.Multimesh.SetInstanceTransform(i, new Transform3D(basis, p + new Vector3(0, 2.95f * s, 0)));
-            set.FoliageTop.Multimesh.SetInstanceTransform(i, new Transform3D(basis, p + new Vector3(0, 3.85f * s, 0)));
+            var (pos, _, sc, yaw) = set.Trees[i];
+            double z = terrain.SampleHeight(pos.x, pos.y);
+            var gp = SiegeMeshBuilder.ToGodot(pos, z);
+            float f = (float)sc;
+            var basis = Basis.Identity.Rotated(Vector3.Up, (float)yaw).Scaled(new Vector3(f, f, f));
+            set.Trunks.Multimesh.SetInstanceTransform(i, new Transform3D(basis, gp + new Vector3(0, 1.2f * f, 0)));
+            set.FoliageLow.Multimesh.SetInstanceTransform(i, new Transform3D(basis, gp + new Vector3(0, 2.7f * f, 0)));
+            set.FoliageMid.Multimesh.SetInstanceTransform(i, new Transform3D(basis, gp + new Vector3(0, 4.4f * f, 0)));
+            set.FoliageTop.Multimesh.SetInstanceTransform(i, new Transform3D(basis, gp + new Vector3(0, 5.9f * f, 0)));
         }
-
         for (int i = 0; i < set.Rocks.Count; i++)
         {
-            var r = set.Rocks[i];
-            double h = terrain.SampleHeight(r.Pos.x, r.Pos.y);
-            float s = Math.Abs(h - r.BaseZ) < 1.5 ? (float)r.Scale : 0.0001f;
-            var basis = Basis.Identity.Rotated(Vector3.Up, (float)r.Yaw).Scaled(new Vector3(s * 1.15f, s * 0.72f, s * 0.92f));
-            Vector3 p = SiegeMeshBuilder.ToGodot(new Vector3d(r.Pos.x, r.Pos.y, h));
-            set.Boulders.Multimesh.SetInstanceTransform(i, new Transform3D(basis, p + new Vector3(0, 0.22f * s, 0)));
+            var (pos, _, sc, yaw) = set.Rocks[i];
+            double z = terrain.SampleHeight(pos.x, pos.y);
+            var gp = SiegeMeshBuilder.ToGodot(pos, z);
+            float f = (float)sc;
+            var basis = Basis.Identity.Rotated(Vector3.Up, (float)yaw).Scaled(new Vector3(f * 1.15f, f * 0.72f, f * 0.92f));
+            set.Boulders.Multimesh.SetInstanceTransform(i, new Transform3D(basis, gp + new Vector3(0, 0.2f * f, 0)));
         }
     }
 }

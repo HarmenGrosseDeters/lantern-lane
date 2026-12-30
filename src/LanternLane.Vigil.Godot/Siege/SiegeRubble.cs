@@ -95,7 +95,7 @@ public sealed partial class SiegeRubble : Node3D
             c.Age += delta;
 
             var corePos = SiegeMeshBuilder.ToCore(c.Body.GlobalPosition);
-            var (surfZ, depth, vel) = sim.Water.FlowAt(corePos.xy);
+            var (depth, vel, surfZ) = sim.Water.FlowAt(corePos.xy);
 
             // Water drag and river/surge current push
             if (depth > 0.08 && corePos.z < surfZ + 0.3)

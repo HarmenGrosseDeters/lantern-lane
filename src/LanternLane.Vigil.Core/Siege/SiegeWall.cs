@@ -16,6 +16,7 @@ public sealed class WallBlock
     public bool IsTower { get; init; }
     public int Course { get; init; }
     public int Tier { get; init; } = 1;
+    public FlankDir Flank { get; init; } = FlankDir.North;
 }
 
 public sealed record RubblePiece(
@@ -35,11 +36,11 @@ public sealed record WallImpactResult(
     double ElapsedMs);
 
 /// <summary>
-/// Modular 3-tier citadel fortress walls made of separate closed manifold DMesh3 stone blocks:
-///   Tier 1 (Wall Maria, outer y=+16.0, z=2.60)
-///   Tier 2 (Wall Rose, mid   y=-3.0,  z=8.40)
-///   Tier 3 (Wall Sina, inner y=-25.0, z=15.00)
-/// Uses geometry3Sharp ExactMeshBoolean, Reducer, MeshConnectedComponents, and Voronoi ConvexHull3 rubble.
+/// 360-degree concentric triple-ring Attack-on-Titan fortress walls made of separate closed manifold DMesh3 blocks:
+///   Tier 1 (Wall Maria, outer  R=112 m, z=3.0  m, 16-sided + 8 towers)
+///   Tier 2 (Wall Rose,  middle R=66  m, z=11.0 m, 12-sided + 4 towers)
+///   Tier 3 (Wall Sina,  inner  R=32  m, z=21.0 m,  8-sided + 4 towers)
+/// All 4 cardinal approaches (N/E/S/W) have 2-course breakable walls so blasting lower blocks collapses upper masonry.
 /// </summary>
 public sealed class SiegeWall
 {
@@ -54,72 +55,60 @@ public sealed class SiegeWall
 
     public SiegeWall(double baseZ = SiegeTerrain.Tier1Z)
     {
-        BuildTierWall(tier: 1, wallY: SiegeTerrain.WallOuterY, baseZ: baseZ, spanHalf: 22.0, bays: 6, thick: 2.1, courseH: 2.40, towerX: 24.2);
-        BuildTierWall(tier: 2, wallY: SiegeTerrain.WallMidY,   baseZ: SiegeTerrain.Tier2Z, spanHalf: 18.0, bays: 5, thick: 2.1, courseH: 2.50, towerX: 20.2);
-        BuildTierWall(tier: 3, wallY: SiegeTerrain.WallInnerY, baseZ: SiegeTerrain.Tier3Z, spanHalf: 14.0, bays: 4, thick: 2.2, courseH: 2.50, towerX: 16.0);
+        BuildRingWall(tier: 1, radius: SiegeTerrain.OuterRadius, baseZ: baseZ, sides: 16, thick: 6.0, totalH: 14.0, towerCount: 8, towerHalf: 5.5, towerExtraH: 4.5);
+        BuildRingWall(tier: 2, radius: SiegeTerrain.MidRadius,   baseZ: SiegeTerrain.Tier2Z, sides: 12, thick: 5.6, totalH: 13.5, towerCount: 4, towerHalf: 5.2, towerExtraH: 4.2);
+        BuildRingWall(tier: 3, radius: SiegeTerrain.InnerRadius, baseZ: SiegeTerrain.Tier3Z, sides: 8,  thick: 5.2, totalH: 13.0, towerCount: 4, towerHalf: 4.8, towerExtraH: 4.0);
     }
 
-    private void BuildTierWall(int tier, double wallY, double baseZ, double spanHalf, int bays, double thick, double courseH, double towerX)
+    private void BuildRingWall(int tier, double radius, double baseZ, int sides, double thick, double totalH, int towerCount, double towerHalf, double towerExtraH)
     {
-        const double gap = 0.04;
-        double spanMin = -spanHalf, spanMax = spanHalf;
-        double bayW = (spanMax - spanMin) / bays;
+        double angleStep = (Math.PI * 2.0) / sides;
+        // Center segments squarely around the 4 cardinal axes (0, 90, 180, 270 deg)
+        double segLen = 2.0 * radius * Math.Tan(angleStep * 0.5) * 0.985;
+        const double gap = 0.08;
 
-        for (int course = 0; course < 3; course++)
+        for (int i = 0; i < sides; i++)
         {
-            double z0 = baseZ + course * (courseH + gap);
-            double z1 = z0 + courseH;
-            double offset = (course % 2 == 1) ? 0.5 * bayW : 0.0;
+            double ang = i * angleStep;
+            var radial = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+            var tangent = new Vector2d(-radial.y, radial.x);
+            var mid = radial * radius;
+            var flank = SiegeTerrain.ClassifyFlank(mid.x, mid.y);
 
-            if (course % 2 == 0)
+            // Split cardinal gate segments into 2 vertical courses for realistic boolean breach + collapse!
+            bool isCardinal = Math.Abs(radial.x) > 0.96 || Math.Abs(radial.y) > 0.96;
+            if (isCardinal)
             {
-                for (int b = 0; b < bays; b++)
-                {
-                    double x0 = spanMin + b * bayW + gap * 0.5;
-                    double x1 = spanMin + (b + 1) * bayW - gap * 0.5;
-                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course, tier);
-                }
+                double h0 = (totalH - gap) * 0.5;
+                AddInternal(CreateOrientedBox(mid, tangent, radial, segLen * 0.5, thick * 0.5, baseZ, baseZ + h0), false, 0, tier, flank);
+                AddInternal(CreateOrientedBox(mid, tangent, radial, segLen * 0.5, thick * 0.5, baseZ + h0 + gap, baseZ + totalH), false, 2, tier, flank);
             }
             else
             {
-                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMin + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMin + offset - gap * 0.5, wallY + thick * 0.5, z1))), false, course, tier);
-                for (int b = 0; b < bays - 1; b++)
-                {
-                    double x0 = spanMin + offset + b * bayW + gap * 0.5;
-                    double x1 = x0 + bayW - gap;
-                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course, tier);
-                }
-                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMax - offset + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMax - gap * 0.5, wallY + thick * 0.5, z1))), false, course, tier);
+                AddInternal(CreateOrientedBox(mid, tangent, radial, segLen * 0.5, thick * 0.5, baseZ, baseZ + totalH), false, 2, tier, flank);
             }
         }
 
-        // Twin flanking towers (2 tall courses each)
-        foreach (double tx in new[] { -towerX, towerX })
+        // Flanking watchtowers evenly offset from the cardinal gate faces
+        for (int t = 0; t < towerCount; t++)
         {
-            const double halfT = 2.15;
-            double totalH = 3 * courseH + 2 * gap + 1.25;
-            double tCourseH = (totalH - gap) * 0.5;
-            for (int course = 0; course < 2; course++)
-            {
-                double z0 = baseZ + course * (tCourseH + gap);
-                double z1 = z0 + tCourseH;
-                double expand = course == 1 ? 0.18 : 0.0;
-                var box = new AxisAlignedBox3d(
-                    new Vector3d(tx - halfT - expand, wallY - halfT - expand, z0),
-                    new Vector3d(tx + halfT + expand, wallY + halfT + expand, z1));
-                AddInternal(CreateBeveledBox(box), true, course == 1 ? 2 : 0, tier);
-            }
+            double ang = (t + 0.5) * (Math.PI * 2.0 / towerCount);
+            var radial = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+            var tangent = new Vector2d(-radial.y, radial.x);
+            var pos = radial * (radius + 0.8);
+            var flank = SiegeTerrain.ClassifyFlank(pos.x, pos.y);
+            AddInternal(CreateOrientedBox(pos, tangent, radial, towerHalf, towerHalf, baseZ - 1.2, baseZ + totalH + towerExtraH), true, 2, tier, flank);
         }
     }
 
-    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier)
+    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank)
     {
-        var block = MakeBlock(nextId++, mesh, isTower, course, tier);
+        var block = MakeBlock(nextId++, mesh, isTower, course, tier, flank);
         blocks.Add(block);
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -132,26 +121,28 @@ public sealed class SiegeWall
             Volume = vol,
             IsTower = isTower,
             Course = course,
-            Tier = tier
+            Tier = tier,
+            Flank = flank
         };
     }
 
     public WallBlock AddBlock(Vector3d center, SiegeTerrain terrain)
     {
-        const double hx = 2.10, hy = 1.15, hz = 1.20;
+        const double hx = 5.5, hy = 3.6, hz = 3.8;
         double ground = terrain.SampleHeight(center.x, center.y);
-        double minZ = Math.Max(ground - 0.20, center.z - hz);
-        var box = new AxisAlignedBox3d(
-            new Vector3d(center.x - hx, center.y - hy, minZ),
-            new Vector3d(center.x + hx, center.y + hy, minZ + hz * 2.0));
-        var mesh = CreateBeveledBox(box);
+        double minZ = Math.Max(ground - 0.50, center.z - hz);
+        double r = Math.Sqrt(center.x * center.x + center.y * center.y);
+        var radial = r > 1.0 ? new Vector2d(center.x / r, center.y / r) : new Vector2d(0, 1);
+        var tangent = new Vector2d(-radial.y, radial.x);
+        var mesh = CreateOrientedBox(center.xy, tangent, radial, hx, hy, minZ, minZ + hz * 2.0);
+        int tier = r > 88.0 ? 1 : r > 48.0 ? 2 : 3;
+        var flank = SiegeTerrain.ClassifyFlank(center.x, center.y);
         WallBlock block;
-        int tier = center.y > 6.0 ? 1 : center.y > -14.0 ? 2 : 3;
         lock (sync)
         {
-            block = AddInternal(mesh, false, 0, tier);
+            block = AddInternal(mesh, false, 0, tier, flank);
         }
-        terrain.AddRubbleMound(new Vector2d(center.x, center.y), 2.25, Math.Min(block.Volume * 0.55, 4.2));
+        terrain.AddRubbleMound(center.xy, 6.5, Math.Min(block.Volume * 0.15, 45.0));
         return block;
     }
 
@@ -204,7 +195,8 @@ public sealed class SiegeWall
                 Volume = b.Volume,
                 IsTower = b.IsTower,
                 Course = b.Course,
-                Tier = b.Tier
+                Tier = b.Tier,
+                Flank = b.Flank
             }).ToList();
             localNextId = nextId;
         }
@@ -297,7 +289,7 @@ public sealed class SiegeWall
                         if (piece != null) rubble.Add(piece);
                         continue;
                     }
-                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier);
+                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank);
                     addedBlocks.Add(newBlock);
                     survivors.Add(newBlock);
                 }
@@ -623,6 +615,26 @@ public sealed class SiegeWall
         var mesh = gen.Generate().MakeDMesh();
         mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         // Ensure outward positive signed volume
+        if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
+            mesh.ReverseOrientation();
+        return mesh;
+    }
+
+    /// <summary>Closed outward-oriented box aligned to radial/tangent ring axes (Group 0 = old weathered masonry).</summary>
+    public static DMesh3 CreateOrientedBox(Vector2d centerXY, Vector2d tangentXY, Vector2d radialXY, double halfTangent, double halfRadial, double z0, double z1)
+    {
+        var ax = new Vector3d(tangentXY.x, tangentXY.y, 0.0).Normalized;
+        var ay = new Vector3d(radialXY.x, radialXY.y, 0.0).Normalized;
+        var az = new Vector3d(0.0, 0.0, 1.0);
+        double hz = 0.5 * (z1 - z0);
+        var center = new Vector3d(centerXY.x, centerXY.y, 0.5 * (z0 + z1));
+        var gen = new TrivialBox3Generator
+        {
+            Box = new Box3d(center, ax, ay, az, new Vector3d(halfTangent, halfRadial, hz)),
+            NoSharedVertices = false
+        };
+        var mesh = gen.Generate().MakeDMesh();
+        mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
         return mesh;

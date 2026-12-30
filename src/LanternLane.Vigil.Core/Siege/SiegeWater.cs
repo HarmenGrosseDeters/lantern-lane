@@ -3,17 +3,16 @@ using g3;
 namespace LanternLane.Vigil.Core.Siege;
 
 /// <summary>
-/// Fast 2D virtual-pipe shallow-water simulation on the 80x80 cell grid.
-/// Supports dual elevated cliffside reservoirs (NW High Reservoir + East Cistern),
-/// a lively northern river, and a dry outer moat that floods on dam/plug breach.
-/// Guarantees non-negative finite depths via proportional outflow scaling.
+/// Fast 2D virtual-pipe shallow-water simulation on the 128x128 (512x512 m) grid.
+/// Powers dual opposite cliffside reservoirs (NW &amp; SE High Lakes) that pour into the
+/// 360-degree circular moat encircling the citadel when breached.
 /// </summary>
 public sealed class SiegeWater
 {
     public const int Cells = SiegeTerrain.Cells;
-    private const double PipeArea = 0.72;
+    private const double PipeArea = 16.0;
     private const double Gravity = 9.81;
-    private const double Damping = 0.985;
+    private const double Damping = 0.992;
 
     public readonly double[,] Depth = new double[Cells, Cells];
     public readonly double[,] VelX = new double[Cells, Cells];
@@ -56,28 +55,30 @@ public sealed class SiegeWater
                 double x = SiegeTerrain.CellCenterCoord(cx);
                 double b = bed[cx, cy];
 
-                // 1. Northwest High Mountain Reservoir (z = 13.80 m)
+                // 1. NW High Mountain Reservoir (z = 22.5 m)
                 if (terrain.InNorthwestReservoir(x, y) && b < SiegeTerrain.ReservoirWaterZ)
                 {
                     Depth[cx, cy] = SiegeTerrain.ReservoirWaterZ - b;
                     continue;
                 }
 
-                // 2. East Cliffside Sluice Cistern (z = 12.60 m)
+                // 2. SE High Mountain Reservoir (z = 20.8 m)
                 if (terrain.InEastCistern(x, y) && b < SiegeTerrain.MidCisternWaterZ)
                 {
                     Depth[cx, cy] = SiegeTerrain.MidCisternWaterZ - b;
                     continue;
                 }
 
-                // 3. Shallow fordable river across the northern approach (below MoatPlug!)
-                double distRiver = Math.Abs(y - terrain.RiverCenterY(x));
-                if (x > -16.5 && y >= 27.0 && y <= 34.0 && distRiver < 2.8)
+                // 3. Shallow fordable northern stream east of the NW dam
+                if (x > -88.0 && x < 138.0 && y > 149.0 && y < 175.0)
                 {
-                    double slope = (x + SiegeTerrain.HalfExtent) / SiegeTerrain.Extent;
-                    double targetSurface = 1.58 - 0.28 * slope;
-                    if (targetSurface > b)
-                        Depth[cx, cy] = targetSurface - b;
+                    double distRiver = Math.Abs(y - terrain.RiverCenterY(x));
+                    if (distRiver < 5.5)
+                    {
+                        double targetSurface = 2.02;
+                        if (targetSurface > b)
+                            Depth[cx, cy] = targetSurface - b;
+                    }
                 }
             }
         }
@@ -96,25 +97,25 @@ public sealed class SiegeWater
 
         for (int s = 0; s < substeps; s++)
         {
-            // Headwater spring feeding NW high reservoir
-            for (int cy = 62; cy <= 68; cy++)
+            // Headwater spring feeding NW high reservoir (x in [-196,-156], y in [156,192])
+            for (int cy = 103; cy <= 112; cy++)
             {
-                for (int cx = 8; cx <= 16; cx++)
+                for (int cx = 15; cy < Cells && cx <= 25; cx++)
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < SiegeTerrain.ReservoirWaterZ + 0.08 && bed[cx, cy] < SiegeTerrain.ReservoirWaterZ - 0.3)
-                        Depth[cx, cy] += Math.Min(0.10 * subDt, SiegeTerrain.ReservoirWaterZ + 0.08 - surf);
+                    if (surf < SiegeTerrain.ReservoirWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.ReservoirWaterZ - 0.6)
+                        Depth[cx, cy] += Math.Min(0.28 * subDt, SiegeTerrain.ReservoirWaterZ + 0.15 - surf);
                 }
             }
 
-            // Headwater spring feeding East cliff cistern
-            for (int cy = 38; cy <= 44; cy++)
+            // Headwater spring feeding SE high reservoir (x in [156,196], y in [-192,-156])
+            for (int cy = 15; cy <= 25; cy++)
             {
-                for (int cx = 64; cx <= 70; cx++)
+                for (int cx = 103; cx <= 112; cx++)
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < SiegeTerrain.MidCisternWaterZ + 0.08 && bed[cx, cy] < SiegeTerrain.MidCisternWaterZ - 0.3)
-                        Depth[cx, cy] += Math.Min(0.08 * subDt, SiegeTerrain.MidCisternWaterZ + 0.08 - surf);
+                    if (surf < SiegeTerrain.MidCisternWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.MidCisternWaterZ - 0.6)
+                        Depth[cx, cy] += Math.Min(0.28 * subDt, SiegeTerrain.MidCisternWaterZ + 0.15 - surf);
                 }
             }
 
@@ -168,18 +169,19 @@ public sealed class SiegeWater
 
                     double qx = 0.5 * ((inL - flowL[cx, cy]) + (flowR[cx, cy] - inR));
                     double qy = 0.5 * ((inD - flowD[cx, cy]) + (flowU[cx, cy] - inU));
-                    double avgD = Math.Max(0.14, nextDepth);
-                    VelX[cx, cy] = Math.Clamp(qx / (SiegeTerrain.CellSize * avgD), -10.0, 10.0);
-                    VelY[cx, cy] = Math.Clamp(qy / (SiegeTerrain.CellSize * avgD), -10.0, 10.0);
+                    double avgD = Math.Max(0.22, nextDepth);
+                    VelX[cx, cy] = Math.Clamp(qx / (SiegeTerrain.CellSize * avgD), -14.0, 14.0);
+                    VelY[cx, cy] = Math.Clamp(qy / (SiegeTerrain.CellSize * avgD), -14.0, 14.0);
                 }
             }
 
-            // 3. Open drainage along eastern and northern valley exits
+            // 3. Gentle perimeter drainage so floods never pile up against outer world edge
             for (int i = 0; i < Cells; i++)
             {
-                if (bed[Cells - 1, i] < 4.5) Depth[Cells - 1, i] *= 0.84;
-                if (bed[Cells - 2, i] < 4.5) Depth[Cells - 2, i] *= 0.92;
-                if (bed[i, Cells - 1] < 4.5) Depth[i, Cells - 1] *= 0.85;
+                if (bed[0, i] < 10.0) Depth[0, i] *= 0.85;
+                if (bed[Cells - 1, i] < 10.0) Depth[Cells - 1, i] *= 0.85;
+                if (bed[i, 0] < 10.0) Depth[i, 0] *= 0.85;
+                if (bed[i, Cells - 1] < 10.0) Depth[i, Cells - 1] *= 0.85;
             }
         }
     }
@@ -205,21 +207,16 @@ public sealed class SiegeWater
 
     public double SampleDepth(double x, double y)
     {
-        double fx = Math.Clamp((x + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize - 0.5, 0.0, Cells - 1.0001);
-        double fy = Math.Clamp((y + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize - 0.5, 0.0, Cells - 1.0001);
-        int cx = (int)fx, cy = (int)fy;
-        double tx = fx - cx, ty = fy - cy;
-        double d00 = Depth[cx, cy], d10 = Depth[cx + 1, cy], d01 = Depth[cx, cy + 1], d11 = Depth[cx + 1, cy + 1];
-        return (d00 + (d10 - d00) * tx) * (1.0 - ty) + (d01 + (d11 - d01) * tx) * ty;
+        int cx = Math.Clamp((int)Math.Floor((x + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, Cells - 1);
+        int cy = Math.Clamp((int)Math.Floor((y + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, Cells - 1);
+        return Depth[cx, cy];
     }
 
-    public (double SurfaceZ, double Depth, Vector2d Velocity) FlowAt(Vector2d pos)
+    public (double Depth, Vector2d Velocity, double SurfaceZ) FlowAt(Vector2d p)
     {
-        double fx = Math.Clamp((pos.x + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize - 0.5, 0.0, Cells - 1.0001);
-        double fy = Math.Clamp((pos.y + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize - 0.5, 0.0, Cells - 1.0001);
-        int cx = (int)fx, cy = (int)fy;
-        double d = SampleDepth(pos.x, pos.y);
-        double b = terrain.SampleHeight(pos.x, pos.y);
-        return (b + d, d, new Vector2d(VelX[cx, cy], VelY[cx, cy]));
+        int cx = Math.Clamp((int)Math.Floor((p.x + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, Cells - 1);
+        int cy = Math.Clamp((int)Math.Floor((p.y + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, Cells - 1);
+        double d = Depth[cx, cy];
+        return (d, new Vector2d(VelX[cx, cy], VelY[cx, cy]), bed[cx, cy] + d);
     }
 }
