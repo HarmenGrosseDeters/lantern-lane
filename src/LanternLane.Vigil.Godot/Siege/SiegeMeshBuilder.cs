@@ -66,39 +66,44 @@ public static class SiegeMeshBuilder
                 double depth = water.SampleDepth(x, y);
                 float wet = (float)Math.Clamp(depth / 0.24, 0.0, 1.0);
 
-                // Subtle alpine meadow variation
-                float macro = (float)(0.5 + 0.5 * Math.Sin(x * 0.28 + y * 0.22));
-                Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 1.5) / 5.5, 0.0, 1.0));
-                c = c.Lerp(moss, macro * 0.28f);
+                // Subtle alpine meadow variation across vertical relief
+                float macro = (float)(0.5 + 0.5 * Math.Sin(x * 0.24 + y * 0.19));
+                Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 1.5) / 14.0, 0.0, 1.0));
+                c = c.Lerp(moss, macro * 0.26f);
 
-                if (y < -0.5 && Math.Abs(x) < 14.5 && Math.Abs(h - SiegeTerrain.PlateauZ) < 0.35)
-                    c = c.Lerp(plateauCol, 0.48f);
+                // Cobble/stone terrace shading for all 3 vertical citadel districts
+                bool onTier1 = y > 3.5 && y < 17.5 && Math.Abs(x) < 23.0 && Math.Abs(h - SiegeTerrain.Tier1Z) < 0.45;
+                bool onTier2 = y > -18.5 && y < -1.0 && Math.Abs(x) < 19.5 && Math.Abs(h - SiegeTerrain.Tier2Z) < 0.45;
+                bool onTier3 = y > -40.0 && y < -22.5 && Math.Abs(x) < 15.8 && Math.Abs(h - SiegeTerrain.Tier3Z) < 0.45;
+                if (onTier1 || onTier2 || onTier3)
+                    c = c.Lerp(plateauCol, 0.58f);
 
-                // Packed-earth caravan road winding from the northern ridge toward the castle approach
-                if (y > -1.0 && y < 22.0 && !terrain.InReservoir(x, y))
+                // Packed-earth caravan road winding from the northern siege camp toward Wall Maria & central ramps
+                if (y > -24.5 && y < 44.0 && !terrain.InReservoir(x, y))
                 {
+                    double roadWidth = y > 16.0 ? 2.65 : 3.25;
                     double roadDist = Math.Abs(x - terrain.RoadCenterX(y));
-                    if (roadDist < 2.25)
+                    if (roadDist < roadWidth)
                     {
-                        float rw = (float)Math.Clamp(1.0 - roadDist / 2.25, 0.0, 1.0);
-                        c = c.Lerp(road, rw * rw * 0.85f);
+                        float rw = (float)Math.Clamp(1.0 - roadDist / roadWidth, 0.0, 1.0);
+                        c = c.Lerp(road, rw * rw * 0.80f);
                     }
                 }
 
-                // Sandy/pebbly riverbanks & moat rim
+                // Sandy/pebbly riverbanks & dry outer moat rim
                 double riverDist = Math.Abs(y - terrain.RiverCenterY(x));
-                if (riverDist < 2.8 && y < 8.4)
+                if (riverDist < 3.6 && x > -21.0 && y > 25.0 && y < 36.0)
                 {
-                    float sw = (float)Math.Clamp(1.0 - Math.Abs(riverDist - 1.55) / 1.25, 0.0, 1.0);
-                    c = c.Lerp(sand, sw * 0.58f);
+                    float sw = (float)Math.Clamp(1.0 - Math.Abs(riverDist - 2.0) / 1.6, 0.0, 1.0);
+                    c = c.Lerp(sand, sw * 0.62f);
                 }
 
-                if (slope > 0.11)
-                    c = c.Lerp(rock, (float)Math.Clamp((slope - 0.11) / 0.28, 0.0, 0.94));
-                if (dug > 0.06)
-                    c = c.Lerp(dirt, (float)Math.Clamp(dug / 0.55, 0.0, 0.94));
-                if (depth > 0.018 || h < 1.18)
-                    c = c.Lerp(mud, Math.Max(wet * 0.78f, (float)Math.Clamp((1.22 - h) / 0.72, 0.0, 0.78)));
+                if (slope > 0.14)
+                    c = c.Lerp(rock, (float)Math.Clamp((slope - 0.14) / 0.30, 0.0, 0.94));
+                if (dug > 0.08)
+                    c = c.Lerp(dirt, (float)Math.Clamp(dug / 0.65, 0.0, 0.94));
+                if (depth > 0.02 || (h < 1.35 && y > 17.5 && !terrain.InReservoir(x, y)))
+                    c = c.Lerp(mud, Math.Max(wet * 0.78f, (float)Math.Clamp((1.40 - h) / 0.85, 0.0, 0.75)));
                 if (rub > 0.06)
                     c = c.Lerp(rubbleCol, (float)Math.Clamp(rub / 0.55, 0.0, 0.95));
 

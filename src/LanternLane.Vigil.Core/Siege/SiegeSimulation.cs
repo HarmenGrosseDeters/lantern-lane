@@ -14,13 +14,14 @@ public sealed record ShotPlan(
     bool IsEnemy = false);
 
 /// <summary>
-/// Pure-C# simulation coordinator for the Castle Siege vertical slice.
-/// Connects SiegeTerrain, SiegeWater, SiegeWall, SiegeNavGrid, SiegeWaveDirector, ballistics, and telemetry.
+/// Pure-C# simulation coordinator for the 96x96 m 3-District Vertical Citadel Siege.
+/// Connects SiegeTerrain, SiegeWater, SiegeWall (3 walls), SiegeNavGrid, SiegeWaveDirector,
+/// dual Citadel Trebuchets, dual cliffside dams, and Attack-on-Titan district counter-attacks.
 /// </summary>
 public sealed class SiegeSimulation
 {
-    public const double DefaultCraterRadius = 1.48;
-    public const double BlockStoneCost = 9.0;
+    public const double DefaultCraterRadius = 2.05;
+    public const double BlockStoneCost = 12.0;
 
     public readonly uint Seed;
     public readonly SiegeTerrain Terrain;
@@ -30,7 +31,8 @@ public sealed class SiegeSimulation
     public readonly SiegeWaveDirector Waves;
     public readonly Vector3d CatapultOrigin;
     public readonly Vector3d KeepPos;
-    public readonly Vector3d PlayerCatapultOrigin;
+    public readonly Vector3d LeftTrebuchetOrigin;
+    public readonly Vector3d RightTrebuchetOrigin;
 
     public int Hits { get; private set; }
     public int BlocksPlaced { get; private set; }
@@ -39,27 +41,35 @@ public sealed class SiegeSimulation
     public double LastBooleanMs { get; private set; }
 
     private int shotSeq;
+    private int trebuchetToggle;
     private double navRefreshTimer;
+
+    public Vector3d PlayerCatapultOrigin =>
+        (trebuchetToggle % 2 == 0) ? LeftTrebuchetOrigin : RightTrebuchetOrigin;
 
     public SiegeSimulation(uint seed = 7)
     {
         Seed = seed;
         Terrain = new SiegeTerrain(seed);
         Water = new SiegeWater(Terrain);
-        Wall = new SiegeWall(SiegeTerrain.PlateauZ);
+        Wall = new SiegeWall(SiegeTerrain.Tier1Z);
         Nav = new SiegeNavGrid();
         Waves = new SiegeWaveDirector(seed);
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
 
         double catZ = Terrain.SampleHeight(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y);
-        CatapultOrigin = new Vector3d(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y, catZ + 2.35);
+        CatapultOrigin = new Vector3d(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y, catZ + 2.4);
 
-        KeepPos = new Vector3d(0.0, -10.5, SiegeTerrain.PlateauZ);
-        PlayerCatapultOrigin = new Vector3d(0.0, -7.75, SiegeTerrain.PlateauZ + 5.55);
+        KeepPos = new Vector3d(0.0, -35.5, SiegeTerrain.Tier3Z);
+        LeftTrebuchetOrigin = new Vector3d(-10.5, -31.0, SiegeTerrain.Tier3Z + 6.5);
+        RightTrebuchetOrigin = new Vector3d(10.5, -31.0, SiegeTerrain.Tier3Z + 6.5);
 
         RebuildNavigation();
     }
+
+    public Vector3d NextTrebuchetOrigin() =>
+        (trebuchetToggle++ % 2 == 0) ? LeftTrebuchetOrigin : RightTrebuchetOrigin;
 
     public (bool Spawned, bool Ok) DeployOrRallyStaffDefender(Vector3d pos)
     {
@@ -68,6 +78,13 @@ public sealed class SiegeSimulation
             return (false, false);
         bool spawned = Waves.SpawnOrRallyDefender(pos, Terrain);
         return (spawned, true);
+    }
+
+    public (SiegeDistrict? Target, bool Ok) LaunchCounterAttack(SiegeStepEvents? events = null)
+    {
+        if (!TrySpendStone(SiegeWaveDirector.CounterAttackCost))
+            return (null, false);
+        return (Waves.LaunchCounterAttack(Terrain, events), true);
     }
 
     public void RebuildNavigation()
@@ -85,8 +102,8 @@ public sealed class SiegeSimulation
     {
         int id = ++shotSeq;
         double dist = origin.Distance(target);
-        double flight = Math.Clamp(0.65 + dist * 0.018, 0.72, 1.25);
-        double arc = Math.Clamp(4.2 + dist * 0.16, 4.8, 10.2);
+        double flight = Math.Clamp(0.75 + dist * 0.015, 0.80, 1.55);
+        double arc = Math.Clamp(6.0 + dist * 0.17, 7.0, 18.0);
         return new ShotPlan(id, origin, target, flight, arc, radius, unchecked((int)(Seed * 97 + id * 31)), hitsWall, isEnemy);
     }
 
@@ -107,7 +124,7 @@ public sealed class SiegeSimulation
         RebuildNavigation();
     }
 
-    public double ImpactTerrain(Vector3d target, double radius = 2.6, double depth = 2.4)
+    public double ImpactTerrain(Vector3d target, double radius = 3.2, double depth = 2.6)
     {
         Hits++;
         double vol = Terrain.Dig(target.xy, radius, depth);
@@ -118,19 +135,29 @@ public sealed class SiegeSimulation
     public int ApplyBoulderSplash(Vector3d center, double radius, double damage, SiegeStepEvents? events = null) =>
         Waves.ApplySplash(center, radius, damage, events);
 
+    /// <summary>Breaches the Northwest High Mountain Reservoir dam for a roaring cliffside waterfall.</summary>
     public void BreachDam()
     {
-        Terrain.Dig(Terrain.DamSaddle, 3.6, 3.5);
-        Terrain.Dig(new Vector2d(Terrain.DamSaddle.x, Terrain.DamSaddle.y - 1.4), 2.8, 2.2);
-        Terrain.Dig(Terrain.MoatPlug, 2.6, 1.8);
+        Terrain.Dig(Terrain.DamSaddle, 5.2, 7.8);
+        Terrain.Dig(new Vector2d(Terrain.DamSaddle.x + 2.8, Terrain.DamSaddle.y - 1.2), 4.6, 6.2);
+        Terrain.Dig(new Vector2d(Terrain.DamSaddle.x - 2.6, Terrain.DamSaddle.y), 4.2, 5.5);
+        Terrain.Dig(Terrain.MoatPlug, 4.2, 3.2);
+    }
+
+    /// <summary>Breaches the East Cliffside Sluice Cistern, flushing a second waterfall straight across District 1.</summary>
+    public void BreachMiddleDam()
+    {
+        Terrain.Dig(Terrain.MiddleDamSaddle, 4.8, 7.2);
+        Terrain.Dig(new Vector2d(Terrain.MiddleDamSaddle.x - 2.4, Terrain.MiddleDamSaddle.y + 0.5), 4.2, 5.6);
+        Terrain.Dig(new Vector2d(Terrain.MiddleDamSaddle.x + 2.4, Terrain.MiddleDamSaddle.y), 4.0, 5.0);
     }
 
     public void ConnectMoatToRiver()
     {
-        var p0 = new Vector2d(Terrain.MoatPlug.x, 3.1);
+        var p0 = new Vector2d(Terrain.MoatPlug.x, 22.8);
         var p1 = new Vector2d(Terrain.MoatPlug.x, Terrain.RiverCenterY(Terrain.MoatPlug.x));
         for (int i = 0; i <= 5; i++)
-            Terrain.Dig(Vector2d.Lerp(p0, p1, i / 5.0), 2.1, 2.2);
+            Terrain.Dig(Vector2d.Lerp(p0, p1, i / 5.0), 3.2, 3.4);
     }
 
     public bool TrySpendStone(double volume)
@@ -162,7 +189,7 @@ public sealed class SiegeSimulation
     public SiegeStepEvents StepBattle(double dt)
     {
         navRefreshTimer += dt;
-        if (navRefreshTimer >= 0.55)
+        if (navRefreshTimer >= 0.70)
         {
             Nav.RebuildFlowField(Terrain, Water);
             navRefreshTimer = 0.0;

@@ -15,6 +15,7 @@ public sealed class WallBlock
     public double Volume { get; set; }
     public bool IsTower { get; init; }
     public int Course { get; init; }
+    public int Tier { get; init; } = 1;
 }
 
 public sealed record RubblePiece(
@@ -34,10 +35,11 @@ public sealed record WallImpactResult(
     double ElapsedMs);
 
 /// <summary>
-/// Modular fortress wall made of separate closed manifold DMesh3 stone blocks.
-/// Uses geometry3Sharp ExactMeshBoolean (Difference + Intersection with face provenance),
-/// Reducer (when triangle count grows large), MeshConnectedComponents, and Voronoi ConvexHull3 rubble shatter.
-/// Supports off-thread computation via snapshot + commit.
+/// Modular 3-tier citadel fortress walls made of separate closed manifold DMesh3 stone blocks:
+///   Tier 1 (Wall Maria, outer y=+16.0, z=2.60)
+///   Tier 2 (Wall Rose, mid   y=-3.0,  z=8.40)
+///   Tier 3 (Wall Sina, inner y=-25.0, z=15.00)
+/// Uses geometry3Sharp ExactMeshBoolean, Reducer, MeshConnectedComponents, and Voronoi ConvexHull3 rubble.
 /// </summary>
 public sealed class SiegeWall
 {
@@ -50,21 +52,17 @@ public sealed class SiegeWall
         get { lock (sync) return blocks.ToList(); }
     }
 
-    public SiegeWall(double baseZ = SiegeTerrain.PlateauZ)
+    public SiegeWall(double baseZ = SiegeTerrain.Tier1Z)
     {
-        BuildDefaultFortress(baseZ);
+        BuildTierWall(tier: 1, wallY: SiegeTerrain.WallOuterY, baseZ: baseZ, spanHalf: 22.0, bays: 6, thick: 2.1, courseH: 2.40, towerX: 24.2);
+        BuildTierWall(tier: 2, wallY: SiegeTerrain.WallMidY,   baseZ: SiegeTerrain.Tier2Z, spanHalf: 18.0, bays: 5, thick: 2.1, courseH: 2.50, towerX: 20.2);
+        BuildTierWall(tier: 3, wallY: SiegeTerrain.WallInnerY, baseZ: SiegeTerrain.Tier3Z, spanHalf: 14.0, bays: 4, thick: 2.2, courseH: 2.50, towerX: 16.0);
     }
 
-    private void BuildDefaultFortress(double baseZ)
+    private void BuildTierWall(int tier, double wallY, double baseZ, double spanHalf, int bays, double thick, double courseH, double towerX)
     {
-        const double wallY = SiegeTerrain.WallY;
-        const double thick = 1.55;
-        const double courseH = 1.52;
-        const double gap = 0.03;
-
-        // 6 bays x 3 staggered courses of curtain wall (18 blocks, x in [-10.8, +10.8])
-        const int bays = 6;
-        const double spanMin = -10.8, spanMax = 10.8;
+        const double gap = 0.04;
+        double spanMin = -spanHalf, spanMax = spanHalf;
         double bayW = (spanMax - spanMin) / bays;
 
         for (int course = 0; course < 3; course++)
@@ -79,48 +77,49 @@ public sealed class SiegeWall
                 {
                     double x0 = spanMin + b * bayW + gap * 0.5;
                     double x1 = spanMin + (b + 1) * bayW - gap * 0.5;
-                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course);
+                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course, tier);
                 }
             }
             else
             {
-                // Half-bay at each end + 5 full staggered bays in the middle for authentic masonry bonding
-                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMin + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMin + offset - gap * 0.5, wallY + thick * 0.5, z1))), false, course);
+                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMin + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMin + offset - gap * 0.5, wallY + thick * 0.5, z1))), false, course, tier);
                 for (int b = 0; b < bays - 1; b++)
                 {
                     double x0 = spanMin + offset + b * bayW + gap * 0.5;
                     double x1 = x0 + bayW - gap;
-                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course);
+                    AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(x0, wallY - thick * 0.5, z0), new Vector3d(x1, wallY + thick * 0.5, z1))), false, course, tier);
                 }
-                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMax - offset + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMax - gap * 0.5, wallY + thick * 0.5, z1))), false, course);
+                AddInternal(CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(spanMax - offset + gap * 0.5, wallY - thick * 0.5, z0), new Vector3d(spanMax - gap * 0.5, wallY + thick * 0.5, z1))), false, course, tier);
             }
         }
 
-        // Twin flanking corner towers (3 courses each = 6 tower blocks)
-        foreach (double tx in new[] { -12.45, 12.45 })
+        // Twin flanking towers (2 tall courses each)
+        foreach (double tx in new[] { -towerX, towerX })
         {
-            const double halfT = 1.48;
-            for (int course = 0; course < 3; course++)
+            const double halfT = 2.15;
+            double totalH = 3 * courseH + 2 * gap + 1.25;
+            double tCourseH = (totalH - gap) * 0.5;
+            for (int course = 0; course < 2; course++)
             {
-                double z0 = baseZ + course * (courseH + 0.14 + gap);
-                double z1 = z0 + courseH + 0.14;
-                double expand = course == 2 ? 0.14 : 0.0;
+                double z0 = baseZ + course * (tCourseH + gap);
+                double z1 = z0 + tCourseH;
+                double expand = course == 1 ? 0.18 : 0.0;
                 var box = new AxisAlignedBox3d(
                     new Vector3d(tx - halfT - expand, wallY - halfT - expand, z0),
                     new Vector3d(tx + halfT + expand, wallY + halfT + expand, z1));
-                AddInternal(CreateBeveledBox(box), true, course);
+                AddInternal(CreateBeveledBox(box), true, course == 1 ? 2 : 0, tier);
             }
         }
     }
 
-    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course)
+    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier)
     {
-        var block = MakeBlock(nextId++, mesh, isTower, course);
+        var block = MakeBlock(nextId++, mesh, isTower, course, tier);
         blocks.Add(block);
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -132,26 +131,27 @@ public sealed class SiegeWall
             Bounds = mesh.CachedBounds,
             Volume = vol,
             IsTower = isTower,
-            Course = course
+            Course = course,
+            Tier = tier
         };
     }
 
     public WallBlock AddBlock(Vector3d center, SiegeTerrain terrain)
     {
-        const double hx = 1.30, hy = 0.78, hz = 0.75;
+        const double hx = 2.10, hy = 1.15, hz = 1.20;
         double ground = terrain.SampleHeight(center.x, center.y);
-        double minZ = Math.Max(ground - 0.15, center.z - hz);
+        double minZ = Math.Max(ground - 0.20, center.z - hz);
         var box = new AxisAlignedBox3d(
             new Vector3d(center.x - hx, center.y - hy, minZ),
             new Vector3d(center.x + hx, center.y + hy, minZ + hz * 2.0));
         var mesh = CreateBeveledBox(box);
         WallBlock block;
+        int tier = center.y > 6.0 ? 1 : center.y > -14.0 ? 2 : 3;
         lock (sync)
         {
-            block = AddInternal(mesh, false, 0);
+            block = AddInternal(mesh, false, 0, tier);
         }
-        // Stamp stone dam footprint into terrain rubble layer so placed blocks physically block water!
-        terrain.AddRubbleMound(new Vector2d(center.x, center.y), 1.45, Math.Min(block.Volume * 0.65, 2.2));
+        terrain.AddRubbleMound(new Vector2d(center.x, center.y), 2.25, Math.Min(block.Volume * 0.55, 4.2));
         return block;
     }
 
@@ -203,7 +203,8 @@ public sealed class SiegeWall
                 Bounds = b.Bounds,
                 Volume = b.Volume,
                 IsTower = b.IsTower,
-                Course = b.Course
+                Course = b.Course,
+                Tier = b.Tier
             }).ToList();
             localNextId = nextId;
         }
@@ -263,7 +264,6 @@ public sealed class SiegeWall
                 TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
             }
 
-            // Only count as modified if volume actually changed
             double afterVol = diffMesh.TriangleCount > 0
                 ? Math.Max(0.0, MeshMeasurements.VolumeArea(diffMesh, diffMesh.TriangleIndices(), diffMesh.GetVertex).x)
                 : 0.0;
@@ -278,9 +278,9 @@ public sealed class SiegeWall
             breachedVol += Math.Max(0.0, delta);
 
             // 3. Optional Reducer pass if triangle count grew heavy (only accept if mesh remains closed!)
-            if (diffMesh.TriangleCount > 850)
+            if (diffMesh.TriangleCount > 700)
             {
-                var reduced = TryReducePreservingGroups(diffMesh, 600);
+                var reduced = TryReducePreservingGroups(diffMesh, 480);
                 if (reduced != null) diffMesh = reduced;
             }
 
@@ -291,13 +291,13 @@ public sealed class SiegeWall
                 foreach (var part in parts)
                 {
                     double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
-                    if (partVol < 0.05)
+                    if (partVol < 0.08)
                     {
                         var piece = BuildRubblePiece(part, false);
                         if (piece != null) rubble.Add(piece);
                         continue;
                     }
-                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course);
+                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier);
                     addedBlocks.Add(newBlock);
                     survivors.Add(newBlock);
                 }
@@ -311,17 +311,32 @@ public sealed class SiegeWall
             }
         }
 
-        // 6. Structural support BFS: any block/component not connected down to terrain collapses!
+        // 6. Structural support BFS: only evaluate blocks in tiers actually struck by this crater,
+        //    and ground-check using the footprint corners + center so cliff-anchored towers stay solid.
         int collapsedCount = 0;
         if (removedIds.Count > 0)
         {
+            var affectedTiers = new HashSet<int>();
+            foreach (var b in snapshot)
+                if (removedIds.Contains(b.Id))
+                    affectedTiers.Add(b.Tier);
+
             var supported = new HashSet<int>();
             var queue = new Queue<WallBlock>();
 
             foreach (var b in survivors)
             {
-                double groundZ = terrain.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
-                if (b.Bounds.Min.z <= groundZ + 0.25)
+                if (!affectedTiers.Contains(b.Tier))
+                {
+                    supported.Add(b.Id);
+                    continue;
+                }
+                double maxG = terrain.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
+                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Min.x, b.Bounds.Min.y));
+                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Max.x, b.Bounds.Min.y));
+                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Min.x, b.Bounds.Max.y));
+                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Max.x, b.Bounds.Max.y));
+                if (b.Bounds.Min.z <= maxG + 0.55 || (b.IsTower && b.Course == 0))
                 {
                     supported.Add(b.Id);
                     queue.Enqueue(b);
@@ -334,7 +349,6 @@ public sealed class SiegeWall
                 foreach (var b in survivors)
                 {
                     if (supported.Contains(b.Id)) continue;
-                    // b rests on supported blocks if total XY overlap directly beneath b covers >= 45% of b's footprint
                     double footB = Math.Max(0.1, b.Bounds.Width * b.Bounds.Depth);
                     double totalOverlap = 0.0;
                     foreach (var s in survivors)

@@ -3,15 +3,15 @@ using g3;
 namespace LanternLane.Vigil.Core.Siege;
 
 /// <summary>
-/// 64x64 navigation and flow-field grid aligned with SiegeTerrain cells.
-/// Derives wall blocking directly from exact DMesh3 triangles intersecting the pedestrian height band
+/// 80x80 navigation and Dijkstra flow-field grid aligned with SiegeTerrain cells.
+/// Derives wall blocking directly from exact DMesh3 triangles across all 3 towering walls
 /// so cutting a boolean hole or collapsing a lower course immediately opens a walkable breach.
 /// </summary>
 public sealed class SiegeNavGrid
 {
     public const int Cells = SiegeTerrain.Cells;
     public const double KeepEntranceX = 0.0;
-    public const double KeepEntranceY = -9.2;
+    public const double KeepEntranceY = -34.5;
 
     public readonly bool[,] WallBlocked = new bool[Cells, Cells];
     public readonly double[,] DistanceToKeep = new double[Cells, Cells];
@@ -30,19 +30,24 @@ public sealed class SiegeNavGrid
         return cx >= 0 && cy >= 0 && cx < Cells && cy < Cells;
     }
 
-    public static bool IsFlankCliff(double x, double y) =>
-        Math.Abs(x) >= 13.4 && y >= -3.6 && y <= -0.8;
+    public static bool IsFlankCliff(double x, double y)
+    {
+        double ax = Math.Abs(x);
+        if (y >= 13.5 && y <= 18.5 && ax >= 22.8) return true;   // Flanks of Wall 1 (Maria)
+        if (y >= -5.5 && y <= -0.5 && ax >= 18.8) return true;   // Flanks of Wall 2 (Rose)
+        if (y >= -27.5 && y <= -22.5 && ax >= 14.8) return true; // Flanks of Wall 3 (Sina)
+        return false;
+    }
 
     /// <summary>
     /// Recomputes which cells are blocked by intact wall masonry within the pedestrian corridor
-    /// [ground + 0.30, ground + 1.80] directly from the exact DMesh3 triangles.
+    /// [ground + 0.35, ground + 2.35] directly from exact DMesh3 triangles.
     /// </summary>
     public void RebuildWallMask(SiegeWall wall, SiegeTerrain terrain)
     {
         Array.Clear(WallBlocked, 0, WallBlocked.Length);
-        const double halfPad = SiegeTerrain.CellSize * 0.42;
+        const double halfPad = SiegeTerrain.CellSize * 0.50;
 
-        // Mark natural steep rock flanks outside the twin towers so siege forces assault the wall/breach.
         for (int cy = 0; cy < Cells; cy++)
         {
             double yc = SiegeTerrain.CellCenterCoord(cy);
@@ -64,72 +69,86 @@ public sealed class SiegeNavGrid
             int maxY = Math.Min(Cells - 1, (int)Math.Ceiling((box.Max.y + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
 
             var mesh = block.Mesh;
-            foreach (int t in mesh.TriangleIndices())
+            // Fast 2D scanline parity buffer per slice height so thick solid blocks (> 2*halfPad)
+            // never leave hollow unblocked center cells, while boolean cavities open immediately.
+            int bw = maxX - minX + 1;
+            int bh = maxY - minY + 1;
+            var crossCounts = new int[bw * bh];
+            var sliceSegs = new List<(Vector2d p0, Vector2d p1)>(64);
+
+            for (int sliceIdx = 0; sliceIdx < 3; sliceIdx++)
             {
-                mesh.GetTriVertices(t, ref a, ref b, ref c);
-                double triMinZ = Math.Min(a.z, Math.Min(b.z, c.z));
-                double triMaxZ = Math.Max(a.z, Math.Max(b.z, c.z));
-                double triMinX = Math.Min(a.x, Math.Min(b.x, c.x));
-                double triMaxX = Math.Max(a.x, Math.Max(b.x, c.x));
-                double triMinY = Math.Min(a.y, Math.Min(b.y, c.y));
-                double triMaxY = Math.Max(a.y, Math.Max(b.y, c.y));
+                double sliceFrac = sliceIdx == 0 ? 0.50 : sliceIdx == 1 ? 0.22 : 0.78;
+                sliceSegs.Clear();
+                Array.Clear(crossCounts, 0, crossCounts.Length);
 
-                int tMinX = Math.Max(minX, (int)Math.Floor((triMinX - halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
-                int tMaxX = Math.Min(maxX, (int)Math.Ceiling((triMaxX + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
-                int tMinY = Math.Max(minY, (int)Math.Floor((triMinY - halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
-                int tMaxY = Math.Min(maxY, (int)Math.Ceiling((triMaxY + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                // Pick representative ground height for the block footprint
+                double sampleGround = terrain.SampleHeight(0.5 * (box.Min.x + box.Max.x), 0.5 * (box.Min.y + box.Max.y));
+                double zSlice = sampleGround + 0.35 + sliceFrac * 2.00;
+                if (zSlice < box.Min.z || zSlice > box.Max.z) continue;
 
-                for (int cy = tMinY; cy <= tMaxY; cy++)
+                foreach (int t in mesh.TriangleIndices())
                 {
-                    double yc = SiegeTerrain.CellCenterCoord(cy);
-                    for (int cx = tMinX; cx <= tMaxX; cx++)
-                    {
-                        if (WallBlocked[cx, cy]) continue;
-                        double xc = SiegeTerrain.CellCenterCoord(cx);
-                        double g = terrain.CellBed(cx, cy);
-                        double zLo = g + 0.30;
-                        double zHi = g + 1.80;
-                        if (triMaxZ < zLo || triMinZ > zHi) continue;
+                    mesh.GetTriVertices(t, ref a, ref b, ref c);
+                    double triMinZ = Math.Min(a.z, Math.Min(b.z, c.z));
+                    double triMaxZ = Math.Max(a.z, Math.Max(b.z, c.z));
+                    if (triMaxZ < zSlice || triMinZ > zSlice) continue;
+                    if (!TrySliceTriangleAtZ(a, b, c, zSlice, out var p0, out var p1)) continue;
+                    sliceSegs.Add((p0, p1));
 
-                        if (TriangleHitsSlabCell(a, b, c, xc, yc, halfPad, zLo, zHi))
-                            WallBlocked[cx, cy] = true;
+                    // Mark boundary cells close to the sliced edge
+                    int sMinX = Math.Max(minX, (int)Math.Floor((Math.Min(p0.x, p1.x) - halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    int sMaxX = Math.Min(maxX, (int)Math.Ceiling((Math.Max(p0.x, p1.x) + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    int sMinY = Math.Max(minY, (int)Math.Floor((Math.Min(p0.y, p1.y) - halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    int sMaxY = Math.Min(maxY, (int)Math.Ceiling((Math.Max(p0.y, p1.y) + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    for (int cy = sMinY; cy <= sMaxY; cy++)
+                    {
+                        double yc = SiegeTerrain.CellCenterCoord(cy);
+                        for (int cx = sMinX; cx <= sMaxX; cx++)
+                        {
+                            if (WallBlocked[cx, cy]) continue;
+                            double xc = SiegeTerrain.CellCenterCoord(cx);
+                            if (DistPointToSegment2D(xc, yc, p0.x, p0.y, p1.x, p1.y) <= halfPad)
+                                WallBlocked[cx, cy] = true;
+                        }
+                    }
+
+                    // Record +X ray crossings for even-odd point-in-polygon fill
+                    if (Math.Abs(p1.y - p0.y) < 1e-9) continue;
+                    double yLo = Math.Min(p0.y, p1.y);
+                    double yHi = Math.Max(p0.y, p1.y);
+                    int rMin = Math.Max(minY, (int)Math.Floor((yLo + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    int rMax = Math.Min(maxY, (int)Math.Ceiling((yHi + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    for (int cy = rMin; cy <= rMax; cy++)
+                    {
+                        double yc = SiegeTerrain.CellCenterCoord(cy);
+                        if ((p0.y > yc) == (p1.y > yc)) continue;
+                        double xHit = p0.x + (yc - p0.y) * (p1.x - p0.x) / (p1.y - p0.y);
+                        int rowOffset = (cy - minY) * bw;
+                        for (int cx = minX; cx <= maxX; cx++)
+                        {
+                            double xc = SiegeTerrain.CellCenterCoord(cx);
+                            if (xc < xHit)
+                                crossCounts[rowOffset + (cx - minX)]++;
+                        }
+                    }
+                }
+
+                // Mark cells strictly inside the closed 2D wall slice
+                if (sliceSegs.Count > 0)
+                {
+                    for (int cy = minY; cy <= maxY; cy++)
+                    {
+                        int rowOffset = (cy - minY) * bw;
+                        for (int cx = minX; cx <= maxX; cx++)
+                        {
+                            if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1)
+                                WallBlocked[cx, cy] = true;
+                        }
                     }
                 }
             }
         }
-    }
-
-    private static bool TriangleHitsSlabCell(
-        in Vector3d a, in Vector3d b, in Vector3d c,
-        double cx, double cy, double pad, double zLo, double zHi)
-    {
-        // Fast check: exact horizontal slice at pedestrian waist height (plus two secondary heights)
-        for (int s = 0; s < 3; s++)
-        {
-            double z = s == 0 ? 0.5 * (zLo + zHi) : s == 1 ? zLo + 0.12 : zHi - 0.12;
-            if (TrySliceTriangleAtZ(a, b, c, z, out var p0, out var p1))
-            {
-                if (DistPointToSegment2D(cx, cy, p0.x, p0.y, p1.x, p1.y) <= pad)
-                    return true;
-            }
-        }
-
-        // Also catch shallow horizontal caps inside the corridor slab
-        double midZ = 0.5 * (zLo + zHi);
-        if (Math.Abs(a.z - b.z) < 0.15 && Math.Abs(a.z - c.z) < 0.15 && a.z >= zLo && a.z <= zHi)
-        {
-            if (PointInTri2D(cx, cy, a.x, a.y, b.x, b.y, c.x, c.y)
-                || DistPointToSegment2D(cx, cy, a.x, a.y, b.x, b.y) <= pad
-                || DistPointToSegment2D(cx, cy, b.x, b.y, c.x, c.y) <= pad
-                || DistPointToSegment2D(cx, cy, c.x, c.y, a.x, a.y) <= pad)
-                return true;
-        }
-        else if (a.z >= zLo && a.z <= zHi && Math.Abs(a.z - midZ) <= 0.75)
-        {
-            if (Math.Abs(a.x - cx) <= pad && Math.Abs(a.y - cy) <= pad) return true;
-        }
-
-        return false;
     }
 
     private static bool TrySliceTriangleAtZ(in Vector3d a, in Vector3d b, in Vector3d c, double z, out Vector2d p0, out Vector2d p1)
@@ -181,10 +200,6 @@ public sealed class SiegeNavGrid
         return !(hasNeg && hasPos);
     }
 
-    /// <summary>
-    /// Computes Dijkstra travel distance to the Keep entrance and a smooth flow vector field.
-    /// Deep water carries high cost so raiders prefer dry ground or bridges, but will wade if forced.
-    /// </summary>
     public void RebuildFlowField(SiegeTerrain terrain, SiegeWater water)
     {
         for (int cy = 0; cy < Cells; cy++)
@@ -213,18 +228,17 @@ public sealed class SiegeNavGrid
                 if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
                 if (WallBlocked[nx, ny]) continue;
 
-                // Prevent squeezing diagonally between two blocked wall cells
                 if (dx != 0 && dy != 0 && (WallBlocked[cur.cx + dx, cur.cy] || WallBlocked[cur.cx, cur.cy + dy]))
                     continue;
 
                 double nextH = terrain.CellBed(nx, ny);
                 double worldStep = stepLen * SiegeTerrain.CellSize;
                 double slope = Math.Abs(nextH - curH) / worldStep;
-                if (slope > 1.35) continue;
+                if (slope > 1.55) continue;
 
                 double waterDepth = water.Depth[nx, ny];
-                double waterPenalty = waterDepth > 0.14 ? waterDepth * 9.0 : 0.0;
-                double slopePenalty = slope * 0.85;
+                double waterPenalty = waterDepth > 0.16 ? waterDepth * 8.5 : 0.0;
+                double slopePenalty = slope * 0.70;
                 double cand = curDist + worldStep * (1.0 + waterPenalty + slopePenalty);
                 if (cand < DistanceToKeep[nx, ny])
                 {
@@ -259,11 +273,22 @@ public sealed class SiegeNavGrid
         }
     }
 
+    public bool HasBreachAcrossWall(int tier)
+    {
+        double yWall = tier == 1 ? SiegeTerrain.WallOuterY : tier == 2 ? SiegeTerrain.WallMidY : SiegeTerrain.WallInnerY;
+        double span = tier == 1 ? 21.0 : tier == 2 ? 17.0 : 13.0;
+        for (double x = -span; x <= span; x += SiegeTerrain.CellSize)
+        {
+            if (!IsBlockedAt(x, yWall))
+                return true;
+        }
+        return false;
+    }
+
     public bool HasBreachPathFromNorth()
     {
-        if (!WorldToCell(0.0, 11.5, out int cx, out int cy)) return false;
-        // Sample a small band along the northern approach ridge
-        for (int dx = -4; dx <= 4; dx++)
+        if (!WorldToCell(0.0, 32.0, out int cx, out int cy)) return false;
+        for (int dx = -6; dx <= 6; dx++)
         {
             int sx = cx + dx;
             if (sx >= 0 && sx < Cells && !double.IsInfinity(DistanceToKeep[sx, cy]))
@@ -278,7 +303,6 @@ public sealed class SiegeNavGrid
             return (new Vector2d(KeepEntranceX - x, KeepEntranceY - y)).Normalized;
         var dir = FlowDir[cx, cy];
         if (dir.LengthSquared > 1e-6) return dir;
-        // Fallback: gently steer toward Keep entrance if isolated/trapped near an intact wall
         var toKeep = new Vector2d(KeepEntranceX - x, KeepEntranceY - y);
         return toKeep.LengthSquared > 1e-6 ? toKeep.Normalized : Vector2d.Zero;
     }
