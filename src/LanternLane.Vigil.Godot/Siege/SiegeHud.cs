@@ -3,10 +3,11 @@ using LanternLane.Vigil.Core.Siege;
 
 namespace LanternLane.Vigil.Godot.Siege;
 
-public enum SiegeTool { Catapult = 1, Dig = 2, Block = 3 }
+public enum SiegeTool { Catapult = 1, Dig = 2, Block = 3, Staff = 4 }
 
 /// <summary>
-/// Clean German HUD and help overlay for the Castle Siege sandbox (Belagerung).
+/// German medieval-tactical HUD, phase banners, toolbar, and Victory/Defeat overlay
+/// for the Castle Siege vertical slice (Belagerung).
 /// </summary>
 public sealed partial class SiegeHud : Control
 {
@@ -17,6 +18,18 @@ public sealed partial class SiegeHud : Control
     public bool Quiet { get; set; }
 
     public uint Seed { get; set; } = 7;
+    public SiegePhase Phase { get; set; } = SiegePhase.Build;
+    public int WaveNumber { get; set; }
+    public int MaxWaves { get; set; } = SiegeWaveDirector.MaxWaves;
+    public bool SandboxMode { get; set; }
+    public double KeepHp { get; set; } = 100;
+    public double KeepMaxHp { get; set; } = 100;
+    public double StoneBudget { get; set; } = 140;
+    public int AliveEnemies { get; set; }
+    public int AliveDefenders { get; set; }
+    public int DrownedEnemies { get; set; }
+    public int FriendlyFireKills { get; set; }
+    public int DefeatedEnemies { get; set; }
     public int Hits { get; set; }
     public double MoatWater { get; set; }
     public double BreachedVol { get; set; }
@@ -25,14 +38,16 @@ public sealed partial class SiegeHud : Control
     public int BasinCount { get; set; }
 
     public event Action<SiegeTool>? ToolSelected;
+    public event Action? StartWaveClicked;
     public event Action? BreachClicked;
+    public event Action? SandboxToggled;
     public event Action? NewValleyClicked;
     public event Action? ResetClicked;
     public event Action? ResumeClicked;
     public event Action? QuitClicked;
 
     private Font font = null!;
-    private double hintFade = 22.0;
+    private double hintFade = 24.0;
     private string toast = "";
     private double toastTime;
 
@@ -44,7 +59,7 @@ public sealed partial class SiegeHud : Control
         font = ThemeDB.FallbackFont;
     }
 
-    public void Toast(string text, double seconds = 2.4) => (toast, toastTime) = (text, seconds);
+    public void Toast(string text, double seconds = 2.6) => (toast, toastTime) = (text, seconds);
 
     public bool TryClick(Vector2 pos)
     {
@@ -70,88 +85,157 @@ public sealed partial class SiegeHud : Control
     public override void _Draw()
     {
         buttons.Clear();
-        Color bg = new(0.07f, 0.08f, 0.10f, 0.78f);
-        Color accent = new(0.95f, 0.76f, 0.34f);
-        Color pale = new(0.94f, 0.94f, 0.96f);
-        Color dim = new(0.75f, 0.78f, 0.82f);
+        Color bg = new(0.06f, 0.07f, 0.10f, 0.82f);
+        Color accent = new(0.95f, 0.74f, 0.30f);
+        Color pale = new(0.95f, 0.94f, 0.92f);
+        Color dim = new(0.76f, 0.79f, 0.84f);
+        Color hpGood = new(0.28f, 0.74f, 0.34f);
+        Color hpWarn = new(0.92f, 0.66f, 0.18f);
+        Color hpLow = new(0.86f, 0.24f, 0.18f);
 
         if (ShowStats)
         {
-            string line = $"Tal #{Seed}  ·  Treffer: {Hits}  ·  Graben: {MoatWater:0} m³  ·  Bruch: {BreachedVol:0.0} m³  ·  Eingestürzt: {CollapsedCount}  ·  Boolean: {LastBoolMs:0} ms";
-            float w = font.GetStringSize(line, HorizontalAlignment.Left, -1, 15).X + 28;
-            DrawRect(new Rect2(18, 16, w, 30), bg);
-            DrawRect(new Rect2(18, 16, 3, 30), accent);
-            Text(line, new Vector2(32, 36), 15, pale, 0);
+            string phaseTxt = SandboxMode
+                ? "Freies Spiel"
+                : Phase == SiegePhase.Build
+                    ? $"Welle {Math.Min(MaxWaves, WaveNumber + 1)}/{MaxWaves} · Bauen"
+                    : Phase == SiegePhase.WaveActive
+                        ? $"Welle {WaveNumber}/{MaxWaves} · Angriff"
+                        : Phase == SiegePhase.Victory
+                            ? "Sieg!"
+                            : "Gefallen";
+            string stoneTxt = SandboxMode ? "∞" : $"{StoneBudget:0} m³";
+            string line = $"{phaseTxt}  ·  Tal #{Seed}  ·  Stein: {stoneTxt}  ·  Graben: {MoatWater:0} m³  ·  Feinde: {AliveEnemies} (ertrunken {DrownedEnemies} · FF {FriendlyFireKills})  ·  Wächter: {AliveDefenders}  ·  Bruch: {BreachedVol:0.0} m³  ·  Boolean: {LastBoolMs:0} ms";
+            float w = font.GetStringSize(line, HorizontalAlignment.Left, -1, 14).X + 30;
+            DrawRect(new Rect2(16, 14, w, 30), bg);
+            DrawRect(new Rect2(16, 14, 3, 30), accent);
+            Text(line, new Vector2(30, 34), 14, pale, 0);
+
+            // Keep HP bar right below top bar
+            float hpFrac = (float)Math.Clamp(KeepHp / Math.Max(1.0, KeepMaxHp), 0.0, 1.0);
+            var barRect = new Rect2(16, 50, 210, 18);
+            DrawRect(barRect, bg);
+            Color hpCol = hpFrac > 0.55f ? hpGood : hpFrac > 0.28f ? hpWarn : hpLow;
+            DrawRect(new Rect2(18, 52, Math.Max(0, (barRect.Size.X - 4) * hpFrac), 14), hpCol);
+            Text($"Burgfried {KeepHp:0}%", new Vector2(barRect.Position.X + barRect.Size.X * 0.5f, 64), 12, pale, 0.5f);
 
             if (ComputingCut)
             {
-                string busy = "Berechne Bruch...";
-                float bw = font.GetStringSize(busy, HorizontalAlignment.Left, -1, 14).X + 24;
-                DrawRect(new Rect2(18, 52, bw, 24), new Color(0.55f, 0.28f, 0.08f, 0.88f));
-                Text(busy, new Vector2(30, 69), 14, new Color(1.0f, 0.92f, 0.70f), 0);
+                string busy = "Berechne Bruch…";
+                float bw = font.GetStringSize(busy, HorizontalAlignment.Left, -1, 13).X + 20;
+                DrawRect(new Rect2(236, 50, bw, 18), new Color(0.58f, 0.28f, 0.08f, 0.90f));
+                Text(busy, new Vector2(246, 64), 13, new Color(1.0f, 0.92f, 0.70f), 0);
             }
         }
 
-        if (toastTime > 0 && !ShowHelp && !Quiet)
+        if (toastTime > 0 && !ShowHelp && !Quiet && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
         {
-            float a = (float)Math.Min(1.0, toastTime * 1.8);
-            Text(toast, new Vector2(Size.X * 0.5f, 84), 22, new Color(accent, a), 0.5f);
+            float a = (float)Math.Min(1.0, toastTime * 1.7);
+            float tw = font.GetStringSize(toast, HorizontalAlignment.Left, -1, 20).X + 34;
+            DrawRect(new Rect2(Size.X * 0.5f - tw * 0.5f, 76, tw, 34), new Color(0.06f, 0.07f, 0.10f, 0.72f * a));
+            Text(toast, new Vector2(Size.X * 0.5f, 100), 20, new Color(accent, a), 0.5f);
         }
 
         if (Quiet) return;
 
-        // Bottom toolbar: 3 tool buttons + 3 action buttons
+        // Prominent right-side Start Wave button during Build phase
+        if (Phase == SiegePhase.Build && !SandboxMode && !ShowHelp)
+        {
+            string waveLabel = $"[Leertaste] Welle {Math.Min(MaxWaves, WaveNumber + 1)} starten";
+            float bw = font.GetStringSize(waveLabel, HorizontalAlignment.Left, -1, 15).X + 34;
+            var wr = new Rect2(Size.X - bw - 18, 16, bw, 40);
+            DrawRect(wr, new Color(0.46f, 0.24f, 0.08f, 0.94f));
+            DrawRect(new Rect2(wr.Position, new Vector2(wr.Size.X, 3)), accent);
+            Text(waveLabel, new Vector2(wr.Position.X + wr.Size.X * 0.5f, wr.Position.Y + 26), 15, new Color(1.0f, 0.92f, 0.68f), 0.5f);
+            buttons.Add((wr, () => StartWaveClicked?.Invoke()));
+        }
+
+        // Bottom toolbar
         (string Label, bool Active, Action Click)[] items =
         {
             ("[1] Katapult", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
             ("[2] Graben / Damm", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
-            ("[3] Steinblock", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+            ("[3] Mauer bauen", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+            ("[4] Stabwächter", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
             ("[B] Damm sprengen", false, () => BreachClicked?.Invoke()),
+            ("[F] Freies Spiel", SandboxMode, () => SandboxToggled?.Invoke()),
             ("[N] Neues Tal", false, () => NewValleyClicked?.Invoke()),
             ("[R] Neu", false, () => ResetClicked?.Invoke())
         };
 
-        float pad = 10, bh = 36, totalW = -pad;
+        float pad = 8, bh = 36, totalW = -pad;
         float[] widths = new float[items.Length];
         for (int i = 0; i < items.Length; i++)
         {
-            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 14).X + 26;
+            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 14).X + 20;
             totalW += widths[i] + pad;
         }
         float x = (Size.X - totalW) * 0.5f;
-        float y = Size.Y - 68;
+        float y = Size.Y - 66;
         for (int i = 0; i < items.Length; i++)
         {
             var rect = new Rect2(x, y, widths[i], bh);
-            DrawRect(rect, items[i].Active ? new Color(0.24f, 0.20f, 0.12f, 0.92f) : bg);
+            DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
             if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3)), accent);
             Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 23), 14, items[i].Active ? accent : pale, 0.5f);
             buttons.Add((rect, items[i].Click));
             x += widths[i] + pad;
         }
 
-        if (hintFade > 0 && !ShowHelp)
+        if (hintFade > 0 && !ShowHelp && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
         {
-            float a = (float)Math.Min(1.0, hintFade * 0.7);
-            Text("WASD Kamera  ·  Rechtsklick / Q,E drehen  ·  Mausrad Zoom  ·  Shift+Graben = Damm  ·  Leertaste feuern  ·  H Balken  ·  Esc Hilfe",
-                new Vector2(Size.X * 0.5f, Size.Y - 14), 14, new Color(dim, a), 0.5f);
+            float a = (float)Math.Min(1.0, hintFade * 0.65);
+            Text("WASD Kamera  ·  Rechtsklick / Q,E drehen  ·  Mausrad Zoom  ·  Shift+Graben = Damm  ·  H Leiste  ·  Esc Hilfe",
+                new Vector2(Size.X * 0.5f, Size.Y - 12), 13, new Color(dim, a), 0.5f);
+        }
+
+        // Victory / Defeat overlay
+        if ((Phase == SiegePhase.Victory || Phase == SiegePhase.Defeat) && !ShowHelp)
+        {
+            DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.72f));
+            float cx = Size.X * 0.5f, cy = 190;
+            bool won = Phase == SiegePhase.Victory;
+            Text(won ? "Sieg! Die Burg steht!" : "Niederlage — Burgfried gefallen", new Vector2(cx, cy), 34, won ? accent : hpLow, 0.5f);
+            string[] stats =
+            {
+                $"Wellen überstanden: {WaveNumber}/{MaxWaves}",
+                $"Angreifer besiegt: {DefeatedEnemies}  (ertrunken: {DrownedEnemies} · Friendly Fire: {FriendlyFireKills})",
+                $"Mauerbruch gesamt: {BreachedVol:0.0} m³  ·  Eingestürzte Blöcke: {CollapsedCount}",
+                $"Burgfried übrig: {KeepHp:0}%"
+            };
+            for (int i = 0; i < stats.Length; i++)
+                Text(stats[i], new Vector2(cx, cy + 56 + i * 28), 17, pale, 0.5f);
+
+            var r1 = new Rect2(cx - 145, cy + 190, 135, 40);
+            var r2 = new Rect2(cx + 10, cy + 190, 135, 40);
+            DrawRect(r1, new Color(0.24f, 0.19f, 0.10f, 0.94f));
+            DrawRect(new Rect2(r1.Position, new Vector2(r1.Size.X, 3)), accent);
+            Text("Nochmal", new Vector2(r1.Position.X + r1.Size.X * 0.5f, r1.Position.Y + 26), 16, accent, 0.5f);
+            buttons.Add((r1, () => ResetClicked?.Invoke()));
+            DrawRect(r2, bg);
+            DrawRect(new Rect2(r2.Position, new Vector2(r2.Size.X, 3)), accent);
+            Text("Neues Tal", new Vector2(r2.Position.X + r2.Size.X * 0.5f, r2.Position.Y + 26), 16, pale, 0.5f);
+            buttons.Add((r2, () => NewValleyClicked?.Invoke()));
+            return;
         }
 
         if (!ShowHelp) return;
-        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.72f));
-        float cx = Size.X * 0.5f, cy = 140;
-        Text("Belagerung — Sandkasten", new Vector2(cx, cy), 30, pale, 0.5f);
+        DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.74f));
+        float hcx = Size.X * 0.5f, hcy = 135;
+        Text("Belagerung — Burgverteidigung & Sandkasten", new Vector2(hcx, hcy), 28, pale, 0.5f);
         string[] lines =
         {
-            "1 / Linksklick: Katapult genau dorthin feuern (Mauer bricht exakt, Erde wird gesprengt)",
+            "1 / Linksklick: Verteidigungskatapult feuern (Gegner, Katapulte, Rammbock, Damm oder Mauer)",
             "2 / Ziehen: Graben oder Damm durchgraben · Shift + Ziehen: Erde aufschütten",
-            "3 / Linksklick: Steinblock setzen (Lücke schließen oder Fluss/Graben stauen)",
-            "B: Oberen Damm sprengen (Flutwelle ins Tal) · N: Neues Zufallstal · R: Zurücksetzen",
-            "WASD: Kamera bewegen · Rechtsklick ziehen oder Q/E: drehen · Mausrad: Zoom",
+            "3 / Linksklick: Steinblock setzen (Bresche schließen oder Wasser stauen — kostet 9 m³ Stein)",
+            "4 / Linksklick: Stabwächter rufen (pariert & schleudert Gegner ineinander oder in den Graben)",
+            "B: Oberen Damm sprengen (Flutwelle spült Angreifer weg und flutet den Graben)",
+            "Leertaste: Nächste Welle starten (in Bauphase) · F: Freies Spiel ohne Wellen & Kosten",
+            "N: Neues Zufallstal · R: Dasselbe Tal zurücksetzen · WASD / Q,E / Mausrad: Kamera",
             $"Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
         };
         for (int i = 0; i < lines.Length; i++)
-            Text(lines[i], new Vector2(cx, cy + 50 + i * 28), 16, pale, 0.5f);
+            Text(lines[i], new Vector2(hcx, hcy + 46 + i * 25), 15, pale, 0.5f);
 
         (string Label, Action Click)[] menuBtns =
         {
@@ -159,10 +243,10 @@ public sealed partial class SiegeHud : Control
             ("Zurücksetzen", () => ResetClicked?.Invoke()),
             ("Beenden", () => QuitClicked?.Invoke())
         };
-        float mx = cx - 190;
+        float mx = hcx - 190;
         for (int i = 0; i < menuBtns.Length; i++)
         {
-            var r = new Rect2(mx + i * 130, cy + 250, 120, 38);
+            var r = new Rect2(mx + i * 130, hcy + 250, 120, 38);
             DrawRect(r, new Color(0.18f, 0.20f, 0.24f, 0.92f));
             DrawRect(new Rect2(r.Position, new Vector2(r.Size.X, 3)), accent);
             Text(menuBtns[i].Label, new Vector2(r.Position.X + r.Size.X * 0.5f, r.Position.Y + 24), 15, pale, 0.5f);

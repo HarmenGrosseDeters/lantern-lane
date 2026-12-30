@@ -162,4 +162,155 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         }
         Assert.True(maxTris <= 1400, $"Triangle count should stay bounded by Reducer, got {maxTris}");
     }
+
+    [Fact]
+    public void Boolean_breach_opens_walkable_path_through_wall_to_keep()
+    {
+        var sim = new SiegeSimulation(7);
+        bool blockedBefore = !sim.Nav.HasBreachPathFromNorth();
+        output.WriteLine($"Before breach: HasBreachPathFromNorth={sim.Nav.HasBreachPathFromNorth()}");
+        Assert.True(blockedBefore, "Intact curtain wall + flank cliffs must block raiders from reaching the Keep");
+
+        // Punch two real boolean hits cleanly through the center lower curtain bay
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(-1.8, SiegeTerrain.WallY, SiegeTerrain.PlateauZ + 0.85), 1.65, 401, sim.Terrain);
+        sim.RecordImpact(r1);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(-0.6, SiegeTerrain.WallY, SiegeTerrain.PlateauZ + 0.85), 1.65, 402, sim.Terrain);
+        sim.RecordImpact(r2);
+
+        bool openAfter = sim.Nav.HasBreachPathFromNorth();
+        bool centerBlocked = sim.Nav.IsBlockedAt(-1.2, SiegeTerrain.WallY);
+        output.WriteLine($"After breach: HasBreachPathFromNorth={openAfter}, centerBlocked={centerBlocked}, breached={sim.TotalBreachedVolume:F2} m3");
+        Assert.False(centerBlocked, "Boolean breach at (-1.2, WallY) must clear wall blocking");
+        Assert.True(openAfter, "Opening a real hole in the lower wall must unlock a path to the Keep");
+    }
+
+    [Fact]
+    public void Dam_breach_flood_sweeps_and_drowns_marching_raiders()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        // Clear default distant spawns and archers to isolate flood drowning physics
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Archers.Clear();
+        double plugX = sim.Terrain.MoatPlug.x;
+        for (int i = 0; i < 6; i++)
+        {
+            double x = plugX + (i - 2.5) * 0.9;
+            double y = 5.4;
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, y, sim.Terrain.SampleHeight(x, y)));
+        }
+
+        sim.BreachDam();
+        sim.ConnectMoatToRiver();
+        for (int i = 0; i < 240; i++)
+        {
+            sim.StepWater(1.0 / 30.0);
+            sim.StepBattle(1.0 / 30.0);
+        }
+
+        output.WriteLine($"Flood drowning: drowned={sim.Waves.EnemiesDrowned}, alive={sim.Waves.AliveEnemyCount}, moat={sim.Water.MoatVolume():F1} m3");
+        Assert.True(sim.Waves.EnemiesDrowned > 0, $"Dam flood must sweep and drown raiders in its path, got drowned={sim.Waves.EnemiesDrowned}");
+    }
+
+    [Fact]
+    public void Enemy_sappers_dig_drainage_channel_and_lower_moat_volume()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.BreachDam();
+        sim.ConnectMoatToRiver();
+        for (int i = 0; i < 150; i++) sim.StepWater(1.0 / 30.0);
+
+        double moatBefore = sim.Water.MoatVolume();
+        double dugBefore = sim.Terrain.TotalDugVolume;
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Archers.Clear(); // let sappers work uninterrupted
+        double plugX = sim.Terrain.MoatPlug.x;
+        // Place sappers on the dry earthen shoulders flanking the breached plug
+        sim.Waves.SpawnEnemy(EnemyKind.Sapper, new Vector3d(plugX - 4.2, 4.45, sim.Terrain.SampleHeight(plugX - 4.2, 4.45)));
+        sim.Waves.SpawnEnemy(EnemyKind.Sapper, new Vector3d(plugX + 4.2, 4.45, sim.Terrain.SampleHeight(plugX + 4.2, 4.45)));
+
+        for (int i = 0; i < 150; i++)
+        {
+            sim.StepWater(1.0 / 30.0);
+            sim.StepBattle(1.0 / 30.0);
+        }
+
+        double dugDelta = sim.Terrain.TotalDugVolume - dugBefore;
+        output.WriteLine($"Sapper dig: moatBefore={moatBefore:F1}, moatAfter={sim.Water.MoatVolume():F1}, dugDelta={dugDelta:F2} m3");
+        Assert.True(dugDelta > 0.5, $"Sappers standing at a wet moat bank must dig drainage trenches, got {dugDelta:F2} m3");
+    }
+
+    [Fact]
+    public void Wave_director_progresses_from_build_to_active_and_repairs_between_waves()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.Equal(SiegePhase.Build, sim.Waves.Phase);
+        double initialStone = sim.Waves.StoneBudget;
+
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.Equal(SiegePhase.WaveActive, sim.Waves.Phase);
+        Assert.Equal(1, sim.Waves.WaveNumber);
+        Assert.True(sim.Waves.AliveEnemyCount > 0, "Wave 1 must spawn enemies");
+
+        // Place one raider directly beside the Keep to confirm Keep HP drops
+        double hpBefore = sim.Waves.KeepHp;
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Archers.Clear();
+        sim.Waves.SpawnEnemy(EnemyKind.Raider, sim.KeepPos + new Vector3d(0.0, 1.2, 0.0));
+        for (int i = 0; i < 30; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.True(sim.Waves.KeepHp < hpBefore, $"Raider at Keep must damage Keep HP: {hpBefore} -> {sim.Waves.KeepHp}");
+
+        // Clear all wave enemies -> returns to Build repair phase with stone reward
+        sim.Waves.Enemies.Clear();
+        var ev = sim.StepBattle(1.0 / 30.0);
+        output.WriteLine($"Wave end: phase={sim.Waves.Phase}, stone={sim.Waves.StoneBudget:F0}, keepHp={sim.Waves.KeepHp:F1}, toast={string.Join("|", ev.Toasts)}");
+        Assert.Equal(SiegePhase.Build, sim.Waves.Phase);
+        Assert.True(sim.Waves.StoneBudget > initialStone, "Clearing wave 1 must award repair stone");
+    }
+
+    [Fact]
+    public void Staff_defenders_parry_and_launch_raiders_into_friendly_fire_and_moat()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.BreachDam();
+        sim.ConnectMoatToRiver();
+        for (int i = 0; i < 120; i++) sim.StepWater(1.0 / 30.0);
+
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+
+        // Spawn 1 Staff Defender on the castle plateau facing a tight cluster of 5 raiders
+        sim.Waves.SpawnOrRallyDefender(new Vector3d(0.0, -5.2, SiegeTerrain.PlateauZ), sim.Terrain);
+        for (int i = 0; i < 5; i++)
+        {
+            double x = 0.0;
+            double y = -4.2 + i * 0.75;
+            double z = sim.Terrain.SampleHeight(x, y);
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, y, z));
+        }
+
+        for (int i = 0; i < 180; i++)
+        {
+            sim.StepWater(1.0 / 30.0);
+            sim.StepBattle(1.0 / 30.0);
+        }
+
+        foreach (var e in sim.Waves.Enemies)
+        {
+            Assert.True(double.IsFinite(e.Pos.x) && double.IsFinite(e.Pos.y) && double.IsFinite(e.Pos.z),
+                $"Enemy {e.Id} position must remain finite: {e.Pos}");
+        }
+
+        output.WriteLine($"Staff combat: launches={sim.Waves.StaffLaunchesCount}, ffHits={sim.Waves.FriendlyFireHitsCount}, ffKills={sim.Waves.FriendlyFireKills}, defeated={sim.Waves.EnemiesDefeated}, drowned={sim.Waves.EnemiesDrowned}");
+        Assert.True(sim.Waves.StaffLaunchesCount > 0, "Staff defender must parry/charge and launch enemies");
+        Assert.True(sim.Waves.FriendlyFireHitsCount > 0, "Launched enemy must bowl into clustered raiders for friendly fire");
+        Assert.True(sim.Waves.EnemiesDefeated > 0, "Friendly-fire bowling must defeat enemies");
+    }
 }

@@ -62,6 +62,9 @@ public sealed class SiegeTerrain
 
     public double RiverCenterY(double x) => 5.85 + riverShift + riverAmp * Math.Sin(x * 0.19 + phaseA);
 
+    /// <summary>Winding dirt caravan road approaching from the north ridge toward the moat/gate.</summary>
+    public double RoadCenterX(double y) => 2.2 * Math.Sin(y * 0.18 + phaseB * 0.5) - 1.2;
+
     public double Effective(int ix, int iy) => Ground[ix, iy] + Rubble[ix, iy];
 
     public double CellBed(int cx, int cy) =>

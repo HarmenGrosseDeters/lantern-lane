@@ -182,7 +182,7 @@ jobs:
           Write-Host $said
           if ($said -notmatch 'SMOKE_OK siege') { throw 'Siege smoke did not succeed' }
           if (Select-String -Path "$place\siege-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege smoke log' }
-          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\siege.log", '--', '--siege', '--demo', '--seed=7', '--at=175', "--shot=$place\siege.png"
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\siege.log", '--', '--siege', '--demo', '--seed=7', '--at=245', "--shot=$place\siege.png"
           if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\siege.log"; throw 'Siege did not end within three minutes' }
           Get-Content "$place\siege.log"
           if ($p.ExitCode -ne 0) { throw "Siege ended with $($p.ExitCode)" }

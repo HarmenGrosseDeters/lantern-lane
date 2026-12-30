@@ -32,13 +32,16 @@ public static class SiegeMeshBuilder
         var norms = new Vector3[n * n];
         var cols = new Color[n * n];
 
-        Color grassLow = new(0.22f, 0.34f, 0.16f);
-        Color grassHigh = new(0.30f, 0.40f, 0.20f);
-        Color dirt = new(0.42f, 0.30f, 0.19f);
-        Color rock = new(0.38f, 0.36f, 0.33f);
-        Color mud = new(0.22f, 0.18f, 0.14f);
+        Color grassLow = new(0.20f, 0.32f, 0.14f);
+        Color grassHigh = new(0.28f, 0.39f, 0.18f);
+        Color moss = new(0.16f, 0.26f, 0.13f);
+        Color road = new(0.46f, 0.36f, 0.24f);
+        Color dirt = new(0.39f, 0.26f, 0.16f);
+        Color sand = new(0.48f, 0.42f, 0.30f);
+        Color rock = new(0.35f, 0.33f, 0.31f);
+        Color mud = new(0.20f, 0.16f, 0.12f);
         Color rubbleCol = new(0.50f, 0.47f, 0.42f);
-        Color plateauCol = new(0.32f, 0.37f, 0.22f);
+        Color plateauCol = new(0.29f, 0.33f, 0.20f);
 
         for (int iy = 0; iy < n; iy++)
         {
@@ -61,21 +64,45 @@ public static class SiegeMeshBuilder
                 double dug = Math.Max(0.0, terrain.BaseGround[ix, iy] - terrain.Ground[ix, iy]);
                 double rub = terrain.Rubble[ix, iy];
                 double depth = water.SampleDepth(x, y);
-                float wet = (float)Math.Clamp(depth / 0.25, 0.0, 1.0);
+                float wet = (float)Math.Clamp(depth / 0.24, 0.0, 1.0);
 
+                // Subtle alpine meadow variation
+                float macro = (float)(0.5 + 0.5 * Math.Sin(x * 0.28 + y * 0.22));
                 Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 1.5) / 5.5, 0.0, 1.0));
+                c = c.Lerp(moss, macro * 0.28f);
+
                 if (y < -0.5 && Math.Abs(x) < 14.5 && Math.Abs(h - SiegeTerrain.PlateauZ) < 0.35)
-                    c = c.Lerp(plateauCol, 0.55f);
-                if (slope > 0.14)
-                    c = c.Lerp(rock, (float)Math.Clamp((slope - 0.14) / 0.32, 0.0, 0.90));
-                if (dug > 0.08)
-                    c = c.Lerp(dirt, (float)Math.Clamp(dug / 0.65, 0.0, 0.92));
-                if (depth > 0.02 || h < 1.15)
-                    c = c.Lerp(mud, Math.Max(wet * 0.72f, (float)Math.Clamp((1.2 - h) / 0.7, 0.0, 0.75)));
+                    c = c.Lerp(plateauCol, 0.48f);
+
+                // Packed-earth caravan road winding from the northern ridge toward the castle approach
+                if (y > -1.0 && y < 22.0 && !terrain.InReservoir(x, y))
+                {
+                    double roadDist = Math.Abs(x - terrain.RoadCenterX(y));
+                    if (roadDist < 2.25)
+                    {
+                        float rw = (float)Math.Clamp(1.0 - roadDist / 2.25, 0.0, 1.0);
+                        c = c.Lerp(road, rw * rw * 0.85f);
+                    }
+                }
+
+                // Sandy/pebbly riverbanks & moat rim
+                double riverDist = Math.Abs(y - terrain.RiverCenterY(x));
+                if (riverDist < 2.8 && y < 8.4)
+                {
+                    float sw = (float)Math.Clamp(1.0 - Math.Abs(riverDist - 1.55) / 1.25, 0.0, 1.0);
+                    c = c.Lerp(sand, sw * 0.58f);
+                }
+
+                if (slope > 0.11)
+                    c = c.Lerp(rock, (float)Math.Clamp((slope - 0.11) / 0.28, 0.0, 0.94));
+                if (dug > 0.06)
+                    c = c.Lerp(dirt, (float)Math.Clamp(dug / 0.55, 0.0, 0.94));
+                if (depth > 0.018 || h < 1.18)
+                    c = c.Lerp(mud, Math.Max(wet * 0.78f, (float)Math.Clamp((1.22 - h) / 0.72, 0.0, 0.78)));
                 if (rub > 0.06)
                     c = c.Lerp(rubbleCol, (float)Math.Clamp(rub / 0.55, 0.0, 0.95));
 
-                c.A = wet;
+                c.A = Math.Max(wet, (float)(dug > 0.12 && depth > 0.005 ? 0.55 : 0.0));
                 cols[idx] = c;
             }
         }
@@ -106,80 +133,110 @@ public static class SiegeMeshBuilder
         Put(target, arrays);
     }
 
+    /// <summary>
+    /// Builds a crack-free indexed water surface sharing exact corner vertices across neighboring wet cells,
+    /// eliminating seam gaps on steep dam spillways and waterfall drops.
+    /// </summary>
     public static void BuildWaterMesh(SiegeTerrain terrain, SiegeWater water, ArrayMesh target)
     {
         const int cells = SiegeWater.Cells;
-        var verts = new List<Vector3>(cells * cells * 2);
-        var norms = new List<Vector3>(cells * cells * 2);
-        var cols = new List<Color>(cells * cells * 2);
-        double half = SiegeTerrain.CellSize * 0.50;
+        const int nodes = SiegeTerrain.Nodes;
 
-        (double Surf, float DepthN, float SpeedN, bool HasWet) CornerData(int vx, int vy)
+        var surfGrid = new double[nodes, nodes];
+        var depthGrid = new float[nodes, nodes];
+        var speedGrid = new float[nodes, nodes];
+        var wetGrid = new bool[nodes, nodes];
+
+        for (int vy = 0; vy < nodes; vy++)
         {
-            double sumSurf = 0.0, sumD = 0.0, sumS = 0.0;
-            int cnt = 0;
-            for (int dy = -1; dy <= 0; dy++)
+            for (int vx = 0; vx < nodes; vx++)
             {
-                for (int dx = -1; dx <= 0; dx++)
+                double sumSurf = 0.0, sumD = 0.0, sumS = 0.0;
+                int cnt = 0;
+                for (int dy = -1; dy <= 0; dy++)
                 {
-                    int cx = vx + dx, cy = vy + dy;
-                    if (cx < 0 || cy < 0 || cx >= cells || cy >= cells) continue;
-                    double d = water.Depth[cx, cy];
-                    if (d > 0.015)
+                    for (int dx = -1; dx <= 0; dx++)
                     {
-                        sumSurf += water.Bed(cx, cy) + d;
-                        sumD += d;
-                        sumS += Math.Sqrt(water.VelX[cx, cy] * water.VelX[cx, cy] + water.VelY[cx, cy] * water.VelY[cx, cy]);
-                        cnt++;
+                        int cx = vx + dx, cy = vy + dy;
+                        if (cx < 0 || cy < 0 || cx >= cells || cy >= cells) continue;
+                        double d = water.Depth[cx, cy];
+                        if (d > 0.015)
+                        {
+                            sumSurf += water.Bed(cx, cy) + d;
+                            sumD += d;
+                            sumS += Math.Sqrt(water.VelX[cx, cy] * water.VelX[cx, cy] + water.VelY[cx, cy] * water.VelY[cx, cy]);
+                            cnt++;
+                        }
                     }
                 }
+                if (cnt > 0)
+                {
+                    surfGrid[vx, vy] = sumSurf / cnt;
+                    depthGrid[vx, vy] = (float)Math.Clamp((sumD / cnt) / 2.0, 0.0, 1.0);
+                    speedGrid[vx, vy] = (float)Math.Clamp((sumS / cnt) / 2.1, 0.0, 1.0);
+                    wetGrid[vx, vy] = true;
+                }
+                else
+                {
+                    surfGrid[vx, vy] = terrain.Effective(Math.Clamp(vx, 0, cells), Math.Clamp(vy, 0, cells)) - 0.03;
+                    depthGrid[vx, vy] = 0f;
+                    speedGrid[vx, vy] = 0f;
+                }
             }
-            if (cnt == 0)
-                return (terrain.Effective(Math.Clamp(vx, 0, cells), Math.Clamp(vy, 0, cells)), 0f, 0f, false);
-            return (sumSurf / cnt, (float)Math.Clamp((sumD / cnt) / 2.1, 0.0, 1.0), (float)Math.Clamp((sumS / cnt) / 2.2, 0.0, 1.0), true);
+        }
+
+        var vertIdx = new int[nodes, nodes];
+        for (int vy = 0; vy < nodes; vy++)
+            for (int vx = 0; vx < nodes; vx++)
+                vertIdx[vx, vy] = -1;
+
+        var verts = new List<Vector3>(cells * cells);
+        var norms = new List<Vector3>(cells * cells);
+        var cols = new List<Color>(cells * cells);
+        var indices = new List<int>(cells * cells * 6);
+
+        int EnsureVert(int vx, int vy)
+        {
+            int existing = vertIdx[vx, vy];
+            if (existing >= 0) return existing;
+            double x = SiegeTerrain.NodeCoord(vx);
+            double y = SiegeTerrain.NodeCoord(vy);
+            verts.Add(ToGodot(new Vector3d(x, y, surfGrid[vx, vy])));
+            // Smooth slope-aware water normal for waterfalls down the dam
+            double hx0 = surfGrid[Math.Max(0, vx - 1), vy];
+            double hx1 = surfGrid[Math.Min(nodes - 1, vx + 1), vy];
+            double hy0 = surfGrid[vx, Math.Max(0, vy - 1)];
+            double hy1 = surfGrid[vx, Math.Min(nodes - 1, vy + 1)];
+            var wn = new Vector3d(-(hx1 - hx0) / (2.0 * SiegeTerrain.CellSize), -(hy1 - hy0) / (2.0 * SiegeTerrain.CellSize), 1.0).Normalized;
+            norms.Add(new Vector3((float)wn.x, (float)wn.z, (float)-wn.y));
+            cols.Add(new Color(depthGrid[vx, vy], speedGrid[vx, vy], wetGrid[vx, vy] ? 1f : 0f, 1f));
+            return vertIdx[vx, vy] = verts.Count - 1;
         }
 
         for (int cy = 0; cy < cells; cy++)
         {
-            double yc = SiegeTerrain.CellCenterCoord(cy);
             for (int cx = 0; cx < cells; cx++)
             {
-                double d = water.Depth[cx, cy];
-                if (d < 0.018) continue;
-
-                double xc = SiegeTerrain.CellCenterCoord(cx);
-                double surf = water.Bed(cx, cy) + d;
-                var q00 = CornerData(cx, cy);
-                var q10 = CornerData(cx + 1, cy);
-                var q11 = CornerData(cx + 1, cy + 1);
-                var q01 = CornerData(cx, cy + 1);
-
-                Vector3 p00 = ToGodot(new Vector3d(xc - half, yc - half, q00.HasWet ? Math.Max(q00.Surf, surf - 0.14) : surf - 0.04));
-                Vector3 p10 = ToGodot(new Vector3d(xc + half, yc - half, q10.HasWet ? Math.Max(q10.Surf, surf - 0.14) : surf - 0.04));
-                Vector3 p11 = ToGodot(new Vector3d(xc + half, yc + half, q11.HasWet ? Math.Max(q11.Surf, surf - 0.14) : surf - 0.04));
-                Vector3 p01 = ToGodot(new Vector3d(xc - half, yc + half, q01.HasWet ? Math.Max(q01.Surf, surf - 0.14) : surf - 0.04));
-
-                Color c00 = new(q00.DepthN, q00.SpeedN, 0f, 1f);
-                Color c10 = new(q10.DepthN, q10.SpeedN, 0f, 1f);
-                Color c11 = new(q11.DepthN, q11.SpeedN, 0f, 1f);
-                Color c01 = new(q01.DepthN, q01.SpeedN, 0f, 1f);
-
-                verts.Add(p00); verts.Add(p11); verts.Add(p10);
-                cols.Add(c00); cols.Add(c11); cols.Add(c10);
-                verts.Add(p00); verts.Add(p01); verts.Add(p11);
-                cols.Add(c00); cols.Add(c01); cols.Add(c11);
-                for (int i = 0; i < 6; i++) norms.Add(Vector3.Up);
+                if (water.Depth[cx, cy] < 0.018) continue;
+                int a = EnsureVert(cx, cy);
+                int b = EnsureVert(cx + 1, cy);
+                int c = EnsureVert(cx + 1, cy + 1);
+                int d = EnsureVert(cx, cy + 1);
+                // Match terrain CW winding viewed from +Y above
+                indices.Add(a); indices.Add(c); indices.Add(b);
+                indices.Add(a); indices.Add(d); indices.Add(c);
             }
         }
 
         target.ClearSurfaces();
-        if (verts.Count == 0) return;
+        if (indices.Count == 0) return;
 
         var arrays = new global::Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
         arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
         arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
+        arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
         Put(target, arrays);
     }
 
