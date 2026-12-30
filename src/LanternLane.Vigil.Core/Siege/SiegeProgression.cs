@@ -38,9 +38,9 @@ public sealed class SiegeProgression
         new(SiegeUpgradeId.IronFloodgates, "Eisenschleusen", "Dämme wieder schließbar & 2× Nachfüllung", "Wasser"),
         new(SiegeUpgradeId.MoatSpikes, "Grabenpfähle", "2× Ertrinken & bremst sogar den Titan", "Wasser"),
         new(SiegeUpgradeId.DeepExcavator, "Tiefgräber", "2× größerer Graben- & Damm-Pinsel", "Wasser"),
-        new(SiegeUpgradeId.BasaltMasonry, "Basaltmauer", "Neue Blöcke: 10 m³ & -40% Kratergröße", "Festung"),
+        new(SiegeUpgradeId.BasaltMasonry, "Basaltmauer", "Neue Blöcke: 14 m³ & -40% Kratergröße", "Festung"),
         new(SiegeUpgradeId.SinaBallistas, "Sina-Ballisten", "Wall-Sina-Schützen: 3,2× gegen Bosse", "Festung"),
-        new(SiegeUpgradeId.MasterMasons, "Meistermaurer", "Sofort +90 m³ Stein, +15% Burgfried & Schrottbergung", "Festung"),
+        new(SiegeUpgradeId.MasterMasons, "Meistermaurer", "Sofort +35 m³ Stein, +15% Burgfried & Schrottbergung", "Festung"),
         new(SiegeUpgradeId.PinballMastery, "Kettenstoß-Meister", "+3 Domino-Ketten & stärkere Würfe", "Stab"),
         new(SiegeUpgradeId.BossParryCounter, "Boss-Konter", "Wächter-Parade macht Bosse verwundbar (×2,5)", "Stab"),
         new(SiegeUpgradeId.VanguardBanner, "Sturmbanner", "Gegenangriff: +2 Wächter & -10 m³ Kosten", "Stab")
@@ -96,7 +96,7 @@ public sealed class SiegeProgression
 
     public double CounterAttackCost => Math.Max(15.0, SiegeWaveDirector.CounterAttackCost - Rank(SiegeUpgradeId.VanguardBanner) * 10.0);
 
-    public double BlockStoneCost => Has(SiegeUpgradeId.BasaltMasonry) ? 10.0 : SiegeSimulation.BlockStoneCost;
+    public double BlockStoneCost => Has(SiegeUpgradeId.BasaltMasonry) ? 14.0 : SiegeSimulation.BlockStoneCost;
 
     public double SpringRefillMultiplier(bool hasWaterworks) =>
         (hasWaterworks ? 3.0 : 1.0) * (Has(SiegeUpgradeId.IronFloodgates) ? 2.0 : 1.0);
@@ -118,12 +118,12 @@ public sealed class SiegeProgression
             Xp -= XpToNextLevel;
             Level++;
             leveled++;
-            waves.StoneBudget += 40.0;
+            waves.StoneBudget += 15.0;
             waves.KeepHp = Math.Min(waves.KeepMaxHp, waves.KeepHp + 8.0);
             PendingDrafts++;
             if (CurrentChoices.Count == 0)
                 RollChoices();
-            events?.Toasts.Add($"Stufe {Level}! +40 m³ Stein · [U] Upgrade wählen");
+            events?.Toasts.Add($"Stufe {Level}! +15 m³ Stein · [U] Upgrade wählen");
         }
         return leveled;
     }
@@ -144,7 +144,7 @@ public sealed class SiegeProgression
 
         if (id == SiegeUpgradeId.MasterMasons)
         {
-            waves.StoneBudget += 90.0;
+            waves.StoneBudget += 35.0;
             waves.KeepHp = Math.Min(waves.KeepMaxHp, waves.KeepHp + 15.0);
         }
 
@@ -173,9 +173,9 @@ public sealed class SiegeProgression
                 break;
             case EnemyKind.BossTitan when !Relics.TitanHeart:
                 Relics = Relics with { TitanHeart = true };
-                waves.StoneBudget += 150.0;
+                waves.StoneBudget += 60.0;
                 waves.KeepHp = Math.Min(waves.KeepMaxHp, waves.KeepHp + 25.0);
-                events?.Toasts.Add("Relikt: Titanenherz! (+150 m³ Stein & +25% Burgfried)");
+                events?.Toasts.Add("Relikt: Titanenherz! (+60 m³ Stein & +25% Burgfried)");
                 break;
         }
     }

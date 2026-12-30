@@ -9,7 +9,7 @@ public sealed class WallBlock
     public const int GroupOldStone = 0;
     public const int GroupFreshBreak = 1;
 
-    public int Id { get; init; }
+    public int Id { get; set; }
     public required DMesh3 Mesh { get; set; }
     public AxisAlignedBox3d Bounds { get; set; }
     public double Volume { get; set; }
@@ -34,7 +34,8 @@ public sealed record WallImpactResult(
     List<RubblePiece> Rubble,
     double BreachedVolume,
     int CollapsedCount,
-    double ElapsedMs);
+    double ElapsedMs,
+    int BaseVersion = 0);
 
 /// <summary>
 /// 360-degree concentric triple-ring Attack-on-Titan fortress walls made of separate closed manifold DMesh3 blocks:
@@ -47,7 +48,14 @@ public sealed class SiegeWall
 {
     private readonly List<WallBlock> blocks = new();
     private int nextId = 1;
+    private int version;
     private readonly object sync = new();
+    private readonly object impactLock = new();
+
+    public int Version
+    {
+        get { lock (sync) return version; }
+    }
 
     public IReadOnlyList<WallBlock> Blocks
     {
@@ -143,6 +151,7 @@ public sealed class SiegeWall
         lock (sync)
         {
             block = AddInternal(mesh, false, 0, tier, flank, isBasalt);
+            version++;
         }
         terrain.AddRubbleMound(center.xy, 6.5, Math.Min(block.Volume * 0.15, 45.0));
         return block;
@@ -189,6 +198,7 @@ public sealed class SiegeWall
 
         List<WallBlock> snapshot;
         int localNextId;
+        int snapVersion;
         lock (sync)
         {
             snapshot = blocks.Select(b => new WallBlock
@@ -204,6 +214,7 @@ public sealed class SiegeWall
                 IsBasalt = b.IsBasalt
             }).ToList();
             localNextId = nextId;
+            snapVersion = version;
         }
 
         var removedIds = new List<int>();
@@ -401,28 +412,41 @@ public sealed class SiegeWall
             }
         }
 
-        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds);
+        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion);
     }
 
-    public void CommitImpact(WallImpactResult result)
+    public bool TryCommitImpact(WallImpactResult result)
     {
         lock (sync)
         {
+            if (result.BaseVersion != version)
+                return false;
             var removedSet = new HashSet<int>(result.RemovedBlockIds);
             blocks.RemoveAll(b => removedSet.Contains(b.Id));
             foreach (var nb in result.AddedOrUpdatedBlocks)
             {
+                nb.Id = nextId++;
                 blocks.Add(nb);
-                if (nb.Id >= nextId) nextId = nb.Id + 1;
             }
+            version++;
+            return true;
         }
+    }
+
+    public void CommitImpact(WallImpactResult result)
+    {
+        if (!TryCommitImpact(result))
+            throw new InvalidOperationException("Stale wall impact snapshot.");
     }
 
     public WallImpactResult ApplyImpact(Vector3d hitPoint, double radius, int seed, SiegeTerrain terrain)
     {
-        var result = ComputeImpact(hitPoint, radius, seed, terrain);
-        CommitImpact(result);
-        return result;
+        lock (impactLock)
+        {
+            var result = ComputeImpact(hitPoint, radius, seed, terrain);
+            CommitImpact(result);
+            return result;
+        }
     }
 
     private static void TagFreshGroups(DMesh3 mesh, TriangleProvenance[]? prov, DMesh3 srcBlock)

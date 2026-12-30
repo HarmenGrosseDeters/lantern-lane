@@ -27,7 +27,7 @@ public sealed partial class SiegeHud : Control
     public bool SandboxMode { get; set; }
     public double KeepHp { get; set; } = 100;
     public double KeepMaxHp { get; set; } = 100;
-    public double StoneBudget { get; set; } = 240;
+    public double StoneBudget { get; set; } = 80;
     public int AliveEnemies { get; set; }
     public int AliveDefenders { get; set; }
     public int DrownedEnemies { get; set; }
@@ -241,14 +241,14 @@ public sealed partial class SiegeHud : Control
         bool freeHorn = prog?.Relics.StolenWarhorn == true && prog.FreeCounterAttackReady;
         string nwLabel = Sim?.NwDamBreached == true && canReseal ? "[B] NW-Schleuse" : "[B] NW-Damm";
         string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
-        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 35:0})";
+        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 45:0})";
 
         (string Label, bool Active, Action Click)[] items =
         {
             ("[1] Tribock", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
             ("[2] Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
-            ($"[3] Mauer ({prog?.BlockStoneCost ?? 14:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
-            ("[4] Stabwächter", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
+            ($"[3] Mauer ({prog?.BlockStoneCost ?? 20:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+            ($"[4] Wächter ({SiegeWaveDirector.StaffDefenderCost:0})", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
             (caLabel, freeHorn, () => CounterAttackClicked?.Invoke()),
             (nwLabel, false, () => BreachClicked?.Invoke()),
             (seLabel, false, () => MiddleBreachClicked?.Invoke()),

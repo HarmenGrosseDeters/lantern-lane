@@ -21,7 +21,7 @@ public sealed record ShotPlan(
 public sealed class SiegeSimulation
 {
     public const double DefaultCraterRadius = 4.6;
-    public const double BlockStoneCost = 14.0;
+    public const double BlockStoneCost = 20.0;
 
     public readonly uint Seed;
     public readonly SiegeTerrain Terrain;
@@ -157,7 +157,7 @@ public sealed class SiegeSimulation
         if (volume <= 0.0) return;
         if (!Waves.HasDistrictPerk(DistrictPerk.Quarry) && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
             return;
-        double salvaged = Math.Min(12.0, volume * 0.35);
+        double salvaged = Math.Min(5.0, volume * 0.15);
         Waves.StoneBudget += salvaged;
         Waves.RecordRubbleSalvage(salvaged);
     }

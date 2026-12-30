@@ -16,6 +16,10 @@ public sealed class SiegeNavGrid
     public readonly bool[,] WallBlocked = new bool[Cells, Cells];
     public readonly double[,] DistanceToKeep = new double[Cells, Cells];
     public readonly Vector2d[,] FlowDir = new Vector2d[Cells, Cells];
+    public readonly double[,] ApproachDistance = new double[Cells, Cells];
+    public readonly Vector2d[,] ApproachFlowDir = new Vector2d[Cells, Cells];
+
+    private const double WallPenaltyCost = 450.0;
 
     private static readonly (int dx, int dy, double dist)[] Neighbors =
     {
@@ -33,7 +37,7 @@ public sealed class SiegeNavGrid
     public void RebuildWallMask(SiegeWall wall, SiegeTerrain terrain)
     {
         Array.Clear(WallBlocked, 0, WallBlocked.Length);
-        const double halfPad = SiegeTerrain.CellSize * 0.42;
+        const double halfPad = SiegeTerrain.CellSize * 0.28;
 
         Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
         foreach (var block in wall.Blocks)
@@ -157,9 +161,13 @@ public sealed class SiegeNavGrid
             {
                 DistanceToKeep[cx, cy] = double.PositiveInfinity;
                 FlowDir[cx, cy] = Vector2d.Zero;
+                ApproachDistance[cx, cy] = double.PositiveInfinity;
+                ApproachFlowDir[cx, cy] = Vector2d.Zero;
             }
 
         if (!WorldToCell(KeepEntranceX, KeepEntranceY, out int gx, out int gy)) return;
+
+        // Pass 1: Strictly unblocked Dijkstra (exact breach reachability)
         var pq = new PriorityQueue<(int cx, int cy), double>();
         DistanceToKeep[gx, gy] = 0.0;
         pq.Enqueue((gx, gy), 0.0);
@@ -216,17 +224,107 @@ public sealed class SiegeNavGrid
                     FlowDir[cx, cy] = new Vector2d(bestDx, bestDy).Normalized;
             }
         }
+
+        // Pass 2: Wall-penalty Dijkstra so units route around intact walls toward breaches,
+        // or straight up to the nearest dry wall face when no breach exists yet.
+        var pq2 = new PriorityQueue<(int cx, int cy), double>();
+        ApproachDistance[gx, gy] = 0.0;
+        pq2.Enqueue((gx, gy), 0.0);
+
+        while (pq2.TryDequeue(out var cur, out double curDist))
+        {
+            if (curDist > ApproachDistance[cur.cx, cur.cy] + 1e-9) continue;
+            double curH = terrain.CellBed(cur.cx, cur.cy);
+
+            for (int i = 0; i < Neighbors.Length; i++)
+            {
+                var (dx, dy, stepLen) = Neighbors[i];
+                int nx = cur.cx + dx, ny = cur.cy + dy;
+                if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
+
+                bool blocked = WallBlocked[nx, ny];
+                if (!blocked && dx != 0 && dy != 0 && (WallBlocked[cur.cx + dx, cur.cy] || WallBlocked[cur.cx, cur.cy + dy]))
+                    continue;
+
+                double nextH = terrain.CellBed(nx, ny);
+                double worldStep = stepLen * SiegeTerrain.CellSize;
+                double slope = Math.Abs(nextH - curH) / worldStep;
+                if (slope > 1.75) continue;
+
+                double waterDepth = water.Depth[nx, ny];
+                double waterPenalty = waterDepth > 0.35 ? waterDepth * 6.0 : 0.0;
+                double wallPenalty = blocked ? WallPenaltyCost : 0.0;
+                double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + wallPenalty;
+                if (cand < ApproachDistance[nx, ny])
+                {
+                    ApproachDistance[nx, ny] = cand;
+                    pq2.Enqueue((nx, ny), cand);
+                }
+            }
+        }
+
+        for (int cy = 0; cy < Cells; cy++)
+        {
+            for (int cx = 0; cx < Cells; cx++)
+            {
+                double curDist = ApproachDistance[cx, cy];
+                if (double.IsInfinity(curDist)) continue;
+
+                double bestOpen = curDist - 1e-9;
+                int openDx = 0, openDy = 0;
+                double bestAny = curDist;
+                int anyDx = 0, anyDy = 0;
+
+                for (int i = 0; i < Neighbors.Length; i++)
+                {
+                    var (dx, dy, _) = Neighbors[i];
+                    int nx = cx + dx, ny = cy + dy;
+                    if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
+                    double nd = ApproachDistance[nx, ny];
+                    if (nd < bestAny)
+                    {
+                        bestAny = nd;
+                        anyDx = dx; anyDy = dy;
+                    }
+                    bool blocked = WallBlocked[nx, ny];
+                    if (!blocked && dx != 0 && dy != 0 && (WallBlocked[cx + dx, cy] || WallBlocked[cx, cy + dy]))
+                        continue;
+                    if (!blocked && nd < bestOpen)
+                    {
+                        bestOpen = nd;
+                        openDx = dx; openDy = dy;
+                    }
+                }
+
+                if (openDx != 0 || openDy != 0)
+                    ApproachFlowDir[cx, cy] = new Vector2d(openDx, openDy).Normalized;
+                else if (anyDx != 0 || anyDy != 0)
+                    ApproachFlowDir[cx, cy] = new Vector2d(anyDx, anyDy).Normalized;
+            }
+        }
     }
 
     public bool HasBreachOnFlank(int tier, FlankDir flank)
     {
-        double r = SiegeTerrain.TierRadius(tier);
-        var u = SiegeTerrain.FlankUnit(flank);
-        var t = new Vector2d(-u.y, u.x);
-        for (double s = -16.0; s <= 16.0; s += SiegeTerrain.CellSize)
+        int sides = tier == 1 ? 16 : tier == 2 ? 12 : 8;
+        double angleStep = Math.PI * 2.0 / sides;
+        double baseAngle = flank switch
         {
-            var pt = u * r + t * s;
-            if (!IsBlockedAt(pt.x, pt.y))
+            FlankDir.East => 0.0,
+            FlankDir.North => Math.PI * 0.5,
+            FlankDir.West => Math.PI,
+            _ => -Math.PI * 0.5
+        };
+        double step = Math.PI / 45.0; // 4 degrees
+        double tierR = SiegeTerrain.TierRadius(tier);
+        for (double theta = baseAngle - Math.PI * 0.25 + 0.05; theta <= baseAngle + Math.PI * 0.25 - 0.05; theta += step)
+        {
+            double rel = ((theta % angleStep) + angleStep) % angleStep;
+            if (rel > angleStep * 0.5) rel -= angleStep;
+            double polyR = tierR / Math.Cos(rel);
+            double px = Math.Cos(theta) * polyR;
+            double py = Math.Sin(theta) * polyR;
+            if (!IsBlockedAt(px, py))
                 return true;
         }
         return false;
@@ -239,6 +337,12 @@ public sealed class SiegeNavGrid
         return false;
     }
 
+    public bool HasOpenPathToKeep(double x, double y) =>
+        WorldToCell(x, y, out int cx, out int cy) && !double.IsInfinity(DistanceToKeep[cx, cy]);
+
+    public double SampleApproachDistance(double x, double y) =>
+        WorldToCell(x, y, out int cx, out int cy) ? ApproachDistance[cx, cy] : double.PositiveInfinity;
+
     public bool HasBreachPathFromFlank(FlankDir flank)
     {
         var camp = SiegeTerrain.FlankCampCenter(flank);
@@ -250,8 +354,13 @@ public sealed class SiegeNavGrid
     {
         if (WorldToCell(x, y, out int cx, out int cy))
         {
-            var dir = FlowDir[cx, cy];
-            if (dir.LengthSquared > 1e-6) return dir;
+            if (!double.IsInfinity(DistanceToKeep[cx, cy]))
+            {
+                var dir = FlowDir[cx, cy];
+                if (dir.LengthSquared > 1e-6) return dir;
+            }
+            var appDir = ApproachFlowDir[cx, cy];
+            if (appDir.LengthSquared > 1e-6) return appDir;
         }
         var toKeep = new Vector2d(KeepEntranceX - x, KeepEntranceY - y);
         return toKeep.LengthSquared > 1e-6 ? toKeep.Normalized : Vector2d.Zero;

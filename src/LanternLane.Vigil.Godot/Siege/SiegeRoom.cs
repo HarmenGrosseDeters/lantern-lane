@@ -51,7 +51,6 @@ public sealed partial class SiegeRoom : Node3D
         public required MeshInstance3D Boulder;
         public double Elapsed;
         public double TrailTimer;
-        public Task<WallImpactResult>? CutTask;
     }
 
     private sealed class Puff
@@ -66,6 +65,7 @@ public sealed partial class SiegeRoom : Node3D
     private readonly List<ActiveShot> shots = new();
     private readonly List<Puff> puffs = new();
     private readonly Queue<(Vector3d Target, double Radius, int Seed)> pendingCuts = new();
+    private (Vector3d Target, double Radius, int Seed)? activeCutSpec;
     private Task<WallImpactResult>? queuedCutTask;
 
     // Dramatic aerial overview showing ALL 3 concentric circular rings, NW & SE mountain lakes, and 360-degree flanks!
@@ -276,6 +276,7 @@ public sealed partial class SiegeRoom : Node3D
     {
         seed = newSeed;
         pendingCuts.Clear();
+        activeCutSpec = null;
         queuedCutTask = null;
         foreach (var s in shots) s.Boulder.QueueFree();
         shots.Clear();
@@ -416,7 +417,7 @@ public sealed partial class SiegeRoom : Node3D
         hud.CollapsedCount = sim.TotalCollapsedCount;
         hud.LastBoolMs = sim.LastBooleanMs;
         hud.Districts = sim.Waves.Districts;
-        hud.ComputingCut = pendingCuts.Count > 0 || queuedCutTask is { IsCompleted: false } || shots.Any(s => s.CutTask is { IsCompleted: false });
+        hud.ComputingCut = pendingCuts.Count > 0 || queuedCutTask is { IsCompleted: false };
         if (basins is { } b) hud.BasinCount = b;
 
         if (keepRig != null)
@@ -493,9 +494,6 @@ public sealed partial class SiegeRoom : Node3D
         AddChild(boulder);
 
         var shot = new ActiveShot { Plan = plan, Boulder = boulder };
-        if (hitsWall && !shots.Any(s => s.CutTask is { IsCompleted: false }) && queuedCutTask is not { IsCompleted: false })
-            shot.CutTask = Task.Run(() => sim.Wall.ComputeImpact(plan.Target, plan.CraterRadius, plan.Seed, sim.Terrain));
-
         shots.Add(shot);
         audio.PlayCatapultFire();
         if (!isEnemy)
@@ -683,9 +681,8 @@ public sealed partial class SiegeRoom : Node3D
         cam.LookAt(camTarget + shake * 0.3f, Vector3.Up);
     }
 
-    private void CommitWallImpact(WallImpactResult res)
+    private void FinalizeWallImpact(WallImpactResult res)
     {
-        sim.Wall.CommitImpact(res);
         var ev = new SiegeStepEvents();
         sim.RecordImpact(res, ev);
         foreach (int id in res.RemovedBlockIds) RemoveWallNode(id);
@@ -727,12 +724,18 @@ public sealed partial class SiegeRoom : Node3D
         if (queuedCutTask != null && queuedCutTask.IsCompleted)
         {
             var res = queuedCutTask.GetAwaiter().GetResult();
+            var spec = activeCutSpec;
             queuedCutTask = null;
-            CommitWallImpact(res);
+            activeCutSpec = null;
+            if (sim.Wall.TryCommitImpact(res))
+                FinalizeWallImpact(res);
+            else if (spec != null)
+                pendingCuts.Enqueue(spec.Value);
         }
-        if (queuedCutTask == null && pendingCuts.Count > 0 && !shots.Any(s => s.CutTask is { IsCompleted: false }))
+        if (queuedCutTask == null && pendingCuts.Count > 0)
         {
             var next = pendingCuts.Dequeue();
+            activeCutSpec = next;
             queuedCutTask = Task.Run(() => sim.Wall.ComputeImpact(next.Target, next.Radius, next.Seed, sim.Terrain));
         }
     }
@@ -775,7 +778,7 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var rh in battleEv.RamHits)
         {
             audio.PlayRamSlam();
-            if (shotPath != null) CommitWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain));
+            if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain));
             else pendingCuts.Enqueue((rh.Target, rh.Radius, steps * 17));
         }
 
@@ -804,8 +807,7 @@ public sealed partial class SiegeRoom : Node3D
                 s.Boulder.QueueFree(); shots.RemoveAt(i);
                 if (s.Plan.HitsWall)
                 {
-                    if (s.CutTask != null) CommitWallImpact(s.CutTask.GetAwaiter().GetResult());
-                    else if (shotPath != null) CommitWallImpact(sim.Wall.ApplyImpact(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, sim.Terrain));
+                    if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, sim.Terrain));
                     else pendingCuts.Enqueue((s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed));
                 }
                 else
