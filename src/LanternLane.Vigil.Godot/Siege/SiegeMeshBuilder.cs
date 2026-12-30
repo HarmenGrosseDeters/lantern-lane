@@ -1,0 +1,313 @@
+using Godot;
+using g3;
+using LanternLane.Vigil.Core.Siege;
+
+namespace LanternLane.Vigil.Godot.Siege;
+
+/// <summary>
+/// Converts pure-C# Z-up SiegeCore data into Godot Y-up ArrayMeshes and procedural props.
+/// Single coordinate mapping: ToGodot(x, y, z) = (x, z, -y), ToCore(X, Y, Z) = (X, -Z, Y).
+/// </summary>
+public static class SiegeMeshBuilder
+{
+    public static Vector3 ToGodot(Vector3d p) => new((float)p.x, (float)p.z, (float)-p.y);
+    public static Vector3 ToGodot(Vector2d p, double z = 0.0) => new((float)p.x, (float)z, (float)-p.y);
+    public static Vector3d ToCore(Vector3 p) => new(p.X, -p.Z, p.Y);
+
+    private static readonly global::Godot.Collections.Array<global::Godot.Collections.Array> NoShapes = [];
+    private static readonly global::Godot.Collections.Dictionary NoDistances = [];
+
+    private static void Put(ArrayMesh mesh, global::Godot.Collections.Array arrays)
+    {
+        mesh.ClearSurfaces();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, NoShapes, NoDistances);
+        GC.KeepAlive(arrays);
+        GC.KeepAlive(mesh);
+    }
+
+    public static void BuildTerrainMesh(SiegeTerrain terrain, SiegeWater water, ArrayMesh target)
+    {
+        const int n = SiegeTerrain.Nodes;
+        var verts = new Vector3[n * n];
+        var norms = new Vector3[n * n];
+        var cols = new Color[n * n];
+
+        Color grassLow = new(0.22f, 0.34f, 0.16f);
+        Color grassHigh = new(0.30f, 0.40f, 0.20f);
+        Color dirt = new(0.42f, 0.30f, 0.19f);
+        Color rock = new(0.38f, 0.36f, 0.33f);
+        Color mud = new(0.22f, 0.18f, 0.14f);
+        Color rubbleCol = new(0.50f, 0.47f, 0.42f);
+        Color plateauCol = new(0.32f, 0.37f, 0.22f);
+
+        for (int iy = 0; iy < n; iy++)
+        {
+            double y = SiegeTerrain.NodeCoord(iy);
+            for (int ix = 0; ix < n; ix++)
+            {
+                double x = SiegeTerrain.NodeCoord(ix);
+                double h = terrain.Effective(ix, iy);
+                int idx = iy * n + ix;
+                verts[idx] = ToGodot(new Vector3d(x, y, h));
+
+                double hx0 = terrain.Effective(Math.Max(0, ix - 1), iy);
+                double hx1 = terrain.Effective(Math.Min(n - 1, ix + 1), iy);
+                double hy0 = terrain.Effective(ix, Math.Max(0, iy - 1));
+                double hy1 = terrain.Effective(ix, Math.Min(n - 1, iy + 1));
+                var coreN = new Vector3d(-(hx1 - hx0) / (2.0 * SiegeTerrain.CellSize), -(hy1 - hy0) / (2.0 * SiegeTerrain.CellSize), 1.0).Normalized;
+                norms[idx] = new Vector3((float)coreN.x, (float)coreN.z, (float)-coreN.y);
+
+                double slope = 1.0 - coreN.z;
+                double dug = Math.Max(0.0, terrain.BaseGround[ix, iy] - terrain.Ground[ix, iy]);
+                double rub = terrain.Rubble[ix, iy];
+                double depth = water.SampleDepth(x, y);
+                float wet = (float)Math.Clamp(depth / 0.25, 0.0, 1.0);
+
+                Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 1.5) / 5.5, 0.0, 1.0));
+                if (y < -0.5 && Math.Abs(x) < 14.5 && Math.Abs(h - SiegeTerrain.PlateauZ) < 0.35)
+                    c = c.Lerp(plateauCol, 0.55f);
+                if (slope > 0.14)
+                    c = c.Lerp(rock, (float)Math.Clamp((slope - 0.14) / 0.32, 0.0, 0.90));
+                if (dug > 0.08)
+                    c = c.Lerp(dirt, (float)Math.Clamp(dug / 0.65, 0.0, 0.92));
+                if (depth > 0.02 || h < 1.15)
+                    c = c.Lerp(mud, Math.Max(wet * 0.72f, (float)Math.Clamp((1.2 - h) / 0.7, 0.0, 0.75)));
+                if (rub > 0.06)
+                    c = c.Lerp(rubbleCol, (float)Math.Clamp(rub / 0.55, 0.0, 0.95));
+
+                c.A = wet;
+                cols[idx] = c;
+            }
+        }
+
+        const int cN = SiegeTerrain.Cells;
+        var indices = new int[cN * cN * 6];
+        int k = 0;
+        for (int iy = 0; iy < cN; iy++)
+        {
+            for (int ix = 0; ix < cN; ix++)
+            {
+                int a = iy * n + ix;
+                int b = a + 1;
+                int c = a + n + 1;
+                int d = a + n;
+                // (x,y,z)->(x,z,-y) flips handedness; CW viewed from +Y above is (a, c, b) and (a, d, c)
+                indices[k++] = a; indices[k++] = c; indices[k++] = b;
+                indices[k++] = a; indices[k++] = d; indices[k++] = c;
+            }
+        }
+
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Normal] = norms;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
+        arrays[(int)Mesh.ArrayType.Index] = indices;
+        Put(target, arrays);
+    }
+
+    public static void BuildWaterMesh(SiegeTerrain terrain, SiegeWater water, ArrayMesh target)
+    {
+        const int cells = SiegeWater.Cells;
+        var verts = new List<Vector3>(cells * cells * 2);
+        var norms = new List<Vector3>(cells * cells * 2);
+        var cols = new List<Color>(cells * cells * 2);
+        double half = SiegeTerrain.CellSize * 0.50;
+
+        (double Surf, float DepthN, float SpeedN, bool HasWet) CornerData(int vx, int vy)
+        {
+            double sumSurf = 0.0, sumD = 0.0, sumS = 0.0;
+            int cnt = 0;
+            for (int dy = -1; dy <= 0; dy++)
+            {
+                for (int dx = -1; dx <= 0; dx++)
+                {
+                    int cx = vx + dx, cy = vy + dy;
+                    if (cx < 0 || cy < 0 || cx >= cells || cy >= cells) continue;
+                    double d = water.Depth[cx, cy];
+                    if (d > 0.015)
+                    {
+                        sumSurf += water.Bed(cx, cy) + d;
+                        sumD += d;
+                        sumS += Math.Sqrt(water.VelX[cx, cy] * water.VelX[cx, cy] + water.VelY[cx, cy] * water.VelY[cx, cy]);
+                        cnt++;
+                    }
+                }
+            }
+            if (cnt == 0)
+                return (terrain.Effective(Math.Clamp(vx, 0, cells), Math.Clamp(vy, 0, cells)), 0f, 0f, false);
+            return (sumSurf / cnt, (float)Math.Clamp((sumD / cnt) / 2.1, 0.0, 1.0), (float)Math.Clamp((sumS / cnt) / 2.2, 0.0, 1.0), true);
+        }
+
+        for (int cy = 0; cy < cells; cy++)
+        {
+            double yc = SiegeTerrain.CellCenterCoord(cy);
+            for (int cx = 0; cx < cells; cx++)
+            {
+                double d = water.Depth[cx, cy];
+                if (d < 0.018) continue;
+
+                double xc = SiegeTerrain.CellCenterCoord(cx);
+                double surf = water.Bed(cx, cy) + d;
+                var q00 = CornerData(cx, cy);
+                var q10 = CornerData(cx + 1, cy);
+                var q11 = CornerData(cx + 1, cy + 1);
+                var q01 = CornerData(cx, cy + 1);
+
+                Vector3 p00 = ToGodot(new Vector3d(xc - half, yc - half, q00.HasWet ? Math.Max(q00.Surf, surf - 0.14) : surf - 0.04));
+                Vector3 p10 = ToGodot(new Vector3d(xc + half, yc - half, q10.HasWet ? Math.Max(q10.Surf, surf - 0.14) : surf - 0.04));
+                Vector3 p11 = ToGodot(new Vector3d(xc + half, yc + half, q11.HasWet ? Math.Max(q11.Surf, surf - 0.14) : surf - 0.04));
+                Vector3 p01 = ToGodot(new Vector3d(xc - half, yc + half, q01.HasWet ? Math.Max(q01.Surf, surf - 0.14) : surf - 0.04));
+
+                Color c00 = new(q00.DepthN, q00.SpeedN, 0f, 1f);
+                Color c10 = new(q10.DepthN, q10.SpeedN, 0f, 1f);
+                Color c11 = new(q11.DepthN, q11.SpeedN, 0f, 1f);
+                Color c01 = new(q01.DepthN, q01.SpeedN, 0f, 1f);
+
+                verts.Add(p00); verts.Add(p11); verts.Add(p10);
+                cols.Add(c00); cols.Add(c11); cols.Add(c10);
+                verts.Add(p00); verts.Add(p01); verts.Add(p11);
+                cols.Add(c00); cols.Add(c01); cols.Add(c11);
+                for (int i = 0; i < 6; i++) norms.Add(Vector3.Up);
+            }
+        }
+
+        target.ClearSurfaces();
+        if (verts.Count == 0) return;
+
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts.ToArray();
+        arrays[(int)Mesh.ArrayType.Normal] = norms.ToArray();
+        arrays[(int)Mesh.ArrayType.Color] = cols.ToArray();
+        Put(target, arrays);
+    }
+
+    public static ArrayMesh BuildStoneMesh(DMesh3 solid, bool isTower = false)
+    {
+        var mesh = new ArrayMesh();
+        if (solid.TriangleCount == 0) return mesh;
+
+        var verts = new Vector3[solid.TriangleCount * 3];
+        var norms = new Vector3[solid.TriangleCount * 3];
+        var cols = new Color[solid.TriangleCount * 3];
+
+        Color oldWall = isTower ? new Color(0.42f, 0.39f, 0.35f) : new Color(0.48f, 0.45f, 0.39f);
+        Color freshBreak = new Color(0.86f, 0.77f, 0.60f);
+
+        int k = 0;
+        Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
+        foreach (int t in solid.TriangleIndices())
+        {
+            solid.GetTriVertices(t, ref a, ref b, ref c);
+            var n = (b - a).Cross(c - a);
+            if (n.Length < 1e-12) continue;
+            n.Normalize();
+            var gn = new Vector3((float)n.x, (float)n.z, (float)-n.y);
+            bool fresh = solid.HasTriangleGroups && solid.GetTriangleGroup(t) == WallBlock.GroupFreshBreak;
+            Color col = fresh ? freshBreak : oldWall;
+            col.A = fresh ? 1.0f : 0.0f;
+
+            // Godot CW winding: (a, c, b) for Z-up CCW outward normal
+            verts[k] = ToGodot(a); norms[k] = gn; cols[k] = col; k++;
+            verts[k] = ToGodot(c); norms[k] = gn; cols[k] = col; k++;
+            verts[k] = ToGodot(b); norms[k] = gn; cols[k] = col; k++;
+        }
+
+        if (k == 0) return mesh;
+        if (k < verts.Length)
+        {
+            Array.Resize(ref verts, k);
+            Array.Resize(ref norms, k);
+            Array.Resize(ref cols, k);
+        }
+
+        var arrays = new global::Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.Normal] = norms;
+        arrays[(int)Mesh.ArrayType.Color] = cols;
+        Put(mesh, arrays);
+        return mesh;
+    }
+
+    /// <summary>Builds a simple wooden medieval catapult (returns root + pivoting arm node).</summary>
+    public static (Node3D Root, Node3D ArmPivot) BuildCatapult()
+    {
+        var root = new Node3D { Name = "Catapult" };
+        var wood = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.27f, 0.14f), Roughness = 0.85f };
+        var darkWood = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.18f, 0.09f), Roughness = 0.90f };
+        var iron = new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.27f, 0.30f), Metallic = 0.7f, Roughness = 0.45f };
+
+        void Box(Node3D parent, Vector3 size, Vector3 pos, Material mat, Vector3 rot = default)
+        {
+            var m = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = mat, Position = pos, Rotation = rot };
+            parent.AddChild(m);
+        }
+
+        // Base runners & crossbeams
+        Box(root, new(0.32f, 0.32f, 3.2f), new(-0.95f, 0.35f, 0), wood);
+        Box(root, new(0.32f, 0.32f, 3.2f), new(0.95f, 0.35f, 0), wood);
+        Box(root, new(2.3f, 0.26f, 0.36f), new(0, 0.35f, -1.25f), darkWood);
+        Box(root, new(2.3f, 0.26f, 0.36f), new(0, 0.35f, 1.25f), darkWood);
+        Box(root, new(2.2f, 0.20f, 0.28f), new(0, 0.35f, 0), darkWood);
+
+        // Uprights & crossbar (pointing toward -Z / south / wall -> positive Z in Godot is south!)
+        foreach (float sx in new[] { -0.95f, 0.95f })
+        {
+            Box(root, new(0.28f, 2.2f, 0.30f), new(sx, 1.45f, -0.15f), wood);
+            Box(root, new(0.22f, 1.9f, 0.22f), new(sx, 1.1f, 0.65f), darkWood, new(-0.55f, 0, 0));
+            // Wheels
+            var wheel = new MeshInstance3D
+            {
+                Mesh = new CylinderMesh { TopRadius = 0.42f, BottomRadius = 0.42f, Height = 0.22f, RadialSegments = 12 },
+                MaterialOverride = darkWood,
+                Rotation = new(0, 0, Mathf.Pi * 0.5f),
+                Position = new(sx * 1.18f, 0.42f, -0.95f)
+            };
+            root.AddChild(wheel);
+            var wheel2 = (MeshInstance3D)wheel.Duplicate();
+            wheel2.Position = new(sx * 1.18f, 0.42f, 0.95f);
+            root.AddChild(wheel2);
+        }
+        Box(root, new(2.4f, 0.28f, 0.28f), new(0, 2.35f, -0.15f), iron);
+
+        // Pivoting throwing arm
+        var pivot = new Node3D { Name = "ArmPivot", Position = new(0, 1.75f, -0.15f) };
+        root.AddChild(pivot);
+        Box(pivot, new(0.24f, 0.24f, 3.6f), new(0, 0.0f, -0.75f), wood);
+        // Throwing spoon cup at back end (-Z)
+        Box(pivot, new(0.75f, 0.14f, 0.75f), new(0, 0.14f, -2.35f), darkWood);
+        // Iron counterweight at front end (+Z)
+        Box(pivot, new(0.78f, 0.78f, 0.65f), new(0, -0.35f, 0.95f), iron);
+
+        return (root, pivot);
+    }
+
+    public static Node3D BuildBanner(Vector3 at, Color clothColor)
+    {
+        var root = new Node3D { Position = at };
+        var pole = new MeshInstance3D
+        {
+            Mesh = new CylinderMesh { TopRadius = 0.05f, BottomRadius = 0.06f, Height = 3.2f, RadialSegments = 8 },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.32f, 0.22f, 0.12f), Roughness = 0.85f },
+            Position = new(0, 1.6f, 0)
+        };
+        var flag = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new(1.35f, 0.78f, 0.05f) },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = clothColor, Roughness = 0.92f },
+            Position = new(0.68f, 2.75f, 0)
+        };
+        var trim = new MeshInstance3D
+        {
+            Mesh = new BoxMesh { Size = new(0.28f, 0.78f, 0.06f) },
+            MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.76f, 0.28f), Metallic = 0.45f, Roughness = 0.5f },
+            Position = new(1.22f, 2.75f, 0)
+        };
+        root.AddChild(pole);
+        root.AddChild(flag);
+        root.AddChild(trim);
+        return root;
+    }
+}

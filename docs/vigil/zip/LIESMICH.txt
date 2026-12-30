@@ -87,6 +87,19 @@ Rüstung (Versuch)
   Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
   Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
 
+Belagerung (Versuch)
+  "Belagerung.bat" (oder LanternLaneVigil.exe -- --siege): ein ruhiger Sandkasten mit zufälligem Tal, Stausee,
+  Damm, Fluss, trockenem Graben, Burgmauer mit zwei Türmen und einem Katapult.
+  WASD oder Pfeile bewegen die Kamera, Q/E oder rechte Maustaste drehen, das Mausrad zoomt.
+    1 / Linksklick         Katapult dorthin feuern (Leertaste feuert auf das Ziel unter der Maus)
+    2 / ziehen             graben oder den Damm öffnen (Shift + ziehen schüttet Erde auf)
+    3 / Linksklick         einen Steinblock setzen (Lücke schließen oder Wasser stauen)
+    B                      oberen Damm sprengen (Flutwelle ins Tal)
+    N                      neues Zufallstal · R: dasselbe Tal zurücksetzen
+    H                      Leiste oben aus- und einschalten · Esc: Hilfe, Pause und Beenden
+  Jeder Treffer schneidet ein echtes Loch in den Mauerblock; verliert ein oberer Block seinen Halt, stürzt er ein.
+  Die Berechnung läuft im Hintergrund, während der Stein fliegt.
+
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
   Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
