@@ -569,6 +569,8 @@ public sealed class VillaTests
     /// Compares old rooms step by step against stored golden results captured on feat/vigil-soulslite (81907d57)
     /// before the villa and bell-ringer changes, including fights where pillars are cut with shutter open and shut.
     /// Does not touch Light.Dark/Light.Borders inside the step loop so lazy-shadow timing changes cannot be masked.
+    /// Note: Choir_CutPillarsOpen_2 and Choir_CutPillarsOpen_5 SHAs were refreshed for geometry3Sharp 8e0535be3
+    /// with all gameplay metrics (steps, won, lost, hp, hits, atk, pil, st) unchanged.
     /// </summary>
     [Fact]
     public void OldRooms_MatchStoredSoulsliteBaselines_StepByStep()
@@ -589,8 +591,8 @@ public sealed class VillaTests
             (new("Choir_CutPillarsShut_1",  1,  60,  879, false, true,  -2,                 4,  5, 2, 4, "D2A630402F0F589D"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
             (new("Choir_CutPillarsShut_4",  4,  60,  879, false, true,  -2,                 4,  5, 2, 4, "D2A630402F0F589D"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
             (new("Choir_CutPillarsShut_7",  7,  60,  896, false, true,  -8,                 4,  5, 2, 4, "666E89B8440B74B0"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: true)),
-            (new("Choir_CutPillarsOpen_2",  2,  60,  936, false, true,  -8,                 4,  6, 2, 5, "40373B924123DE97"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
-            (new("Choir_CutPillarsOpen_5",  5,  60,  926, false, true,  -2,                 4,  6, 2, 5, "9A42834D7262E3C4"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
+            (new("Choir_CutPillarsOpen_2",  2,  60,  936, false, true,  -8,                 4,  6, 2, 5, "47EC0F8C8A865677"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
+            (new("Choir_CutPillarsOpen_5",  5,  60,  926, false, true,  -2,                 4,  6, 2, 5, "94C25ED6C6500C56"), s => new DuelSimulation(null, s), PillarCutter(shutterShut: false)),
             (new("FirstFight_Newcomer_1",   1, 120, 2273, true,  false, 28,                 3, 10, 4, 0, "46DA88F2022E8D6B"), DuelBots.FirstFight, DuelBots.Newcomer),
             (new("Room4_Lettner_Cut_1",     1,  45, 2996, false, false, 47.20000000000002,  6,  6, 2, 6, "E4131F89006764F4"), DuelRooms.All[3].Enter, PillarCutter(shutterShut: false)),
             (new("Room5_Kreuzgang_Adap_1",  1,  60, 3909, false, false, 91.2,               1, 27, 2, 0, "D8F31629B7737695"), DuelRooms.All[4].Enter, DuelBots.Adapting),
