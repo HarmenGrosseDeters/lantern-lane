@@ -109,16 +109,31 @@ public sealed partial class SiegeRoom : Node3D
         if (demo && smokePath == null)
         {
             sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
-            // Make the demo showcase an unforgettable 360-degree siege with BOTH giant Bosses attacking simultaneously!
+            // Make the demo showcase all 3 giant Bosses AND all 5 new distinctive enemy archetypes!
             sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(0.0, 152.0, sim.Terrain.SampleHeight(0.0, 152.0)), FlankDir.North);
             sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(152.0, 0.0, sim.Terrain.SampleHeight(152.0, 0.0)), FlankDir.East);
             sim.Waves.SpawnEnemy(EnemyKind.BossWarlord, new Vector3d(0.0, -162.0, sim.Terrain.SampleHeight(0.0, -162.0)), FlankDir.South);
-            for (int i = 0; i < 16; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.SiegeTower, new Vector3d(-136.0, 0.0, sim.Terrain.SampleHeight(-136.0, 0.0)), FlankDir.West);
+            sim.Waves.SpawnEnemy(EnemyKind.WarShaman, new Vector3d(-20.0, -150.0, sim.Terrain.SampleHeight(-20.0, -150.0)), FlankDir.South);
+            for (int i = 0; i < 4; i++)
             {
-                double x = (i - 7.5) * 4.5;
+                double ang = 0.55 + i * 0.09;
+                double sx = Math.Cos(ang) * 148.0, sy = Math.Sin(ang) * 148.0;
+                sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, new Vector3d(sx, sy, sim.Terrain.SampleHeight(sx, sy)), FlankDir.East);
+                double px = 148.0 + (i - 1.5) * 4.5, py = -32.0 + i * 3.0;
+                sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(px, py, sim.Terrain.SampleHeight(px, py)), FlankDir.East);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                double gx = -84.0 - i * 4.0, gy = -84.0 - i * 4.0;
+                sim.Waves.SpawnEnemy(EnemyKind.Grappler, new Vector3d(gx, gy, sim.Terrain.SampleHeight(gx, gy)), FlankDir.South);
+            }
+            for (int i = 0; i < 12; i++)
+            {
+                double x = (i - 5.5) * 4.5;
                 sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, -168.0, sim.Terrain.SampleHeight(x, -168.0)), FlankDir.South);
             }
-            hud.Toast("360°-Belagerung! Bosse greifen aus allen Richtungen an!");
+            hud.Toast("360°-Belagerung! Türme, Schamanen, Pulverläufer & Bosse!");
         }
 
         if (smokePath != null)
@@ -741,6 +756,12 @@ public sealed partial class SiegeRoom : Node3D
         {
             shakeIntensity = Math.Max(shakeIntensity, 2.2);
             SpawnPuffs(SiegeMeshBuilder.ToGodot(sl.Pos), 18, new Color(1.0f, 0.42f, 0.14f), 16.0f, gravity: false, maxRadius: 3.2f);
+        }
+        foreach (var px in battleEv.PowderExplosions)
+        {
+            shakeIntensity = Math.Max(shakeIntensity, 1.5);
+            audio.PlayWallImpact();
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(px.Pos), 24, new Color(1.0f, 0.58f, 0.12f), 15.0f, gravity: false, maxRadius: 3.4f);
         }
         foreach (var es in battleEv.EnemyShots)
         {

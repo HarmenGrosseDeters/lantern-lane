@@ -108,7 +108,10 @@ Belagerung (Versuch)
   Physik-Kombos (Einsturz-Treffer, Flutwelle-Serie, Domino-Serie ×3/×6) liefern Stein & XP für Stufenaufstiege.
   Verwundbare Bosse (goldener Ring) erleiden ×2,5 Schaden; besiegte Bosse schalten dauerhafte Relikte auf der Hochburg
   frei (Gegengewicht, Kriegshorn, Titanenherz). Nach Welle 5 startet auf Wunsch der Endlosmodus (Welle 6+).
-  Das Radar unten rechts zeigt alle 3 Ringmauern, Flutwasser, Bezirke, Feinde und pulsierende Bosse.
+  Gegnertypen: Pulverläufer (sprengen Mauern & Kettenexplosionen — Flutwasser löscht die Lunte!), Schildträger
+  (blocken 70% Pfeilschaden, ertrinken aber 1,6× schneller), Kletterer (Enterhaken über intakte Mauern),
+  Bann-Schamanen (22-m-Heilaura & kürzen Boss-Verwundbarkeit), Belagerungstürme (senken Zugbrücke & laden Angreifer ab).
+  Das Radar unten rechts zeigt alle 3 Ringmauern, Flutwasser, Bezirke, farbcodierte Gegner und pulsierende Bosse.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".

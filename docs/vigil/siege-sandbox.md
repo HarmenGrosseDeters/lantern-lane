@@ -44,6 +44,21 @@ CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`,
   - Defeating each Boss unlocks a permanent High Keep spire trophy & relic badge: `Gegengewicht` (`+35%` Trebuchet dmg, larger boulders), `Kriegshorn` (1× free counter-attack/wave & `+22%` defender speed), and `Titanenherz` (`+150 m³` stone & `+25%` Keep HP).
 - **Endless Mode (Wave 6+):** After Wave 5 victory, players may continue into escalating Endless waves with multi-Boss flanks (`BossBreaker` at Wave 7+, `BossWarlord` at Wave 9+).
 
+## Enemy Archetypes (9 Non-Boss + 3 Bosses)
+
+| Archetype | Silhouette / Radar | Mechanic & Counter-play |
+|---|---|---|
+| `Raider` | Crimson infantry / red dot | Balanced swarmer; pauses inside uncaptured outer wards to flip control |
+| `Sapper` | Ochre infantry + swinging pickaxe / red dot | Digs drainage trenches at wet moat banks |
+| `PowderRunner` | Amber barrel + glowing lit fuse / orange dot (blue when wet) | Sprints at `14.8 m/s` to blast walls (`3.8 m` crater); **chain-explodes** adjacent enemies on FF kill (`+20 m³` stone, `+30 XP`); **floodwater extinguishes the fuse!** |
+| `ShieldBearer` | Metallic tower shield (`3.2×4.4 m`) / silver square | Blocks `70%` arrow dmg (`35%` phalanx cover for allies within `12 m`), resists Staff launch below `Charge 3`, **sinks `1.6×` faster in floodwater!** |
+| `Grappler` | Dark-violet winged cloak + cyan climb cable / violet dot | Scales right over intact concentric ring walls without a breach; vulnerable while landing |
+| `WarShaman` | Tall robed mystic + spinning emerald crystal & `22 m` aura / emerald dot+ring | Hangs behind Bosses/allies, heals `18 HP/s` and shortens Boss `ExposedTimer` (`+20 m³` stone, `+35 XP` on kill) |
+| `BatteringRam` | Wheeled timber ram | Heavy wall-smasher (`3.8 m` craters), launch-immune |
+| `Breaker` | Armored iron juggernaut | Heavy wall-smasher (`4.6 m` craters), launch-immune |
+| `SiegeTower` | **17 m** wheeled timber tower + twin crimson flags + hinged drawbridge / gold square | Docks on intact walls, lowers drawbridge, drops 3 `Raider`s inside every `7 s` (`+45 m³` stone, `+60 XP` on kill) |
+| **Bosses (3)** | Articulated giants + pulsing crimson/gold radar marker | `Ramm-Koloss` (`1,600 HP`), `Belagerungs-Kriegsherr` (`1,400 HP`, aura & summons), `Titan-Erschütterer` (`2,800 HP`, `22 m` giant) |
+
 ## Architecture
 
 ### Pure-C# Core (`src/LanternLane.Vigil.Core/Siege/`)
@@ -52,14 +67,14 @@ CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`,
 - **`SiegeWater.cs`**: `128×128` 2D virtual-pipe shallow-water simulation (`PipeArea=16.0`, `Damping=0.992`) with scalable headwater spring inflow (`springMultiplier`).
 - **`SiegeWall.cs`**: 64 closed manifold oriented `DMesh3` blocks across 3 concentric rings (16/12/8-sided + 16 watchtowers), `FlankDir` tagging, `IsBasalt` tracking with lazy `0.60×` radius crater cutting, 2-course cardinal gate segments, and tier-scoped collapse BFS.
 - **`SiegeNavGrid.cs`**: `128×128` navigation and Dijkstra flow-field grid targeting `(0,0)` using 2-slice 2D distance + `+X` ray-parity fill across arbitrarily rotated ring triangles, exposing `HasBreachOnFlank(tier, flank)`.
-- **`SiegeUnits.cs`**: 5-wave + Endless `SiegeWaveDirector` attacking across 2 → 3 → 4 cardinal flanks simultaneously, 5 specialized capturable districts, tactical flank scoring, 3 Boss archetypes with `ExposedTimer`/`ExposeCooldown`, deduplicated FF bowling (`LastFfHitId`), Quarry income, Auto-Bastion shots, and collapse crush/flood-streak bounties.
+- **`SiegeUnits.cs`**: 5-wave + Endless `SiegeWaveDirector` attacking across 2 → 3 → 4 cardinal flanks with 9 non-boss enemy archetypes + 3 Bosses, index-safe spawning/detonation loops, 5 specialized capturable districts, tactical flank scoring, `ExposedTimer`/`ExposeCooldown`, deduplicated FF bowling (`LastFfHitId`), Quarry income, Auto-Bastion shots, and combo bounties.
 - **`SiegeSimulation.cs`**: Coordinates 4 corner Citadel Trebuchets, toggleable dual dam-rim spillways, rubble salvage, collapse crush hooks, Basalt block placement, navigation, and budgets.
 
 ### Godot 3D Scene (`src/LanternLane.Vigil.Godot/Siege/`)
-- `SiegeRoom.cs`, `SiegeEnvironmentBuilder.cs` (alpine ring to `±640 m`, High Keep + 4 Trebuchet bastions + 3 Boss relic spire trophies, 4 district specialization landmarks, ~90 `MultiMeshInstance3D` town houses, 5 animated capture flags, ~280 pines & ~160 boulders), `SiegeUnitRenderer.cs` (golden Boss stagger halo ring + core glow swap), `SiegeHud.cs` (Level/XP bar, dedicated Relic badge row, perk-labeled district strip, high-contrast flashing gold Boss bar, pulsing `[U]` draft button, 3-card **Rat der Zitadelle** modal, dynamic dam/counter-attack toolbar labels, Endless victory & Help buttons, **360° Tactical Minimap Radar**), `SiegeMeshBuilder.cs`, `SiegeRubble.cs` (rubble salvage hook), `SiegeAudio.cs`.
+- `SiegeRoom.cs` (powder explosion puffs/shake/sound + showcase demo spawns), `SiegeEnvironmentBuilder.cs` (alpine ring to `±640 m`, High Keep + 4 Trebuchet bastions + 3 Boss relic spire trophies, 4 district specialization landmarks, ~90 `MultiMeshInstance3D` town houses, 5 animated capture flags, ~280 pines & ~160 boulders), `SiegeUnitRenderer.cs` (MultiMesh class silhouettes for `Sapper`/`PowderRunner`/`ShieldBearer`/`Grappler`, articulated `WarShaman` & `SiegeTower` rigs, golden Boss stagger halo ring), `SiegeHud.cs` (Level/XP bar, dedicated Relic badge row, perk-labeled district strip, high-contrast flashing gold Boss bar, pulsing `[U]` draft button, 3-card **Rat der Zitadelle** modal, dynamic dam/counter-attack toolbar labels, Endless victory & Help buttons, color-coded **360° Tactical Minimap Radar**), `SiegeMeshBuilder.cs`, `SiegeRubble.cs` (rubble salvage hook), `SiegeAudio.cs`.
 
 ## Verification Summary
-- **`SiegeSandboxTests`:** **15/15 passed** (adds tests for district specializations & dam re-sealing, XP level-up & 3-card draft + `MasterMasons`, Boss `ExposedTimer`/`ExposeCooldown` & permanent relics, wall-collapse crush damage & bounty, and Endless Wave 6+ + Basalt crater reduction).
+- **`SiegeSandboxTests`:** **19/19 passed** (`11 s`; adds tests for `PowderRunner` wall blast/chain FF/wet-fuse extinguish, `ShieldBearer` arrow block/launch resist/heavy drown, `Grappler` wall scaling over intact Wall Maria, and `SiegeTower` troop drop + `WarShaman` heal/cleanse).
 - **Godot builds:** `Debug` and `ExportRelease` **0 errors** (0 warnings in `Siege/`).
-- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke`): `SMOKE_OK siege seed=7 size=512 basins=66 districts=5 lvl=4 xp=1229 hits=2 breachVol=1161.05 collapsed=0 moatWater=125.4 bossHp=0 bossKilled=1 keepHp=100 maxBoolMs=784`, exit code `0`, zero shader/script/exception errors.
-- **OpenGL3 action capture** (`--demo --seed=7 --at=40,120,210,300`): `0` errors; verified readable white text on gold Boss stagger bar, dedicated `Gegengewicht` relic badge row with zero overlap, physical district landmarks, golden stagger halo rings, `lvl=1→2→3`, `xp=0→217→394→518`, `breached=1119.3 m³`, `moat=79.9 m³`, `defenders=16`, `ffHits=57`, `ffKills=24`, and `ExposeCooldown` returning the Titan bar cleanly to crimson by step 300.
+- **Headless dispatch smoke** (`DuelRoom3D.tscn -- --siege --smoke`): `SMOKE_OK siege seed=7 size=512 basins=66 districts=5 lvl=4 xp=1357 hits=2 breachVol=1161.05 collapsed=0 moatWater=125.4 bossHp=0 bossKilled=1 keepHp=100 maxBoolMs=4203`, exit code `0`, zero shader/script/exception errors.
+- **OpenGL3 action capture** (`--demo --seed=7 --at=40,120,210,300`): `0` errors; visually verified all 5 new silhouettes (`SiegeTower` drawbridge, `WarShaman` emerald aura, `PowderRunner` glowing barrels, `ShieldBearer` tower shields, `Grappler` cyan climb cables) and color-coded minimap icons alongside `lvl=1→2→4`, `breached=1119.3 m³`, `moat=79.9 m³`, `ffHits=59`, `ffKills=24`.

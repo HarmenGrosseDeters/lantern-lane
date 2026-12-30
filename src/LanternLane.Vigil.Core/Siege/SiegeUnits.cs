@@ -3,7 +3,12 @@ using g3;
 namespace LanternLane.Vigil.Core.Siege;
 
 public enum SiegePhase { Build, WaveActive, Victory, Defeat }
-public enum EnemyKind { Raider, Sapper, BatteringRam, Breaker, BossBreaker, BossWarlord, BossTitan }
+public enum EnemyKind
+{
+    Raider, Sapper, PowderRunner, ShieldBearer, Grappler, WarShaman,
+    BatteringRam, Breaker, SiegeTower,
+    BossBreaker, BossWarlord, BossTitan
+}
 public enum DistrictOwner { Defender, Contested, Enemy }
 
 public sealed record ArrowShot(Vector3d From, Vector3d To, double Speed);
@@ -15,6 +20,7 @@ public sealed record StaffParryEvent(Vector3d Pos, int Charge);
 public sealed record StaffLaunchEvent(Vector3d From, Vector3d Velocity, int Charge);
 public sealed record FriendlyFireEvent(Vector3d Pos, int Combo);
 public sealed record BossSlamEvent(Vector3d Pos, double Radius, EnemyKind Kind);
+public sealed record PowderExplosionEvent(Vector3d Pos, double Radius, bool FriendlyFire);
 
 public sealed class SiegeStepEvents
 {
@@ -27,6 +33,7 @@ public sealed class SiegeStepEvents
     public readonly List<StaffLaunchEvent> StaffLaunches = new();
     public readonly List<FriendlyFireEvent> FriendlyFireHits = new();
     public readonly List<BossSlamEvent> BossSlams = new();
+    public readonly List<PowderExplosionEvent> PowderExplosions = new();
     public readonly List<EnemyShotRequest> AutoTrebuchetShots = new();
     public readonly List<Vector3d> CrushImpacts = new();
     public readonly List<string> Toasts = new();
@@ -79,6 +86,12 @@ public sealed class SiegeEnemy
     public int LaunchCombo { get; set; }
     public int LastFfHitId { get; set; }
     public bool WarlordBuffed { get; set; }
+    public bool FuseWet { get; set; }
+    public bool Detonated { get; set; }
+    public bool Scaling { get; set; }
+    public double ScaleProgress { get; set; }
+    public bool BridgeDeployed { get; set; }
+    public bool ShamanHealed { get; set; }
 
     public bool IsBoss => SiegeWaveDirector.IsBoss(Kind);
 }
@@ -128,7 +141,7 @@ public sealed class ArcherSlot
 /// 512x512 m 360-degree Attack-on-Titan Wave Director with:
 ///   - 5 capturable/recapturable districts (N/E/S/W Outer Wards + Central High Citadel)
 ///   - Tactical flank evaluation (flood/defender-avoidant re-routing + active breach exploitation)
-///   - 3 colossal Boss archetypes (Ramm-Koloss, Belagerungs-Kriegsherr, Titan-Erschütterer)
+///   - 9 distinct non-boss enemy archetypes + 3 colossal Bosses
 ///   - Up to 24 autonomous Kampfstab friendly-fire defenders + 24 wall-bound archers
 /// </summary>
 public sealed class SiegeWaveDirector
@@ -140,6 +153,9 @@ public sealed class SiegeWaveDirector
 
     public static bool IsBoss(EnemyKind k) =>
         k == EnemyKind.BossBreaker || k == EnemyKind.BossWarlord || k == EnemyKind.BossTitan;
+
+    public static bool IsHeavyUnit(EnemyKind k) =>
+        IsBoss(k) || k == EnemyKind.BatteringRam || k == EnemyKind.Breaker || k == EnemyKind.SiegeTower;
 
     public static string BossName(EnemyKind k) => k switch
     {
@@ -182,6 +198,9 @@ public sealed class SiegeWaveDirector
     public int FriendlyFireKills { get; private set; }
     public int TotalCrushKills { get; private set; }
     public double TotalRubbleSalvaged { get; private set; }
+    public int PowderChainExplosions { get; private set; }
+    public int SiegeTowersDestroyed { get; private set; }
+    public int ShamansEliminated { get; private set; }
 
     public int AliveEnemyCount => Enemies.Count(e => e.Alive);
     public int AliveDefenderCount => Defenders.Count(d => d.Alive);
@@ -316,9 +335,14 @@ public sealed class SiegeWaveDirector
             EnemyKind.BossTitan => 2800.0,
             EnemyKind.BossBreaker => 1600.0,
             EnemyKind.BossWarlord => 1400.0,
+            EnemyKind.SiegeTower => 680.0,
             EnemyKind.Breaker => 540.0,
             EnemyKind.BatteringRam => 340.0,
+            EnemyKind.ShieldBearer => 220.0,
+            EnemyKind.WarShaman => 150.0,
             EnemyKind.Sapper => 95.0,
+            EnemyKind.Grappler => 65.0,
+            EnemyKind.PowderRunner => 55.0,
             _ => 75.0
         };
         var e = new SiegeEnemy
@@ -331,7 +355,7 @@ public sealed class SiegeWaveDirector
             MaxHp = maxHp,
             Alive = true,
             ActionTimer = IsBoss(kind) ? 2.5 : kind == EnemyKind.Breaker ? 2.0 : 0.6,
-            SpecialTimer = kind == EnemyKind.BossWarlord ? 14.0 : 9.0,
+            SpecialTimer = kind == EnemyKind.SiegeTower ? 3.5 : kind == EnemyKind.BossWarlord ? 14.0 : 9.0,
             WalkPhase = rng.NextDouble() * Math.PI * 2.0
         };
         Enemies.Add(e);
@@ -372,8 +396,8 @@ public sealed class SiegeWaveDirector
 
         var activeFlanks = GetWaveFlanks(WaveNumber);
         PrimaryFlank = activeFlanks[0];
-        var (raiders, sappers, rams, breakers, cats, boss) = GetWaveRoster(WaveNumber);
-        SpawnTacticalWave(terrain, activeFlanks, raiders, sappers, rams, breakers, cats, boss);
+        var roster = GetWaveRoster(WaveNumber);
+        SpawnTacticalWave(terrain, activeFlanks, roster);
 
         if (EndlessMode && WaveNumber >= 7)
         {
@@ -386,7 +410,7 @@ public sealed class SiegeWaveDirector
             }
         }
 
-        string bossTag = boss.HasValue ? $" + BOSS: {BossName(boss.Value)}!" : "";
+        string bossTag = roster.Boss.HasValue ? $" + BOSS: {BossName(roster.Boss.Value)}!" : "";
         string waveCap = EndlessMode ? $"Welle {WaveNumber} (Endlos)" : $"Welle {WaveNumber}/{MaxWaves}";
         events?.Toasts.Add($"{waveCap} — {activeFlanks.Length}-Seiten-Angriff{bossTag}");
     }
@@ -402,6 +426,11 @@ public sealed class SiegeWaveDirector
         events?.Toasts.Add("Endlosmodus aktiv! +220 m³ Stein · [U] Upgrade wählen");
     }
 
+    private sealed record WaveRoster(
+        int Raiders, int Sappers, int PowderRunners, int ShieldBearers,
+        int Grapplers, int WarShamans, int SiegeTowers,
+        int Rams, int Breakers, int Cats, EnemyKind? Boss);
+
     private static FlankDir[] GetWaveFlanks(int wave) => wave switch
     {
         1 => new[] { FlankDir.North, FlankDir.East },
@@ -410,60 +439,65 @@ public sealed class SiegeWaveDirector
         _ => new[] { FlankDir.North, FlankDir.East, FlankDir.South, FlankDir.West }
     };
 
-    private static (int Raiders, int Sappers, int Rams, int Breakers, int Cats, EnemyKind? Boss) GetWaveRoster(int wave)
+    private static WaveRoster GetWaveRoster(int wave)
     {
         if (wave > MaxWaves)
         {
             int extra = wave - MaxWaves;
-            return (64 + extra * 14, 12 + extra * 2, 4 + extra / 2, 4 + extra, 4, EnemyKind.BossTitan);
+            return new WaveRoster(
+                Raiders: 40 + extra * 10,
+                Sappers: 10 + extra * 2,
+                PowderRunners: 12 + extra * 2,
+                ShieldBearers: 12 + extra * 2,
+                Grapplers: 10 + extra * 2,
+                WarShamans: Math.Min(8, 4 + extra),
+                SiegeTowers: Math.Min(5, 3 + extra),
+                Rams: 3 + extra / 2,
+                Breakers: 3 + extra,
+                Cats: 4,
+                Boss: EnemyKind.BossTitan);
         }
         return wave switch
         {
-            1 => (24, 4, 2, 1, 2, null),
-            2 => (32, 6, 2, 2, 3, EnemyKind.BossBreaker),
-            3 => (40, 8, 3, 2, 4, EnemyKind.BossWarlord),
-            4 => (52, 10, 3, 3, 4, EnemyKind.BossBreaker),
-            _ => (64, 12, 4, 4, 4, EnemyKind.BossTitan)
+            1 => new WaveRoster(18, 4, 4, 4, 0, 0, 0, 1, 1, 2, null),
+            2 => new WaveRoster(22, 5, 6, 6, 4, 0, 1, 1, 1, 3, EnemyKind.BossBreaker),
+            3 => new WaveRoster(28, 6, 8, 8, 6, 2, 1, 2, 2, 4, EnemyKind.BossWarlord),
+            4 => new WaveRoster(34, 8, 10, 10, 8, 3, 2, 2, 2, 4, EnemyKind.BossBreaker),
+            _ => new WaveRoster(40, 10, 12, 12, 10, 4, 3, 3, 3, 4, EnemyKind.BossTitan)
         };
     }
 
-    private void SpawnTacticalWave(
-        SiegeTerrain terrain, FlankDir[] flanks,
-        int raiders, int sappers, int rams, int breakers, int cats, EnemyKind? boss)
+    private void SpawnTacticalWave(SiegeTerrain terrain, FlankDir[] flanks, WaveRoster roster)
     {
-        for (int i = 0; i < raiders; i++)
+        void SpawnBatch(EnemyKind kind, int count, double spreadSide, double spreadRadial)
         {
-            var f = flanks[i % flanks.Length];
-            var p = PickSpawnPoint(terrain, f, spreadSide: 32.0, spreadRadial: 22.0);
-            SpawnEnemy(EnemyKind.Raider, p, f);
+            for (int i = 0; i < count; i++)
+            {
+                var f = flanks[i % flanks.Length];
+                var p = PickSpawnPoint(terrain, f, spreadSide, spreadRadial);
+                SpawnEnemy(kind, p, f);
+            }
         }
-        for (int i = 0; i < sappers; i++)
-        {
-            var f = flanks[i % flanks.Length];
-            var p = PickSpawnPoint(terrain, f, spreadSide: 26.0, spreadRadial: 14.0);
-            SpawnEnemy(EnemyKind.Sapper, p, f);
-        }
-        for (int i = 0; i < rams; i++)
-        {
-            var f = flanks[i % flanks.Length];
-            var p = PickSpawnPoint(terrain, f, spreadSide: 14.0, spreadRadial: 6.0);
-            SpawnEnemy(EnemyKind.BatteringRam, p, f);
-        }
-        for (int i = 0; i < breakers; i++)
-        {
-            var f = flanks[i % flanks.Length];
-            var p = PickSpawnPoint(terrain, f, spreadSide: 18.0, spreadRadial: 8.0);
-            SpawnEnemy(EnemyKind.Breaker, p, f);
-        }
-        if (boss.HasValue)
+
+        SpawnBatch(EnemyKind.Raider, roster.Raiders, 32.0, 22.0);
+        SpawnBatch(EnemyKind.Sapper, roster.Sappers, 26.0, 14.0);
+        SpawnBatch(EnemyKind.PowderRunner, roster.PowderRunners, 28.0, 16.0);
+        SpawnBatch(EnemyKind.ShieldBearer, roster.ShieldBearers, 16.0, 8.0);
+        SpawnBatch(EnemyKind.Grappler, roster.Grapplers, 30.0, 12.0);
+        SpawnBatch(EnemyKind.WarShaman, roster.WarShamans, 14.0, 10.0);
+        SpawnBatch(EnemyKind.SiegeTower, roster.SiegeTowers, 18.0, 6.0);
+        SpawnBatch(EnemyKind.BatteringRam, roster.Rams, 14.0, 6.0);
+        SpawnBatch(EnemyKind.Breaker, roster.Breakers, 18.0, 8.0);
+
+        if (roster.Boss.HasValue)
         {
             var bf = flanks[0];
             var p = PickSpawnPoint(terrain, bf, spreadSide: 6.0, spreadRadial: 4.0);
-            SpawnEnemy(boss.Value, p, bf);
+            SpawnEnemy(roster.Boss.Value, p, bf);
         }
 
         // One siege catapult per active flank outside the moat
-        for (int i = 0; i < Math.Min(cats, 4); i++)
+        for (int i = 0; i < Math.Min(roster.Cats, 4); i++)
         {
             var f = flanks[i % flanks.Length];
             var u = SiegeTerrain.FlankUnit(f);
@@ -506,6 +540,39 @@ public sealed class SiegeWaveDirector
         events?.Toasts.Add($"{BossName(boss.Kind)} ist VERWUNDBAR (×2.5)!");
     }
 
+    public void DetonatePowderRunner(SiegeEnemy runner, bool friendlyFire, SiegeStepEvents? events = null)
+    {
+        if (runner.Detonated || runner.FuseWet) return;
+        bool wasAlive = runner.Alive;
+        runner.Detonated = true;
+        runner.Alive = false;
+        runner.Hp = 0;
+        if (wasAlive) EnemiesDefeated++;
+
+        const double radius = 14.0;
+        double r2 = radius * radius;
+        events?.PowderExplosions.Add(new PowderExplosionEvent(runner.Pos, radius, friendlyFire));
+
+        int count = Enemies.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var other = Enemies[i];
+            if (!other.Alive || other.Id == runner.Id) continue;
+            if (other.Pos.xy.DistanceSquared(runner.Pos.xy) > r2) continue;
+            ApplyDamageToEnemy(other, 140.0, isFf: true, isDrown: false, events);
+            if (other.Kind == EnemyKind.PowderRunner && !other.FuseWet && !other.Detonated)
+                DetonatePowderRunner(other, friendlyFire: true, events);
+        }
+
+        if (friendlyFire)
+        {
+            PowderChainExplosions++;
+            StoneBudget += 20.0;
+            Progression.AddXp(30, this, events);
+            events?.Toasts.Add("Pulverfass-Kettenexplosion! +20 m³ Stein");
+        }
+    }
+
     public bool ApplyDamageToEnemy(SiegeEnemy e, double rawDamage, bool isFf, bool isDrown, SiegeStepEvents? events = null)
     {
         if (!e.Alive) return false;
@@ -541,10 +608,28 @@ public sealed class SiegeWaveDirector
             events?.Toasts.Add($"BOSS BESIEGT: {BossName(e.Kind)}!");
             Progression.GrantRelicFor(e.Kind, this, events);
         }
+        else if (e.Kind == EnemyKind.SiegeTower)
+        {
+            SiegeTowersDestroyed++;
+            StoneBudget += 45.0;
+            Progression.AddXp(60, this, events);
+            events?.Toasts.Add("Belagerungsturm zerstört! +45 m³ Stein");
+        }
+        else if (e.Kind == EnemyKind.WarShaman)
+        {
+            ShamansEliminated++;
+            StoneBudget += 20.0;
+            Progression.AddXp(35, this, events);
+            events?.Toasts.Add("Bann-Schamane ausgeschaltet!");
+        }
         else
         {
             Progression.AddXp(isFf ? 22 : isDrown ? 18 : 10, this, events);
         }
+
+        if (e.Kind == EnemyKind.PowderRunner && !isDrown && !e.FuseWet && !e.Detonated)
+            DetonatePowderRunner(e, friendlyFire: true, events);
+
         return true;
     }
 
@@ -552,8 +637,10 @@ public sealed class SiegeWaveDirector
     {
         int hitCount = 0;
         double r2 = radius * radius;
-        foreach (var e in Enemies)
+        int count = Enemies.Count;
+        for (int i = 0; i < count; i++)
         {
+            var e = Enemies[i];
             if (!e.Alive) continue;
             if (e.Pos.xy.DistanceSquared(hitPoint.xy) > r2) continue;
             hitCount++;
@@ -576,8 +663,10 @@ public sealed class SiegeWaveDirector
         int killed = 0;
         double r2 = radius * radius;
         bool hasFoundry = HasDistrictPerk(DistrictPerk.Foundry);
-        foreach (var e in Enemies)
+        int count = Enemies.Count;
+        for (int i = 0; i < count; i++)
         {
+            var e = Enemies[i];
             if (!e.Alive) continue;
             if (e.Pos.DistanceSquared(center) > r2) continue;
             double falloff = 1.0 - 0.50 * (e.Pos.Distance(center) / radius);
@@ -692,13 +781,17 @@ public sealed class SiegeWaveDirector
             {
                 pendingPulses--;
                 EvaluateTacticalFlanks(terrain, water, nav);
-                var (raiders, sappers, _, _, _, _) = GetWaveRoster(WaveNumber);
-                int rCount = Math.Max(6, raiders / 4);
-                int sCount = Math.Max(2, sappers / 3);
+                var roster = GetWaveRoster(WaveNumber);
+                int rCount = Math.Max(5, roster.Raiders / 4);
+                int sCount = Math.Max(2, roster.Sappers / 3);
+                int pCount = 2;
+                int gCount = WaveNumber >= 2 ? 2 : 0;
+                int shCount = WaveNumber == 1 ? 2 : 0;
                 // Smart pincer: reinforce PrimaryFlank + next best flank!
                 var secondary = (FlankDir)(((int)PrimaryFlank + 1) % 4);
-                SpawnTacticalWave(terrain, new[] { PrimaryFlank, secondary }, rCount, sCount, 0, 0, 0, null);
-                events.Toasts.Add($"Taktische Verstärkung ({rCount + sCount}) im {FlankLabel(PrimaryFlank)}!");
+                SpawnTacticalWave(terrain, new[] { PrimaryFlank, secondary },
+                    new WaveRoster(rCount, sCount, pCount, shCount, gCount, 0, 0, 0, 0, 0, null));
+                events.Toasts.Add($"Taktische Verstärkung ({rCount + sCount + pCount + gCount + shCount}) im {FlankLabel(PrimaryFlank)}!");
             }
         }
 
@@ -828,12 +921,13 @@ public sealed class SiegeWaveDirector
             d.AttackCooldown = Math.Max(0.0, d.AttackCooldown - dt);
             d.StaffSpin += dt * (4.5 + d.Charge * 2.5);
 
-            // Engage closest live enemy within 68 m of post (prioritize intruders on same flank!)
+            // Engage closest live grounded enemy within 68 m of post
             SiegeEnemy? target = null;
             double bestDist = 68.0;
             foreach (var e in Enemies)
             {
-                if (!e.Alive || e.Launched) continue;
+                if (!e.Alive || e.Launched || e.Scaling) continue;
+                if (Math.Abs(e.Pos.z - d.Pos.z) > 12.0) continue;
                 double dist = e.Pos.xy.Distance(d.HomePos.xy);
                 if (dist < bestDist) { bestDist = dist; target = e; }
             }
@@ -867,13 +961,12 @@ public sealed class SiegeWaveDirector
                     if (d.AttackCooldown <= 0.0)
                     {
                         d.AttackCooldown = 1.05;
-                        // BossWarlord resists launching above 50% HP!
                         bool bossImmune = target.Kind == EnemyKind.BossWarlord && target.Hp > target.MaxHp * 0.5;
-                        if (d.Charge >= 1 && !target.IsBoss && target.Kind != EnemyKind.BatteringRam && target.Kind != EnemyKind.Breaker && !bossImmune)
+                        bool shieldResists = target.Kind == EnemyKind.ShieldBearer && d.Charge < 3;
+                        if (d.Charge >= 1 && !IsHeavyUnit(target.Kind) && !bossImmune && !shieldResists)
                         {
                             int usedCharge = d.Charge;
                             d.Charge = 0;
-                            // Aim throw toward nearest enemy cluster OR outward toward flooded moat!
                             var aimDir = FindLaunchDirection(target, water, terrain);
                             double speed = (22.0 + usedCharge * 5.0) * launchSpeedBonus;
                             target.Launched = true;
@@ -919,7 +1012,7 @@ public sealed class SiegeWaveDirector
         double bestScore = 0.0;
         foreach (var other in Enemies)
         {
-            if (!other.Alive || other.Id == victim.Id || other.Launched) continue;
+            if (!other.Alive || other.Id == victim.Id || other.Launched || other.Scaling) continue;
             double dist = other.Pos.xy.Distance(victim.Pos.xy);
             if (dist < 4.0 || dist > 38.0) continue;
             double score = 42.0 - dist;
@@ -940,18 +1033,44 @@ public sealed class SiegeWaveDirector
         int dominoCap = Progression.DominoChainCap;
         int maxDefCharge = HasDistrictPerk(DistrictPerk.Armory) ? 4 : 3;
 
-        // Reset Warlord speed aura
-        foreach (var e in Enemies) e.WarlordBuffed = false;
-        foreach (var w in Enemies)
+        // Reset Warlord speed aura + WarShaman healing aura
+        for (int i = 0; i < Enemies.Count; i++)
         {
-            if (!w.Alive || w.Kind != EnemyKind.BossWarlord) continue;
-            foreach (var ally in Enemies)
-                if (ally.Alive && ally.Pos.xy.Distance(w.Pos.xy) <= 28.0)
-                    ally.WarlordBuffed = true;
+            Enemies[i].WarlordBuffed = false;
+            Enemies[i].ShamanHealed = false;
+        }
+        for (int i = 0; i < Enemies.Count; i++)
+        {
+            var src = Enemies[i];
+            if (!src.Alive) continue;
+            if (src.Kind == EnemyKind.BossWarlord)
+            {
+                for (int j = 0; j < Enemies.Count; j++)
+                {
+                    var ally = Enemies[j];
+                    if (ally.Alive && ally.Pos.xy.Distance(src.Pos.xy) <= 28.0)
+                        ally.WarlordBuffed = true;
+                }
+            }
+            else if (src.Kind == EnemyKind.WarShaman)
+            {
+                for (int j = 0; j < Enemies.Count; j++)
+                {
+                    var ally = Enemies[j];
+                    if (!ally.Alive || ally.Pos.xy.Distance(src.Pos.xy) > 22.0) continue;
+                    ally.Hp = Math.Min(ally.MaxHp, ally.Hp + 18.0 * dt);
+                    ally.ShamanHealed = true;
+                    if (ally.ExposedTimer > 0.0)
+                        ally.ExposedTimer = Math.Max(0.0, ally.ExposedTimer - 1.0 * dt);
+                }
+            }
         }
 
-        foreach (var e in Enemies)
+        // Index-based loop so SiegeTower / BossWarlord spawning never invalidates enumeration
+        int initialCount = Enemies.Count;
+        for (int idx = 0; idx < initialCount; idx++)
         {
+            var e = Enemies[idx];
             if (!e.Alive) continue;
             e.Attacking = false;
             if (e.ExposedTimer > 0.0) e.ExposedTimer = Math.Max(0.0, e.ExposedTimer - dt);
@@ -967,9 +1086,10 @@ public sealed class SiegeWaveDirector
                 next.y = Math.Clamp(next.y, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
 
                 // Domino friendly-fire bowling chain (deduped per target so flying raiders cannot multi-hit Bosses every frame!)
-                foreach (var other in Enemies)
+                for (int j = 0; j < initialCount; j++)
                 {
-                    if (!other.Alive || other.Id == e.Id || other.Id == e.LastFfHitId || other.Launched) continue;
+                    var other = Enemies[j];
+                    if (!other.Alive || other.Id == e.Id || other.Id == e.LastFfHitId || other.Launched || other.Scaling) continue;
                     if (other.Pos.xy.Distance(next.xy) <= 4.2 && Math.Abs(other.Pos.z - next.z) <= 5.5)
                     {
                         e.LastFfHitId = other.Id;
@@ -977,6 +1097,12 @@ public sealed class SiegeWaveDirector
                         int nextCombo = e.LaunchCombo + 1;
                         events.FriendlyFireHits.Add(new FriendlyFireEvent(other.Pos + new Vector3d(0, 0, 2.2), nextCombo));
                         vel.x *= 0.72; vel.y *= 0.72;
+
+                        if (other.Kind == EnemyKind.PowderRunner && !other.FuseWet && !other.Detonated)
+                        {
+                            DetonatePowderRunner(other, friendlyFire: true, events);
+                            continue;
+                        }
 
                         bool killed = ApplyDamageToEnemy(other, (other.IsBoss ? 14.0 : 34.0) * Progression.LevelDamageMultiplier, isFf: true, isDrown: false, events);
 
@@ -989,7 +1115,7 @@ public sealed class SiegeWaveDirector
                             events.Toasts.Add($"Domino-Serie ×{nextCombo}! +15 m³ Stein");
                         }
 
-                        if (!killed && !other.IsBoss && other.Kind != EnemyKind.BatteringRam && other.Kind != EnemyKind.Breaker && nextCombo <= dominoCap)
+                        if (!killed && !IsHeavyUnit(other.Kind) && other.Kind != EnemyKind.ShieldBearer && nextCombo <= dominoCap)
                         {
                             other.Launched = true; other.LaunchTime = 0.0; other.LaunchStartZ = other.Pos.z; other.LaunchCombo = nextCombo; other.LastFfHitId = 0;
                             other.Vel = new Vector3d(vel.x * 0.75, vel.y * 0.75, 9.0);
@@ -1006,8 +1132,13 @@ public sealed class SiegeWaveDirector
                     double landDepth = water.SampleDepth(next.x, next.y);
                     if (landDepth > 0.45)
                     {
+                        if (e.Kind == EnemyKind.PowderRunner) e.FuseWet = true;
                         events.Splashes.Add(new SplashEvent(new Vector3d(next.x, next.y, ground + landDepth), 1.6));
                         ApplyDamageToEnemy(e, 28.0, isFf: true, isDrown: true, events);
+                    }
+                    else if (e.Kind == EnemyKind.PowderRunner && !e.FuseWet && !e.Detonated)
+                    {
+                        DetonatePowderRunner(e, friendlyFire: true, events);
                     }
                     else
                     {
@@ -1021,12 +1152,15 @@ public sealed class SiegeWaveDirector
                 continue;
             }
 
-            // Flash-flood sweeping & drowning (BossTitan resists shallow floodwater unless MoatSpikes!)
+            // Flash-flood sweeping & drowning (water extinguishes PowderRunner fuses; ShieldBearers sink faster!)
             var flowSample = water.FlowAt(e.Pos.xy);
             double depth = flowSample.Depth;
             double waterSpeed = flowSample.Velocity.Length;
-            bool isInfantry = !e.IsBoss && e.Kind != EnemyKind.BatteringRam && e.Kind != EnemyKind.Breaker;
-            if (isInfantry && (depth > 0.85 || (depth > 0.42 && waterSpeed > 1.3)))
+            if (e.Kind == EnemyKind.PowderRunner && depth > 0.35)
+                e.FuseWet = true;
+
+            bool isInfantry = !IsHeavyUnit(e.Kind);
+            if (isInfantry && !e.Scaling && (depth > 0.85 || (depth > 0.42 && waterSpeed > 1.3)))
             {
                 if (!e.SweptByWater)
                     events.Splashes.Add(new SplashEvent(new Vector3d(e.Pos.x, e.Pos.y, flowSample.SurfaceZ), 1.0));
@@ -1036,7 +1170,7 @@ public sealed class SiegeWaveDirector
                 double nx = Math.Clamp(e.Pos.x + pushDir.x * push * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
                 double ny = Math.Clamp(e.Pos.y + pushDir.y * push * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
                 e.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
-                double drownDps = (depth > 1.3 ? 52.0 : 34.0) * (hasSpikes ? 2.0 : 1.0);
+                double drownDps = (depth > 1.3 ? 52.0 : 34.0) * (hasSpikes ? 2.0 : 1.0) * (e.Kind == EnemyKind.ShieldBearer ? 1.6 : 1.0);
                 if (ApplyDamageToEnemy(e, drownDps * dt, isFf: false, isDrown: true, events))
                     events.Splashes.Add(new SplashEvent(new Vector3d(e.Pos.x, e.Pos.y, flowSample.SurfaceZ), 1.3));
                 continue;
@@ -1051,9 +1185,14 @@ public sealed class SiegeWaveDirector
                 EnemyKind.BossTitan => 8.2,
                 EnemyKind.BossBreaker => 7.0,
                 EnemyKind.BossWarlord => 8.6,
+                EnemyKind.SiegeTower => 5.2,
                 EnemyKind.Breaker => 7.4,
                 EnemyKind.BatteringRam => 6.4,
+                EnemyKind.ShieldBearer => 7.6,
+                EnemyKind.WarShaman => 8.8,
                 EnemyKind.Sapper => 9.8,
+                EnemyKind.Grappler => 12.2,
+                EnemyKind.PowderRunner => 14.8,
                 _ => 10.6
             };
             double moveSpeed = baseSpeed * speedMul;
@@ -1074,8 +1213,113 @@ public sealed class SiegeWaveDirector
                 }
             }
 
-            // Tactical ward capture: pause briefly inside an uncaptured outer district to secure forward spawns!
-            if (e.Kind == EnemyKind.Raider)
+            // Assault central High Keep once inside Wall Sina!
+            if (!e.Scaling && e.Pos.xy.Distance(keepPos.xy) < 16.0)
+            {
+                e.Attacking = true;
+                double dps = e.Kind == EnemyKind.BossTitan ? 11.0 : e.IsBoss ? 7.5 : e.Kind == EnemyKind.Breaker ? 4.2 : 1.6;
+                KeepHp = Math.Max(0.0, KeepHp - dps * dt);
+                events.KeepDamaged = true;
+                e.WalkPhase += dt * 7.0;
+                continue;
+            }
+
+            double rNow = e.Pos.xy.Length;
+            int targetTier = rNow > SiegeTerrain.MidRadius + 10.0 ? 1 : rNow > SiegeTerrain.InnerRadius + 10.0 ? 2 : 3;
+            double ringR = SiegeTerrain.TierRadius(targetTier);
+            var dirIn = rNow > 0.01 ? (-e.Pos.xy).Normalized : new Vector2d(0, -1);
+            var wallHitPt = (-dirIn) * ringR;
+            double wallBaseZ = SiegeTerrain.TierBaseZ(targetTier);
+
+            // Grappler hook-climb right over intact concentric walls!
+            if (e.Kind == EnemyKind.Grappler)
+            {
+                if (e.Scaling)
+                {
+                    e.ScaleProgress += dt * 0.42;
+                    double t = Math.Clamp(e.ScaleProgress, 0.0, 1.0);
+                    double rad = (ringR + 6.0) * (1.0 - t) + (ringR - 8.0) * t;
+                    var pt = (-dirIn) * rad;
+                    double terrainZ = terrain.SampleHeight(pt.x, pt.y);
+                    double arcZ = wallBaseZ + 15.5 * Math.Sin(t * Math.PI);
+                    e.Pos = new Vector3d(pt.x, pt.y, Math.Max(terrainZ, arcZ));
+                    e.FacingYaw = Math.Atan2(dirIn.x, dirIn.y);
+                    e.WalkPhase += dt * 12.0;
+                    if (e.ScaleProgress >= 1.0)
+                    {
+                        e.Scaling = false;
+                        e.ScaleProgress = 0.0;
+                        e.Pos = new Vector3d(pt.x, pt.y, terrainZ);
+                    }
+                    continue;
+                }
+                if (rNow > ringR + 1.5 && rNow < ringR + 11.5 && nav.IsBlockedAt(wallHitPt.x, wallHitPt.y))
+                {
+                    e.Scaling = true;
+                    e.ScaleProgress = 0.0;
+                    continue;
+                }
+            }
+
+            // PowderRunner suicide blast against intact masonry (if fuse is still dry!)
+            if (e.Kind == EnemyKind.PowderRunner && !e.FuseWet && !e.Detonated
+                && rNow > ringR + 1.5 && rNow < ringR + 13.0 && nav.IsBlockedAt(wallHitPt.x, wallHitPt.y))
+            {
+                events.RamHits.Add(new WallImpactRequest(new Vector3d(wallHitPt.x, wallHitPt.y, wallBaseZ + 3.5), 3.8, false, false));
+                DetonatePowderRunner(e, friendlyFire: false, events);
+                events.Toasts.Add("Pulverfass sprengt die Mauer!");
+                continue;
+            }
+
+            // SiegeTower docks against intact walls and lowers its drawbridge to drop Raiders inside!
+            if (e.Kind == EnemyKind.SiegeTower)
+            {
+                if (rNow > ringR + 1.5 && rNow < ringR + 12.5 && nav.IsBlockedAt(wallHitPt.x, wallHitPt.y))
+                {
+                    e.BridgeDeployed = true;
+                    e.Attacking = true;
+                    e.SpecialTimer -= dt;
+                    if (e.SpecialTimer <= 0.0 && AliveEnemyCount < 115)
+                    {
+                        e.SpecialTimer = 7.0;
+                        var tangent = new Vector2d(-dirIn.y, dirIn.x);
+                        for (int s = -1; s <= 1; s++)
+                        {
+                            var dp = (-dirIn) * (ringR - 11.0) + tangent * (s * 4.5);
+                            SpawnEnemy(EnemyKind.Raider, new Vector3d(dp.x, dp.y, terrain.SampleHeight(dp.x, dp.y)), e.Flank);
+                        }
+                        events.Toasts.Add("Belagerungsturm entlädt Angreifer!");
+                    }
+                    continue;
+                }
+                e.BridgeDeployed = false;
+            }
+
+            // WarShaman hangs back behind injured allies or active Bosses to channel healing aura
+            if (e.Kind == EnemyKind.WarShaman && rNow > 42.0)
+            {
+                bool supporting = false;
+                for (int j = 0; j < initialCount; j++)
+                {
+                    var ally = Enemies[j];
+                    if (!ally.Alive || ally.Id == e.Id) continue;
+                    if (ally.Pos.xy.Length >= rNow) continue;
+                    if ((ally.IsBoss || ally.Hp < ally.MaxHp * 0.95) && ally.Pos.xy.Distance(e.Pos.xy) <= 18.0)
+                    {
+                        supporting = true;
+                        break;
+                    }
+                }
+                if (supporting)
+                {
+                    e.Attacking = true;
+                    e.WalkPhase += dt * 4.0;
+                    continue;
+                }
+            }
+
+            // Tactical ward capture: Raiders, Grapplers, and ShieldBearers secure outer wards for forward spawns!
+            if (e.Kind == EnemyKind.Raider || e.Kind == EnemyKind.Grappler || e.Kind == EnemyKind.ShieldBearer)
             {
                 var uncaptured = Districts.FirstOrDefault(d => d.Tier == 1 && d.Owner != DistrictOwner.Enemy && e.Pos.xy.Distance(d.Center.xy) < d.CaptureRadius - 2.0);
                 if (uncaptured != null)
@@ -1084,17 +1328,6 @@ public sealed class SiegeWaveDirector
                     e.WalkPhase += dt * 6.0;
                     continue;
                 }
-            }
-
-            // Assault central High Keep once inside Wall Sina!
-            if (e.Pos.xy.Distance(keepPos.xy) < 16.0)
-            {
-                e.Attacking = true;
-                double dps = e.Kind == EnemyKind.BossTitan ? 11.0 : e.IsBoss ? 7.5 : e.Kind == EnemyKind.Breaker ? 4.2 : 1.6;
-                KeepHp = Math.Max(0.0, KeepHp - dps * dt);
-                events.KeepDamaged = true;
-                e.WalkPhase += dt * 7.0;
-                continue;
             }
 
             // Sapper digs drainage channel at wet moat bank
@@ -1113,14 +1346,9 @@ public sealed class SiegeWaveDirector
             }
 
             // Siege engines & Wall-Breaker Bosses punch real boolean holes into the ring wall in front of them!
-            double rNow = e.Pos.xy.Length;
-            int targetTier = rNow > SiegeTerrain.MidRadius + 10.0 ? 1 : rNow > SiegeTerrain.InnerRadius + 10.0 ? 2 : 3;
-            double ringR = SiegeTerrain.TierRadius(targetTier);
             bool isWallSmasher = e.Kind == EnemyKind.BatteringRam || e.Kind == EnemyKind.Breaker || e.Kind == EnemyKind.BossBreaker || e.Kind == EnemyKind.BossTitan;
             if (isWallSmasher && rNow > ringR + 2.0 && rNow < ringR + 18.0)
             {
-                var dirIn = (-e.Pos.xy).Normalized;
-                var wallHitPt = (-dirIn) * ringR;
                 if (nav.IsBlockedAt(wallHitPt.x, wallHitPt.y))
                 {
                     e.Attacking = true; e.WalkPhase += dt * 5.0; e.ActionTimer -= dt;
@@ -1128,7 +1356,6 @@ public sealed class SiegeWaveDirector
                     {
                         e.ActionTimer = e.Kind == EnemyKind.BossTitan ? 5.8 : e.Kind == EnemyKind.BossBreaker ? 5.4 : 5.2;
                         double radius = e.Kind == EnemyKind.BossTitan ? 7.2 : e.Kind == EnemyKind.BossBreaker ? 5.8 : e.Kind == EnemyKind.Breaker ? 4.6 : 3.8;
-                        double wallBaseZ = SiegeTerrain.TierBaseZ(targetTier);
                         events.RamHits.Add(new WallImpactRequest(
                             new Vector3d(wallHitPt.x, wallHitPt.y, wallBaseZ + (e.IsBoss ? 6.5 : 4.2)),
                             radius,
@@ -1148,7 +1375,6 @@ public sealed class SiegeWaveDirector
             Vector2d moveGoal = keepPos.xy;
             if (nav.HasBreachAcrossWall(targetTier) && rNow > ringR)
             {
-                // Find closest breached cardinal flank
                 double bestDist = double.PositiveInfinity;
                 foreach (FlankDir f in Enum.GetValues<FlankDir>())
                 {
@@ -1209,7 +1435,6 @@ public sealed class SiegeWaveDirector
             {
                 c.Cooldown = 8.5 + rng.NextDouble() * 3.0;
                 c.AimTimer = 2.0;
-                // Smart focus-fire: pick a live wall block on this flank or the outermost intact ring!
                 var cand = wall.Blocks.Where(b => b.Flank == c.Flank && b.Tier == 1).ToList();
                 if (cand.Count == 0) cand = wall.Blocks.Where(b => b.Flank == c.Flank).ToList();
                 if (cand.Count == 0) continue;
@@ -1243,8 +1468,14 @@ public sealed class SiegeWaveDirector
             if (target == null) continue;
             a.Cooldown = 2.6 + rng.NextDouble() * 0.8;
             double dmg = baseDmg * lvlMul;
-            if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker))
+            if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker || target.Kind == EnemyKind.SiegeTower))
                 dmg *= 3.2;
+
+            if (target.Kind == EnemyKind.ShieldBearer)
+                dmg *= 0.30;
+            else if (Enemies.Any(s => s.Alive && s.Kind == EnemyKind.ShieldBearer && s.Pos.xy.Distance(target.Pos.xy) <= 12.0))
+                dmg *= 0.65;
+
             ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events);
             events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), target.Pos + new Vector3d(0, 0, 2.0), 58.0));
         }

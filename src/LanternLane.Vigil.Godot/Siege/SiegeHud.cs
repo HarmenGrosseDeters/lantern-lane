@@ -351,6 +351,7 @@ public sealed partial class SiegeHud : Control
             "5: Gegenangriff! (mit Kriegshorn-Relikt 1× pro Welle FREI!)",
             "B / G: NW- & SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)",
             "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl bei Aufstieg & nach jeder Welle)",
+            "Gegner: Pulverläufer (Kette/Wasser löscht!) · Schildträger (Pfeilschutz) · Kletterer · Schamane (Heilaura) · Belagerungsturm",
             "Bezirke: I Nord=Steinbruch · II Ost=Wasserwerk · III Süd=Waffenkammer · IV West=Gießerei",
             $"F1: Gesamtübersicht · F2–F5: Flanken · Becken laut geometry3Sharp TerrainBasins: {BasinCount}"
         };
@@ -446,7 +447,7 @@ public sealed partial class SiegeHud : Control
             DrawCircle(MapPt(d.Center.x, d.Center.y), 3.6f, col);
         }
 
-        // Defenders (blue dots) & Enemies (red dots) & Pulsing Bosses!
+        // Defenders (blue dots) & Color-coded Enemy Archetypes & Pulsing Bosses!
         foreach (var sd in sim.Waves.Defenders)
             if (sd.Alive) DrawCircle(MapPt(sd.Pos.x, sd.Pos.y), 2.0f, new Color(0.32f, 0.82f, 1.0f));
         foreach (var e in sim.Waves.Enemies)
@@ -458,6 +459,27 @@ public sealed partial class SiegeHud : Control
                 float r = 4.5f + 1.5f * (float)Math.Abs(Math.Sin(pulseClock * 5.0));
                 DrawCircle(p, r, new Color(1.0f, 0.20f, 0.15f));
                 DrawCircle(p, r * 0.45f, new Color(1.0f, 0.90f, 0.30f));
+            }
+            else if (e.Kind == EnemyKind.SiegeTower)
+            {
+                DrawRect(new Rect2(p.X - 3.0f, p.Y - 3.0f, 6.0f, 6.0f), new Color(0.96f, 0.76f, 0.26f));
+            }
+            else if (e.Kind == EnemyKind.WarShaman)
+            {
+                DrawArc(p, 5.5f, 0, Mathf.Tau, 16, new Color(0.18f, 0.96f, 0.48f, 0.45f), 1.0f);
+                DrawCircle(p, 2.8f, new Color(0.18f, 0.96f, 0.48f));
+            }
+            else if (e.Kind == EnemyKind.ShieldBearer)
+            {
+                DrawRect(new Rect2(p.X - 2.1f, p.Y - 2.1f, 4.2f, 4.2f), new Color(0.84f, 0.86f, 0.90f));
+            }
+            else if (e.Kind == EnemyKind.PowderRunner)
+            {
+                DrawCircle(p, 2.2f, e.FuseWet ? new Color(0.45f, 0.60f, 0.78f) : new Color(1.0f, 0.68f, 0.12f));
+            }
+            else if (e.Kind == EnemyKind.Grappler)
+            {
+                DrawCircle(p, 2.2f, new Color(0.80f, 0.32f, 0.98f));
             }
             else
             {

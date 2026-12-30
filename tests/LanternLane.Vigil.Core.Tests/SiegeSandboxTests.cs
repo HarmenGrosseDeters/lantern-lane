@@ -374,4 +374,136 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.Equal(6, sim.Waves.WaveNumber);
         Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossTitan);
     }
+
+    [Fact]
+    public void Powder_runner_blasts_wall_chains_on_ff_and_extinguishes_in_floodwater()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // 1. Dry PowderRunner chain-explodes adjacent runner and raider on FF kill!
+        var r1 = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, 155, 4), FlankDir.North);
+        var r2 = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(6, 155, 4), FlankDir.North);
+        var bystander = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(12, 155, 4), FlankDir.North);
+        var ev = new SiegeStepEvents();
+        sim.Waves.ApplyDamageToEnemy(r1, 100.0, isFf: false, isDrown: false, ev);
+        Assert.True(r1.Detonated && r2.Detonated);
+        Assert.False(bystander.Alive);
+        Assert.True(ev.PowderExplosions.Count >= 2);
+        Assert.True(sim.Waves.PowderChainExplosions >= 2);
+
+        // 2. Dry PowderRunner reaching intact wall emits wall-breach crater request
+        sim.Waves.Enemies.Clear();
+        var wallRunner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var evWall = sim.StepBattle(1.0 / 30.0);
+        Assert.True(wallRunner.Detonated);
+        Assert.NotEmpty(evWall.RamHits);
+
+        // 3. Water extinguishes PowderRunner fuse so it does NOT detonate!
+        sim.Waves.Enemies.Clear();
+        var wetRunner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, 155, 4), FlankDir.North);
+        int cx = (int)((0.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        int cy = (int)((155.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        sim.Water.Depth[cx, cy] = 0.7;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(wetRunner.FuseWet);
+        var evWet = new SiegeStepEvents();
+        sim.Waves.ApplyDamageToEnemy(wetRunner, 100.0, isFf: false, isDrown: false, evWet);
+        Assert.False(wetRunner.Detonated);
+        Assert.Empty(evWet.PowderExplosions);
+    }
+
+    [Fact]
+    public void Shield_bearer_blocks_arrows_resists_low_charge_launch_and_sinks_faster()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Defenders.Clear();
+        var slot = sim.Waves.Archers.First();
+        slot.Cooldown = 0.0;
+        foreach (var a in sim.Waves.Archers.Where(x => x != slot)) a.Active = false;
+
+        var shield = sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, slot.Pos + new Vector3d(12, 0, -14), slot.Flank);
+        double hpStart = shield.Hp;
+        sim.StepBattle(1.0 / 30.0);
+        double arrowDmg = hpStart - shield.Hp;
+        Assert.True(arrowDmg > 0 && arrowDmg <= 6.0, $"ShieldBearer must block 70% of arrow dmg, took {arrowDmg:F2}");
+
+        // Resists launch at Charge 2, launches at Charge 3!
+        var def = new SiegeStaffDefender { Id = 999, Pos = shield.Pos + new Vector3d(2, 0, 0), HomePos = shield.Pos, Charge = 2, ParryCooldown = 99.0, AttackCooldown = 0.0 };
+        sim.Waves.Defenders.Add(def);
+        sim.StepBattle(1.0 / 30.0);
+        Assert.False(shield.Launched);
+
+        def.Charge = 3;
+        def.AttackCooldown = 0.0;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(shield.Launched);
+
+        // Sinks faster (1.6x drown DPS) than a Raider in the same deep water
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        int cx = (int)((0.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        int cy = (int)((131.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        sim.Water.Depth[cx, cy] = 1.6;
+        var sWater = sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, new Vector3d(0, 131, 0), FlankDir.North);
+        var rWater = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0, 131, 0), FlankDir.North);
+        double sHp0 = sWater.Hp, rHp0 = rWater.Hp;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True((sHp0 - sWater.Hp) > (rHp0 - rWater.Hp) * 1.45);
+    }
+
+    [Fact]
+    public void Grappler_scales_over_intact_ring_wall_without_breach()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        Assert.False(sim.Nav.HasBreachOnFlank(1, FlankDir.West));
+        var g = sim.Waves.SpawnEnemy(EnemyKind.Grappler, new Vector3d(-SiegeTerrain.OuterRadius - 6.0, 0.0, SiegeTerrain.Tier1Z), FlankDir.West);
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(g.Scaling, "Grappler should hook onto intact Wall Maria");
+
+        double maxZ = g.Pos.z;
+        for (int i = 0; i < 120; i++)
+        {
+            sim.StepBattle(1.0 / 30.0);
+            if (g.Pos.z > maxZ) maxZ = g.Pos.z;
+        }
+        Assert.True(maxZ > SiegeTerrain.Tier1Z + 12.0, $"Grappler must climb up over wall crest, maxZ={maxZ:F1}");
+        Assert.False(g.Scaling);
+        Assert.True(g.Pos.xy.Length < SiegeTerrain.OuterRadius, "Grappler must land inside intact Wall Maria");
+        Assert.False(sim.Nav.HasBreachOnFlank(1, FlankDir.West));
+    }
+
+    [Fact]
+    public void Siege_tower_deploys_raiders_inside_wall_and_war_shaman_heals_allies()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Waves.SpawnEnemy(EnemyKind.SiegeTower, new Vector3d(-SiegeTerrain.OuterRadius - 6.0, 0.0, SiegeTerrain.Tier1Z), FlankDir.West);
+        tower.SpecialTimer = 0.05;
+        sim.StepBattle(0.04);
+        sim.StepBattle(0.04);
+        Assert.True(tower.BridgeDeployed);
+        int droppedInside = sim.Waves.Enemies.Count(e => e.Kind == EnemyKind.Raider && e.Pos.xy.Length < SiegeTerrain.OuterRadius);
+        Assert.True(droppedInside >= 3, $"SiegeTower should drop 3 raiders inside Wall Maria, got {droppedInside}");
+
+        // WarShaman heals injured nearby ally & reduces ExposedTimer
+        var shaman = sim.Waves.SpawnEnemy(EnemyKind.WarShaman, new Vector3d(0, 155, 4), FlankDir.North);
+        var boss = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(10, 155, 4), FlankDir.North);
+        boss.Hp = 900.0;
+        boss.ExposedTimer = 4.0;
+        for (int i = 0; i < 30; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.True(boss.Hp > 910.0, $"WarShaman should heal nearby Boss, got {boss.Hp:F1}");
+        Assert.True(boss.ExposedTimer < 2.2, $"WarShaman should cleanse ExposedTimer faster, got {boss.ExposedTimer:F2}");
+        Assert.True(shaman.Alive);
+    }
 }
