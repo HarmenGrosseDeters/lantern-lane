@@ -20,6 +20,8 @@ public sealed record Settings
     public double AimError { get; init; }             // the players: standard deviation of their aim in metres
     public double CitadelCapture { get; init; } = 1.0; // factor on how fast enemies take the citadel district (it ends the game)
     public double GuardCost { get; init; } = 25;     // game: 25
+    public double CounterCost { get; init; } = 45;   // game: 45, brings 4 guards
+    public double Batter { get; init; }               // >0: an enemy that has not moved for 8 s cuts the wall in front of it, with this radius (game: never)
     public bool FreeStone { get; init; }             // broken on purpose
     public bool Harmless { get; init; }              // broken on purpose
     public double Think { get; init; } = 1.0;        // the players: seconds between moves

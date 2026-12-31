@@ -101,6 +101,8 @@ public sealed class Game
         if (W.Phase != SiegePhase.Defeat && W.KeepHp < keep)
             W.KeepHp = keep - (keep - W.KeepHp) * Set.KeepDamage;
 
+        if (Set.Batter > 0 && steps % 30 == 0) BatterWalls();
+
         for (int i = shots.Count - 1; i >= 0; i--)
         {
             var (plan, at, move) = shots[i];
@@ -152,6 +154,23 @@ public sealed class Game
         Mix(W.KeepHp); Mix(W.StoneBudget); Mix(W.AliveEnemyCount); Mix(Sim.TotalBreachedVolume);
         foreach (var e in W.Enemies)
             if (e.Alive) { Mix(e.Pos.x); Mix(e.Pos.y); Mix(e.Hp); }
+    }
+
+    private readonly Dictionary<int, (Vector2d Pos, double Since)> still = new();
+
+    private void BatterWalls()
+    {
+        foreach (var e in W.Enemies)
+        {
+            if (!e.Alive || e.Launched || e.Scaling) continue;
+            double r = e.Pos.xy.Length;
+            if (!still.TryGetValue(e.Id, out var s) || s.Pos.Distance(e.Pos.xy) > 2) { still[e.Id] = (e.Pos.xy, Time); continue; }
+            if (r < 16 || Time - s.Since < 8) continue;
+            int tier = r > SiegeTerrain.MidRadius ? 1 : r > SiegeTerrain.InnerRadius ? 2 : 3;
+            var p = e.Pos.xy / r * SiegeTerrain.TierRadius(tier);
+            if (r < SiegeTerrain.TierRadius(tier) + 14) cuts.Enqueue((new Vector3d(p.x, p.y, SiegeTerrain.TierBaseZ(tier) + 3.5), Set.Batter, steps * 17 + e.Id, null));
+            still[e.Id] = (e.Pos.xy, Time);
+        }
     }
 
     public double Danger()
@@ -245,8 +264,11 @@ public sealed class Game
     public bool Counter()
     {
         double before = W.StoneBudget;
+        bool free = W.Progression.Relics.StolenWarhorn && W.Progression.FreeCounterAttackReady;
+        if (!free && before < Set.CounterCost) return false;
         var (_, ok) = Sim.LaunchCounterAttack(new SiegeStepEvents());
         if (!ok) return false;
+        if (!free) W.StoneBudget = before - Set.CounterCost;
         StoneSpent += Math.Max(0, before - W.StoneBudget);
         Record(Act.Counter).Mattered = true;
         return true;
