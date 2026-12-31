@@ -546,9 +546,26 @@ public sealed class SiegeWall
 
             var diffMesh = diffOp.Result;
             if (useProvenance)
+            {
                 TagFreshGroups(diffMesh, diffOp.ResultProvenance, block.Mesh);
+                try
+                {
+                    MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
+                    {
+                        TransferUVs = true,
+                        TransferNormals = false,
+                        TransferColors = false
+                    });
+                }
+                catch
+                {
+                    SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
+                }
+            }
             else if (!diffMesh.HasTriangleGroups)
+            {
                 diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
+            }
 
             // 2. Exact Intersection: blasted-out stone chunk
             var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
@@ -561,9 +578,26 @@ public sealed class SiegeWall
             {
                 cutChunk = interOp.Result;
                 if (useProvenance)
+                {
                     TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                    try
+                    {
+                        MeshAttributeTransfer.Transfer(interOp, new AttributeTransferOptions
+                        {
+                            TransferUVs = true,
+                            TransferNormals = false,
+                            TransferColors = false
+                        });
+                    }
+                    catch
+                    {
+                        SiegeArchitecture.ApplyBoxProjectedUVs(cutChunk);
+                    }
+                }
                 else if (!cutChunk.HasTriangleGroups)
+                {
                     cutChunk.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+                }
             }
 
             double afterVol = diffMesh.TriangleCount > 0
@@ -1489,6 +1523,7 @@ public sealed class SiegeWall
         // Ensure outward positive signed volume
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 
@@ -1509,6 +1544,7 @@ public sealed class SiegeWall
         mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 
@@ -1553,6 +1589,7 @@ public sealed class SiegeWall
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
         mesh.CompactInPlace();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 

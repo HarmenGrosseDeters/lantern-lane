@@ -243,31 +243,36 @@ public static class SiegeMeshBuilder
         Put(target, arrays);
     }
 
+    /// <summary>
+    /// Converts a Z-up stone DMesh3 into a multi-surface Godot ArrayMesh using DMesh3Buffers.ToSurfaceBuffersByGroupFloat.
+    /// Each triangle group (old stone, fresh break, timber repair, basalt repair) becomes its own surface with UVs,
+    /// crisp flat normals, and COLOR.a regime tags for siege_stone.gdshader.
+    /// </summary>
     public static ArrayMesh BuildStoneMesh(DMesh3 solid, bool isTower = false)
     {
         var mesh = new ArrayMesh();
         if (solid.TriangleCount == 0) return mesh;
-
-        var verts = new Vector3[solid.TriangleCount * 3];
-        var norms = new Vector3[solid.TriangleCount * 3];
-        var cols = new Color[solid.TriangleCount * 3];
 
         Color oldWall = isTower ? new Color(0.39f, 0.37f, 0.34f) : new Color(0.46f, 0.43f, 0.38f);
         Color freshBreak = new Color(0.30f, 0.23f, 0.18f);
         Color timberPatch = new Color(0.38f, 0.26f, 0.16f);
         Color basaltPatch = new Color(0.18f, 0.20f, 0.26f);
 
-        int k = 0;
-        Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
-        foreach (int t in solid.TriangleIndices())
+        var surfaces = DMesh3Buffers.ToSurfaceBuffersByGroupFloat(solid, new MeshBufferExportOptions
         {
-            solid.GetTriVertices(t, ref a, ref b, ref c);
-            var n = (b - a).Cross(c - a);
-            if (n.Length < 1e-12) continue;
-            n.Normalize();
-            var gn = new Vector3((float)n.x, (float)n.z, (float)-n.y);
-            int grp = solid.HasTriangleGroups ? solid.GetTriangleGroup(t) : WallBlock.GroupOldStone;
-            Color col = grp switch
+            FlipTriangleWinding = true,
+            IncludeNormals = false,
+            IncludeUVs = solid.HasVertexUVs,
+            IncludeColors = false,
+            IncludeFaceGroups = false
+        });
+
+        foreach (var surf in surfaces)
+        {
+            var buf = surf.Buffers;
+            if (buf.TriangleCount == 0) continue;
+
+            Color col = surf.GroupId switch
             {
                 WallBlock.GroupFreshBreak => new Color(freshBreak, 1.00f),
                 WallBlock.GroupRepairBasalt => new Color(basaltPatch, 0.65f),
@@ -275,27 +280,123 @@ public static class SiegeMeshBuilder
                 _ => new Color(oldWall, 0.00f)
             };
 
-            // Godot CW winding: (a, c, b) for Z-up CCW outward normal
-            verts[k] = ToGodot(a); norms[k] = gn; cols[k] = col; k++;
-            verts[k] = ToGodot(c); norms[k] = gn; cols[k] = col; k++;
-            verts[k] = ToGodot(b); norms[k] = gn; cols[k] = col; k++;
+            int triCount = buf.TriangleCount;
+            var verts = new Vector3[triCount * 3];
+            var norms = new Vector3[triCount * 3];
+            var cols = new Color[triCount * 3];
+            Vector2[]? uvs = buf.UVs != null ? new Vector2[triCount * 3] : null;
+
+            int k = 0;
+            for (int t = 0; t < triCount; t++)
+            {
+                int i0 = buf.Indices[t * 3] * 3;
+                int i1 = buf.Indices[t * 3 + 1] * 3;
+                int i2 = buf.Indices[t * 3 + 2] * 3;
+
+                // Positions are already CW-flipped for Godot; apply Z-up -> Y-up swizzle (x, z, -y)
+                var p0 = new Vector3(buf.Positions[i0], buf.Positions[i0 + 2], -buf.Positions[i0 + 1]);
+                var p1 = new Vector3(buf.Positions[i1], buf.Positions[i1 + 2], -buf.Positions[i1 + 1]);
+                var p2 = new Vector3(buf.Positions[i2], buf.Positions[i2 + 2], -buf.Positions[i2 + 1]);
+
+                // CW front-face normal in Godot Y-up: (p2 - p0) x (p1 - p0)
+                var n = (p2 - p0).Cross(p1 - p0);
+                if (n.LengthSquared() < 1e-12f) continue;
+                n = n.Normalized();
+
+                verts[k] = p0; norms[k] = n; cols[k] = col;
+                verts[k + 1] = p1; norms[k + 1] = n; cols[k + 1] = col;
+                verts[k + 2] = p2; norms[k + 2] = n; cols[k + 2] = col;
+
+                if (uvs != null && buf.UVs != null)
+                {
+                    int u0 = buf.Indices[t * 3] * 2;
+                    int u1 = buf.Indices[t * 3 + 1] * 2;
+                    int u2 = buf.Indices[t * 3 + 2] * 2;
+                    uvs[k] = new Vector2(buf.UVs[u0], buf.UVs[u0 + 1]);
+                    uvs[k + 1] = new Vector2(buf.UVs[u1], buf.UVs[u1 + 1]);
+                    uvs[k + 2] = new Vector2(buf.UVs[u2], buf.UVs[u2 + 1]);
+                }
+                k += 3;
+            }
+
+            if (k == 0) continue;
+            if (k < verts.Length)
+            {
+                Array.Resize(ref verts, k);
+                Array.Resize(ref norms, k);
+                Array.Resize(ref cols, k);
+                if (uvs != null) Array.Resize(ref uvs, k);
+            }
+
+            var arrays = new global::Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = verts;
+            arrays[(int)Mesh.ArrayType.Normal] = norms;
+            arrays[(int)Mesh.ArrayType.Color] = cols;
+            if (uvs != null) arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays, NoShapes, NoDistances);
+            GC.KeepAlive(arrays);
         }
 
-        if (k == 0) return mesh;
-        if (k < verts.Length)
+        GC.KeepAlive(mesh);
+        return mesh;
+    }
+
+    /// <summary>
+    /// Converts a UV-mapped architectural DMesh3 into an indexed Godot ArrayMesh via DMesh3Buffers.ToCompactBuffersFloat,
+    /// applying the Z-up to Godot Y-up coordinate mapping and CW winding flip.
+    /// </summary>
+    public static ArrayMesh BuildTexturedMesh(DMesh3 solid, bool includeUvs = true)
+    {
+        var mesh = new ArrayMesh();
+        if (solid.TriangleCount == 0) return mesh;
+
+        if (!solid.HasVertexNormals)
+            MeshNormals.QuickCompute(solid);
+
+        var buf = DMesh3Buffers.ToCompactBuffersFloat(solid, new MeshBufferExportOptions
         {
-            Array.Resize(ref verts, k);
-            Array.Resize(ref norms, k);
-            Array.Resize(ref cols, k);
+            FlipTriangleWinding = true,
+            IncludeNormals = true,
+            IncludeUVs = includeUvs && solid.HasVertexUVs,
+            IncludeColors = false,
+            IncludeFaceGroups = false
+        });
+
+        var verts = new Vector3[buf.VertexCount];
+        var norms = new Vector3[buf.VertexCount];
+        Vector2[]? uvs = buf.UVs != null ? new Vector2[buf.VertexCount] : null;
+
+        for (int i = 0; i < buf.VertexCount; i++)
+        {
+            int p3 = i * 3;
+            verts[i] = new Vector3(buf.Positions[p3], buf.Positions[p3 + 2], -buf.Positions[p3 + 1]);
+            if (buf.Normals != null)
+            {
+                var n = new Vector3(buf.Normals[p3], buf.Normals[p3 + 2], -buf.Normals[p3 + 1]);
+                norms[i] = n.LengthSquared() > 1e-10f ? n.Normalized() : Vector3.Up;
+            }
+            if (uvs != null && buf.UVs != null)
+            {
+                int p2 = i * 2;
+                uvs[i] = new Vector2(buf.UVs[p2], buf.UVs[p2 + 1]);
+            }
         }
 
         var arrays = new global::Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
         arrays[(int)Mesh.ArrayType.Normal] = norms;
-        arrays[(int)Mesh.ArrayType.Color] = cols;
+        if (uvs != null) arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Index] = buf.Indices;
         Put(mesh, arrays);
         return mesh;
+    }
+
+    public static ImageTexture CreateAoTexture(BakedMeshPackage pkg)
+    {
+        var img = Image.CreateFromData(pkg.Width, pkg.Height, useMipmaps: false, Image.Format.Rgba8, pkg.AoRgba8);
+        return ImageTexture.CreateFromImage(img);
     }
 
     /// <summary>Builds a simple wooden medieval catapult (returns root + pivoting arm node).</summary>
