@@ -201,6 +201,11 @@ public sealed class Game
     {
         var move = Record(act);
         nextShotAt = Time + Set.Reload;
+        if (Set.AimError > 0 && act == Act.Shoot)
+        {
+            double a = Rng.NextDouble() * Math.PI * 2, d = Set.AimError * Math.Sqrt(-2 * Math.Log(1 - Rng.NextDouble()));
+            target += new Vector3d(Math.Cos(a) * d, Math.Sin(a) * d, 0);
+        }
         var origin = Sim.NextTrebuchetOrigin(target);
         Fire(origin, target, hitsWall, false, radius, move);
         if (W.Progression.Has(SiegeUpgradeId.TwinSalvo))
@@ -277,7 +282,7 @@ public sealed class Game
         if (plan.IsEnemy) return;
         bool foundry = W.HasDistrictPerk(DistrictPerk.Foundry);
         double before = EnemyHealth();
-        Sim.ApplyBoulderSplash(plan.Target, W.Progression.TrebuchetSplashRadius(foundry), 260.0 * W.Progression.TrebuchetDamageMultiplier(foundry));
+        Sim.ApplyBoulderSplash(plan.Target, W.Progression.TrebuchetSplashRadius(foundry) * Set.SplashRadius, 260.0 * Set.SplashDamage * W.Progression.TrebuchetDamageMultiplier(foundry));
         if (move != null && EnemyHealth() < before) move.Mattered = true;
     }
 

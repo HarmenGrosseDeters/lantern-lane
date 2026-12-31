@@ -15,6 +15,9 @@ public sealed record Settings
     public double TowerReach { get; init; } = 9.5;
     public double TowerRadius { get; init; } = 15.0;
     public double NotchRadius { get; init; }        // >0: a shot at an own tower reaches under it (game: 4.6 m, from outside)
+    public double SplashRadius { get; init; } = 1.0; // factor on the splash radius (game: 22 m and more)
+    public double SplashDamage { get; init; } = 1.0; // factor on the splash damage (game: 260 and more)
+    public double AimError { get; init; }             // the players: standard deviation of their aim in metres
     public bool FreeStone { get; init; }             // broken on purpose
     public bool Harmless { get; init; }              // broken on purpose
     public double Think { get; init; } = 1.0;        // the players: seconds between moves
