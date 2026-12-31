@@ -2021,6 +2021,8 @@ public sealed partial class SiegeRoom : Node3D
         sim.BreachDam();
         sim.BreachMiddleDam();
         for (int i = 0; i < 240; i++) { sim.StepWater(1.0 / 30.0); sim.StepBattle(1.0 / 30.0); }
+        if (mode == SiegeMode.Commander)
+            for (int i = 0; i < 480; i++) sim.StepWater(0.05);
 
         double outerR = sim.Terrain.ActiveOuterRadius;
         double tier1Z = sim.Terrain.TierZ(1);
