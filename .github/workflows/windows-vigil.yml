@@ -1,0 +1,332 @@
+name: Windows Vigil Build
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/LanternLane.Vigil.Core/**'
+      - 'src/LanternLane.Vigil.Godot/**'
+      - 'docs/vigil/zip/**'
+      - '.github/workflows/windows-vigil.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-vigil-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  export-and-start:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Godot 4.8 .NET and its export templates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'godot'
+          $templates = Join-Path $env:APPDATA 'Godot\export_templates\4.8.stable.mono'
+          New-Item -ItemType Directory -Force -Path $tools, $templates | Out-Null
+          $from = 'https://github.com/godotengine/godot-builds/releases/download/4.8-stable'
+          curl.exe -fsSL --retry 3 -o "$tools\editor.zip" "$from/Godot_v4.8-stable_mono_win64.zip"
+          curl.exe -fsSL --retry 3 -o "$tools\templates.zip" "$from/Godot_v4.8-stable_mono_export_templates.tpz"
+          tar -xf "$tools\editor.zip" -C $tools
+          tar -xf "$tools\templates.zip" -C $tools templates/windows_release_x86_64.exe templates/windows_debug_x86_64.exe templates/version.txt
+          Copy-Item "$tools\templates\*" $templates
+          $exe = Get-ChildItem $tools -Recurse -Filter '*_win64_console.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'Godot not found' }
+          "GODOT_EXE=$($exe.FullName -replace '\\', '/')" | Out-File $env:GITHUB_ENV -Append
+
+      # The compiler and build servers must not outlive the build: a server started by Godot keeps
+      # Godot's output open, and the step then waits for it without end.
+      - name: Build
+        shell: pwsh
+        run: |
+          'MSBUILDDISABLENODEREUSE=1', 'UseSharedCompilation=false', 'DOTNET_CLI_USE_MSBUILD_SERVER=0' | Out-File $env:GITHUB_ENV -Append
+          $env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'
+          dotnet build src/LanternLane.Vigil.Godot/LanternLane.Vigil.Godot.csproj -c ExportRelease
+          if ($LASTEXITCODE -ne 0) { throw "Build ended with $LASTEXITCODE" }
+
+      - name: Export
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path build | Out-Null
+          $project = 'src/LanternLane.Vigil.Godot'
+          $name = 'LanternLaneVigil-Windows-x64'
+          $folder = Join-Path $PWD "build\$name"
+          New-Item -ItemType Directory -Force -Path $folder | Out-Null
+          & $env:GODOT_EXE --headless --path $project --import --quit
+          Write-Host 'Imported'
+          & $env:GODOT_EXE --headless --path $project --export-release 'Windows Desktop' "$folder\LanternLaneVigil.exe" 2>&1 | Tee-Object build\export.log
+          if ($LASTEXITCODE -ne 0) { throw "Export ended with $LASTEXITCODE" }
+          if (Select-String -Path build\export.log -Pattern 'ERROR:') { throw 'The export reported errors' }
+          foreach ($f in 'LanternLane.Vigil.Godot.dll', 'LanternLane.Vigil.Core.dll', 'geometry3Sharp.dll', 'hostfxr.dll') {
+            if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
+          }
+          Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat') {
+            $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
+            [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
+          }
+          Copy-Item src\LanternLane.Vigil.Godot\Furnishings\CREDITS.md "$folder\CREDITS.md"
+          Compress-Archive -Path $folder -DestinationPath "build\$name.zip"
+
+      - name: Unpack and play one whole fight without a window
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          Expand-Archive build\LanternLaneVigil-Windows-x64.zip $place
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--log-file', "$place\smoke.log", '--', "--smoke=$place\smoke.txt"
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content "$place\smoke.log"; throw 'It did not end within two minutes' }
+          Get-Content "$place\smoke.log"
+          if ($p.ExitCode -ne 0) { throw "It ended with $($p.ExitCode)" }
+          $said = Get-Content "$place\smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK duel' -or $said -notmatch 'won=True|lost=True') { throw 'The fight did not come to an end' }
+          if (Select-String -Path "$place\smoke.log" -Pattern 'ERROR|Exception') { throw 'Errors in the log' }
+
+      - name: Start with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          # no graphics card here: ANGLE draws through Direct3D's software device
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\window.log", '--', '--demo=adapting', '--seed=5', '--at=128', "--shot=$place\window.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\window.log"; throw 'It did not end within three minutes' }
+          Get-Content "$place\window.log"
+          if (-not (Test-Path "$place\window.png")) { throw 'No picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\window.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "$($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The picture is empty' }
+          if (Select-String -Path "$place\window.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
+      - name: Start Villa (Villa.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Villa.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Villa.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --villa') { throw 'Villa.bat does not pass --villa' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\villa.log", '--', '--villa', '--room=Library', "--shot=$place\villa.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\villa.log"; throw 'Villa did not end within three minutes' }
+          Get-Content "$place\villa.log"
+          if ($p.ExitCode -ne 0) { throw "Villa ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\villa.png")) { throw 'No Villa picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\villa.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Villa $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Villa picture is empty' }
+          if (Select-String -Path "$place\villa.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Villa log' }
+
+      - name: Start Gruft (Gruft.bat) with a window and take a picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Gruft.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Gruft.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --crypt') { throw 'Gruft.bat does not pass --crypt' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\gruft.log", '--', '--crypt', '--demo=bell_adapting', '--seed=5', '--at=120', "--shot=$place\gruft.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\gruft.log"; throw 'Gruft did not end within three minutes' }
+          Get-Content "$place\gruft.log"
+          if ($p.ExitCode -ne 0) { throw "Gruft ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\gruft.png")) { throw 'No Gruft picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\gruft.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Gruft $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Gruft picture is empty' }
+          if (Select-String -Path "$place\gruft.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the Gruft log' }
+
+      - name: Start Zweikampf (Zweikampf.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Zweikampf.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Zweikampf.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --clash') { throw 'Zweikampf.bat does not pass --clash' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\clash_smoke.log", '--', '--clash', "--smoke=$place\clash_smoke.txt"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\clash_smoke.log"; throw 'Zweikampf smoke did not end within three minutes' }
+          Get-Content "$place\clash_smoke.log"
+          if ($p.ExitCode -ne 0) { throw "Zweikampf smoke ended with $($p.ExitCode)" }
+          $said = Get-Content "$place\clash_smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK clash') { throw 'Zweikampf smoke did not pass' }
+          if (Select-String -Path "$place\clash_smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Zweikampf smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\clash.log", '--', '--clash', '--weapon=halberd', '--demo=Good', '--seed=3', '--at=145', "--shot=$place\clash.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\clash.log"; throw 'Zweikampf window did not end within three minutes' }
+          Get-Content "$place\clash.log"
+          if ($p.ExitCode -ne 0) { throw "Zweikampf window ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\clash.png")) { throw 'No Zweikampf picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\clash.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Zweikampf $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Zweikampf picture is empty' }
+          if (Select-String -Path "$place\clash.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Zweikampf log' }
+
+      - name: Start Rundgang (Rundgang.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Rundgang.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Rundgang.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --loop') { throw 'Rundgang.bat does not pass --loop' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\loop_smoke.log", '--', '--loop', "--smoke=$place\loop_smoke.txt"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\loop_smoke.log"; throw 'Rundgang smoke did not end within three minutes' }
+          Get-Content "$place\loop_smoke.log"
+          if ($p.ExitCode -ne 0) { throw "Rundgang smoke ended with $($p.ExitCode)" }
+          $said = Get-Content "$place\loop_smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK loop' -or $said -notmatch 'boss=True' -or $said -notmatch 'shortcut=True') { throw 'Rundgang smoke did not pass' }
+          if (Select-String -Path "$place\loop_smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Rundgang smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\loop.log", '--', '--loop', '--room=dining', '--at=45', "--shot=$place\loop.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\loop.log"; throw 'Rundgang window did not end within three minutes' }
+          Get-Content "$place\loop.log"
+          if ($p.ExitCode -ne 0) { throw "Rundgang window ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\loop.png")) { throw 'No Rundgang picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\loop.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Rundgang $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Rundgang picture is empty' }
+          if (Select-String -Path "$place\loop.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Rundgang log' }
+
+      - name: Start Schwerttanz (Schwerttanz.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Schwerttanz.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Schwerttanz.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --dance') { throw 'Schwerttanz.bat does not pass --dance' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\dance_smoke.log", '--', '--dance', "--smoke=$place\dance_smoke.txt"
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content "$place\dance_smoke.log"; throw 'Schwerttanz smoke did not end within two minutes' }
+          Get-Content "$place\dance_smoke.log"
+          if ($p.ExitCode -ne 0) { throw "Schwerttanz smoke ended with $($p.ExitCode)" }
+          $said = Get-Content "$place\dance_smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK dance') { throw 'Schwerttanz smoke did not report SMOKE_OK dance' }
+          if (Select-String -Path "$place\dance_smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Schwerttanz smoke log' }
+          $p2 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\dance.log", '--', '--dance', '--demo=dancer', '--seed=2', '--at=140', "--shot=$place\dance.png"
+          if (-not $p2.WaitForExit(180000)) { $p2.Kill(); Get-Content "$place\dance.log"; throw 'Schwerttanz picture did not end within three minutes' }
+          Get-Content "$place\dance.log"
+          if ($p2.ExitCode -ne 0) { throw "Schwerttanz picture ended with $($p2.ExitCode)" }
+          if (-not (Test-Path "$place\dance.png")) { throw 'No Schwerttanz picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\dance.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Schwerttanz $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Schwerttanz picture is empty' }
+          if (Select-String -Path "$place\dance.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Schwerttanz picture log' }
+
+      - name: Start Belagerung (Belagerung.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Belagerung.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Belagerung.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --siege') { throw 'Belagerung.bat does not pass --siege' }
+          $s = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-smoke.log", '--', '--siege', "--smoke=$place\siege-smoke.txt"
+          if (-not $s.WaitForExit(120000)) { $s.Kill(); Get-Content "$place\siege-smoke.log"; throw 'Siege smoke did not end within two minutes' }
+          Get-Content "$place\siege-smoke.log"
+          if ($s.ExitCode -ne 0) { throw "Siege smoke ended with $($s.ExitCode)" }
+          $said = Get-Content "$place\siege-smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK siege') { throw 'Siege smoke did not succeed' }
+          if (Select-String -Path "$place\siege-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\siege.log", '--', '--siege', '--demo', '--seed=7', '--at=210', "--shot=$place\siege.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\siege.log"; throw 'Siege did not end within three minutes' }
+          Get-Content "$place\siege.log"
+          if ($p.ExitCode -ne 0) { throw "Siege ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\siege.png")) { throw 'No Siege picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\siege.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Siege $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Siege picture is empty' }
+          if (Select-String -Path "$place\siege.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege log' }
+          $batSmall = [System.IO.File]::ReadAllText("$folder\Belagerung Klein.bat", [System.Text.Encoding]::ASCII)
+          if ($batSmall -notmatch "`r`n") { throw 'Belagerung Klein.bat does not have CRLF line endings' }
+          if ($batSmall -notmatch '-- --siege --toybox') { throw 'Belagerung Klein.bat does not pass --siege --toybox' }
+          $st = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-toybox-smoke.log", '--', '--siege', '--toybox', "--smoke=$place\siege-toybox-smoke.txt"
+          if (-not $st.WaitForExit(120000)) { $st.Kill(); Get-Content "$place\siege-toybox-smoke.log"; throw 'Siege Toybox smoke did not end within two minutes' }
+          Get-Content "$place\siege-toybox-smoke.log"
+          if ($st.ExitCode -ne 0) { throw "Siege Toybox smoke ended with $($st.ExitCode)" }
+          $saidSmall = Get-Content "$place\siege-toybox-smoke.txt" -Raw
+          Write-Host $saidSmall
+          if ($saidSmall -notmatch 'SMOKE_OK siege') { throw 'Siege Toybox smoke did not succeed' }
+          if (Select-String -Path "$place\siege-toybox-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Toybox smoke log' }
+
+      - name: Play both rooms of the first version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          New-Item -ItemType Directory -Force -Path "$place\rooms", "$place\saves" | Out-Null
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\rooms.log", '--', '--rooms', "--play-both-rooms=$place\rooms", "--save-dir=$place\saves"
+          if (-not $p.WaitForExit(300000)) { $p.Kill(); Get-Content "$place\rooms.log" -Tail 40; throw 'It did not end within five minutes' }
+          $said = Get-Content "$place\rooms\*.txt" -Raw
+          Write-Host $said
+          foreach ($room in 'chapel', 'crypt_trial') { if ($said -notmatch "room=$room victory=True") { throw "$room was not won" } }
+          if (Select-String -Path "$place\rooms.log" -Pattern 'SHADER ERROR|Exception') { throw 'Errors in the log' }
+
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: LanternLaneVigil-picture-and-logs
+          path: |
+            ${{ runner.temp }}/unpacked/*.png
+            ${{ runner.temp }}/unpacked/*.log
+            ${{ runner.temp }}/unpacked/*.txt
+            ${{ runner.temp }}/unpacked/rooms/*
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LanternLaneVigil-Windows-x64
+          path: build/LanternLaneVigil-Windows-x64.zip
+          if-no-files-found: error

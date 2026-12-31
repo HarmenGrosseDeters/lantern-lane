@@ -1,0 +1,8 @@
+Style reference: ../concepts/gothic/07-library.jpg
+Aspect ratio: 1:1 (requested 2048 x 2048; native generator output: 1024 x 1024, saved unmodified as lossless PNG; non-tiling 4 x 4 sheet; selected v2)
+
+Prompt:
+Game texture sheet, non-tiling, square, 2048 x 2048. Flat surfaces seen exactly straight on, like a scan. No perspective, no objects, no border, no text.
+Four by four grid of single yellowed pages on pure black, clear gap between them, faded ink sketches of ghosts, plans, anatomy; no readable words. Each of the 16 cells contains ONE single loose unfolded vertical parchment page (no open book spreads, no center vertical spine crease), neatly aligned in 4 rows by 4 columns with crisp pure-black gaps separating every single page.
+Style: hand-painted dark Gothic fantasy, visible broad brush strokes, slightly faceted edges, worn and centuries old. Use the attached picture only for style and colour mood, not for its content or light.
+Evenly lit: no light direction, no cast shadows, no highlights, no glow, no fog. Only joints and cracks are darker. Medium brightness, muted colours. Background between the sixteen single pages is solid pure black.

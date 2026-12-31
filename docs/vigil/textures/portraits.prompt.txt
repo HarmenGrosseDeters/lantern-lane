@@ -1,0 +1,8 @@
+Style reference: ../concepts/gothic/09-portrait-gallery.jpg
+Aspect ratio: 1:1 (requested 2048 x 2048; native generator output: 1024 x 1024, saved unmodified as lossless PNG; non-tiling 2 x 2 portrait sheet)
+
+Prompt:
+Game texture sheet, non-tiling, square, 2048 x 2048. Flat painted canvases filling the whole image, seen exactly straight on, like a scan. No perspective, no frames, no borders, no wall, no text.
+Two by two grid of dark oil portraits without frames, invented gaunt people in Victorian dress, cracked varnish. Exactly four distinct Victorian portraits arranged cleanly in 2 rows by 2 columns filling the full square edge-to-edge (top-left, top-right, bottom-left, bottom-right) with no wooden or gilded frames and no gaps, showing four different solemn invented gaunt nineteenth-century figures (older stern gentleman, gaunt matron in high black collar, pale hollow-eyed young man, severe elderly woman in mourning dress) painted in moody muted dark oil with fine craquelure cracked varnish.
+Style: hand-painted dark Gothic fantasy, visible broad brush strokes, slightly faceted edges, worn and centuries old. Use the attached picture only for style and colour mood, not for its content or light.
+Evenly lit: no light direction, no cast shadows, no highlights, no glow, no fog. Only joints and cracks are darker. Medium brightness, muted colours.

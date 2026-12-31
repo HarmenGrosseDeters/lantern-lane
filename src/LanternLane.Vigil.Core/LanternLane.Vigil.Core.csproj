@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LanternLane.Vigil.Core</RootNamespace>
+    <AssemblyName>LanternLane.Vigil.Core</AssemblyName>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Data\combat_config.json" />
+    <EmbeddedResource Include="Data\polygon_shapes.json" />
+    <EmbeddedResource Include="Data\enemies.json" />
+    <EmbeddedResource Include="Data\Levels\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>LanternLane.Vigil.Core.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

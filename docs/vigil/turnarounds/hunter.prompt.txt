@@ -1,0 +1,5 @@
+Style reference: ../concepts/moonlight/sheet-hunter-gear.jpg
+Aspect ratio: 16:9 (native generator output: 1344 x 756, committed byte-for-byte unmodified)
+
+Prompt:
+Use the attached character sheet. Show this hunter three times side by side in one wide image: exactly from the front, exactly from the left side, exactly from the back. Identical figure, clothes, colours and proportions in all three. Same height, feet on one line, hat tops on one line. Neutral A-pose, arms slightly away from the body, legs slightly apart, hands empty. No lantern, no weapon. Orthographic view, no perspective. Plain light grey background, soft even light, no shadows, no fog, no glow. Nothing cut off, no text. Highest resolution.

@@ -1,0 +1,30 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>LanternLane.Vigil.Godot</RootNamespace>
+    <AssemblyName>LanternLane.Vigil.Godot</AssemblyName>
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <PropertyGroup>
+    <!-- Godot exports with the configuration ExportRelease. .NET optimises only "Release", so the rules and geometry3Sharp would run
+         unoptimised in the finished game, three times as slow. -->
+    <LibraryConfiguration Condition="'$(Configuration)' == 'ExportRelease'">Configuration=Release</LibraryConfiguration>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- made ahead of time, see HunterBody.Build; a test compares it with the code -->
+    <EmbeddedResource Include="Characters\hunter\figure.bin" LogicalName="hunter.figure" Condition="Exists('Characters\hunter\figure.bin')" />
+    <EmbeddedResource Include="Characters\drowned\figure.bin" LogicalName="drowned.figure" Condition="Exists('Characters\drowned\figure.bin')" />
+    <EmbeddedResource Include="Characters\bellringer\figure.bin" LogicalName="bellringer.figure" Condition="Exists('Characters\bellringer\figure.bin')" />
+    <EmbeddedResource Include="Motions\100style.bin" LogicalName="motion.100style" Condition="Exists('Motions\100style.bin')" />
+    <EmbeddedResource Include="Characters\witch\figure.bin" LogicalName="witch.figure" Condition="Exists('Characters\witch\figure.bin')" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LanternLane.Vigil.Core\LanternLane.Vigil.Core.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <!-- named here as well, because what comes in through another project keeps the configuration of the game -->
+    <ProjectReference Include="..\..\external\geometry3Sharp\geometry3Sharp_netstandard.csproj" SetConfiguration="$(LibraryConfiguration)" />
+    <ProjectReference Include="..\..\external\geometry3Sharp\addons\geometry3Sharp.Clipper2\geometry3Sharp.Clipper2.csproj" SetConfiguration="$(LibraryConfiguration)" />
+  </ItemGroup>
+</Project>

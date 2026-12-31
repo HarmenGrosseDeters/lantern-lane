@@ -1,0 +1,246 @@
+Lantern Lane: Vigil, der Weg zum Küster
+=======================================
+
+Starten
+  1. Den ganzen Ordner entpacken. Der Ordner "data_..." muss neben LanternLaneVigil.exe bleiben.
+  2. LanternLaneVigil.exe doppelt anklicken. Es muss nichts installiert werden (Windows 10 oder 11, 64 Bit).
+     Bleibt das Bild schwarz oder geht das Fenster gleich wieder zu: "Einfache Grafik.bat" startet dasselbe Spiel
+     mit dem einfachen Zeichenweg.
+  3. Die beiden Räume der ersten Fassung (Kapelle und Glockengruft, von oben gesehen) startet "Alte Raeume.bat".
+     Sie haben eigene Tasten, H zeigt sie im Spiel.
+  4. Die zusammenhängende 60x40-m-Villa (Graufassung + ausgearbeitete Bibliothek als Stilmuster) startet "Villa.bat".
+  5. Die niedrige Gruft mit der Glöcknerin startet "Gruft.bat". Ihr Hammer schickt eine Welle durch den Boden: ausweichen,
+     wenn sie dich erreicht, oder hinter einen Pfeiler. Vor den Pfeilern bleiben Platten schräg stehen. Du bist darauf
+     langsam und laut, und die Glöcknerin ist blind: Lock sie mit Lärm darüber, dann stolpert sie.
+  6. Zum Ausprobieren im Menü (Esc, Räume): der Heizkeller. Halte dort die linke Maustaste und zeichne eine Form auf die Ziegelwand.
+     Was du umfährst, fällt heraus. Durch das Loch kannst du gehen, die Platte hebst du mit E auf: Sie hält Schläge von vorn ab,
+     und über den Schacht gelegt ist sie eine Brücke.
+
+Zweikampf (Versuch)
+  "Zweikampf.bat": Säbel gegen den Wächter im Heizkeller. Die Tasten stehen oben im Bild, Esc erklärt sie.
+  T wechselt zwischen altem und neuem Keller. V macht ihn still: ohne Staub, schwingende Ketten, Lichtblitz und die
+  neuen Klänge.
+  K wechselt beim Wächter zwischen dem neuen Körper mit Tiefe und dem bisherigen flachen Bild. Am Kampf ändert das nichts.
+  L schaltet das Streulicht an und aus: Beleuchtetes wirft sein Licht weiter, auch Funken und Glut. F3 zeigt, wie viele
+  Millisekunden das kostet. Mit "Einfache Grafik" gibt es kein Streulicht.
+  G schaltet die Tiefe in den Bildern an und aus: Bögen, Nischen und der Gang hinten verschieben sich beim Gehen
+  gegeneinander.
+
+Duell (Versuch)
+  "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die
+  Klinge den Körper wirklich berührt. A und D gehen, S duckt, linke Maustaste schlägt auf Höhe der Maus, rechte hält
+  dort die Deckung. H zeigt die Formen, die zählen.
+  Am Anfang kommen Übungen, eine Hiebart nach der anderen (Tab überspringt sie). Eine Deckung auf der richtigen Höhe,
+  die steht, bevor seine Klinge hell wird, hält immer.
+  Leertaste springt, Umschalt rollt (mit A/D die Richtung). Nichts schützt dich dabei, außer dass du woanders bist. Geht ein
+  Hieb nur knapp vorbei, kommt dein nächster doppelt so schnell. "Rolle.bat" startet ohne Übungen direkt im Kampf.
+  E legt für drei Hiebe das Laternenlicht auf die Schneide. Wo eine Klinge traf, bleibt eine Zeit lang eine Linie:
+  Licht an deinem Schatten, Schatten an dir.
+
+Lichtmagie (Versuch)
+  "Lichtmagie.bat" (oder LanternLaneVigil.exe -- --magic): ein Kesselraum, ein Geist, und als Waffe die Form des Lichts.
+  WASD gehen. Linke Maustaste: der Spalt. Rechte: ein Lichtring um die Maus. Leertaste halten: Schatten zur Maus.
+  E: den Säbel in den Boden stecken oder wieder aufnehmen. Licht geht von allem weiter, was glänzt.
+  Sechs kurze Lektionen, dann der Kampf (Tab überspringt, R beginnt neu).
+
+Zweikampf mit dem Säbel (Versuch)
+  "Zweikampf.bat" (oder LanternLaneVigil.exe -- --clash): ein schneller Kampf gegen einen Wächter mit langem Schwert.
+  A/D: gehen. Linke Maustaste: schlagen, dreimal hintereinander ist eine Folge. Gehalten: ein schwerer Hieb.
+  Rechte Maustaste: decken. Wer erst im letzten Moment deckt, pariert (auch in Ketten); direkt danach schlagen löst einen
+  schnellen Gegenschlag aus.
+  Leertaste: zurückspringen, mit der Richtung zu ihm: durch ihn hindurch. Gegen seinen Rammstoß nach vorn hindurch
+  ausweichen lenkt den Stoß ab. Schwere Schläge werfen ihn gegen Heizkessel oder Ofen (Wand-Stoß) und zertrümmern Kisten.
+  Q oder Tab: zwischen Säbel und Uhrwerk-Hellebarde wechseln (mehr Reichweite, schwerer, engeres Parierfenster).
+  Geraubte Flamme: Nach einem Treffer dimmt die Laterne und deine Glut leuchtet am Gegner. Triff oder pariere sofort,
+  um einen Teil des verlorenen Lebens zurückzuholen; ein weiterer Treffer vorher löscht die lose Glut.
+  Leuchten seine Augen hell auf, kommt ein Stoß, den keine Deckung hält: ausweichen.
+  Der schmale Balken unter seinem Leben zeigt, wie sehr er wankt. Ist er voll, geht er in die Knie: hingehen und schlagen.
+  E: Licht atmen, das heilt (zweimal). 0: Übung ohne Verlieren, R: neu, H: Balken aus und an, T: neuer oder alter Keller,
+  V: stiller oder lebendiger Keller, L: Streulicht an und aus, F3: Zeiten, Esc: Pause, F11: Vollbild.
+
+Rundgang: 3-Raum-Schleife (Versuch)
+  "Rundgang.bat" (oder LanternLaneVigil.exe -- --loop): ein spielbarer Abschnitt aus drei verbundenen Räumen.
+  1. Vorhof: Feuerschale als Speicher- und Ruhepunkt (E füllt Leben und Laterne auf) und links ein verriegeltes Abkürzungstor.
+  2. Speisesaal: ein Weihrauchträger und ein Schattenhund.
+  3. Heizkeller: der Wächter. Ein Sieg öffnet die Abkürzung durch das Tor rechts direkt zurück in den Vorhof.
+  A/D: gehen. Linke Maustaste: schlagen (halten: schwerer Hieb). Rechte Maustaste: decken/parieren.
+  Leertaste: ausweichen. Q oder Tab: Säbel / Uhrwerk-Hellebarde wechseln. E: Feuerschale, Tor oder heilen. R: neu, Esc: Pause.
+
+Stabkampf von der Seite (Versuch)
+  "Stabkampf2D.bat" (oder LanternLaneVigil.exe -- --side): der Kampf mit dem Stab von der Seite, mit gemalten Ebenen und Figuren.
+  A/D: laufen. Leertaste: Stabsprung, auch über Gegner. Die Maus zeigt, wohin du schlägst.
+  Linke Maustaste: schlagen. Rechte Maustaste: parieren, das lädt den Stab (bis zu dreimal).
+  Mit Ladung fliegt der Getroffene dorthin, wohin die Maus zeigt, und reißt andere mit. Wer es kommen sieht, weicht aus.
+  Wer schon zum Schlag ausholt, lässt sich von einem gewöhnlichen Hieb nicht aufhalten.
+  1 bis 3: Welle, 0: Übung ohne Verlieren, R: neu, Esc: Pause, F11: Vollbild.
+
+Biegen: gemalter Jäger auf Knochen, Umhang zum Schneiden (Versuch)
+  "Biegen.bat" (oder LanternLaneVigil.exe -- --bend): links die bisherige Figur aus steifen Teilen, rechts die neue, die sich biegt. Beide tun dasselbe.
+  A/D: gehen. Rechte Maustaste halten: Laterne heben. Linke Maustaste kurz: schlagen.
+  Linke Maustaste halten und ziehen: ein Schnitt genau entlang der Linie, durch Umhang und Kragen. Solange du ziehst, läuft die Zeit langsamer.
+  Auch was am Boden liegt, lässt sich noch schneiden, solange es im Bild ist.
+  R: Umhang wieder ganz, M: Dreiecke und Knochen zeigen, T: Zeitlupe, Esc: Pause, F11: Vollbild.
+
+Köder: Esszimmer und Küster (Versuch)
+  "Koeder.bat" (oder LanternLaneVigil.exe -- --lure): ein ruhiges Rätsel und der erste Schritt des Kampfs gegen den Küster.
+  Er geht zum nächsten Licht, das ihm ins Gesicht fällt, und löscht es. Dich beachtet er nicht.
+  A/D: gehen. E: benutzen, Laterne abstellen und aufheben (unten steht, was E gerade tut). Q oder rechte Maustaste: Laterne auf und zu.
+  Linke Maustaste: schlagen. Leertaste: Ausweichschritt, auch an ihm vorbei.
+  1: Esszimmer, 2: Keller, R: neu, Esc: Pause, F11: Vollbild.
+
+Rüstung (Versuch)
+  "Ruestung.bat" (oder LanternLaneVigil.exe -- --armour): ein schnellerer Kampf in der Halle, mit der Kamera hinter dir.
+  WASD laufen, die Maus schaut. Der kleine Punkt in der Mitte ist das Ziel, auch in der Höhe: Schau auf die Beine, dann
+  triffst du die Beine.
+    Linke Maustaste        Hieb, noch einmal drücken: der zweite von der anderen Seite
+    E (vierte Maustaste)   schwerer Schnitt. Er braucht länger, nimmt aber eine aufgerissene Platte ganz ab
+    Leertaste              ausweichen, in die Richtung der gehaltenen Taste. Nichts schützt dich dabei, außer dass du woanders bist
+    Rechte Maustaste       blenden, kurz bevor er zuschlägt. Der Punkt muss dabei auf ihn zeigen
+    Tab (mittlere Taste)   den Blick auf ihm festhalten, noch einmal: loslassen
+    Esc                    Pause, dort auch Lebensbalken, Mausgeschwindigkeit und Grafik. R beginnt nach dem Ende neu
+  Seine Rüstung zeigt, wie es um ihn steht: Beulen, dann Risse, aus denen Licht kommt, dann fehlt die Platte. Jeder Treffer
+  ins Licht macht ihn schwächer. Ein Teil, in dem kein Licht mehr ist, ist leer: Klingen gehen hindurch.
+  Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
+  Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
+
+Belagerung (Versuch)
+  "Belagerung.bat" (oder LanternLaneVigil.exe -- --siege): eine 512x512-m-Ringfestung im
+  360-Grad-Stil (Wall Maria -> Wall Rose -> Wall Sina -> Hochburg) mit Angriffen aus allen
+  4 Himmelsrichtungen, 5 Bezirken (erober- und rückeroberbar), taktischer KI und 3 Bossgegnern
+  (Ramm-Koloss, Belagerungs-Kriegsherr, Titan-Erschütterer).
+  WASD oder Pfeile bewegen die Kamera, Q/E oder rechte Maustaste drehen, das Mausrad zoomt.
+  F1 zeigt die Gesamtübersicht, F2-F5 springen zu Nord-, Ost-, Süd- und West-Bezirk.
+    1 / Linksklick         4-Ecken-Tribock feuern (wählt automatisch die Bastion zur Zielflanke)
+    2 / ziehen             graben oder Damm öffnen (Shift + ziehen schüttet Erde auf)
+    3 / Linksklick         Steinblock setzen (20 m³ · Basalt nach Upgrade: 14 m³ & -40% Kratergröße)
+    4 / Linksklick         Stabwächter rufen oder sammeln (50 m³, sterblich ohne Gratis-Respawn)
+    5                      Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)
+    B / G                  NW- / SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)
+    U                      Rat der Zitadelle: 3-Karten-Upgrade-Wahl (1/2/3 oder Klick) bei Aufstieg & Welle
+    Leertaste              nächste Welle starten (Bauphase) · im Angriff: Tribock feuern
+    F                      Freies Spiel an/aus · N: neues Tal · R: Reset · H: Leiste · Esc: Hilfe
+  Bezirks-Spezialisierungen: I Nord = Steinbruch (+Stein & Schrottbergung), II Ost = Wasserwerk (3× Quelle & Schleusen),
+  III Süd = Waffenkammer (4 Ladungen, schneller, stärkere Schützen), IV West = Gießerei (+35% Tribock & größerer Splash).
+  Physik-Kombos (Einsturz-Treffer, Flutwelle-Serie, Domino-Serie ×3/×6) liefern Stein & XP für Stufenaufstiege.
+  Verwundbare Bosse (goldener Ring) erleiden ×2,5 Schaden; besiegte Bosse schalten dauerhafte Relikte auf der Hochburg
+  frei (Gegengewicht, Kriegshorn, Titanenherz). Nach Welle 5 startet auf Wunsch der Endlosmodus (Welle 6+).
+  Gegnertypen: Pulverläufer (sprengen Mauern & Kettenexplosionen — Flutwasser löscht die Lunte!), Schildträger
+  (blocken 70% Pfeilschaden, ertrinken aber 1,6× schneller), Kletterer (Enterhaken über intakte Mauern),
+  Bann-Schamanen (22-m-Heilaura & kürzen Boss-Verwundbarkeit), Belagerungstürme (senken Zugbrücke & laden Angreifer ab).
+  "Belagerung Klein.bat" (oder LanternLaneVigil.exe -- --siege --toybox, bzw. Taste [M] im Spiel):
+  eine kompakte 1-Ring-Variante ("Kleine Festung") auf einem Bildschirm mit größeren Figuren,
+  weniger/schwereren Gegnern (Rammbock, Pioniere, Belagerungsturm) und 4 physischen Werkzeugen
+  ohne Upgrade-Karten: [1] Kerben & Kippen, [2] Flut & Graben (Schleusen immer wieder schließbar!),
+  [3] Strebepfeiler (18 m³ Holz · Shift+Klick = 28 m³ Basalt), [V] Sichtlinie (Visibility2d).
+  Neue Kernmechaniken in beiden Modi:
+  - Architektur als Waffe: angeschlagene Türme zeigen einen Live-Kipppfeil ("Kippt -> Richtung!");
+    selbst ausgelöste Einstürze geben +40 m³ Stein & +90 XP Fallen-Bonus.
+  - Dauerhafte Trümmer: eingestürzte Türme bilden bekletterbare Rampen, bremsen Angreifer (0,55×)
+    und lassen sich mit dem Graben-Werkzeug zu Stein (+35 %) räumen.
+  - Mauern als Dämme: intakte Mauern stauen Wasser; eine Bresche löst eine Druckwelle (Spillway) aus.
+  - Echte Sichtlinien (Visibility2d): Schützen treffen durch Breschen 1,35× stärker, feindliche
+    Katapulte können durch offene Lücken direkt auf die Hochburg schießen ([V] zeigt das Sichtfeld).
+  - Vernarbte Festung: gesetzte Strebepfeiler werden per Boolean passgenau in die Lücke eingepasst
+    (Holz-Kreuzstreben oder dunkler Basalt mit Bronzemörtel).
+  "N / Neu" fragt vor dem Neustart nach.
+
+Schwerttanz (Versuch)
+  "Schwerttanz.bat" (oder LanternLaneVigil.exe -- --dance): ein schnellerer 3D-Zweikampf in der Halle mit exakten
+  Klingentreffern — ohne Rüstungsteile abzutrennen. Die Kamera bleibt standardmäßig auf dem Wächter.
+    WASD / Pfeile          um den Wächter kreisen (A/D seitlich, W/S Abstand)
+    Leertaste + Richtung   ausweichen durch echte Körperhaltung: A/D Seitenschritt (Stich/Schlag von oben),
+                           S oder neutral Ducken (hohe Schwünge), W Sprung (tiefe Feger)
+    F                      Tritt / Schubsen: stößt ihn zurück (an Wand oder Pfeiler = Aufprall mit viel Haltungsschaden!).
+                           Im Ausweichen gedrückt: Ausweich-Tritt -> Linksklick = direkter Gegenschlag
+    Linksklick             kurz: 3er-Folge / Gegenschlag / Vollenden, halten (oder E): schwerer Hieb
+    Rechtsklick            Klingen-Deckung; knapp vor dem Treffer gehoben = Parieren (Takt +1, Gegenschlag frei)
+    Tab (mittlere Taste)   Fokus auf dem Wächter an/aus
+    H / R / Esc            Balken an/aus, neu beginnen, Pause (dort auch Übung ohne Verlieren)
+
+Windows warnt vor einem unbekannten Programm?
+  Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
+  Auf "Weitere Informationen" klicken, dann auf "Trotzdem ausführen".
+
+Der Weg
+  Acht kleine Räume bringen je eine Sache bei: Licht, Ausweichen, Blenden, Schnitt, Schatten, Salz, Schleichen, Blitz.
+  Ist sie geschafft, geht die Tür auf. In diesen Räumen stirbt niemand. Danach wartet der Küster im Chor.
+  Sind die acht Räume geschafft, beginnt das Spiel am Tor der Villa Venn, in Regen und Gewitter. Im Hof steigt ein Ertrunkener
+  aus dem Brunnen, wenn du vorbeigehst. Er ist langsam: geh aus seiner Fläche, dann schlag zu. Ist er fort: Die Haustür hinten rechts ist verschlossen, schneide sie auf
+  (linke Maustaste halten und quer über die Tür ziehen). Dahinter liegt die Halle.
+  Zu helle Blitze: Esc, Zeile "Blitze".
+  In der Halle rührt sich einer in Rüstung unter der Uhr, wenn du näher kommst: blende ihn, dann ist er offen. Bis dahin steht die Kamera tief hinter dir,
+  W geht dorthin, wohin sie schaut. Ist es dort still, dreht sich die Kamera zum
+  offenen Bogen rechts, vor dem blaue Flammen brennen: dahinter liegt der Wintergarten. Dort warten
+  einer im Schatten zwischen den Säulen, und nach ihm zwei Falter. Sie wollen in dein Licht: mach die Laterne aus (Q, bei geladener Laterne halten),
+  bevor sie da sind, dann fallen sie zu Boden und du triffst sie. Sind sie fort, führt oben auf der Terrasse eine Tür auf die Galerie der Bibliothek. Ihr Geländer
+  ist gebrochen: dort geht es hinunter, und nicht wieder hinauf. Unten wacht einer, und er ist nicht allein. Danach öffnet sich
+  links, bei den blauen Flammen, der Riegel der Tür zur Halle, und in der Halle steht der Küster. Seine Stange bleibt stecken, wenn er seitlich ausholt und einen
+  Pfeiler trifft: stell dich vor den Pfeiler, etwas zur Seite. Steckt sie, schneide quer durch den Schaft, dann reicht er nicht mehr so weit. Danach kennt er dich schnell:
+  Wer immer gleich ausweicht oder immer blendet, wird getroffen. Hebt er den Arm vor die Augen, weich zur Seite aus. Er flieht am Ende die Treppe hinauf
+  und verliert eine Platte. Heb sie auf: sie nimmt jedem Treffer einen Teil seiner Kraft.
+  Weiter ist die Villa noch nicht gebaut: die Haustür führt zurück in den Hof.
+  "Villa Venn.bat" beginnt immer dort, im Spiel führt Esc, "Raum wählen", "Die Villa Venn" hin.
+  Das Spiel merkt sich, wie weit du bist. Esc, dann "Raum wählen", führt in jeden Raum, auch gleich zum Küster.
+
+Tasten (am Anfang; ändern mit Esc, dann "Tasten ändern")
+  WASD oder Pfeile                    gehen
+  Maus                                zielen, die Laterne zeigt dorthin
+  Linke Maustaste tippen              Hieb
+  Linke Maustaste halten und ziehen   Schnitt durch Eisen und Stein, genau entlang der Linie
+  Rechte Maustaste                    blenden: ein heller Lichtkegel zur Maus. Im richtigen Augenblick trifft er seine Augen.
+                                      Zu früh: das Licht sinkt, und du stehst kurz im Dunkeln
+  Leertaste                           ausweichen, in die Richtung der gehaltenen Taste
+  E (oder Umschalt)                   einmal drücken: im Laufen Salz streuen, noch einmal: aufhören;
+                                      ein geschlossener Ring hält den Geist fest,
+                                      eine unterbrochene Linie lässt sich an ihrem Ende fortsetzen
+  Q                                   Laterne schließen, noch einmal: öffnen. Geschlossen schleichst du leise,
+                                      dicht bei ihm öffnen erschreckt ihn,
+                                      wenn du vorher auf zwei Arten geantwortet hast
+  Q bei geladener Laterne             antippen: Blitz, er blendet alle, die im Licht stehen (länger als 0,4 Sekunden
+                                      drücken: schließen). Voll ist sie, wenn alle drei Flammen brennen; dann pulsiert ihr Licht
+  Wer lieber hält statt umzuschalten: Esc, "Tasten ändern", Zeile "Salz und Laterne".
+  Esc                                 Pause: Raum neu beginnen, Raum wählen, Tasten ändern, Grafik, Vollbild, beenden
+  F11                                 Vollbild
+
+Wie man den Küster verletzt
+  Vorne hält seine Platte jeden Hieb auf. Richte die Maus auf ihn und blende ihn mit der rechten Maustaste,
+  wenn sich der Ring schließt. Er hält den Arm vor die Augen, taumelt herum und ist kurz offen: Hiebe in den goldenen Bogen am Boden verletzen ihn.
+
+  Oder schneide die Platte auf: Linke Maustaste neben ihm drücken, Maus quer über ihn ziehen, loslassen. Wo die Linie
+  golden ist, nimmt sie Eisen weg. Fällt ein Stück, taumelt er kurz: dann zwei, drei schnelle Hiebe in das Loch.
+
+Tipps
+  Jedes gute Blenden lädt die Laterne, drei Flammen sind voll. Nach dem Blitz brennt sie ein paar Sekunden schwach.
+  Pfeiler halten auch das Blendlicht auf, und eine geschlossene Laterne blendet niemanden.
+  Im Dunkeln ist ein Geist nicht zu treffen. Die Kante eines Schattens ist für den Küster eine Wand.
+  Ein abgeschnittenes Stück Pfeiler betäubt, wen es trifft.
+  Der erste schwere Schlag des Küsters beißt ein Stück aus einem Pfeiler, der zweite bringt ihn zu Fall.
+  Was abbricht, wirft er nach dir, wenn du weit weg bleibst: geh aus dem Schatten am Boden, stell dich hinter einen Pfeiler
+  oder blende ihn, solange er den Stein über dem Kopf hält. Dann fällt er ihm selbst auf den Kopf.
+  Wer immer gleich antwortet, wird durchschaut. Dann leuchten seine Augen gelb.
+
+Grafik
+  Esc, dann "Grafik": hoch, mittel oder niedrig. Das Bild ändert sich sofort, das Spiel merkt sich die Wahl.
+  Am Anfang schlägt das Spiel die Stufe nach der Grafikkarte vor.
+    hoch     Nebel mit Lichtstrahlen, Spiegelungen, zurückgeworfenes Licht. Für eine eigene Grafikkarte.
+    mittel   dasselbe gröber und mit weniger Staub.
+    niedrig  ohne Nebel und Spiegelungen, kleineres Bild, das vergrößert wird. Für eingebaute Grafik.
+  Was im Kampf zählt, Schatten und Zeichen am Boden, ist in allen drei Stufen gleich.
+  F3 zeigt unten links, wie lange die Grafikkarte für ein Bild braucht, und darunter den Namen der Karte und den Zeichenweg.
+  Unter 16 ms läuft es mit 60 Bildern je Sekunde. Steht dort "eingebaute Grafik", obwohl der Rechner eine zweite
+  Karte hat: Windows-Einstellungen, Bildschirm, Grafik, dort LanternLaneVigil.exe auf "Hohe Leistung" stellen.
+
+Die Kamera
+  Sie steht jetzt flacher. F2 wechselt zur alten Ansicht von oben und zurück.
+
+Es startet nicht, oder das Bild bleibt schwarz?
+  Das Protokoll liegt hier (in die Adresszeile des Explorers kopieren):
+    %APPDATA%\Godot\app_userdata
+  Darin im Ordner "Lantern Lane ... Vigil" unter "logs" die Datei godot.log.
+  Fehlt die Datei, dann in diesem Ordner eine Eingabeaufforderung öffnen und starten mit:
+    LanternLaneVigil.exe --verbose --log-file protokoll.txt
+  Hilft auch "Einfache Grafik.bat" nicht, dann vielleicht dieser Weg:
+    LanternLaneVigil.exe --rendering-driver opengl3_angle
+
+Geräusche
+  Aufnahmen von Jan Schupke (WolfTech), rubberduck, qubodup und Kenney, alle CC0. Wind, Orgel und Stimmen sind berechnet.
