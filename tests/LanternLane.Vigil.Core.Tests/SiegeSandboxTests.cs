@@ -1417,4 +1417,209 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         output.WriteLine($"Toybox archer LOS test: hpIntact={hpIntact:F0}, hpAfterBreach={ram.Hp:F0}");
         Assert.True(ram.Hp < hpIntact, "Expected Toybox Keep archers to fire through open breach via Visibility2d");
     }
+
+    [Fact]
+    public void Background_sightlines_and_enemy_paths_equal_direct_calculation_cell_by_cell_after_10_hits()
+    {
+        var direct = new SiegeSimulation(7, SiegeMode.Citadel, useBackgroundNavigation: false);
+        var bg = new SiegeSimulation(7, SiegeMode.Citadel, useBackgroundNavigation: true);
+
+        double r = SiegeTerrain.OuterRadius;
+        double z = SiegeTerrain.Tier1Z + 4.0;
+        double twAng = 0.5 * (Math.PI * 2.0 / 8.0);
+        var targets = new[]
+        {
+            new Vector3d(0.0, r, z),
+            new Vector3d(6.0, r, z),
+            new Vector3d(r, 0.0, z),
+            new Vector3d(0.0, -r, z),
+            new Vector3d(-r, 0.0, z),
+            new Vector3d(Math.Cos(twAng) * (r + 3.2), Math.Sin(twAng) * (r + 3.2), SiegeTerrain.Tier1Z + 2.5),
+            new Vector3d(-6.0, r, z),
+            new Vector3d(r, 6.0, z),
+            new Vector3d(6.0, -r, z),
+            new Vector3d(-r, -6.0, z)
+        };
+
+        for (int i = 0; i < targets.Length; i++)
+        {
+            var rd = direct.Wall.ApplyImpact(targets[i], SiegeSimulation.DefaultCraterRadius, 500 + i, direct.Terrain, isPlayerShot: true);
+            direct.RecordImpact(rd);
+
+            var rb = bg.Wall.ApplyImpact(targets[i], SiegeSimulation.DefaultCraterRadius, 500 + i, bg.Terrain, isPlayerShot: true);
+            bg.RecordImpact(rb);
+            bg.PumpBackgroundWork();
+        }
+        bg.WaitForBackgroundWork();
+
+        for (int cy = 0; cy < SiegeNavGrid.Cells; cy++)
+        {
+            for (int cx = 0; cx < SiegeNavGrid.Cells; cx++)
+            {
+                Assert.Equal(direct.Nav.WallBlocked[cx, cy], bg.Nav.WallBlocked[cx, cy]);
+                Assert.Equal(direct.Nav.RubbleRamp[cx, cy], bg.Nav.RubbleRamp[cx, cy]);
+                Assert.Equal(direct.Nav.DistanceToKeep[cx, cy], bg.Nav.DistanceToKeep[cx, cy]);
+                Assert.Equal(direct.Nav.FlowDir[cx, cy].x, bg.Nav.FlowDir[cx, cy].x);
+                Assert.Equal(direct.Nav.FlowDir[cx, cy].y, bg.Nav.FlowDir[cx, cy].y);
+                Assert.Equal(direct.Nav.ApproachDistance[cx, cy], bg.Nav.ApproachDistance[cx, cy]);
+                Assert.Equal(direct.Nav.ApproachFlowDir[cx, cy].x, bg.Nav.ApproachFlowDir[cx, cy].x);
+                Assert.Equal(direct.Nav.ApproachFlowDir[cx, cy].y, bg.Nav.ApproachFlowDir[cx, cy].y);
+            }
+        }
+
+        Assert.Equal(direct.Visibility.WallVersion, bg.Visibility.WallVersion);
+        Assert.Equal(direct.Visibility.RegionCount, bg.Visibility.RegionCount);
+        Assert.Equal(direct.Visibility.UsedExactVisibility2d, bg.Visibility.UsedExactVisibility2d);
+        Assert.Equal(direct.Visibility.LastObstaclePolygons.Count, bg.Visibility.LastObstaclePolygons.Count);
+        for (int p = 0; p < direct.Visibility.LastObstaclePolygons.Count; p++)
+        {
+            var dp = direct.Visibility.LastObstaclePolygons[p];
+            var bp = bg.Visibility.LastObstaclePolygons[p];
+            Assert.Equal(dp.VertexCount, bp.VertexCount);
+            for (int v = 0; v < dp.VertexCount; v++)
+            {
+                Assert.Equal(dp[v].x, bp[v].x);
+                Assert.Equal(dp[v].y, bp[v].y);
+            }
+        }
+
+        var eyes = new[]
+        {
+            new Vector2d(0.0, r - 12.0),
+            new Vector2d(r - 12.0, 0.0),
+            new Vector2d(0.0, -(r - 12.0)),
+            new Vector2d(-(r - 12.0), 0.0)
+        };
+        var probes = new[]
+        {
+            new Vector2d(0.0, r + 18.0),
+            new Vector2d(32.0, r + 18.0),
+            new Vector2d(r + 18.0, 0.0),
+            new Vector2d(0.0, -(r + 18.0)),
+            new Vector2d(-(r + 18.0), 0.0),
+            new Vector2d(-32.0, -(r + 18.0))
+        };
+        foreach (var eye in eyes)
+            foreach (var probe in probes)
+                Assert.Equal(direct.Visibility.HasLineOfSight(eye, probe), bg.Visibility.HasLineOfSight(eye, probe));
+
+        output.WriteLine($"10-hit bg vs direct match: cells={SiegeNavGrid.Cells * SiegeNavGrid.Cells}, regions={bg.Visibility.RegionCount}, obstacles={bg.Visibility.LastObstaclePolygons.Count}, visVer={bg.Visibility.WallVersion}");
+    }
+
+    [Fact]
+    public async Task Two_shots_in_air_at_same_wall_apply_both_craters_with_unique_block_ids()
+    {
+        var hitA = new Vector3d(-6.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 4.0);
+        var hitB = new Vector3d(6.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 4.0);
+
+        // Measure single-shot breached volumes on separate reference walls
+        var refA = new SiegeSimulation(7);
+        double singleVolA = refA.Wall.ApplyImpact(hitA, SiegeSimulation.DefaultCraterRadius, 801, refA.Terrain, isPlayerShot: true).BreachedVolume;
+        var refB = new SiegeSimulation(7);
+        double singleVolB = refB.Wall.ApplyImpact(hitB, SiegeSimulation.DefaultCraterRadius, 802, refB.Terrain, isPlayerShot: true).BreachedVolume;
+
+        var sim = new SiegeSimulation(7);
+        var coord = new SiegeAsyncCoordinator();
+        var cut1 = coord.BeginShotCut(sim.Wall, sim.Terrain, hitA, SiegeSimulation.DefaultCraterRadius, 801, isPlayerShot: true);
+        var cut2 = coord.BeginShotCut(sim.Wall, sim.Terrain, hitB, SiegeSimulation.DefaultCraterRadius, 802, isPlayerShot: true);
+
+        await Task.WhenAll(cut1.Task, cut2.Task);
+
+        var committed = new List<WallImpactResult>();
+        if (coord.CompleteOrQueueLandingCut(cut1, sim.Wall) is { } r1) committed.Add(r1);
+        if (coord.CompleteOrQueueLandingCut(cut2, sim.Wall) is { } r2) committed.Add(r2);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (coord.HasPendingRetryOrLandingCuts && sw.Elapsed.TotalSeconds < 15.0)
+        {
+            committed.AddRange(coord.PumpCuts(sim.Wall, sim.Terrain));
+            if (coord.HasPendingRetryOrLandingCuts) await Task.Delay(5);
+        }
+
+        Assert.False(coord.HasPendingRetryOrLandingCuts, "Timed out waiting for retried second shot to commit.");
+        Assert.Equal(2, committed.Count);
+        Assert.Equal(2, sim.Wall.Version);
+
+        double totalBreached = committed.Sum(c => c.BreachedVolume);
+        Assert.True(totalBreached > Math.Max(singleVolA, singleVolB) * 1.25,
+            $"Expected both craters to carve stone: total={totalBreached:F1}, singleA={singleVolA:F1}, singleB={singleVolB:F1}");
+
+        // Neither crater center should still be solid wall masonry when raycast from outside toward the center.
+        var rayFromOutA = new Vector3d(hitA.x, hitA.y + 15.0, hitA.z);
+        var rayHitA = sim.Wall.Raycast(rayFromOutA, new Vector3d(0.0, -1.0, 0.0), 17.5);
+        Assert.True(rayHitA == null || rayHitA.Value.Point.y < hitA.y - 2.0,
+            $"Expected crater A to carve through target point, hit={rayHitA}");
+
+        var rayFromOutB = new Vector3d(hitB.x, hitB.y + 15.0, hitB.z);
+        var rayHitB = sim.Wall.Raycast(rayFromOutB, new Vector3d(0.0, -1.0, 0.0), 17.5);
+        Assert.True(rayHitB == null || rayHitB.Value.Point.y < hitB.y - 2.0,
+            $"Expected crater B to carve through target point, hit={rayHitB}");
+
+        var ids = sim.Wall.Blocks.Select(b => b.Id).ToList();
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        output.WriteLine($"Two concurrent shots: committed={committed.Count}, totalBreached={totalBreached:F1}, blocks={ids.Count} (all unique)");
+    }
+
+    [Fact]
+    public async Task Reset_during_running_calculation_commits_nothing()
+    {
+        // Part A: SiegeAsyncCoordinator drops both precomputed in-flight shot cuts and active retry cuts on Reset().
+        var simOld = new SiegeSimulation(7);
+        var simNew = new SiegeSimulation(8);
+        int newCountBefore = simNew.Wall.Blocks.Count;
+        var coord = new SiegeAsyncCoordinator();
+        var hit = new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 4.0);
+
+        var cut = coord.BeginShotCut(simOld.Wall, simOld.Terrain, hit, SiegeSimulation.DefaultCraterRadius, 901, isPlayerShot: true);
+        coord.EnqueueImmediateCut(new Vector3d(SiegeTerrain.OuterRadius, 0.0, SiegeTerrain.Tier1Z + 4.0), SiegeSimulation.DefaultCraterRadius, 902, isPlayerShot: false);
+        var earlyCommitted = coord.PumpCuts(simOld.Wall, simOld.Terrain); // kicks off activeRetry
+        Assert.Empty(earlyCommitted);
+
+        coord.Reset();
+        await cut.Task;
+        await Task.Delay(50);
+
+        var landing = coord.CompleteOrQueueLandingCut(cut, simNew.Wall);
+        Assert.Null(landing);
+        var pumped = coord.PumpCuts(simNew.Wall, simNew.Terrain);
+        Assert.Empty(pumped);
+        Assert.False(coord.HasPendingRetryOrLandingCuts);
+        Assert.Equal(0, simNew.Wall.Version);
+        Assert.Equal(newCountBefore, simNew.Wall.Blocks.Count);
+
+        // Part B: SiegeSimulation.CancelBackgroundWork discards in-flight flow field and visibility rebuilds.
+        var simBg = new SiegeSimulation(7, SiegeMode.Citadel, useBackgroundNavigation: true);
+        int visVersionBefore = simBg.Visibility.WallVersion;
+        var distRefBefore = simBg.Nav.DistanceToKeep;
+
+        _ = simBg.Wall.ApplyImpact(hit, SiegeSimulation.DefaultCraterRadius, 903, simBg.Terrain, isPlayerShot: true);
+        simBg.RequestVisibilityRebuild();
+        simBg.RequestFlowFieldRebuild();
+        simBg.CancelBackgroundWork();
+        simBg.WaitForBackgroundWork();
+
+        Assert.Equal(visVersionBefore, simBg.Visibility.WallVersion);
+        Assert.True(ReferenceEquals(distRefBefore, simBg.Nav.DistanceToKeep),
+            "Canceled background flow field must not overwrite DistanceToKeep reference.");
+    }
+
+    [Fact]
+    public async Task Practice_hit_leaves_real_wall_version_and_blocks_unchanged()
+    {
+        var sim = new SiegeSimulation(7);
+        int versionBefore = sim.Wall.Version;
+        var snapshotBefore = sim.Wall.Blocks
+            .Select(b => (b.Id, b.Volume, b.Bounds.Min, b.Bounds.Max, TriCount: b.Mesh.TriangleCount))
+            .ToList();
+
+        SiegeWall.RunPracticeHit();
+        await SiegeWall.WarmUpAsync();
+
+        Assert.Equal(versionBefore, sim.Wall.Version);
+        var snapshotAfter = sim.Wall.Blocks
+            .Select(b => (b.Id, b.Volume, b.Bounds.Min, b.Bounds.Max, TriCount: b.Mesh.TriangleCount))
+            .ToList();
+        Assert.Equal(snapshotBefore, snapshotAfter);
+    }
 }
+
