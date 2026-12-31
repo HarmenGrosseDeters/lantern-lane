@@ -261,26 +261,71 @@ public sealed class SiegeWall
                 .ToList();
         }
 
-        foreach (var nMesh in neighbors)
+        if (neighbors.Count > 0)
         {
+            patchMesh.EnableTriangleGroups(patchGroup);
+            foreach (int t in patchMesh.TriangleIndices())
+                patchMesh.SetTriangleGroup(t, patchGroup);
+
+            bool narySucceeded = false;
             try
             {
-                var diffOp = new ExactMeshBoolean(patchMesh, nMesh, ExactMeshBoolean.Operations.Difference);
-                if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success || diffOp.Result.TriangleCount < 4)
-                    continue;
-                var candidate = diffOp.Result;
-                candidate.CompactInPlace();
-                if (!candidate.IsClosed()) continue;
-                double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
-                if (candVol < 1.5 || !double.IsFinite(candVol)) continue;
-                candidate.EnableTriangleGroups(patchGroup);
-                foreach (int t in candidate.TriangleIndices())
-                    candidate.SetTriangleGroup(t, patchGroup);
-                patchMesh = candidate;
+                var inputs = new List<DMesh3>(1 + neighbors.Count) { patchMesh };
+                inputs.AddRange(neighbors);
+                var diffOp = new ExactMeshBoolean(inputs, ExactMeshBoolean.Operations.Difference)
+                {
+                    PreserveTriangleGroups = true
+                };
+                if (diffOp.Compute() && diffOp.Status == ExactMeshBoolean.BooleanStatus.Success && diffOp.Result.TriangleCount >= 4)
+                {
+                    var candidate = diffOp.Result;
+                    candidate.CompactInPlace();
+                    if (candidate.IsClosed())
+                    {
+                        double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
+                        if (candVol >= 1.5 && double.IsFinite(candVol))
+                        {
+                            candidate.EnableTriangleGroups(patchGroup);
+                            foreach (int t in candidate.TriangleIndices())
+                                candidate.SetTriangleGroup(t, patchGroup);
+                            patchMesh = candidate;
+                            narySucceeded = true;
+                        }
+                    }
+                }
             }
             catch
             {
-                // Keep previous valid closed buttress mesh on degenerate contact
+                // Fall back to pairwise boolean fitting on degenerate n-ary contact
+            }
+
+            if (!narySucceeded)
+            {
+                foreach (var nMesh in neighbors)
+                {
+                    try
+                    {
+                        var diffOp = new ExactMeshBoolean(patchMesh, nMesh, ExactMeshBoolean.Operations.Difference)
+                        {
+                            PreserveTriangleGroups = true
+                        };
+                        if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success || diffOp.Result.TriangleCount < 4)
+                            continue;
+                        var candidate = diffOp.Result;
+                        candidate.CompactInPlace();
+                        if (!candidate.IsClosed()) continue;
+                        double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
+                        if (candVol < 1.5 || !double.IsFinite(candVol)) continue;
+                        candidate.EnableTriangleGroups(patchGroup);
+                        foreach (int t in candidate.TriangleIndices())
+                            candidate.SetTriangleGroup(t, patchGroup);
+                        patchMesh = candidate;
+                    }
+                    catch
+                    {
+                        // Keep previous valid closed buttress mesh on degenerate contact
+                    }
+                }
             }
         }
 
@@ -406,10 +451,14 @@ public sealed class SiegeWall
                 continue;
             }
 
-            // 1. Exact Difference: block - crater, tracking provenance to tag fresh broken faces as Group 1
+            // 1. Exact Difference: block - crater.
+            // Note: ExactMeshBoolean skips PreserveTriangleGroups if TrackFaceProvenance is true,
+            // so use TrackFaceProvenance only when we also transfer UVs (Commit 6), and PreserveTriangleGroups otherwise.
+            bool useProvenance = block.Mesh.HasVertexUVs;
             var diffOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Difference)
             {
-                TrackFaceProvenance = true
+                TrackFaceProvenance = useProvenance,
+                PreserveTriangleGroups = !useProvenance
             };
             if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success)
             {
@@ -418,33 +467,25 @@ public sealed class SiegeWall
             }
 
             var diffMesh = diffOp.Result;
-            var prov = diffOp.ResultProvenance;
-            diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
-            foreach (int t in diffMesh.TriangleIndices())
-            {
-                if (prov != null && t < prov.Length && prov[t].IsValid && prov[t].MeshIndex == 0)
-                {
-                    int srcGroup = block.Mesh.HasTriangleGroups && block.Mesh.IsTriangle(prov[t].SourceTriangle)
-                        ? block.Mesh.GetTriangleGroup(prov[t].SourceTriangle)
-                        : WallBlock.GroupOldStone;
-                    diffMesh.SetTriangleGroup(t, srcGroup);
-                }
-                else
-                {
-                    diffMesh.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
-                }
-            }
+            if (useProvenance)
+                TagFreshGroups(diffMesh, diffOp.ResultProvenance, block.Mesh);
+            else if (!diffMesh.HasTriangleGroups)
+                diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
 
             // 2. Exact Intersection: blasted-out stone chunk
             var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
             {
-                TrackFaceProvenance = true
+                TrackFaceProvenance = useProvenance,
+                PreserveTriangleGroups = !useProvenance
             };
             DMesh3? cutChunk = null;
             if (interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0)
             {
                 cutChunk = interOp.Result;
-                TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                if (useProvenance)
+                    TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                else if (!cutChunk.HasTriangleGroups)
+                    cutChunk.EnableTriangleGroups(WallBlock.GroupFreshBreak);
             }
 
             double afterVol = diffMesh.TriangleCount > 0
@@ -774,24 +815,11 @@ public sealed class SiegeWall
         var list = new List<DMesh3>(cc.Count);
         for (int i = 0; i < cc.Count; i++)
         {
-            var sub = new DMesh3();
-            sub.EnableTriangleGroups(WallBlock.GroupOldStone);
-            var map = new Dictionary<int, int>();
-            foreach (int t in cc.Components[i].Indices)
-            {
-                var tri = mesh.GetTriangle(t);
-                int nv0 = GetOrAdd(tri.a), nv1 = GetOrAdd(tri.b), nv2 = GetOrAdd(tri.c);
-                int nt = sub.AppendTriangle(nv0, nv1, nv2, mesh.HasTriangleGroups ? mesh.GetTriangleGroup(t) : WallBlock.GroupOldStone);
-                int GetOrAdd(int v)
-                {
-                    if (map.TryGetValue(v, out int existing)) return existing;
-                    int nv = sub.AppendVertex(mesh.GetVertex(v));
-                    map[v] = nv;
-                    return nv;
-                }
-            }
+            var sub = DSubmesh3.QuickSubmesh(mesh, cc.Components[i].Indices);
             if (sub.TriangleCount > 0)
             {
+                if (!sub.HasTriangleGroups)
+                    sub.EnableTriangleGroups(WallBlock.GroupOldStone);
                 sub.CompactInPlace();
                 list.Add(sub);
             }
@@ -875,7 +903,7 @@ public sealed class SiegeWall
                 supportPts.Add(new Vector2d(v.x, v.y));
         }
 
-        var footHull = ConvexHull2D(supportPts);
+        var footHull = ComputeConvexHull2D(supportPts);
         Vector2d footCentroid = ComputePolygonCentroid(footHull, supportPts);
         ComputeHullMargin(footHull, centerOfMass.xy, out double footMargin, out Vector2d footWeakOutward);
         bool footUnstable = footHull.Count < 3 || footMargin < -0.05;
@@ -1004,7 +1032,7 @@ public sealed class SiegeWall
                 ? new Vector2d(ox + cutMx / (6.0 * cutArea), oy + cutMy / (6.0 * cutArea))
                 : new Vector2d(ox, oy);
 
-            var hull = ConvexHull2D(cutPts);
+            var hull = ComputeConvexHull2D(cutPts);
             double sliceMargin;
             Vector2d sliceWeakOutward;
             if (hull.Count < 3 || cutArea <= 1e-6)
@@ -1177,43 +1205,30 @@ public sealed class SiegeWall
         return !info.IsUnstable;
     }
 
-    private static List<Vector2d> ConvexHull2D(List<Vector2d> pts)
+    internal static List<Vector2d> ComputeConvexHull2D(List<Vector2d> pts)
     {
         if (pts.Count <= 1) return pts;
-        var sorted = pts
-            .OrderBy(p => p.x)
-            .ThenBy(p => p.y)
-            .ToList();
+        var finite = new List<Vector2d>(pts.Count);
+        foreach (var p in pts)
+            if (p.IsFinite)
+                finite.Add(p);
+        if (finite.Count <= 2) return finite;
+
+        var hull = new ConvexHull2(finite, 1e-9, QueryNumberType.QT_DOUBLE);
+        if (hull.Dimension == 2)
+        {
+            var poly = hull.GetHullPolygon();
+            if (poly.IsClockwise) poly.Reverse();
+            return new List<Vector2d>(poly.Vertices);
+        }
+
+        // Degenerate 0D/1D fallback: deduplicated sorted points
+        var sorted = finite.OrderBy(p => p.x).ThenBy(p => p.y).ToList();
         var unique = new List<Vector2d>(sorted.Count);
         foreach (var p in sorted)
-        {
             if (unique.Count == 0 || unique[^1].DistanceSquared(p) > 1e-6)
                 unique.Add(p);
-        }
-        if (unique.Count <= 2) return unique;
-
-        static double Cross(in Vector2d o, in Vector2d a, in Vector2d b) =>
-            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-
-        var lower = new List<Vector2d>();
-        foreach (var p in unique)
-        {
-            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], p) <= 0.0)
-                lower.RemoveAt(lower.Count - 1);
-            lower.Add(p);
-        }
-        var upper = new List<Vector2d>();
-        for (int i = unique.Count - 1; i >= 0; i--)
-        {
-            var p = unique[i];
-            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], p) <= 0.0)
-                upper.RemoveAt(upper.Count - 1);
-            upper.Add(p);
-        }
-        lower.RemoveAt(lower.Count - 1);
-        upper.RemoveAt(upper.Count - 1);
-        lower.AddRange(upper);
-        return lower;
+        return unique;
     }
 
     private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false, double towerHeight = 0.0, bool isPlayerTriggered = false)
@@ -1376,6 +1391,9 @@ public sealed class SiegeWall
 
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        mesh.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+        foreach (int t in mesh.TriangleIndices())
+            mesh.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
         return mesh;
     }
 }

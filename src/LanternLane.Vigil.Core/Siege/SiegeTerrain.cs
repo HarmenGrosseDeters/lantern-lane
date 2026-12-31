@@ -632,8 +632,8 @@ public sealed class SiegeTerrain
             b = isNorthwest ? new Vector2d(-92.0, 92.0) : new Vector2d(92.0, -92.0);
             width = 28.0;
         }
-        var ab = b - a;
-        double ab2 = Math.Max(1e-6, ab.LengthSquared);
+        var seg = new Segment2d(a, b);
+        double widthSq = width * width;
         bool changed = false;
 
         for (int iy = 0; iy < Nodes; iy++)
@@ -643,9 +643,7 @@ public sealed class SiegeTerrain
             {
                 double x = NodeCoord(ix);
                 var p = new Vector2d(x, y);
-                double t = Math.Clamp((p - a).Dot(ab) / ab2, 0.0, 1.0);
-                var closest = a + ab * t;
-                if (p.DistanceSquared(closest) > width * width) continue;
+                if (seg.DistanceSquared(p) > widthSq) continue;
                 if (Ground[ix, iy] < BaseGround[ix, iy] - 0.01)
                 {
                     Ground[ix, iy] = BaseGround[ix, iy];
