@@ -18,6 +18,15 @@ public readonly record struct TowerStabilityInfo(
     public double MinEdgeMargin => MarginToEdge;
 }
 
+public readonly record struct WallStructuralInfo(
+    int BlockId,
+    double OverhangFraction,
+    int UnsupportedMinimaCount,
+    double MinThickness,
+    double ThinFraction,
+    bool ShouldCollapse,
+    Vector3d CollapseDir);
+
 public sealed class WallBlock
 {
     public const int GroupOldStone = 0;
@@ -29,6 +38,7 @@ public sealed class WallBlock
     public required DMesh3 Mesh { get; set; }
     public AxisAlignedBox3d Bounds { get; set; }
     public double Volume { get; set; }
+    public double IntactVolume { get; set; }
     public bool IsTower { get; init; }
     public int Course { get; init; }
     public int Tier { get; init; } = 1;
@@ -38,6 +48,7 @@ public sealed class WallBlock
     public bool IsDamaged { get; set; }
     public double IntactCrossSectionArea { get; set; }
     public TowerStabilityInfo? Stability { get; set; }
+    public WallStructuralInfo? StructuralInfo { get; set; }
     internal DMeshAABBTree3? SpatialTree { get; set; }
 }
 
@@ -214,7 +225,7 @@ public sealed class SiegeWall
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0, double intactVolume = 0.0)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -225,6 +236,7 @@ public sealed class SiegeWall
             Mesh = mesh,
             Bounds = mesh.CachedBounds,
             Volume = vol,
+            IntactVolume = intactVolume > 0.0 ? intactVolume : vol,
             IsTower = isTower,
             Course = course,
             Tier = tier,
@@ -408,6 +420,7 @@ public sealed class SiegeWall
                 Mesh = new DMesh3(b.Mesh),
                 Bounds = b.Bounds,
                 Volume = b.Volume,
+                IntactVolume = b.IntactVolume,
                 IsTower = b.IsTower,
                 Course = b.Course,
                 Tier = b.Tier,
@@ -416,7 +429,8 @@ public sealed class SiegeWall
                 IsRepairPatch = b.IsRepairPatch,
                 IsDamaged = b.IsDamaged,
                 IntactCrossSectionArea = b.IntactCrossSectionArea,
-                Stability = b.Stability
+                Stability = b.Stability,
+                StructuralInfo = b.StructuralInfo
             }).ToList();
             localNextId = nextId;
             snapVersion = version;
@@ -571,7 +585,7 @@ public sealed class SiegeWall
                     foreach (var (part, _) in keptParts)
                     {
                         bool stayTower = !hasSeveredUpper;
-                        var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0);
+                        var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0, block.IntactVolume);
                         newBlock.IsDamaged = true;
                         newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
@@ -589,7 +603,7 @@ public sealed class SiegeWall
                             if (piece != null) rubble.Add(piece);
                             continue;
                         }
-                        var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea);
+                        var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea, block.IntactVolume);
                         newBlock.IsDamaged = true;
                         newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
@@ -635,6 +649,32 @@ public sealed class SiegeWall
         {
             var toppleIds = new HashSet<int>(toppledTowers.Select(t => t.Id));
             survivors.RemoveAll(b => toppleIds.Contains(b.Id));
+        }
+
+        // 5c. Wall & gate structural collapse via OverhangAnalysis + ray-based MeshWallThickness
+        var newlyAddedIds = new HashSet<int>(addedBlocks.Select(ab => ab.Id));
+        var collapsedWalls = new List<WallBlock>();
+        foreach (var b in survivors)
+        {
+            if (b.IsTower || !b.IsDamaged || !newlyAddedIds.Contains(b.Id)) continue;
+            double groundZ = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
+            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree);
+            b.StructuralInfo = sInfo;
+            if (sInfo.ShouldCollapse)
+            {
+                collapsedWalls.Add(b);
+                collapsedCount++;
+                breachedVol += b.Volume;
+                if (!removedIds.Contains(b.Id)) removedIds.Add(b.Id);
+                addedBlocks.RemoveAll(ab => ab.Id == b.Id);
+                int cells = b.Volume < 3.5 ? 2 : 3;
+                rubble.AddRange(ShatterSolidFracture(b.Mesh, b.Bounds.Center, Math.Max(2.0, b.Bounds.Diagonal.Length * 0.4), seed * 23 + b.Id, maxCells: cells, isCollapse: true, DefaultFractureRoughness));
+            }
+        }
+        if (collapsedWalls.Count > 0)
+        {
+            var colIds = new HashSet<int>(collapsedWalls.Select(w => w.Id));
+            survivors.RemoveAll(b => colIds.Contains(b.Id));
         }
 
         // 6. Structural support BFS: only evaluate blocks in tiers actually struck by this crater,
@@ -1203,6 +1243,92 @@ public sealed class SiegeWall
         }
         toppleDir = info.IsUnstable ? info.TipDirection : Vector2d.Zero;
         return !info.IsUnstable;
+    }
+
+    /// <summary>
+    /// Evaluates structural integrity of a damaged non-tower wall or gate block using
+    /// geometry3Sharp's OverhangAnalysis and fast ray-based MeshWallThickness.
+    /// </summary>
+    public static WallStructuralInfo EvaluateWallStructure(
+        DMesh3 mesh,
+        int blockId,
+        double groundZ,
+        double intactVolume,
+        DMeshAABBTree3? spatialTree = null)
+    {
+        if (mesh.TriangleCount < 4)
+            return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, Vector3d.AxisX);
+
+        double curVol = Math.Max(0.0, MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x);
+        double refVol = intactVolume > 1e-3 ? intactVolume : curVol;
+        var center = mesh.CachedBounds.Center;
+        var collapseDir = center.xy.LengthSquared > 1e-4
+            ? new Vector3d(center.x, center.y, 0.0).Normalized
+            : new Vector3d(1.0, 0.0, 0.0);
+
+        double overhangFraction = 0.0;
+        int unsupportedMinimaCount = 0;
+        bool severeOverhang = false;
+        try
+        {
+            var oa = new OverhangAnalysis(mesh)
+            {
+                BuildDirection = Vector3d.AxisZ,
+                MaxOverhangDegrees = 55.0,
+                BuildPlateHeight = groundZ + 0.6
+            };
+            if (oa.Compute() == OverhangAnalysisStatus.Success)
+            {
+                overhangFraction = oa.OverhangFraction;
+                unsupportedMinimaCount = oa.UnsupportedMinima.Count;
+                bool hasHighMinimum = oa.UnsupportedMinima.Any(m => m.Height > groundZ + 2.2);
+                severeOverhang = overhangFraction > 0.28 && hasHighMinimum;
+            }
+        }
+        catch
+        {
+            // Keep wall stable on degenerate overhang analysis
+        }
+
+        double minThickness = double.PositiveInfinity;
+        double thinFraction = 0.0;
+        bool criticallyThin = false;
+        try
+        {
+            var wt = new MeshWallThickness(mesh)
+            {
+                Spatial = spatialTree,
+                Method = MeshWallThickness.Methods.Ray,
+                ComputeVertices = false,
+                ComputeTriangles = true
+            };
+            if (wt.Compute() && wt.TriangleThickness != null)
+            {
+                double totalArea = 0.0;
+                double thinArea = 0.0;
+                foreach (int tid in mesh.TriangleIndices())
+                {
+                    if (tid >= wt.TriangleThickness.Length) continue;
+                    double t = wt.TriangleThickness[tid];
+                    if (!double.IsFinite(t) || t < 0.0) continue;
+                    double area = mesh.GetTriArea(tid);
+                    totalArea += area;
+                    if (t < minThickness) minThickness = t;
+                    if (t < 1.2) thinArea += area;
+                }
+                if (totalArea > 1e-6)
+                    thinFraction = thinArea / totalArea;
+                criticallyThin = thinFraction > 0.45 && curVol < refVol * 0.58;
+            }
+        }
+        catch
+        {
+            // Keep wall stable on degenerate thickness query
+        }
+
+        if (!double.IsFinite(minThickness)) minThickness = 0.0;
+        bool shouldCollapse = refVol > 1e-3 && curVol < refVol * 0.85 && (severeOverhang || criticallyThin);
+        return new WallStructuralInfo(blockId, overhangFraction, unsupportedMinimaCount, minThickness, thinFraction, shouldCollapse, collapseDir);
     }
 
     internal static List<Vector2d> ComputeConvexHull2D(List<Vector2d> pts)
