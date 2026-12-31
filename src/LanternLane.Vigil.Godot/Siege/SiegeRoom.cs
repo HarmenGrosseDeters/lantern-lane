@@ -531,6 +531,8 @@ public sealed partial class SiegeRoom : Node3D
 
         SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
         SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
+        hud.TerrainContours = sim.Terrain.ComputeContours(interval: 4.0);
+        hud.FloodContourLevel = SiegeTerrain.ValleyZ;
         terrainDirty = false;
         sceneryDirty = false;
         SetCameraPreset(1);
@@ -1548,7 +1550,13 @@ public sealed partial class SiegeRoom : Node3D
         unitRenderer.Sync(sim, cam, districtFlags, delta);
 
         terrainTimer += delta;
-        if (terrainDirty && terrainTimer >= 0.08) { terrainDirty = false; terrainTimer = 0.0; SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh); }
+        if (terrainDirty && terrainTimer >= 0.08)
+        {
+            terrainDirty = false;
+            terrainTimer = 0.0;
+            SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
+            hud.TerrainContours = sim.Terrain.ComputeContours(interval: 4.0);
+        }
         sceneryTimer += delta;
         if (sceneryDirty && sceneryTimer >= 0.18) { sceneryDirty = false; sceneryTimer = 0.0; SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain); }
         waterMeshTimer += delta;

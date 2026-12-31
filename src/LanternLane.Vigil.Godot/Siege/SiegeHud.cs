@@ -1,5 +1,6 @@
 using Godot;
 using g3;
+using gs;
 using LanternLane.Vigil.Core.Siege;
 
 namespace LanternLane.Vigil.Godot.Siege;
@@ -47,6 +48,8 @@ public sealed partial class SiegeHud : Control
     public int BasinCount { get; set; }
     public SiegeSimulation? Sim { get; set; }
     public IReadOnlyList<SiegeDistrict> Districts { get; set; } = Array.Empty<SiegeDistrict>();
+    public IReadOnlyList<TerrainContourLine> TerrainContours { get; set; } = Array.Empty<TerrainContourLine>();
+    public double FloodContourLevel { get; set; } = 3.2;
 
     public event Action<SiegeTool>? ToolSelected;
     public event Action? StartWaveClicked;
@@ -737,6 +740,26 @@ public sealed partial class SiegeHud : Control
                     DrawRect(new Rect2(p.X - cellPx * 0.4f, p.Y - cellPx * 0.4f, cellPx * 0.8f, cellPx * 0.8f), rubbleCol);
                 if (sim.Nav.RubbleRamp[cx, cy])
                     DrawRect(new Rect2(p.X - 2.2f, p.Y - 2.2f, 4.4f, 4.4f), rampCol);
+            }
+        }
+
+        // Topographic elevation contours from geometry3Sharp TerrainContours (flood level highlighted)
+        if (TerrainContours.Count > 0)
+        {
+            Color topoCol = new(0.70f, 0.74f, 0.62f, 0.24f);
+            Color floodCol = new(0.28f, 0.68f, 0.86f, 0.42f);
+            foreach (var line in TerrainContours)
+            {
+                if (line.Points.Count < 2) continue;
+                bool isFlood = Math.Abs(line.Level - FloodContourLevel) <= 1.25;
+                Color col = isFlood ? floodCol : topoCol;
+                float width = isFlood ? 1.2f : 1.0f;
+                int count = line.Points.Count;
+                var pts = new Vector2[line.Closed ? count + 1 : count];
+                for (int i = 0; i < count; i++)
+                    pts[i] = MapPt(line.Points[i].x, line.Points[i].y);
+                if (line.Closed) pts[count] = pts[0];
+                DrawPolyline(pts, col, width);
             }
         }
 
