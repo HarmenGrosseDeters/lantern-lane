@@ -764,4 +764,27 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.NotEmpty(sim.Wall.BreachSites);
         Assert.False(enemyAtBase.Alive, "Toppling tower must crush enemy standing in its enemy-side landing zone");
     }
+
+    [Fact]
+    public void Trebuchet_has_5s_reload_between_player_volleys()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.True(sim.CanFireTrebuchet);
+        Assert.Equal(0.0, sim.TrebuchetReloadRemaining);
+
+        Assert.True(sim.TryConsumeTrebuchetReload());
+        Assert.False(sim.CanFireTrebuchet);
+        Assert.Equal(SiegeSimulation.TrebuchetReloadSeconds, sim.TrebuchetReloadRemaining, 3);
+        Assert.False(sim.TryConsumeTrebuchetReload());
+
+        for (int i = 0; i < 90; i++) sim.StepBattle(0.05); // 4.5 s
+        Assert.False(sim.CanFireTrebuchet);
+        Assert.True(sim.TrebuchetReloadRemaining > 0.4);
+        Assert.False(sim.TryConsumeTrebuchetReload());
+
+        for (int i = 0; i < 12; i++) sim.StepBattle(0.05); // +0.6 s = 5.1 s total
+        Assert.True(sim.CanFireTrebuchet);
+        Assert.Equal(0.0, sim.TrebuchetReloadRemaining);
+        Assert.True(sim.TryConsumeTrebuchetReload());
+    }
 }

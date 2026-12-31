@@ -249,9 +249,14 @@ public sealed partial class SiegeHud : Control
         string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
         string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 45:0})";
 
+        bool reloading = Sim != null && !Sim.CanFireTrebuchet;
+        float reloadLeft = reloading ? (float)Sim!.TrebuchetReloadRemaining : 0f;
+        float reloadFrac = reloading ? (float)Math.Clamp(1.0 - Sim!.TrebuchetReloadRemaining / SiegeSimulation.TrebuchetReloadSeconds, 0.0, 1.0) : 1f;
+        string trebLabel = reloading ? $"[1] Tribock ({reloadLeft:0.0}s)" : "[1] Tribock";
+
         (string Label, bool Active, Action Click)[] items =
         {
-            ("[1] Tribock", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
+            (trebLabel, ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
             ("[2] Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
             ($"[3] Mauer ({prog?.BlockStoneCost ?? 20:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
             ($"[4] Wächter ({SiegeWaveDirector.StaffDefenderCost:0})", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
@@ -270,12 +275,24 @@ public sealed partial class SiegeHud : Control
             totalW += widths[i] + pad;
         }
         float x = (Size.X - totalW) * 0.5f, y = Size.Y - 60;
+        if (reloading)
+        {
+            float rw = 190f, rh = 18f;
+            float rx = Size.X * 0.5f - rw * 0.5f, ry = y - 26f;
+            DrawRect(new Rect2(rx, ry, rw, rh), new Color(0.06f, 0.07f, 0.10f, 0.86f));
+            DrawRect(new Rect2(rx + 2, ry + 2, (rw - 4) * reloadFrac, rh - 4), new Color(accent, 0.88f));
+            DrawRect(new Rect2(rx, ry, rw, rh), new Color(accent, 0.45f), false, 1.0f);
+            Text($"Tribock lädt: {reloadLeft:0.0} s", new Vector2(Size.X * 0.5f, ry + 13f), 11, pale, 0.5f);
+        }
         for (int i = 0; i < items.Length; i++)
         {
             var rect = new Rect2(x, y, widths[i], bh);
             DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
             if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3)), accent);
-            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 12, items[i].Active ? accent : pale, 0.5f);
+            if (i == 0 && reloading)
+                DrawRect(new Rect2(rect.Position.X, rect.Position.Y + rect.Size.Y - 4, rect.Size.X * reloadFrac, 4), new Color(accent, 0.90f));
+            Color lblCol = (i == 0 && reloading) ? dim : (items[i].Active ? accent : pale);
+            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 12, lblCol, 0.5f);
             buttons.Add((rect, items[i].Click));
             x += widths[i] + pad;
         }

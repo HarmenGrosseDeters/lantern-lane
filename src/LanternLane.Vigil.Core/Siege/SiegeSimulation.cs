@@ -22,6 +22,7 @@ public sealed class SiegeSimulation
 {
     public const double DefaultCraterRadius = 4.6;
     public const double BlockStoneCost = 20.0;
+    public const double TrebuchetReloadSeconds = 5.0;
 
     public readonly uint Seed;
     public readonly SiegeTerrain Terrain;
@@ -40,11 +41,20 @@ public sealed class SiegeSimulation
     public double LastBooleanMs { get; private set; }
     public bool NwDamBreached { get; private set; }
     public bool SeDamBreached { get; private set; }
+    public double TrebuchetReloadRemaining { get; private set; }
+    public bool CanFireTrebuchet => TrebuchetReloadRemaining <= 0.0;
 
     private int shotSeq;
     private double navRefreshTimer;
 
     public Vector3d PlayerCatapultOrigin => TrebuchetOrigins[0];
+
+    public bool TryConsumeTrebuchetReload()
+    {
+        if (!CanFireTrebuchet) return false;
+        TrebuchetReloadRemaining = TrebuchetReloadSeconds;
+        return true;
+    }
 
     public SiegeSimulation(uint seed = 7)
     {
@@ -298,6 +308,8 @@ public sealed class SiegeSimulation
 
     public SiegeStepEvents StepBattle(double dt)
     {
+        double clampedDt = Math.Clamp(dt, 0.0, 0.1);
+        TrebuchetReloadRemaining = Math.Max(0.0, TrebuchetReloadRemaining - clampedDt);
         navRefreshTimer += dt;
         if (navRefreshTimer >= 1.2)
         {

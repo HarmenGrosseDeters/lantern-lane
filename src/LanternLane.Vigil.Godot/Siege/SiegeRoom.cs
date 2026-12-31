@@ -490,6 +490,11 @@ public sealed partial class SiegeRoom : Node3D
 
     private void FirePlayerVolley(Vector3d target, bool hitsWall)
     {
+        if (!sim.TryConsumeTrebuchetReload())
+        {
+            hud.Toast($"Tribock lädt nach ({sim.TrebuchetReloadRemaining:0.0} s)");
+            return;
+        }
         var origin = sim.NextTrebuchetOrigin(target);
         FireShotFrom(origin, target, hitsWall, false);
         if (sim.Waves.Progression.Has(SiegeUpgradeId.TwinSalvo))
@@ -1028,6 +1033,11 @@ public sealed partial class SiegeRoom : Node3D
         ghostBlock.Visible = false; aimRing.Visible = true; aimRing.Position = gp + new Vector3(0, 0.4f, 0);
         if (hud.ActiveTool == SiegeTool.Catapult)
         {
+            bool ready = sim.CanFireTrebuchet;
+            if (aimRing.MaterialOverride is StandardMaterial3D rm)
+                rm.AlbedoColor = ready ? new Color(1.0f, 0.78f, 0.24f, 0.88f) : new Color(0.75f, 0.52f, 0.30f, 0.32f);
+            if (arcLine.MaterialOverride is StandardMaterial3D am)
+                am.AlbedoColor = ready ? new Color(1.0f, 0.88f, 0.48f, 0.82f) : new Color(0.75f, 0.62f, 0.44f, 0.24f);
             arcLine.Visible = true;
             var plan = sim.PlanShotFrom(sim.NextTrebuchetOrigin(hoverTarget), hoverTarget, hoverHitsWall, false);
             arcImm.ClearSurfaces();
@@ -1035,7 +1045,12 @@ public sealed partial class SiegeRoom : Node3D
             for (int i = 0; i <= 24; i++) arcImm.SurfaceAddVertex(SiegeMeshBuilder.ToGodot(SiegeSimulation.SampleArc(plan, i / 24.0)));
             arcImm.SurfaceEnd();
         }
-        else arcLine.Visible = false;
+        else
+        {
+            if (aimRing.MaterialOverride is StandardMaterial3D rm)
+                rm.AlbedoColor = new Color(1.0f, 0.78f, 0.24f, 0.88f);
+            arcLine.Visible = false;
+        }
     }
 
     private void RunSmoke()
