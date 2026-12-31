@@ -114,12 +114,28 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Siege/SiegeScene.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--dance"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Room3D/Dance/DanceRoom.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--clash"))
         {
             SetProcess(false);
             SetPhysicsProcess(false);
             SetProcessUnhandledInput(false);
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Clash/ClashScene.tscn");
+            return;
+        }
+        if (OS.GetCmdlineUserArgs().Contains("--loop"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Side2D/Loop/LoopScene.tscn");
             return;
         }
         if (OS.GetCmdlineUserArgs().Contains("--bend"))

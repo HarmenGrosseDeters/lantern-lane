@@ -33,6 +33,9 @@ public sealed class Fighter
     public bool Met { get; internal set; }
     /// <summary>Stretches the way of a movement, for the leap.</summary>
     public double Reach { get; internal set; } = 1;
+    /// <summary>Active weapon stance (Sabre or Halberd).</summary>
+    public WeaponKind Weapon { get; internal set; } = WeaponKind.Sabre;
+    public double BladeScale => Weapon == WeaponKind.Halberd ? HalberdMoves.ReachScale : 1.0;
 
     private readonly double[] off = new double[Pose.Parts], offSpeed = new double[Pose.Parts];
     // the pose without the walk and the bent knees, which are added anew in every step
@@ -47,8 +50,8 @@ public sealed class Fighter
         FeetBefore = (Feet.Near, Feet.Far);
     }
 
-    public Body Body => Body.Of(Now, Build).At(X, Side);
-    public Body BodyBefore => Body.Of(Before, Build).At(BeforeX, Side);
+    public Body Body => Body.Of(Now, Build, BladeScale).At(X, Side);
+    public Body BodyBefore => Body.Of(Before, Build, BladeScale).At(BeforeX, Side);
     public bool Free => Act is Act.Stand or Act.Tired or Act.Guard || Time >= Clip.Free;
     public bool Hits => Blow is { } b && Time >= b.Clip.Active.From && Time < b.Clip.Active.To;
 

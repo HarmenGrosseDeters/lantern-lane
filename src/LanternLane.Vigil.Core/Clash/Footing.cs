@@ -20,6 +20,13 @@ public sealed class Footing
 
     public Footing(double x, int side) { Near.X = x - 0.2 * side; Far.X = x + 0.2 * side; }
 
+    /// <summary>Places both feet cleanly on the floor after a room transition.</summary>
+    public void Snap(double x, int side)
+    {
+        Near = new Foot { X = x - 0.2 * side };
+        Far = new Foot { X = x + 0.2 * side };
+    }
+
     public void Pass(double x, int side, double speed, double[] pose, double dt)
     {
         double goes = Math.Clamp(Math.Abs(speed) / 1.6, 0, 1), long2 = Math.Clamp(0.27 - 0.034 * Math.Abs(speed), 0.10, 0.26);

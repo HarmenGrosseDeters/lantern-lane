@@ -35,6 +35,9 @@ public sealed partial class CellarSounds : Node
         takes["boom"] = [Boom(92), Boom(80)];
         takes["chain"] = [Chain(1), Chain(2), Chain(3)];
         takes["drip"] = [Drip(1500), Drip(1900), Drip(1250)];
+        takes["wood"] = [Wood(1), Wood(2)];
+        takes["boiler"] = [Boiler(108), Boiler(96)];
+        takes["scrape"] = [Scrape(1900), Scrape(2250)];
         for (int i = 0; i < voices.Length; i++) AddChild(voices[i] = new AudioStreamPlayer { Bus = Bus });
         AddChild(furnace = new AudioStreamPlayer { Bus = Bus, Stream = Furnace(), VolumeDb = -20 });
         furnace.Play();
@@ -158,5 +161,42 @@ public sealed partial class CellarSounds : Node
             s[i] = s[i] * k + s[length + i] * (1 - k);
         }
         return Wave(s[..length], 0.7f, true);
+    }
+
+    private AudioStreamWav Wood(int seed)
+    {
+        var d = new Random(seed * 73);
+        float lp = 0;
+        var cracks = Enumerable.Range(0, 6).Select(i => (At: i * 0.032f + (float)d.NextDouble() * 0.03f, Much: MathF.Exp(-i * 0.4f))).ToArray();
+        return Wave(Make(0.36f, t =>
+        {
+            float n = (float)d.NextDouble() * 2 - 1;
+            lp += (n - lp) * 0.24f;
+            float s = MathF.Sin(MathF.Tau * 160 * t) * MathF.Exp(-24 * t) * 0.55f + (n - lp) * MathF.Exp(-19 * t) * 1.3f;
+            foreach (var (at, much) in cracks)
+                if (t >= at) s += n * much * MathF.Exp(-95 * (t - at)) * 1.6f;
+            return s;
+        }), 0.85f);
+    }
+
+    private AudioStreamWav Boiler(float tone) => Wave(Make(0.95f, t =>
+    {
+        float s = 0;
+        foreach (var (times, much, dies) in new[] { (1.0f, 1.0f, 3.8f), (1.42f, 0.75f, 4.9f), (2.11f, 0.55f, 7.2f), (2.94f, 0.35f, 10.5f) })
+            s += much * MathF.Sin(MathF.Tau * tone * times * t) * MathF.Exp(-dies * t);
+        return s + Noise() * 1.4f * MathF.Exp(-55 * t);
+    }), 0.88f);
+
+    private AudioStreamWav Scrape(float tone)
+    {
+        float hp = 0, last = 0;
+        return Wave(Make(0.26f, t =>
+        {
+            float n = Noise();
+            hp = 0.82f * (hp + n - last);
+            last = n;
+            float env = MathF.Sin(MathF.Min(1, t / 0.26f) * MathF.PI);
+            return (hp * 1.4f + 0.45f * MathF.Sin(MathF.Tau * (tone + 480 * t) * t)) * env;
+        }), 0.55f);
     }
 }
