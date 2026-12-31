@@ -1888,4 +1888,300 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
             .ToList();
         Assert.Equal(snapshotBefore, snapshotAfter);
     }
+
+    [Fact]
+    public void ConvexHull2_and_DSubmesh3_and_nary_AddBlock_produce_closed_manifold_blocks()
+    {
+        // ConvexHull2: square + interior points yields exact 4 CCW corners deterministically
+        var pts = new List<Vector2d>
+        {
+            new(-2, -2), new(2, -2), new(2, 2), new(-2, 2),
+            new(0, 0), new(0.5, -0.3), new(-1, 1)
+        };
+        var h1 = SiegeWall.ComputeConvexHull2D(pts);
+        var h2 = SiegeWall.ComputeConvexHull2D(pts);
+        Assert.Equal(4, h1.Count);
+        Assert.Equal(h1, h2);
+        var poly = new Polygon2d(h1);
+        Assert.False(poly.IsClockwise);
+        Assert.InRange(poly.Area, 15.9, 16.1);
+
+        // N-ary ExactMeshBoolean in AddBlock fits buttress cleanly against multiple neighbors
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var plugPos = new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5);
+        var impact = sim.Wall.ApplyImpact(plugPos, 5.2, 2101, sim.Terrain, isPlayerShot: false);
+        sim.RecordImpact(impact);
+
+        var plug = sim.PlaceBlock(plugPos, forceBasalt: true);
+        Assert.True(plug.Mesh.IsClosed());
+        Assert.True(plug.Volume > 1.5);
+        Assert.Contains(plug.Mesh.TriangleIndices(), t => plug.Mesh.GetTriangleGroup(t) == WallBlock.GroupRepairBasalt);
+    }
+
+    [Fact]
+    public void MeshSlicer_visibility_footprints_match_breach_and_async_equivalence()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var eye = new Vector2d(0.0, 0.0);
+        var northOut = new Vector2d(0.0, 72.0);
+        Assert.False(sim.Visibility.HasLineOfSight(eye, northOut));
+
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var hit = new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5);
+        sim.RecordImpact(sim.Wall.ApplyImpact(hit, 6.2, 2201, sim.Terrain, isPlayerShot: true));
+
+        Assert.True(sim.Visibility.UsedExactVisibility2d);
+        Assert.True(sim.Visibility.HasLineOfSight(eye, northOut));
+
+        // Direct compute matches async compute obstacle count
+        var direct = SiegeVisibility.Compute(SiegeVisibility.CaptureInput(sim.Wall, sim.Terrain));
+        Assert.Equal(sim.Visibility.LastObstaclePolygons.Count, direct.Obstacles.Count);
+    }
+
+    [Fact]
+    public void NavMeshPath2d_finds_continuous_path_through_wall_breach_and_is_deterministic()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var outside = new Vector2d(0.0, 74.0);
+        var keep = new Vector2d(0.0, 0.0);
+
+        Assert.Null(sim.Visibility.FindContinuousPath(outside, keep));
+
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var hit = new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5);
+        sim.RecordImpact(sim.Wall.ApplyImpact(hit, 6.5, 2301, sim.Terrain, isPlayerShot: true));
+
+        var p1 = sim.Visibility.FindContinuousPath(outside, keep);
+        var p2 = sim.Visibility.FindContinuousPath(outside, keep);
+        Assert.NotNull(p1);
+        Assert.NotNull(p2);
+        Assert.True(p1!.Count >= 2);
+        Assert.Equal(p1.Count, p2!.Count);
+        for (int i = 0; i < p1.Count; i++)
+            Assert.True(p1[i].Distance(p2[i]) < 1e-9);
+        Assert.True(p1[0].Distance(outside) < 5.0);
+        Assert.True(p1[^1].Distance(keep) < 5.0);
+    }
+
+    [Fact]
+    public void OverhangAnalysis_and_MeshWallThickness_collapse_severely_undermined_wall_but_keep_intact_wall_stable()
+    {
+        // Intact wall block (12 x 4 x 8 m seated on z = 0)
+        var intact = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-6, -2, 0), new Vector3d(6, 2, 8)));
+        double intactVol = MeshMeasurements.VolumeArea(intact, intact.TriangleIndices(), intact.GetVertex).x;
+        var intactInfo = SiegeWall.EvaluateWallStructure(intact, 1, groundZ: 0.0, intactVol);
+        Assert.False(intactInfo.ShouldCollapse);
+        Assert.True(intactInfo.MinThickness >= 3.5, $"Expected ~4 m thickness on intact wall, got {intactInfo.MinThickness:F2}");
+
+        // Severely undercut/overhanging L-like masonry slab (wide upper slab over tiny foot)
+        var topSlab = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-6, -2, 4.0), new Vector3d(6, 2, 8.0)));
+        var thinFoot = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-0.8, -0.4, 0.0), new Vector3d(0.8, 0.4, 4.2)));
+        var unionOp = new ExactMeshBoolean(topSlab, thinFoot, ExactMeshBoolean.Operations.Union);
+        Assert.True(unionOp.Compute());
+        var undermined = unionOp.Result;
+        Assert.True(undermined.IsClosed());
+
+        var badInfo = SiegeWall.EvaluateWallStructure(undermined, 2, groundZ: 0.0, intactVol);
+        output.WriteLine($"Undermined wall: overhang={badInfo.OverhangFraction:F2}, minima={badInfo.UnsupportedMinimaCount}, minThick={badInfo.MinThickness:F2}, thinFrac={badInfo.ThinFraction:F2}, collapse={badInfo.ShouldCollapse}");
+        Assert.True(badInfo.OverhangFraction > 0.16);
+        Assert.True(badInfo.ShouldCollapse);
+    }
+
+    [Fact]
+    public void ExactMeshSweptVolume_ram_and_sapper_cuts_open_closed_manifold_breach_tunnel()
+    {
+        var start = new Vector3d(0.0, 50.0, 5.2);
+        var end = new Vector3d(0.0, 38.0, 5.2);
+        var tunnel = SiegeWall.CreateSweptTunnelSolid(start, end, halfWidth: 2.2, halfHeight: 2.4);
+        Assert.NotNull(tunnel);
+        Assert.True(tunnel!.IsClosed());
+        Assert.All(tunnel.TriangleIndices(), t => Assert.Equal(WallBlock.GroupFreshBreak, tunnel.GetTriangleGroup(t)));
+
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var res = sim.Wall.ApplySweptImpact(start, end, halfWidth: 2.2, halfHeight: 2.4, seed: 2501, sim.Terrain, isPlayerShot: false);
+        Assert.True(res.BreachedVolume > 20.0, $"Expected swept ram tunnel to breach wall, got {res.BreachedVolume:F1}");
+        Assert.All(res.AddedOrUpdatedBlocks, b => Assert.True(b.Mesh.IsClosed()));
+        Assert.Contains(res.AddedOrUpdatedBlocks, b => b.Mesh.TriangleIndices().Any(t => b.Mesh.GetTriangleGroup(t) == WallBlock.GroupFreshBreak));
+
+        // Lazy ExactMesh path check
+        var box = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-4, -2, 0), new Vector3d(4, 2, 8)));
+        var tool = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-1, -0.5, -1), new Vector3d(1, 0.5, 1)));
+        var lazyCut = SiegeWall.TrySubtractSweptExact(box, tool, new Vector3d(0, -4, 3), new Vector3d(0, 4, 3));
+        Assert.NotNull(lazyCut);
+        Assert.True(lazyCut!.IsClosed());
+    }
+
+    [Fact]
+    public void MeshBatchQueries_3D_archer_LOS_blocked_by_intact_wall_and_clear_over_damaged_parapet()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var segments = new List<(Vector3d From, Vector3d To)>
+        {
+            // Through intact north wall at ground/mid height -> blocked
+            (new Vector3d(0.0, 20.0, SiegeTerrain.Tier1Z + 3.0), new Vector3d(0.0, 62.0, SiegeTerrain.Tier1Z + 3.0)),
+            // High arc well over the outer wall -> clear
+            (new Vector3d(0.0, 20.0, SiegeTerrain.Tier1Z + 22.0), new Vector3d(0.0, 62.0, SiegeTerrain.Tier1Z + 22.0))
+        };
+        var blocked = sim.Wall.BatchLineOfSightBlocked3D(segments);
+        Assert.True(blocked[0], "Ray through intact wall must be blocked");
+        Assert.False(blocked[1], "Ray well above wall crest must be clear");
+
+        // Breach north gate and confirm the mid-height ray clears
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        sim.RecordImpact(sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 3.0), 6.2, 2601, sim.Terrain, isPlayerShot: true));
+        var afterBlocked = sim.Wall.BatchLineOfSightBlocked3D(segments);
+        Assert.False(afterBlocked[0], "Ray through open north breach must be clear");
+    }
+
+    [Fact]
+    public void MeshSweepCollision_boulder_hits_notched_rim_and_passes_through_open_gap()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var r = SiegeTerrain.ToyboxOuterRadius;
+
+        // Sweep directly through intact north wall -> must collide
+        var hit = sim.Wall.SweepSphereAgainstWalls(
+            new Vector3d(0.0, r + 14.0, SiegeTerrain.Tier1Z + 3.5),
+            new Vector3d(0.0, r - 14.0, SiegeTerrain.Tier1Z + 3.5),
+            radius: 1.0);
+        Assert.NotNull(hit);
+        Assert.InRange(hit!.Value.TimeOfImpact, 0.0, 1.0);
+
+        // Blow a wide clean gap, then sweep a smaller sphere through the center of the gap -> no collision
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        sim.RecordImpact(sim.Wall.ApplyImpact(new Vector3d(0.0, r, northGate.Bounds.Min.z + 3.5), 6.5, 2701, sim.Terrain, isPlayerShot: true));
+        var miss = sim.Wall.SweepSphereAgainstWalls(
+            new Vector3d(0.0, r + 14.0, northGate.Bounds.Min.z + 3.5),
+            new Vector3d(0.0, r - 14.0, northGate.Bounds.Min.z + 3.5),
+            radius: 0.7);
+        Assert.Null(miss);
+    }
+
+    [Fact]
+    public void MeshConvexDecomposition_splits_large_concave_collapse_into_multiple_convex_hulls()
+    {
+        // Build a large concave L-shaped solid (> 18 m^3, >= 24 tris via subdivision/union)
+        var armA = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-5, -1.5, 0), new Vector3d(5, 1.5, 3)));
+        var armB = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-5, 1.5, 0), new Vector3d(-2, 7.5, 3)));
+        var op = new ExactMeshBoolean(armA, armB, ExactMeshBoolean.Operations.Union);
+        Assert.True(op.Compute());
+        var lShape = op.Result;
+        lShape.CompactInPlace();
+
+        var decomp = new gs.MeshConvexDecomposition(lShape)
+        {
+            MaxHulls = 4,
+            MaxDepth = 4,
+            ConcavityThreshold = 0.08,
+            EmitParts = false,
+            MaxThreads = 1
+        };
+        Assert.True(decomp.Compute() || decomp.Pieces.Count >= 2);
+        Assert.True(decomp.Pieces.Count >= 2, $"Expected concave L-shape to decompose into >=2 hulls, got {decomp.Pieces.Count}");
+        Assert.All(decomp.Pieces, p => Assert.True(p.Hull != null && p.Hull.VertexCount >= 4));
+    }
+
+    [Fact]
+    public void PolygonRoofGenerator_UVAtlas_MeshAttributeBaker_and_MeshAttributeTransfer_produce_valid_baked_meshes_and_preserve_wall_UVs()
+    {
+        var houses = SiegeArchitecture.GetHouseArchetypes();
+        Assert.Equal(4, houses.Count);
+        foreach (var h in houses)
+        {
+            Assert.True(h.Body.Mesh.TriangleCount >= 12);
+            Assert.True(h.Roof.Mesh.TriangleCount >= 6);
+            Assert.True(h.Roof.HasUvs, $"{h.Name} roof must have UVs");
+            Assert.True(h.Roof.AoRgba8.Length == h.Roof.Width * h.Roof.Height * 4);
+            Assert.True(h.Roof.BakeOk, $"{h.Name} roof AO bake should succeed");
+        }
+
+        var keepRoof = SiegeArchitecture.GetKeepRoofPackage();
+        var towerCap = SiegeArchitecture.GetTowerRoofCapPackage();
+        Assert.True(keepRoof.Mesh.TriangleCount >= 8 && keepRoof.HasUvs && keepRoof.BakeOk);
+        Assert.True(towerCap.Mesh.TriangleCount >= 8 && towerCap.HasUvs && towerCap.BakeOk);
+
+        // Verify wall blocks carry UVs and preserve them after boolean cut via MeshAttributeTransfer
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        Assert.True(northGate.Mesh.HasVertexUVs);
+        var res = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5), 4.5, 2901, sim.Terrain, isPlayerShot: true);
+        Assert.NotEmpty(res.AddedOrUpdatedBlocks);
+        Assert.All(res.AddedOrUpdatedBlocks, b => Assert.True(b.Mesh.HasVertexUVs, "Cut wall blocks must preserve vertex UVs"));
+    }
+
+    [Fact]
+    public void TerrainContours_VolumeDifference_PolygonStatistics_and_SlopeDesign_succeed_on_valley_terrain()
+    {
+        var terrain = new SiegeTerrain(7, SiegeMode.Toybox);
+        var contours = terrain.ComputeContours(interval: 4.0);
+        Assert.NotEmpty(contours);
+
+        // Dig a pit and verify TerrainVolumeDifference reports cut volume > 0
+        double dug = terrain.Dig(new Vector2d(0.0, 62.0), radius: 12.0, depth: 3.5);
+        Assert.True(dug > 10.0);
+        var (cutVol, fillVol, _, ok) = terrain.ComputeEarthworksVolume(tinEpsilon: 0.5);
+        output.WriteLine($"Earthworks: ok={ok}, cut={cutVol:F1}, fill={fillVol:F1}");
+        Assert.True(ok);
+        Assert.True(cutVol > 50.0, $"Expected positive cut volume after digging, got {cutVol:F1}");
+
+        // Polygon height statistics over central plateau
+        var square = new Polygon2d(new[]
+        {
+            new Vector2d(-20, -20), new Vector2d(20, -20),
+            new Vector2d(20, 20), new Vector2d(-20, 20)
+        });
+        var stats = terrain.ComputeRegionStatistics(square, tinEpsilon: 0.5);
+        Assert.NotNull(stats);
+        Assert.True(stats!.PolygonArea > 1500.0);
+        Assert.True(double.IsFinite(stats.Mean));
+
+        // Grade a small cut slope on the outer valley rim
+        var toe = new List<Vector3d>
+        {
+            new(-16.0, 120.0, terrain.SampleHeight(-16.0, 120.0) - 2.0),
+            new( 16.0, 120.0, terrain.SampleHeight( 16.0, 120.0) - 2.0)
+        };
+        bool graded = terrain.GradeSlope(toe, slopeRatio: 2.0, isCut: true, side: gs.SlopeToe.Sides.Left);
+        output.WriteLine($"GradeSlope ok={graded}");
+        Assert.True(graded);
+    }
+
+    [Fact]
+    public void PointHashGrid2d_and_LooseQuadtree2d_enemy_queries_match_brute_force()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Citadel);
+        sim.Waves.Enemies.Clear();
+        var rng = new Random(12345);
+        for (int i = 0; i < 60; i++)
+        {
+            double x = (rng.NextDouble() * 2.0 - 1.0) * 140.0;
+            double y = (rng.NextDouble() * 2.0 - 1.0) * 140.0;
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(x, y, sim.Terrain.SampleHeight(x, y)), FlankDir.North);
+        }
+        sim.Waves.RebuildEnemySpatialIndex();
+
+        var center = new Vector2d(12.0, -8.0);
+        const double radius = 38.0;
+
+        // Compare LooseQuadtree2d range query to brute force
+        var expected = sim.Waves.Enemies
+            .Where(e => e.Alive && e.Pos.xy.Distance(center) <= radius)
+            .Select(e => e.Id)
+            .OrderBy(id => id)
+            .ToList();
+        var actual = sim.Waves.QueryEnemiesInRadius(center, radius)
+            .Select(e => e.Id)
+            .OrderBy(id => id)
+            .ToList();
+        Assert.Equal(expected, actual);
+
+        // Compare PointHashGrid2d nearest query to brute force
+        var expectedNearest = sim.Waves.Enemies
+            .Where(e => e.Alive && e.Pos.xy.Distance(center) <= radius)
+            .OrderBy(e => e.Pos.xy.Distance(center))
+            .FirstOrDefault();
+        var actualNearest = sim.Waves.QueryNearestEnemyInRadius(center, radius);
+        Assert.Equal(expectedNearest?.Id, actualNearest?.Id);
+    }
 }

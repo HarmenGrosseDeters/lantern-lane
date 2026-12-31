@@ -343,44 +343,64 @@ public static class SiegeMeshBuilder
     }
 
     /// <summary>
-    /// Converts a UV-mapped architectural DMesh3 into an indexed Godot ArrayMesh via DMesh3Buffers.ToCompactBuffersFloat,
-    /// applying the Z-up to Godot Y-up coordinate mapping and CW winding flip.
+    /// Converts a UV-mapped architectural DMesh3 into a Godot ArrayMesh via DMesh3Buffers.ToCompactBuffersFloat,
+    /// applying the Z-up to Godot Y-up coordinate mapping, CW winding flip, and crisp flat per-face normals
+    /// so straight-skeleton roof ridges, eaves, and faceted tower caps read sharply.
     /// </summary>
     public static ArrayMesh BuildTexturedMesh(DMesh3 solid, bool includeUvs = true)
     {
         var mesh = new ArrayMesh();
         if (solid.TriangleCount == 0) return mesh;
 
-        if (!solid.HasVertexNormals)
-            MeshNormals.QuickCompute(solid);
-
         var buf = DMesh3Buffers.ToCompactBuffersFloat(solid, new MeshBufferExportOptions
         {
             FlipTriangleWinding = true,
-            IncludeNormals = true,
+            IncludeNormals = false,
             IncludeUVs = includeUvs && solid.HasVertexUVs,
             IncludeColors = false,
             IncludeFaceGroups = false
         });
 
-        var verts = new Vector3[buf.VertexCount];
-        var norms = new Vector3[buf.VertexCount];
-        Vector2[]? uvs = buf.UVs != null ? new Vector2[buf.VertexCount] : null;
+        int triCount = buf.TriangleCount;
+        var verts = new Vector3[triCount * 3];
+        var norms = new Vector3[triCount * 3];
+        Vector2[]? uvs = buf.UVs != null ? new Vector2[triCount * 3] : null;
 
-        for (int i = 0; i < buf.VertexCount; i++)
+        int k = 0;
+        for (int t = 0; t < triCount; t++)
         {
-            int p3 = i * 3;
-            verts[i] = new Vector3(buf.Positions[p3], buf.Positions[p3 + 2], -buf.Positions[p3 + 1]);
-            if (buf.Normals != null)
-            {
-                var n = new Vector3(buf.Normals[p3], buf.Normals[p3 + 2], -buf.Normals[p3 + 1]);
-                norms[i] = n.LengthSquared() > 1e-10f ? n.Normalized() : Vector3.Up;
-            }
+            int idx0 = buf.Indices[t * 3];
+            int idx1 = buf.Indices[t * 3 + 1];
+            int idx2 = buf.Indices[t * 3 + 2];
+            int i0 = idx0 * 3, i1 = idx1 * 3, i2 = idx2 * 3;
+
+            var p0 = new Vector3(buf.Positions[i0], buf.Positions[i0 + 2], -buf.Positions[i0 + 1]);
+            var p1 = new Vector3(buf.Positions[i1], buf.Positions[i1 + 2], -buf.Positions[i1 + 1]);
+            var p2 = new Vector3(buf.Positions[i2], buf.Positions[i2 + 2], -buf.Positions[i2 + 1]);
+
+            var n = (p2 - p0).Cross(p1 - p0);
+            if (n.LengthSquared() < 1e-12f) continue;
+            n = n.Normalized();
+
+            verts[k] = p0; norms[k] = n;
+            verts[k + 1] = p1; norms[k + 1] = n;
+            verts[k + 2] = p2; norms[k + 2] = n;
+
             if (uvs != null && buf.UVs != null)
             {
-                int p2 = i * 2;
-                uvs[i] = new Vector2(buf.UVs[p2], buf.UVs[p2 + 1]);
+                uvs[k] = new Vector2(buf.UVs[idx0 * 2], buf.UVs[idx0 * 2 + 1]);
+                uvs[k + 1] = new Vector2(buf.UVs[idx1 * 2], buf.UVs[idx1 * 2 + 1]);
+                uvs[k + 2] = new Vector2(buf.UVs[idx2 * 2], buf.UVs[idx2 * 2 + 1]);
             }
+            k += 3;
+        }
+
+        if (k == 0) return mesh;
+        if (k < verts.Length)
+        {
+            Array.Resize(ref verts, k);
+            Array.Resize(ref norms, k);
+            if (uvs != null) Array.Resize(ref uvs, k);
         }
 
         var arrays = new global::Godot.Collections.Array();
@@ -388,7 +408,6 @@ public static class SiegeMeshBuilder
         arrays[(int)Mesh.ArrayType.Vertex] = verts;
         arrays[(int)Mesh.ArrayType.Normal] = norms;
         if (uvs != null) arrays[(int)Mesh.ArrayType.TexUV] = uvs;
-        arrays[(int)Mesh.ArrayType.Index] = buf.Indices;
         Put(mesh, arrays);
         return mesh;
     }

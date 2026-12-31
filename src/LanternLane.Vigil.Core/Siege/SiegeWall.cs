@@ -1380,7 +1380,10 @@ public sealed class SiegeWall
                 overhangFraction = oa.OverhangFraction;
                 unsupportedMinimaCount = oa.UnsupportedMinima.Count;
                 bool hasHighMinimum = oa.UnsupportedMinima.Any(m => m.Height > groundZ + 2.2);
-                severeOverhang = overhangFraction > 0.28 && hasHighMinimum;
+                bool hasHighIsland = oa.OverhangIslands.Any(i => i.MinHeight > groundZ + 2.2 && i.Area > 4.0);
+                severeOverhang =
+                    (overhangFraction > 0.28 && hasHighMinimum) ||
+                    (overhangFraction > 0.16 && hasHighIsland && curVol < refVol * 0.62);
             }
         }
         catch
