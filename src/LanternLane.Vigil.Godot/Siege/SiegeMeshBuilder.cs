@@ -27,7 +27,9 @@ public static class SiegeMeshBuilder
 
     public static void BuildTerrainMesh(SiegeTerrain terrain, SiegeWater water, ArrayMesh target)
     {
-        const int n = SiegeTerrain.Nodes;
+        int n = terrain.GridNodes;
+        double cellSize = terrain.GridCellSize;
+        bool isCommander = terrain.Mode == SiegeMode.Commander;
         var verts = new Vector3[n * n];
         var norms = new Vector3[n * n];
         var cols = new Color[n * n];
@@ -35,6 +37,9 @@ public static class SiegeMeshBuilder
         Color grassLow = new(0.22f, 0.26f, 0.15f);
         Color grassHigh = new(0.31f, 0.33f, 0.20f);
         Color moss = new(0.18f, 0.22f, 0.14f);
+        Color wheatField = new(0.42f, 0.37f, 0.19f);
+        Color plowedLoam = new(0.29f, 0.23f, 0.15f);
+        Color pasture = new(0.25f, 0.30f, 0.16f);
         Color road = new(0.42f, 0.34f, 0.25f);
         Color dirt = new(0.39f, 0.26f, 0.16f);
         Color sand = new(0.42f, 0.38f, 0.29f);
@@ -45,10 +50,10 @@ public static class SiegeMeshBuilder
 
         for (int iy = 0; iy < n; iy++)
         {
-            double y = SiegeTerrain.NodeCoord(iy);
+            double y = terrain.NodeCoordAt(iy);
             for (int ix = 0; ix < n; ix++)
             {
-                double x = SiegeTerrain.NodeCoord(ix);
+                double x = terrain.NodeCoordAt(ix);
                 double h = terrain.Effective(ix, iy);
                 int idx = iy * n + ix;
                 verts[idx] = ToGodot(new Vector3d(x, y, h));
@@ -57,7 +62,7 @@ public static class SiegeMeshBuilder
                 double hx1 = terrain.Effective(Math.Min(n - 1, ix + 1), iy);
                 double hy0 = terrain.Effective(ix, Math.Max(0, iy - 1));
                 double hy1 = terrain.Effective(ix, Math.Min(n - 1, iy + 1));
-                var coreN = new Vector3d(-(hx1 - hx0) / (2.0 * SiegeTerrain.CellSize), -(hy1 - hy0) / (2.0 * SiegeTerrain.CellSize), 1.0).Normalized;
+                var coreN = new Vector3d(-(hx1 - hx0) / (2.0 * cellSize), -(hy1 - hy0) / (2.0 * cellSize), 1.0).Normalized;
                 norms[idx] = new Vector3((float)coreN.x, (float)coreN.z, (float)-coreN.y);
 
                 double slope = 1.0 - coreN.z;
@@ -66,37 +71,71 @@ public static class SiegeMeshBuilder
                 double depth = water.SampleDepth(x, y);
                 float wet = (float)Math.Clamp(depth / 0.24, 0.0, 1.0);
 
-                // Subtle alpine meadow variation across the 512x512 m bowl
                 float macro = (float)(0.5 + 0.5 * Math.Sin(x * 0.055 + y * 0.048));
                 double r = Math.Sqrt(x * x + y * y);
                 Color snow = new(0.72f, 0.74f, 0.80f);
                 Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 2.0) / 22.0, 0.0, 1.0));
                 c = c.Lerp(moss, macro * 0.25f);
 
+                double nearAxis = Math.Min(Math.Abs(x), Math.Abs(y));
+
+                // Cultivated countryside patchwork fields across the broad 960 m foreland
+                if (isCommander && r > terrain.ActiveMoatOuterR + 14.0 && r < 372.0 && nearAxis > 20.0 && slope < 0.08 && !terrain.InReservoir(x, y))
+                {
+                    double wx = x + 11.0 * Math.Sin(y * 0.016);
+                    double wy = y + 11.0 * Math.Cos(x * 0.015);
+                    int px = (int)Math.Floor(wx / 46.0);
+                    int py = (int)Math.Floor(wy / 40.0);
+                    int hash = Math.Abs((px * 73856093) ^ (py * 19349663)) % 5;
+                    double edgeX = Math.Abs((wx / 46.0) - Math.Floor(wx / 46.0) - 0.5);
+                    double edgeY = Math.Abs((wy / 40.0) - Math.Floor(wy / 40.0) - 0.5);
+                    bool hedgerow = edgeX > 0.45 || edgeY > 0.45;
+                    if (hedgerow)
+                    {
+                        c = c.Lerp(moss, 0.45f);
+                    }
+                    else if (hash == 0 || hash == 3)
+                    {
+                        float furrow = (float)(0.5 + 0.5 * Math.Sin((hash == 0 ? x : y) * 0.85));
+                        c = c.Lerp(wheatField, 0.42f + 0.14f * furrow);
+                    }
+                    else if (hash == 1)
+                    {
+                        float furrow = (float)(0.5 + 0.5 * Math.Sin((x + y) * 0.75));
+                        c = c.Lerp(plowedLoam, 0.36f + 0.16f * furrow);
+                    }
+                    else
+                    {
+                        c = c.Lerp(pasture, 0.35f);
+                    }
+                }
+
                 // Cobble/stone terrace shading for concentric rings
                 if (r < terrain.ActiveOuterRadius + 4.0 && !terrain.InReservoir(x, y))
                     c = c.Lerp(plateauCol, 0.52f);
 
                 // 4 cardinal dirt approach roads radiating from the siege camps to the gates
-                double nearAxis = Math.Min(Math.Abs(x), Math.Abs(y));
-                if (nearAxis < (terrain.Mode == SiegeMode.Toybox ? 7.5 : 11.5) && r < (terrain.Mode == SiegeMode.Toybox ? 105.0 : 210.0) && !terrain.InReservoir(x, y))
+                double roadW = terrain.Mode == SiegeMode.Toybox ? 7.5 : isCommander ? 14.5 : 11.5;
+                double maxRoadR = terrain.Mode == SiegeMode.Toybox ? 105.0 : isCommander ? 426.0 : 210.0;
+                if (nearAxis < roadW && r < maxRoadR && !terrain.InReservoir(x, y))
                 {
-                    double roadW = terrain.Mode == SiegeMode.Toybox ? 7.5 : 11.5;
                     float rw = (float)Math.Clamp(1.0 - nearAxis / roadW, 0.0, 1.0);
                     c = c.Lerp(road, rw * rw * 0.78f);
                 }
 
                 // Sandy/pebbly circular moat rim
                 double moatMid = 0.5 * (terrain.ActiveMoatInnerR + terrain.ActiveMoatOuterR);
+                double moatHalf = 0.5 * (terrain.ActiveMoatOuterR - terrain.ActiveMoatInnerR) + 5.0;
                 if (r > terrain.ActiveMoatInnerR - 6.0 && r < terrain.ActiveMoatOuterR + 8.0 && !terrain.InReservoir(x, y))
                 {
-                    float sw = (float)Math.Clamp(1.0 - Math.Abs(r - moatMid) / 14.0, 0.0, 1.0);
+                    float sw = (float)Math.Clamp(1.0 - Math.Abs(r - moatMid) / moatHalf, 0.0, 1.0);
                     c = c.Lerp(sand, sw * 0.55f);
                 }
 
                 if (slope > 0.14)
                     c = c.Lerp(rock, (float)Math.Clamp((slope - 0.14) / 0.30, 0.0, 0.92));
-                if (h > 25.0 && r > (terrain.Mode == SiegeMode.Toybox ? 110.0 : 170.0))
+                double snowMinR = terrain.Mode == SiegeMode.Toybox ? 110.0 : isCommander ? 330.0 : 170.0;
+                if (h > 25.0 && r > snowMinR)
                     c = c.Lerp(snow, (float)Math.Clamp((h - 25.0) / 14.0, 0.0, 0.85));
                 if (dug > 0.25)
                     c = c.Lerp(dirt, (float)Math.Clamp(dug / 2.2, 0.0, 0.92));
@@ -110,7 +149,7 @@ public static class SiegeMeshBuilder
             }
         }
 
-        const int cN = SiegeTerrain.Cells;
+        int cN = terrain.GridCells;
         var indices = new int[cN * cN * 6];
         int k = 0;
         for (int iy = 0; iy < cN; iy++)
@@ -142,8 +181,9 @@ public static class SiegeMeshBuilder
     /// </summary>
     public static void BuildWaterMesh(SiegeTerrain terrain, SiegeWater water, ArrayMesh target)
     {
-        const int cells = SiegeWater.Cells;
-        const int nodes = SiegeTerrain.Nodes;
+        int cells = water.GridCells;
+        int nodes = terrain.GridNodes;
+        double cellSize = terrain.GridCellSize;
 
         var surfGrid = new double[nodes, nodes];
         var depthGrid = new float[nodes, nodes];
@@ -202,15 +242,15 @@ public static class SiegeMeshBuilder
         {
             int existing = vertIdx[vx, vy];
             if (existing >= 0) return existing;
-            double x = SiegeTerrain.NodeCoord(vx);
-            double y = SiegeTerrain.NodeCoord(vy);
+            double x = terrain.NodeCoordAt(vx);
+            double y = terrain.NodeCoordAt(vy);
             verts.Add(ToGodot(new Vector3d(x, y, surfGrid[vx, vy])));
             // Smooth slope-aware water normal for waterfalls down the dam
             double hx0 = surfGrid[Math.Max(0, vx - 1), vy];
             double hx1 = surfGrid[Math.Min(nodes - 1, vx + 1), vy];
             double hy0 = surfGrid[vx, Math.Max(0, vy - 1)];
             double hy1 = surfGrid[vx, Math.Min(nodes - 1, vy + 1)];
-            var wn = new Vector3d(-(hx1 - hx0) / (2.0 * SiegeTerrain.CellSize), -(hy1 - hy0) / (2.0 * SiegeTerrain.CellSize), 1.0).Normalized;
+            var wn = new Vector3d(-(hx1 - hx0) / (2.0 * cellSize), -(hy1 - hy0) / (2.0 * cellSize), 1.0).Normalized;
             norms.Add(new Vector3((float)wn.x, (float)wn.z, (float)-wn.y));
             cols.Add(new Color(depthGrid[vx, vy], speedGrid[vx, vy], wetGrid[vx, vy] ? 1f : 0f, 1f));
             return vertIdx[vx, vy] = verts.Count - 1;

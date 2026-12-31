@@ -142,6 +142,19 @@ Belagerung (Versuch)
     Katapulte können durch offene Lücken direkt auf die Hochburg schießen ([V] zeigt das Sichtfeld).
   - Vernarbte Festung: gesetzte Strebepfeiler werden per Boolean passgenau in die Lücke eingepasst
     (Holz-Kreuzstreben oder dunkler Basalt mit Bronzemörtel).
+  "Belagerung Auto.bat" (oder LanternLaneVigil.exe -- --siege --auto):
+  der entspannte Kommandanten-Modus auf deutlich größerem Gelände (960x960 m, 3,5-fache Fläche!)
+  mit erweiterter 3-Ring-Großzitadelle (24 Türme, 28-m-Ringgraben) und weitem Vorland voller Felder,
+  Bäche, Weiler und 4 eroberbarer Vorland-Außenposten (VI Nord-Sägewerk, VII Ost-Wehrbrücke,
+  VIII Süd-Wachturm, IX West-Vorwerk). Im Gefecht steuert dein Festungskommandant Triböcke,
+  Turmfallen, Schleusen-Zyklen, Mauerreparaturen, Rampenräumung, Ring-Rückzug und Ausfälle zu 100 %
+  automatisch. Du triffst in Ruhe zwischen den Wellen die strategischen Entscheidungen:
+    1-4                    Zitadellen-Doktrin wählen (Ausgewogen, Bollwerk & Fallen, Flut & Zermürbung, Ausfall & Sturm)
+    Tab                    Sektor-Fokus umschalten (Rundum 360° oder Nord / Ost / Süd / West)
+    Q / E / T (vor Welle)  Erlasse: Tore & Breschen stützen · Wächter-Aufgebot (+2) · Turmfallen vorspannen
+    U                      Rat der Zitadelle (3-Karten-Upgrade-Wahl)
+    Leertaste              Welle starten (mit Auto-Vorbereitung) · im Gefecht: Pause an/aus
+    P / 1x / 2x / 4x / C   Pause, Spieltempo und automatische Regie-Kamera (WASD / Rechtsklick schaut jederzeit frei)
   "N / Neu" fragt vor dem Neustart nach.
 
 Schwerttanz (Versuch)

@@ -44,6 +44,7 @@ public sealed class SiegeSimulation
     public readonly SiegeNavGrid Nav;
     public readonly SiegeVisibility Visibility;
     public readonly SiegeWaveDirector Waves;
+    public readonly SiegeCommander Commander;
     public readonly Vector3d CatapultOrigin;
     public readonly Vector3d KeepPos;
     public readonly Vector3d[] TrebuchetOrigins;
@@ -72,10 +73,10 @@ public sealed class SiegeSimulation
 
     public Vector3d PlayerCatapultOrigin => TrebuchetOrigins[0];
 
-    public bool TryConsumeTrebuchetReload()
+    public bool TryConsumeTrebuchetReload(double? customSeconds = null)
     {
         if (!CanFireTrebuchet) return false;
-        TrebuchetReloadRemaining = TrebuchetReloadSeconds;
+        TrebuchetReloadRemaining = customSeconds ?? TrebuchetReloadSeconds;
         return true;
     }
 
@@ -87,9 +88,10 @@ public sealed class SiegeSimulation
         Terrain = new SiegeTerrain(seed, mode);
         Water = new SiegeWater(Terrain);
         Wall = new SiegeWall(SiegeTerrain.Tier1Z, mode);
-        Nav = new SiegeNavGrid();
+        Nav = new SiegeNavGrid(Terrain);
         Visibility = new SiegeVisibility();
         Waves = new SiegeWaveDirector(seed, mode);
+        Commander = new SiegeCommander(seed);
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
 
@@ -97,8 +99,12 @@ public sealed class SiegeSimulation
         CatapultOrigin = new Vector3d(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y, catZ + 6.0);
 
         KeepPos = new Vector3d(0.0, 0.0, Terrain.KeepBaseZ);
-        double trebR = mode == SiegeMode.Toybox ? 11.5 : 18.0;
-        double trebZ = mode == SiegeMode.Toybox ? Terrain.KeepBaseZ + 14.5 : SiegeTerrain.Tier3Z + 22.0;
+        double trebR = mode == SiegeMode.Toybox ? 11.5 : mode == SiegeMode.Commander ? 25.0 : 18.0;
+        double trebZ = mode == SiegeMode.Toybox
+            ? Terrain.KeepBaseZ + 14.5
+            : mode == SiegeMode.Commander
+                ? SiegeTerrain.CommanderTier3Z + 23.5
+                : SiegeTerrain.Tier3Z + 22.0;
         TrebuchetOrigins = new[]
         {
             new Vector3d(0.0, trebR, trebZ),   // North bastion
@@ -120,14 +126,15 @@ public sealed class SiegeSimulation
 
     public (bool Spawned, bool Ok) DeployOrRallyStaffDefender(Vector3d pos)
     {
-        bool needsSpawn = Waves.AliveDefenderCount < SiegeWaveDirector.MaxStaffDefenders;
-        if (needsSpawn && !TrySpendStone(SiegeWaveDirector.StaffDefenderCost))
+        int cap = Mode == SiegeMode.Commander ? 20 : SiegeWaveDirector.MaxStaffDefenders;
+        bool needsSpawn = Waves.AliveDefenderCount < cap;
+        if (needsSpawn && !TrySpendStone(Waves.Progression.StaffGuardCost))
             return (false, false);
         bool spawned = Waves.SpawnOrRallyDefender(pos, Terrain);
         return (spawned, true);
     }
 
-    public (SiegeDistrict? Target, bool Ok) LaunchCounterAttack(SiegeStepEvents? events = null)
+    public (SiegeDistrict? Target, bool Ok) LaunchCounterAttack(SiegeStepEvents? events = null, SiegeDistrict? preferredTarget = null)
     {
         bool usedFree = false;
         if (Waves.Progression.Relics.StolenWarhorn && Waves.Progression.FreeCounterAttackReady)
@@ -139,7 +146,7 @@ public sealed class SiegeSimulation
         {
             return (null, false);
         }
-        var target = Waves.LaunchCounterAttack(Terrain, events);
+        var target = Waves.LaunchCounterAttack(Terrain, events, preferredTarget);
         if (usedFree)
             events?.Toasts.Add($"Kriegshorn-Gegenangriff auf {target.Name}! (FREI)");
         return (target, true);
@@ -277,22 +284,35 @@ public sealed class SiegeSimulation
         {
             RequestFlowFieldRebuild();
             RequestVisibilityRebuild();
+            navRefreshTimer = 0.0;
+        }
+        else if (!Wall.FractureVisualRubble && result.RemovedBlockIds.Count == 0 && navRefreshTimer < 0.75)
+        {
+            navRefreshTimer = Math.Max(navRefreshTimer, 0.75);
         }
         else
         {
             Nav.RebuildFlowField(Terrain, Water);
             Visibility.Rebuild(Wall, Terrain, Nav);
+            navRefreshTimer = 0.0;
         }
         Waves.SyncArchers(Wall);
-        navRefreshTimer = 0.0;
     }
 
     public void RecordRubbleSettled(double volume)
     {
         if (volume <= 0.0) return;
-        if (Mode == SiegeMode.Citadel && !Waves.HasDistrictPerk(DistrictPerk.Quarry) && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
+        if ((Mode == SiegeMode.Citadel || Mode == SiegeMode.Commander)
+            && !Waves.HasDistrictPerk(DistrictPerk.Quarry)
+            && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
             return;
         double salvaged = Math.Min(5.0, volume * 0.15);
+        if (Mode == SiegeMode.Commander)
+        {
+            double remaining = Math.Max(0.0, Waves.Progression.WaveRubbleSalvageCap - Waves.WaveRubbleSalvaged);
+            salvaged = Math.Min(salvaged, remaining);
+            if (salvaged <= 0.0) return;
+        }
         Waves.StoneBudget += salvaged;
         Waves.RecordRubbleSalvage(salvaged);
     }
@@ -300,8 +320,21 @@ public sealed class SiegeSimulation
     public double ImpactTerrain(Vector3d target, double radius = 9.0, double depth = 4.5)
     {
         Hits++;
-        double vol = Terrain.Dig(target.xy, radius, depth);
-        RebuildNavigation(rebuildVisibility: false);
+        double vol = Terrain.Dig(target.xy, radius, depth, out double clearedRubble);
+        if (Mode != SiegeMode.Commander)
+        {
+            RebuildNavigation(rebuildVisibility: false);
+            return vol;
+        }
+        if (clearedRubble > 0.0)
+        {
+            Nav.RebuildWallMask(Wall, Terrain);
+            Water.SyncWallBarriers(Wall, Nav);
+        }
+        if (UseBackgroundNavigation)
+            RequestFlowFieldRebuild();
+        else
+            navRefreshTimer = Math.Max(navRefreshTimer, 0.95);
         return vol;
     }
 
@@ -311,13 +344,22 @@ public sealed class SiegeSimulation
     /// <summary>Breaches the Northwest High Mountain Reservoir dam rim so water cascades straight into the circular moat!</summary>
     public void BreachDam()
     {
-        var start = Mode == SiegeMode.Toybox ? new Vector2d(-68.0, 66.0) : new Vector2d(-144.0, 138.0);
-        var end = Mode == SiegeMode.Toybox ? new Vector2d(-48.0, 48.0) : new Vector2d(-92.0, 92.0);
-        double brush = Mode == SiegeMode.Toybox ? 14.0 : 24.0;
-        double startZ = Mode == SiegeMode.Toybox ? 8.0 : 10.5;
-        for (int i = 0; i <= 9; i++)
+        var start = Mode == SiegeMode.Toybox
+            ? new Vector2d(-68.0, 66.0)
+            : Mode == SiegeMode.Commander
+                ? new Vector2d(-240.0, 230.0)
+                : new Vector2d(-144.0, 138.0);
+        var end = Mode == SiegeMode.Toybox
+            ? new Vector2d(-48.0, 48.0)
+            : Mode == SiegeMode.Commander
+                ? new Vector2d(-136.0, 136.0)
+                : new Vector2d(-92.0, 92.0);
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode == SiegeMode.Commander ? 30.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 8.0 : Mode == SiegeMode.Commander ? 14.5 : 10.5;
+        int steps = Mode == SiegeMode.Commander ? 12 : 9;
+        for (int i = 0; i <= steps; i++)
         {
-            double t = i / 9.0;
+            double t = i / (double)steps;
             var pt = Vector2d.Lerp(start, end, t);
             double targetZ = startZ * (1.0 - t) + 0.3 * t;
             double curZ = Terrain.SampleHeight(pt.x, pt.y);
@@ -330,13 +372,22 @@ public sealed class SiegeSimulation
     /// <summary>Breaches the Southeast High Mountain Reservoir dam rim so water cascades straight into the circular moat!</summary>
     public void BreachMiddleDam()
     {
-        var start = Mode == SiegeMode.Toybox ? new Vector2d(68.0, -66.0) : new Vector2d(144.0, -138.0);
-        var end = Mode == SiegeMode.Toybox ? new Vector2d(48.0, -48.0) : new Vector2d(92.0, -92.0);
-        double brush = Mode == SiegeMode.Toybox ? 14.0 : 24.0;
-        double startZ = Mode == SiegeMode.Toybox ? 7.5 : 10.0;
-        for (int i = 0; i <= 9; i++)
+        var start = Mode == SiegeMode.Toybox
+            ? new Vector2d(68.0, -66.0)
+            : Mode == SiegeMode.Commander
+                ? new Vector2d(240.0, -230.0)
+                : new Vector2d(144.0, -138.0);
+        var end = Mode == SiegeMode.Toybox
+            ? new Vector2d(48.0, -48.0)
+            : Mode == SiegeMode.Commander
+                ? new Vector2d(136.0, -136.0)
+                : new Vector2d(92.0, -92.0);
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode == SiegeMode.Commander ? 30.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 7.5 : Mode == SiegeMode.Commander ? 13.8 : 10.0;
+        int steps = Mode == SiegeMode.Commander ? 12 : 9;
+        for (int i = 0; i <= steps; i++)
         {
-            double t = i / 9.0;
+            double t = i / (double)steps;
             var pt = Vector2d.Lerp(start, end, t);
             double targetZ = startZ * (1.0 - t) + 0.3 * t;
             double curZ = Terrain.SampleHeight(pt.x, pt.y);
@@ -394,7 +445,7 @@ public sealed class SiegeSimulation
 
     public void ConnectMoatToRiver()
     {
-        var p0 = new Vector2d(0.0, 130.0);
+        var p0 = new Vector2d(0.0, Terrain.ActiveMoatInnerR + 9.0);
         var p1 = new Vector2d(0.0, Terrain.RiverCenterY(0.0));
         for (int i = 0; i <= 4; i++)
             Terrain.Dig(Vector2d.Lerp(p0, p1, i / 4.0), 10.0, 5.5);
@@ -426,7 +477,13 @@ public sealed class SiegeSimulation
     }
 
     public void StepWater(double dt) =>
-        Water.Step(dt, Mode == SiegeMode.Toybox ? 1.5 : Waves.Progression.SpringRefillMultiplier(Waves.HasDistrictPerk(DistrictPerk.Waterworks)));
+        Water.Step(
+            dt,
+            Mode == SiegeMode.Toybox
+                ? 1.5
+                : Waves.Progression.SpringRefillMultiplier(
+                    Waves.HasDistrictPerk(DistrictPerk.Waterworks),
+                    Waves.HasDistrictPerk(DistrictPerk.RiverWeir)));
 
     public SiegeStepEvents StepBattle(double dt)
     {
@@ -440,6 +497,9 @@ public sealed class SiegeSimulation
             navRefreshTimer = 0.0;
         }
         var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos, Visibility);
+        if (Mode == SiegeMode.Commander)
+            Commander.Step(clampedDt, this, events);
+
         for (int i = pendingTowerFalls.Count - 1; i >= 0; i--)
         {
             var fall = pendingTowerFalls[i];

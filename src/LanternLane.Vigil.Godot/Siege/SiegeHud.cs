@@ -50,6 +50,9 @@ public sealed partial class SiegeHud : Control
     public IReadOnlyList<SiegeDistrict> Districts { get; set; } = Array.Empty<SiegeDistrict>();
     public IReadOnlyList<TerrainContourLine> TerrainContours { get; set; } = Array.Empty<TerrainContourLine>();
     public double FloodContourLevel { get; set; } = 3.2;
+    public int SimSpeed { get; set; } = 1;
+    public bool IsPaused { get; set; }
+    public bool AutoCamera { get; set; } = true;
 
     public event Action<SiegeTool>? ToolSelected;
     public event Action? StartWaveClicked;
@@ -68,6 +71,11 @@ public sealed partial class SiegeHud : Control
     public event Action? ContinueEndlessClicked;
     public event Action? ToggleSightlinesClicked;
     public event Action? ToggleModeClicked;
+    public event Action<SiegeDoctrine>? DoctrineSelected;
+    public event Action? CycleFocusClicked;
+    public event Action<CommanderPrepOrder>? PrepOrderClicked;
+    public event Action<int>? SpeedSelected;
+    public event Action? ToggleAutoCamClicked;
 
     private Font font = null!;
     private double hintFade = 24.0;
@@ -105,6 +113,7 @@ public sealed partial class SiegeHud : Control
     {
         buttons.Clear();
         bool isToybox = Sim?.Mode == SiegeMode.Toybox;
+        bool isCommander = Sim?.Mode == SiegeMode.Commander;
         Color bg = new(0.05f, 0.06f, 0.09f, 0.84f);
         Color accent = new(0.95f, 0.74f, 0.30f);
         Color pale = new(0.95f, 0.94f, 0.92f);
@@ -113,6 +122,7 @@ public sealed partial class SiegeHud : Control
         Color hpWarn = new(0.92f, 0.66f, 0.18f);
         Color hpLow = new(0.86f, 0.20f, 0.18f);
         Color allyBlue = new(0.20f, 0.60f, 0.95f);
+        Color outpostTeal = new(0.22f, 0.74f, 0.68f);
         Color contestedAmber = new(0.95f, 0.68f, 0.18f);
         Color xpGold = new(0.98f, 0.82f, 0.24f);
         var prog = Sim?.Waves.Progression;
@@ -125,16 +135,21 @@ public sealed partial class SiegeHud : Control
             string phaseTxt = SandboxMode
                 ? "Freies Spiel"
                 : Phase == SiegePhase.Build
-                    ? $"{nextTag} · Bauen"
+                    ? (isCommander ? $"{nextTag} · Vorbereitung" : $"{nextTag} · Bauen")
                     : Phase == SiegePhase.WaveActive
-                        ? $"{waveTag} · Angriff"
+                        ? (isCommander ? $"{waveTag} · Auto-Gefecht{(IsPaused ? " (PAUSE)" : SimSpeed > 1 ? $" ({SimSpeed}×)" : "")}" : $"{waveTag} · Angriff")
                         : Phase == SiegePhase.Victory
                             ? "Sieg!"
                             : "Gefallen";
-            string stoneTxt = SandboxMode ? "∞" : $"{StoneBudget:0} m³";
-            string modePrefix = isToybox ? "Kleine Festung  ·  " : "";
+            string stoneTxt = SandboxMode
+                ? "∞"
+                : isCommander && Sim != null
+                    ? $"{StoneBudget:0} m³ (Res. {SiegeCommander.StoneReserve(Sim.Commander.Doctrine):0})"
+                    : $"{StoneBudget:0} m³";
+            string modePrefix = isCommander ? "Großbelagerung Auto  ·  " : isToybox ? "Kleine Festung  ·  " : "";
             string enemyLabel = isToybox ? "Bedrohungen" : "Feinde";
-            string line = $"{modePrefix}{phaseTxt}  ·  Stein: {stoneTxt}  ·  {enemyLabel}: {AliveEnemies}";
+            string guardPart = isCommander ? $"  ·  Wächter: {AliveDefenders}" : "";
+            string line = $"{modePrefix}{phaseTxt}  ·  Stein: {stoneTxt}{guardPart}  ·  {enemyLabel}: {AliveEnemies}";
             float w = font.GetStringSize(line, HorizontalAlignment.Left, -1, 13).X + 28;
             DrawRect(new Rect2(14, 10, w, 26), bg);
             DrawRect(new Rect2(14, 10, 3, 26), accent);
@@ -149,10 +164,11 @@ public sealed partial class SiegeHud : Control
 
             if (!isToybox)
             {
-                // 5-District flat status gauges (clearly non-clickable indicators, no button boxes)
+                // Row 1: 5 Inner Citadel Districts (I-V) + Reservoir charge gauges in Commander mode
                 float dx = 14f, dy = 42f;
                 foreach (var d in Districts)
                 {
+                    if (d.IsOutpost) continue;
                     string shortName = d.Id switch { 1 => "I Nord·Stein", 2 => "II Ost·Pumpe", 3 => "III Süd·Dojo", 4 => "IV West·Guss", _ => "V Zitadelle" };
                     Color ownerCol = d.Owner switch { DistrictOwner.Defender => allyBlue, DistrictOwner.Enemy => hpLow, _ => contestedAmber };
                     float dw = 104f;
@@ -163,17 +179,53 @@ public sealed partial class SiegeHud : Control
                     dx += dw + 8f;
                 }
 
+                if (isCommander && Sim != null)
+                {
+                    // Row 2: 4 Foreland Outposts (VI-IX) + NW/SO Highland Reservoir head indicators
+                    float ox = 14f, oy = 60f;
+                    foreach (var d in Districts)
+                    {
+                        if (!d.IsOutpost) continue;
+                        string shortName = d.Id switch
+                        {
+                            6 => "VI Nord·Sägewerk",
+                            7 => "VII Ost·Wehrbrücke",
+                            8 => "VIII Süd·Wachturm",
+                            _ => "IX West·Vorwerk"
+                        };
+                        Color ownerCol = d.Owner switch { DistrictOwner.Defender => outpostTeal, DistrictOwner.Enemy => hpLow, _ => contestedAmber };
+                        float dw = 114f;
+                        DrawRect(new Rect2(ox, oy, dw, 14), new Color(0.05f, 0.06f, 0.09f, 0.52f));
+                        float ctrlFrac = (float)Math.Clamp((d.Control + 1.0) * 0.5, 0.0, 1.0);
+                        DrawRect(new Rect2(ox, oy + 11, dw * ctrlFrac, 3), new Color(ownerCol, 0.92f));
+                        Text(d.Owner == DistrictOwner.Contested ? $"{shortName}!" : shortName, new Vector2(ox + dw * 0.5f, oy + 10), 10, new Color(ownerCol == outpostTeal ? pale : ownerCol, 0.95f), 0.5f);
+                        ox += dw + 8f;
+                    }
+
+                    double nwCharge = Sim.Water.ReservoirChargeFraction(true);
+                    double seCharge = Sim.Water.ReservoirChargeFraction(false);
+                    foreach (var (rLabel, frac, open) in new[] { ("NW-Stau", nwCharge, Sim.NwDamBreached), ("SO-Stau", seCharge, Sim.SeDamBreached) })
+                    {
+                        float rw = 82f;
+                        DrawRect(new Rect2(ox, oy, rw, 14), new Color(0.05f, 0.07f, 0.11f, 0.58f));
+                        Color wCol = open ? new Color(0.28f, 0.84f, 1.0f) : new Color(0.20f, 0.54f, 0.82f);
+                        DrawRect(new Rect2(ox, oy + 11, rw * (float)frac, 3), wCol);
+                        Text($"{rLabel} {frac * 100.0:0}%{(open ? "↑" : "")}", new Vector2(ox + rw * 0.5f, oy + 10), 10, open ? wCol : dim, 0.5f);
+                        ox += rw + 6f;
+                    }
+                }
+
                 // Level & XP Progress Bar + Boss Relic Badges
                 if (prog != null)
                 {
-                    float lx = 14f, ly = 61f, lw = 210f;
+                    float lx = 14f, ly = isCommander ? 80f : 61f, lw = 210f;
                     DrawRect(new Rect2(lx, ly, lw, 18), bg);
                     float xpFrac = (float)Math.Clamp((double)prog.Xp / Math.Max(1, prog.XpToNextLevel), 0.0, 1.0);
                     DrawRect(new Rect2(lx + 2, ly + 2, (lw - 4) * xpFrac, 14), new Color(xpGold, 0.78f));
                     DrawRect(new Rect2(lx, ly, 3, 18), xpGold);
                     Text($"Stufe {prog.Level}  ·  XP {prog.Xp}/{prog.XpToNextLevel}", new Vector2(lx + lw * 0.5f, ly + 13), 10, pale, 0.5f);
 
-                    float rx = 14f, ry = 83f;
+                    float rx = 14f, ry = isCommander ? 102f : 83f;
                     if (prog.Relics.ColossusCounterweight)
                     {
                         DrawRect(new Rect2(rx, ry, 92, 18), new Color(0.28f, 0.16f, 0.08f, 0.90f));
@@ -204,7 +256,7 @@ public sealed partial class SiegeHud : Control
                 bool exposed = boss.ExposedTimer > 0.0;
                 float flash = exposed ? 0.65f + 0.35f * (float)Math.Abs(Math.Sin(pulseClock * 9.0)) : 1.0f;
                 float bw = 430f, bossH = 24f;
-                float bx = Size.X * 0.5f - bw * 0.5f, by = isToybox ? 44f : 64f;
+                float bx = Size.X * 0.5f - bw * 0.5f, by = isToybox ? 44f : isCommander ? 82f : 64f;
                 DrawRect(new Rect2(bx, by, bw, bossH), new Color(0.08f, 0.02f, 0.02f, 0.90f));
                 float bFrac = (float)Math.Clamp(boss.Hp / Math.Max(1.0, boss.MaxHp), 0.0, 1.0);
                 Color barCol = exposed ? new Color(0.84f, 0.60f, 0.08f, flash) : new Color(0.86f, 0.16f, 0.14f, 0.95f);
@@ -225,11 +277,9 @@ public sealed partial class SiegeHud : Control
             {
                 float flash = 0.62f + 0.38f * (float)Math.Abs(Math.Sin(pulseClock * 9.5));
                 Color alarmRed = new(0.98f, 0.14f, 0.12f, flash);
-                // Subtle pulsing crimson screen-edge border
                 DrawRect(new Rect2(0, 0, Size.X, Size.Y), new Color(0.98f, 0.14f, 0.12f, flash * 0.45f), false, 6.0f);
-                // Prominent top-center alarm banner with live Citadel control bar
                 float aw = 470f, ah = 38f;
-                float ax = Size.X * 0.5f - aw * 0.5f, ay = boss != null ? 94f : 64f;
+                float ax = Size.X * 0.5f - aw * 0.5f, ay = boss != null ? (isCommander ? 112f : 94f) : (isCommander ? 82f : 64f);
                 DrawRect(new Rect2(ax, ay, aw, ah), new Color(0.28f, 0.02f, 0.02f, 0.94f));
                 DrawRect(new Rect2(ax, ay, aw, ah), alarmRed, false, 2.2f);
                 float cFrac = (float)Math.Clamp((Sim.Waves.CitadelControl + 0.45) / 1.45, 0.0, 1.0);
@@ -245,14 +295,14 @@ public sealed partial class SiegeHud : Control
         {
             float a = (float)Math.Min(1.0, toastTime * 1.7);
             float tw = font.GetStringSize(toast, HorizontalAlignment.Left, -1, 18).X + 32;
-            float ty = isToybox ? 78f : 100f;
+            float ty = isToybox ? 78f : isCommander ? 118f : 100f;
             DrawRect(new Rect2(Size.X * 0.5f - tw * 0.5f, ty, tw, 30), new Color(0.06f, 0.07f, 0.10f, 0.78f * a));
             Text(toast, new Vector2(Size.X * 0.5f, ty + 21), 18, new Color(accent, a), 0.5f);
         }
 
         if (Quiet) return;
 
-        // Top-right action buttons: Start Wave + Pulsing Upgrade Draft button (Citadel only)
+        // Top-right action buttons: Start Wave + Pulsing Upgrade Draft button
         float trY = 10f;
         if (Phase == SiegePhase.Build && !SandboxMode && !ShowHelp && !ShowDraft && !ShowConfirmNew)
         {
@@ -277,82 +327,91 @@ public sealed partial class SiegeHud : Control
             buttons.Add((ur, () => OpenDraftClicked?.Invoke()));
         }
 
-        // Bottom toolbar: 4 physical verbs in Toybox, full toolkit in Citadel
-        bool canReseal = isToybox || prog?.CanResealDams(Sim?.Waves.HasDistrictPerk(DistrictPerk.Waterworks) == true) == true;
-        bool freeHorn = !isToybox && prog?.Relics.StolenWarhorn == true && prog.FreeCounterAttackReady;
-        string nwLabel = Sim?.NwDamBreached == true && canReseal ? "[B] NW-Schleuse" : "[B] NW-Damm";
-        string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
-        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 150:0})";
+        if (isCommander && Sim != null)
+        {
+            DrawCommanderHud(Sim, bg, accent, pale, dim, xpGold);
+        }
+        else
+        {
+            // Bottom toolbar: 4 physical verbs in Toybox, full toolkit in Citadel
+            bool canReseal = isToybox || prog?.CanResealDams(Sim?.Waves.HasDistrictPerk(DistrictPerk.Waterworks) == true) == true;
+            bool freeHorn = !isToybox && prog?.Relics.StolenWarhorn == true && prog.FreeCounterAttackReady;
+            string nwLabel = Sim?.NwDamBreached == true && canReseal ? "[B] NW-Schleuse" : "[B] NW-Damm";
+            string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
+            string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 150:0})";
 
-        bool reloading = Sim != null && !Sim.CanFireTrebuchet;
-        float reloadLeft = reloading ? (float)Sim!.TrebuchetReloadRemaining : 0f;
-        float reloadFrac = reloading ? (float)Math.Clamp(1.0 - Sim!.TrebuchetReloadRemaining / SiegeSimulation.TrebuchetReloadSeconds, 0.0, 1.0) : 1f;
-        string trebLabel = reloading ? $"[1] Tribock ({reloadLeft:0.0}s)" : "[1] Tribock";
+            bool reloading = Sim != null && !Sim.CanFireTrebuchet;
+            float reloadLeft = reloading ? (float)Sim!.TrebuchetReloadRemaining : 0f;
+            float reloadFrac = reloading ? (float)Math.Clamp(1.0 - Sim!.TrebuchetReloadRemaining / SiegeSimulation.TrebuchetReloadSeconds, 0.0, 1.0) : 1f;
+            string trebLabel = reloading ? $"[1] Tribock ({reloadLeft:0.0}s)" : "[1] Tribock";
 
-        (string Label, bool Active, Action Click)[] items = isToybox
-            ? new (string, bool, Action)[]
+            (string Label, bool Active, Action Click)[] items = isToybox
+                ? new (string, bool, Action)[]
+                {
+                    (reloading ? $"[1] Kerben ({reloadLeft:0.0}s)" : "[1] Kerben & Kippen", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
+                    ("[2] Flut & Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
+                    ("[3] Strebepfeiler (18/28)", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+                    ("[V] Sichtlinie", ShowSightlines, () => ToggleSightlinesClicked?.Invoke()),
+                    (nwLabel, false, () => BreachClicked?.Invoke()),
+                    (seLabel, false, () => MiddleBreachClicked?.Invoke()),
+                    ("[M] Auto-Burg", false, () => ToggleModeClicked?.Invoke()),
+                    ("[N] Neu", false, () => NewValleyClicked?.Invoke())
+                }
+                : new (string, bool, Action)[]
+                {
+                    (trebLabel, ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
+                    ("[2] Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
+                    ($"[3] Mauer ({prog?.BlockStoneCost ?? 20:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
+                    ($"[4] Wächter ({SiegeWaveDirector.StaffDefenderCost:0})", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
+                    (caLabel, freeHorn, () => CounterAttackClicked?.Invoke()),
+                    ("[V] Sicht", ShowSightlines, () => ToggleSightlinesClicked?.Invoke()),
+                    (nwLabel, false, () => BreachClicked?.Invoke()),
+                    (seLabel, false, () => MiddleBreachClicked?.Invoke()),
+                    ("[M] Klein", false, () => ToggleModeClicked?.Invoke()),
+                    ("[F] Frei", SandboxMode, () => SandboxToggled?.Invoke()),
+                    ("[N] Neu", false, () => NewValleyClicked?.Invoke())
+                };
+
+            float pad = 6, bh = 34, totalW = -pad;
+            float[] widths = new float[items.Length];
+            for (int i = 0; i < items.Length; i++)
             {
-                (reloading ? $"[1] Kerben ({reloadLeft:0.0}s)" : "[1] Kerben & Kippen", ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
-                ("[2] Flut & Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
-                ("[3] Strebepfeiler (18/28)", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
-                ("[V] Sichtlinie", ShowSightlines, () => ToggleSightlinesClicked?.Invoke()),
-                (nwLabel, false, () => BreachClicked?.Invoke()),
-                (seLabel, false, () => MiddleBreachClicked?.Invoke()),
-                ("[M] Zitadelle", false, () => ToggleModeClicked?.Invoke()),
-                ("[N] Neu", false, () => NewValleyClicked?.Invoke())
+                widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 12).X + 16;
+                totalW += widths[i] + pad;
             }
-            : new (string, bool, Action)[]
+            float x = (Size.X - totalW) * 0.5f, y = Size.Y - 60;
+            if (reloading)
             {
-                (trebLabel, ActiveTool == SiegeTool.Catapult, () => ToolSelected?.Invoke(SiegeTool.Catapult)),
-                ("[2] Graben", ActiveTool == SiegeTool.Dig, () => ToolSelected?.Invoke(SiegeTool.Dig)),
-                ($"[3] Mauer ({prog?.BlockStoneCost ?? 20:0})", ActiveTool == SiegeTool.Block, () => ToolSelected?.Invoke(SiegeTool.Block)),
-                ($"[4] Wächter ({SiegeWaveDirector.StaffDefenderCost:0})", ActiveTool == SiegeTool.Staff, () => ToolSelected?.Invoke(SiegeTool.Staff)),
-                (caLabel, freeHorn, () => CounterAttackClicked?.Invoke()),
-                ("[V] Sicht", ShowSightlines, () => ToggleSightlinesClicked?.Invoke()),
-                (nwLabel, false, () => BreachClicked?.Invoke()),
-                (seLabel, false, () => MiddleBreachClicked?.Invoke()),
-                ("[M] Klein", false, () => ToggleModeClicked?.Invoke()),
-                ("[F] Frei", SandboxMode, () => SandboxToggled?.Invoke()),
-                ("[N] Neu", false, () => NewValleyClicked?.Invoke())
-            };
-
-        float pad = 6, bh = 34, totalW = -pad;
-        float[] widths = new float[items.Length];
-        for (int i = 0; i < items.Length; i++)
-        {
-            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 12).X + 16;
-            totalW += widths[i] + pad;
-        }
-        float x = (Size.X - totalW) * 0.5f, y = Size.Y - 60;
-        if (reloading)
-        {
-            float rw = 190f, rh = 18f;
-            float rx = Size.X * 0.5f - rw * 0.5f, ry = y - 26f;
-            DrawRect(new Rect2(rx, ry, rw, rh), new Color(0.06f, 0.07f, 0.10f, 0.86f));
-            DrawRect(new Rect2(rx + 2, ry + 2, (rw - 4) * reloadFrac, rh - 4), new Color(accent, 0.88f));
-            DrawRect(new Rect2(rx, ry, rw, rh), new Color(accent, 0.45f), false, 1.0f);
-            Text($"Tribock lädt: {reloadLeft:0.0} s", new Vector2(Size.X * 0.5f, ry + 13f), 11, pale, 0.5f);
-        }
-        for (int i = 0; i < items.Length; i++)
-        {
-            var rect = new Rect2(x, y, widths[i], bh);
-            DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
-            if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3)), accent);
-            if (i == 0 && reloading)
-                DrawRect(new Rect2(rect.Position.X, rect.Position.Y + rect.Size.Y - 4, rect.Size.X * reloadFrac, 4), new Color(accent, 0.90f));
-            Color lblCol = (i == 0 && reloading) ? dim : (items[i].Active ? accent : pale);
-            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 12, lblCol, 0.5f);
-            buttons.Add((rect, items[i].Click));
-            x += widths[i] + pad;
+                float rw = 190f, rh = 18f;
+                float rx = Size.X * 0.5f - rw * 0.5f, ry = y - 26f;
+                DrawRect(new Rect2(rx, ry, rw, rh), new Color(0.06f, 0.07f, 0.10f, 0.86f));
+                DrawRect(new Rect2(rx + 2, ry + 2, (rw - 4) * reloadFrac, rh - 4), new Color(accent, 0.88f));
+                DrawRect(new Rect2(rx, ry, rw, rh), new Color(accent, 0.45f), false, 1.0f);
+                Text($"Tribock lädt: {reloadLeft:0.0} s", new Vector2(Size.X * 0.5f, ry + 13f), 11, pale, 0.5f);
+            }
+            for (int i = 0; i < items.Length; i++)
+            {
+                var rect = new Rect2(x, y, widths[i], bh);
+                DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
+                if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3)), accent);
+                if (i == 0 && reloading)
+                    DrawRect(new Rect2(rect.Position.X, rect.Position.Y + rect.Size.Y - 4, rect.Size.X * reloadFrac, 4), new Color(accent, 0.90f));
+                Color lblCol = (i == 0 && reloading) ? dim : (items[i].Active ? accent : pale);
+                Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22), 12, lblCol, 0.5f);
+                buttons.Add((rect, items[i].Click));
+                x += widths[i] + pad;
+            }
         }
 
         if (hintFade > 0 && !ShowHelp && !ShowDraft && !ShowConfirmNew && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
         {
             float a = (float)Math.Min(1.0, hintFade * 0.65);
-            string hint = isToybox
-                ? "Shift+[3] Basalt-Pfeiler (28 m³)  ·  [V] Sichtlinien  ·  [B/G] Schleusen auf/zu  ·  Rechtsklick/Q,E drehen  ·  [M] 512m Zitadelle  ·  Esc Hilfe"
-                : "WASD Kamera  ·  F1–F5 Übersicht/Flanken  ·  V Sichtlinien  ·  M Kleine Festung  ·  U Upgrades  ·  Rechtsklick/Q,E drehen  ·  Esc Hilfe";
-            Text(hint, new Vector2(Size.X * 0.5f, Size.Y - 12), 12, new Color(dim, a), 0.5f);
+            string hint = isCommander
+                ? "[1–4] Doktrin  ·  [Tab] Sektor-Fokus  ·  [Q/E/T] Erlasse vor der Welle  ·  [Leertaste] Start/Pause  ·  [C] Auto-Kamera  ·  Esc Hilfe"
+                : isToybox
+                    ? "Shift+[3] Basalt-Pfeiler (28 m³)  ·  [V] Sichtlinien  ·  [B/G] Schleusen auf/zu  ·  Rechtsklick/Q,E drehen  ·  [M] Großbelagerung Auto  ·  Esc Hilfe"
+                    : "WASD Kamera  ·  F1–F5 Übersicht/Flanken  ·  V Sichtlinien  ·  M Kleine Festung  ·  U Upgrades  ·  Rechtsklick/Q,E drehen  ·  Esc Hilfe";
+            Text(hint, new Vector2(Size.X * 0.5f, Size.Y - 10), 12, new Color(dim, a), 0.5f);
         }
 
         // Confirmation dialog for [N] Neu
@@ -411,15 +470,23 @@ public sealed partial class SiegeHud : Control
         if ((Phase == SiegePhase.Victory || Phase == SiegePhase.Defeat) && !ShowHelp)
         {
             DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.74f));
-            float cx = Size.X * 0.5f, cy = 160;
+            float cx = Size.X * 0.5f, cy = 152;
             bool won = Phase == SiegePhase.Victory;
-            Text(won ? (isToybox ? "Sieg! Die kleine Festung steht!" : "Sieg! Die 360°-Zitadelle steht!") : "Niederlage — Die Festung ist gefallen", new Vector2(cx, cy), 32, won ? accent : hpLow, 0.5f);
-            string[] stats =
-            {
-                $"Wellen: {WaveNumber}{(isEndless ? " (Endlos)" : $"/{MaxWaves}")}  ·  Bosse besiegt: {BossesDefeated}",
-                $"Angreifer besiegt: {DefeatedEnemies}  (ertrunken: {DrownedEnemies} · Einsturz: {Sim?.Waves.TotalCrushKills ?? 0})",
-                $"Mauerbruch gesamt: {BreachedVol:0} m³  ·  Eingestürzte Blöcke: {CollapsedCount}  ·  Schrott geborgen: {Sim?.Waves.TotalRubbleSalvaged ?? 0:0} m³  ·  Burgfried: {KeepHp:0}%"
-            };
+            string winTitle = isCommander ? "Sieg! Die Großzitadelle & das Vorland stehen!" : isToybox ? "Sieg! Die kleine Festung steht!" : "Sieg! Die 360°-Zitadelle steht!";
+            Text(won ? winTitle : "Niederlage — Die Festung ist gefallen", new Vector2(cx, cy), 32, won ? accent : hpLow, 0.5f);
+            string[] stats = isCommander
+                ? new[]
+                {
+                    $"Wellen: {WaveNumber}{(isEndless ? " (Endlos)" : $"/{MaxWaves}")}  ·  Bosse besiegt: {BossesDefeated}  ·  Doktrin: {SiegeCommander.DoctrineTitle(Sim?.Commander.Doctrine ?? SiegeDoctrine.Balanced)}",
+                    $"Angreifer besiegt: {DefeatedEnemies}  (Tribock: {Sim?.Waves.TrebuchetKills ?? 0} · Schützen: {Sim?.Waves.ArcherKills ?? 0} · Wächter: {Sim?.Waves.DefenderMeleeKills ?? 0} · Flut: {DrownedEnemies} · Einsturz: {Sim?.Waves.TotalCrushKills ?? 0})",
+                    $"Mauerbruch: {BreachedVol:0} m³  ·  Auto-Pfeiler: {Sim?.Commander.AutoBlocksPlaced ?? 0}  ·  Schleusen-Zyklen: {Sim?.Commander.SluiceCycles ?? 0}  ·  Burgfried: {KeepHp:0}%"
+                }
+                : new[]
+                {
+                    $"Wellen: {WaveNumber}{(isEndless ? " (Endlos)" : $"/{MaxWaves}")}  ·  Bosse besiegt: {BossesDefeated}",
+                    $"Angreifer besiegt: {DefeatedEnemies}  (ertrunken: {DrownedEnemies} · Einsturz: {Sim?.Waves.TotalCrushKills ?? 0})",
+                    $"Mauerbruch gesamt: {BreachedVol:0} m³  ·  Eingestürzte Blöcke: {CollapsedCount}  ·  Schrott geborgen: {Sim?.Waves.TotalRubbleSalvaged ?? 0:0} m³  ·  Burgfried: {KeepHp:0}%"
+                };
             for (int i = 0; i < stats.Length; i++)
                 Text(stats[i], new Vector2(cx, cy + 56 + i * 28), 15, pale, 0.5f);
 
@@ -427,50 +494,188 @@ public sealed partial class SiegeHud : Control
             if (won && !isToybox) vBtns.Add(("Endlosmodus (Welle 6+)", () => ContinueEndlessClicked?.Invoke()));
             vBtns.Add(("Nochmal", () => ResetClicked?.Invoke()));
             vBtns.Add(("Neues Tal", () => NewValleyClicked?.Invoke()));
-            vBtns.Add((isToybox ? "512m Zitadelle" : "Kleine Festung", () => ToggleModeClicked?.Invoke()));
+            vBtns.Add((isCommander ? "512m Zitadelle" : isToybox ? "Großbelagerung Auto" : "Kleine Festung", () => ToggleModeClicked?.Invoke()));
             DrawModalButtonRow(vBtns, cx, cy + 165);
             return;
         }
 
         if (!ShowHelp) return;
         DrawRect(new Rect2(Vector2.Zero, Size), new Color(0, 0, 0.02f, 0.76f));
-        float hcx = Size.X * 0.5f, hcy = 96;
-        Text(isToybox ? "Kleine Festung — 4 physische Werkzeuge" : "Belagerung — 512×512m 360°-Zitadelle", new Vector2(hcx, hcy), 28, pale, 0.5f);
-        string[] lines = isToybox
+        float hcx = Size.X * 0.5f, hcy = 92;
+        Text(isCommander ? "Großbelagerung Auto — 960×960m Kommandanten-Modus" : isToybox ? "Kleine Festung — 4 physische Werkzeuge" : "Belagerung — 512×512m 360°-Zitadelle", new Vector2(hcx, hcy), 28, pale, 0.5f);
+        string[] lines = isCommander
             ? new[]
             {
-                "[1] Kerben & Kippen (5 s Ladezeit): Turmfuß anschießen — Live-Kipppfeil zeigt die Fallrichtung!",
-                "[2] Flut & Graben: Gräben ausheben oder Trümmer räumen (+35% Stein-Gewinn) · Shift: Damm aufschütten",
-                "[3] Strebepfeiler: Passgenaue Holz-Stütze (18 m³) oder Shift+Klick Basalt-Pfeiler (28 m³) in die Bresche",
-                "[V] Sichtlinien: Zeigt exakte Visibility2d-Sichtkegel — Schützen erhalten ×1.35 Breschen-Feuer!",
-                "Vorsicht: Eine offene Bresche öffnet feindlichen Katapulten direkte Sicht auf deinen Burgfried!",
-                "[B] / [G]: NW- & SO-Schleuse beliebig öffnen und wieder schließen — Mauern stauen echtes Wasser",
-                "Durchbruch-Flut: Fällt eine Mauer vor aufgestautem Wasser, fegt eine Druckwelle Feinde weg!",
-                "Trümmer bleiben liegen: Außen bremsen sie Angreifer, dick an Mauern werden sie zur Kletter-Rampe.",
-                $"[M] Wechsel zur 512×512m 3-Ring-Zitadelle · F6: Grafik · TerrainBasins: {BasinCount}"
+                "Kein Echtzeit-Stress: Im Gefecht steuert dein Festungskommandant Triböcke, Schleusen, Maurer & Garnison zu 100% automatisch!",
+                "[1]–[4]: Zitadellen-Doktrin jederzeit wählen (Ausgewogen · Bollwerk & Fallen · Flut & Zermürbung · Ausfall & Sturm)",
+                "[Tab]: Sektor-Fokus umschalten (Rundum 360° oder gezielt Nord / Ost / Süd / West priorisieren)",
+                "Vor der Welle (Vorbereitung): Späher-Bericht lesen & optional 1-Klick-Erlasse auslösen:",
+                "   [Q] Tore & Breschen stützen   ·   [E] Wächter-Aufgebot (+2)   ·   [T] Turmfallen vorspannen",
+                "4 Vorland-Außenposten (VI–IX bei R=268 m): Sägewerk (+6 m³ Stein/15 s & -18% Maurer-Abklingzeit), Wehrbrücke (+35% Stau-Zufluss),",
+                "   Süd-Wachturm (+15% Schützen-Reichweite & +Tribock-Reichweite/Wucht), West-Vorwerk (hält Feind-Katapulte fern)",
+                "[Leertaste]: Nächste Welle starten (mit Auto-Vorbereitung) oder im Gefecht Pause umschalten",
+                "[P] / 1× / 2× / 4×: Spieltempo steuern   ·   [C]: Regie-Kamera ein/aus   ·   WASD / Rechtsklick: frei umsehen",
+                $"[U]: Rat der Zitadelle (3-Karten-Upgrade-Wahl) · [M]: Modus wechseln · F6: Grafik · TerrainBasins: {BasinCount}"
             }
-            : new[]
-            {
-                "1 / Linksklick: 4-Ecken-Tribock (5 s Ladezeit · Kerbe Turmfüße für Kipppfeil & Einsturz-Falle!)",
-                "2 / Ziehen: Graben oder Trümmer räumen · Shift + Ziehen: Damm aufschütten",
-                "3 / Linksklick: Passgenauer Strebepfeiler in die Bresche (20 m³ · Basalt: 14 m³ & -40% Krater)",
-                "4 / Linksklick: Stabwächter rufen (50 m³, sterblich ohne Gratis-Respawn)",
-                "5: Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)",
-                "B / G: NW- & SO-Damm sprengen (Mauern stauen Wasser → Durchbruch-Flut bei Bresche!)",
-                "V: Exakte Visibility2d-Sichtlinien anzeigen (×1.35 Breschen-Feuer, Gefahr für Burgfried!)",
-                "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl) · M: Wechsel zur Kleinen Festung (1 Ring)",
-                "Trümmer bleiben liegen: verlangsamen Angreifer, dämmen Wasser oder bilden Rampen an Mauern.",
-                $"F1: Gesamtübersicht · F2–F5: Flanken · F6: Grafik hoch/mittel/niedrig · Becken laut TerrainBasins: {BasinCount}"
-            };
+            : isToybox
+                ? new[]
+                {
+                    "[1] Kerben & Kippen (5 s Ladezeit): Turmfuß anschießen — Live-Kipppfeil zeigt die Fallrichtung!",
+                    "[2] Flut & Graben: Gräben ausheben oder Trümmer räumen (+35% Stein-Gewinn) · Shift: Damm aufschütten",
+                    "[3] Strebepfeiler: Passgenaue Holz-Stütze (18 m³) oder Shift+Klick Basalt-Pfeiler (28 m³) in die Bresche",
+                    "[V] Sichtlinien: Zeigt exakte Visibility2d-Sichtkegel — Schützen erhalten ×1.35 Breschen-Feuer!",
+                    "Vorsicht: Eine offene Bresche öffnet feindlichen Katapulten direkte Sicht auf deinen Burgfried!",
+                    "[B] / [G]: NW- & SO-Schleuse beliebig öffnen und wieder schließen — Mauern stauen echtes Wasser",
+                    "Durchbruch-Flut: Fällt eine Mauer vor aufgestautem Wasser, fegt eine Druckwelle Feinde weg!",
+                    "Trümmer bleiben liegen: Außen bremsen sie Angreifer, dick an Mauern werden sie zur Kletter-Rampe.",
+                    $"[M] Wechsel zur 960×960m Großbelagerung Auto · F6: Grafik · TerrainBasins: {BasinCount}"
+                }
+                : new[]
+                {
+                    "1 / Linksklick: 4-Ecken-Tribock (5 s Ladezeit · Kerbe Turmfüße für Kipppfeil & Einsturz-Falle!)",
+                    "2 / Ziehen: Graben oder Trümmer räumen · Shift + Ziehen: Damm aufschütten",
+                    "3 / Linksklick: Passgenauer Strebepfeiler in die Bresche (20 m³ · Basalt: 14 m³ & -40% Krater)",
+                    "4 / Linksklick: Stabwächter rufen (50 m³, sterblich ohne Gratis-Respawn)",
+                    "5: Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)",
+                    "B / G: NW- & SO-Damm sprengen (Mauern stauen Wasser → Durchbruch-Flut bei Bresche!)",
+                    "V: Exakte Visibility2d-Sichtlinien anzeigen (×1.35 Breschen-Feuer, Gefahr für Burgfried!)",
+                    "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl) · M: Wechsel zur Kleinen Festung (1 Ring)",
+                    "Trümmer bleiben liegen: verlangsamen Angreifer, dämmen Wasser oder bilden Rampen an Mauern.",
+                    $"F1: Gesamtübersicht · F2–F5: Flanken · F6: Grafik hoch/mittel/niedrig · Becken laut TerrainBasins: {BasinCount}"
+                };
         for (int i = 0; i < lines.Length; i++)
-            Text(lines[i], new Vector2(hcx, hcy + 42 + i * 24), 14, pale, 0.5f);
+            Text(lines[i], new Vector2(hcx, hcy + 40 + i * 23), 14, pale, 0.5f);
 
         DrawModalButtonRow(new List<(string, Action)>
         {
             ("Weiter", () => ResumeClicked?.Invoke()),
             ("Neustart", () => ResetClicked?.Invoke()),
             ("Beenden", () => QuitClicked?.Invoke())
-        }, hcx, hcy + 42 + lines.Length * 24 + 28);
+        }, hcx, hcy + 40 + lines.Length * 23 + 26);
+    }
+
+    private void DrawCommanderHud(SiegeSimulation sim, Color bg, Color accent, Color pale, Color dim, Color xpGold)
+    {
+        var cmd = sim.Commander;
+        float mapReserve = 196f;
+        float centerSpan = Math.Max(600f, Size.X - mapReserve);
+        float centerCx = Size.X < 1380f ? centerSpan * 0.5f : Size.X * 0.5f;
+
+        if (!ShowHelp && !ShowDraft && !ShowConfirmNew && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
+        {
+            if (Phase == SiegePhase.Build && !SandboxMode)
+            {
+                var recon = sim.Waves.GetNextWaveRecon();
+                string flanksTxt = string.Join(", ", recon.Flanks.Select(SiegeCommander.FlankShort));
+                string catTxt = recon.Catapults > 0 ? $" · {recon.Catapults} Katapult{(recon.Catapults == 1 ? "" : "e")}" : "";
+                string threatsTxt = recon.KeyThreats.Length > 0
+                    ? string.Join(", ", recon.KeyThreats.Select(EnemyKindLabel))
+                    : "Plünderer";
+                if (recon.Boss is { } bossKind)
+                    threatsTxt = $"BOSS {SiegeWaveDirector.BossName(bossKind)} · " + threatsTxt;
+
+                float cardW = 520f, cardH = 74f;
+                float cx = centerCx - cardW * 0.5f, cy = Size.Y - 178f;
+                DrawRect(new Rect2(cx, cy, cardW, cardH), new Color(0.05f, 0.07f, 0.11f, 0.90f));
+                DrawRect(new Rect2(cx, cy, 4f, cardH), accent);
+                DrawRect(new Rect2(cx, cy, cardW, cardH), new Color(accent, 0.40f), false, 1.2f);
+                Text($"SPÄHER-BERICHT WELLE {recon.WaveNumber}:  {flanksTxt}  ({recon.TotalEnemies} Feinde{catTxt})", new Vector2(cx + 14f, cy + 20f), 12, accent, 0f);
+                Text($"Hauptbedrohung: {threatsTxt}", new Vector2(cx + 14f, cy + 41f), 12, pale, 0f);
+                Text($"Aktive Doktrin: {SiegeCommander.DoctrineTitle(cmd.Doctrine)} — {SiegeCommander.DoctrineSubtitle(cmd.Doctrine)}", new Vector2(cx + 14f, cy + 61f), 11, dim, 0f);
+            }
+            else if (Phase == SiegePhase.WaveActive && cmd.AutoLog.Count > 0)
+            {
+                int take = Math.Min(4, cmd.AutoLog.Count);
+                float logW = 365f, logH = 22f + take * 16f;
+                float lx = 14f, ly = Size.Y - 106f - logH;
+                DrawRect(new Rect2(lx, ly, logW, logH), new Color(0.04f, 0.06f, 0.09f, 0.78f));
+                DrawRect(new Rect2(lx, ly, 3f, logH), new Color(0.28f, 0.74f, 0.96f, 0.85f));
+                Text("KOMMANDANTEN-FUNK", new Vector2(lx + 10f, ly + 15f), 10, new Color(0.45f, 0.84f, 1.0f), 0f);
+                int start = cmd.AutoLog.Count - take;
+                for (int i = 0; i < take; i++)
+                {
+                    var entry = cmd.AutoLog[start + i];
+                    float fade = i == take - 1 ? 0.98f : 0.74f;
+                    Text($"• {entry.Text}", new Vector2(lx + 10f, ly + 31f + i * 16f), 11, new Color(pale, fade), 0f);
+                }
+            }
+        }
+
+        // Row A: 4 Citadel Doctrines + Sector Focus
+        var rowA = new (string Label, bool Active, Action Click)[]
+        {
+            ("[1] Ausgewogen", cmd.Doctrine == SiegeDoctrine.Balanced, () => DoctrineSelected?.Invoke(SiegeDoctrine.Balanced)),
+            ("[2] Bollwerk & Fallen", cmd.Doctrine == SiegeDoctrine.BastionTraps, () => DoctrineSelected?.Invoke(SiegeDoctrine.BastionTraps)),
+            ("[3] Flut & Zermürbung", cmd.Doctrine == SiegeDoctrine.FloodAttrition, () => DoctrineSelected?.Invoke(SiegeDoctrine.FloodAttrition)),
+            ("[4] Ausfall & Sturm", cmd.Doctrine == SiegeDoctrine.SortieCommand, () => DoctrineSelected?.Invoke(SiegeDoctrine.SortieCommand)),
+            ($"[Tab] {SiegeCommander.FocusLabel(cmd.FocusFlank)}", cmd.FocusFlank.HasValue, () => CycleFocusClicked?.Invoke())
+        };
+        DrawToolbarRow(rowA, centerCx, Size.Y - 94f, bg, accent, pale, xpGold);
+
+        // Row B: Pre-Wave Decrees in Build phase, or Watch/Speed controls in WaveActive phase
+        var rowB = new List<(string Label, bool Active, Action Click)>();
+        if (Phase == SiegePhase.Build)
+        {
+            double cFort = SiegeCommander.PrepOrderCost(CommanderPrepOrder.FortifyBreaches, sim);
+            double cMuster = SiegeCommander.PrepOrderCost(CommanderPrepOrder.MusterGarrison, sim);
+            double cTraps = SiegeCommander.PrepOrderCost(CommanderPrepOrder.ArmTowerTraps, sim);
+            rowB.Add(($"[Q] Tore & Breschen ({cFort:0})", false, () => PrepOrderClicked?.Invoke(CommanderPrepOrder.FortifyBreaches)));
+            rowB.Add(($"[E] Wächter +2 ({cMuster:0})", false, () => PrepOrderClicked?.Invoke(CommanderPrepOrder.MusterGarrison)));
+            rowB.Add(($"[T] Turmfallen ({cTraps:0})", false, () => PrepOrderClicked?.Invoke(CommanderPrepOrder.ArmTowerTraps)));
+        }
+        else
+        {
+            rowB.Add(("[P] Pause", IsPaused, () => SpeedSelected?.Invoke(0)));
+            rowB.Add(("1×", !IsPaused && SimSpeed == 1, () => SpeedSelected?.Invoke(1)));
+            rowB.Add(("2×", !IsPaused && SimSpeed == 2, () => SpeedSelected?.Invoke(2)));
+            rowB.Add(("4×", !IsPaused && SimSpeed == 4, () => SpeedSelected?.Invoke(4)));
+        }
+        rowB.Add(("[C] Auto-Kamera", AutoCamera, () => ToggleAutoCamClicked?.Invoke()));
+        rowB.Add(("[V] Sicht", ShowSightlines, () => ToggleSightlinesClicked?.Invoke()));
+        rowB.Add(("[M] Zitadelle", false, () => ToggleModeClicked?.Invoke()));
+        rowB.Add(("[N] Neu", false, () => NewValleyClicked?.Invoke()));
+
+        DrawToolbarRow(rowB.ToArray(), centerCx, Size.Y - 54f, bg, accent, pale, xpGold);
+    }
+
+    private void DrawToolbarRow((string Label, bool Active, Action Click)[] items, float centerCx, float y, Color bg, Color accent, Color pale, Color xpGold)
+    {
+        float pad = 6f, bh = 34f, totalW = -pad;
+        float[] widths = new float[items.Length];
+        for (int i = 0; i < items.Length; i++)
+        {
+            widths[i] = font.GetStringSize(items[i].Label, HorizontalAlignment.Left, -1, 12).X + 16f;
+            totalW += widths[i] + pad;
+        }
+        float x = Math.Max(12f, centerCx - totalW * 0.5f);
+        for (int i = 0; i < items.Length; i++)
+        {
+            var rect = new Rect2(x, y, widths[i], bh);
+            DrawRect(rect, items[i].Active ? new Color(0.24f, 0.19f, 0.10f, 0.94f) : bg);
+            if (items[i].Active) DrawRect(new Rect2(rect.Position, new Vector2(rect.Size.X, 3f)), xpGold);
+            Text(items[i].Label, new Vector2(rect.Position.X + rect.Size.X * 0.5f, rect.Position.Y + 22f), 12, items[i].Active ? accent : pale, 0.5f);
+            buttons.Add((rect, items[i].Click));
+            x += widths[i] + pad;
+        }
+    }
+
+    private static string EnemyKindLabel(EnemyKind kind) => kind switch
+    {
+        EnemyKind.Sapper => "Sappeure",
+        EnemyKind.PowderRunner => "Pulverläufer",
+        EnemyKind.ShieldBearer => "Schildträger",
+        EnemyKind.Grappler => "Kletterer",
+        EnemyKind.WarShaman => "Kriegsschamanen",
+        EnemyKind.BatteringRam => "Rammböcke",
+        EnemyKind.Breaker => "Mauerbrecher",
+        EnemyKind.SiegeTower => "Belagerungstürme",
+        _ => "Plünderer"
+    };
+
+    private Rect2 GetMinimapZone(SiegeSimulation sim)
+    {
+        float pad = sim.Mode == SiegeMode.Commander ? 196f : 170f;
+        return new Rect2(Size.X - pad, Size.Y - (pad + 4f), pad, pad + 4f);
     }
 
     private void DrawTowerTipArrows(SiegeSimulation sim, bool hasMinimap)
@@ -478,7 +683,7 @@ public sealed partial class SiegeHud : Control
         if (Cam == null || Size.X < 200f || Size.Y < 200f) return;
         float pulse = 0.72f + 0.28f * (float)Math.Abs(Math.Sin(pulseClock * 6.5));
         Color pale = new(0.98f, 0.96f, 0.92f);
-        var minimapZone = new Rect2(Size.X - 170f, Size.Y - 174f, 170f, 174f);
+        var minimapZone = GetMinimapZone(sim);
 
         var stressed = sim.Wall.GetStressedTowers(0.22);
         foreach (var (block, info) in stressed)
@@ -516,7 +721,7 @@ public sealed partial class SiegeHud : Control
             string label = critical ? $"1 Treffer → {compass}!" : $"Kippt → {compass}!";
             float tw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 11).X + 14f;
             float px = Math.Clamp(s0.X - tw * 0.5f, 8f, Size.X - tw - 8f);
-            float py = Math.Clamp(s0.Y - 30f, 44f, Size.Y - 84f);
+            float py = Math.Clamp(s0.Y - 30f, 44f, Size.Y - 104f);
             var pill = new Rect2(px, py, tw, 20f);
             if (hasMinimap && pill.Intersects(minimapZone))
             {
@@ -535,8 +740,8 @@ public sealed partial class SiegeHud : Control
             DrawProjectedArrow(fall.Origin, fall.LandingPoint, col, $"STURZ! ({fall.RemainingSeconds:0.0}s)");
         }
 
-        // Subtle hint when hovering an intact tower with the Catapult tool
-        if (ActiveTool == SiegeTool.Catapult && HoverTowerId >= 0)
+        // Subtle hint when hovering an intact tower with the Catapult tool (interactive modes only)
+        if (sim.Mode != SiegeMode.Commander && ActiveTool == SiegeTool.Catapult && HoverTowerId >= 0)
         {
             var hovered = sim.Wall.Blocks.FirstOrDefault(b => b.Id == HoverTowerId && b.IsTower);
             if (hovered != null && hovered.Stability is not { StressFraction: >= 0.22 })
@@ -568,8 +773,9 @@ public sealed partial class SiegeHud : Control
         if (Cam == null || Size.X < 200f || Size.Y < 200f) return;
         float pulse = 0.72f + 0.28f * (float)Math.Abs(Math.Sin(pulseClock * 5.5));
         Vector2 vc = Size * 0.5f;
-        float minX = 46f, maxX = Size.X - 46f, minY = 104f, maxY = Size.Y - 84f;
+        float minX = 46f, maxX = Size.X - 46f, minY = 108f, maxY = Size.Y - (sim.Mode == SiegeMode.Commander ? 106f : 84f);
         Color pale = new(0.96f, 0.95f, 0.92f);
+        var minimapZone = GetMinimapZone(sim);
 
         foreach (FlankDir flank in Enum.GetValues<FlankDir>())
         {
@@ -603,7 +809,6 @@ public sealed partial class SiegeHud : Control
                 float tw = font.GetStringSize(label, HorizontalAlignment.Left, -1, 11).X + 16f;
                 float py = sp.Y - 26f;
                 float px = Math.Clamp(sp.X - tw * 0.5f, 8f, Size.X - tw - 8f);
-                var minimapZone = new Rect2(Size.X - 170f, Size.Y - 174f, 170f, 174f);
                 var pill = new Rect2(px, py, tw, 20f);
                 if (pill.Intersects(minimapZone))
                 {
@@ -643,7 +848,6 @@ public sealed partial class SiegeHud : Control
                 lc.X = loX <= hiX ? Math.Clamp(lc.X, loX, hiX) : vc.X;
                 lc.Y = loY <= hiY ? Math.Clamp(lc.Y, loY, hiY) : vc.Y;
                 var pill = new Rect2(lc.X - tw * 0.5f, lc.Y - 10f, tw, 20f);
-                var minimapZone = new Rect2(Size.X - 170f, Size.Y - 174f, 170f, 174f);
                 if (pill.Intersects(minimapZone))
                 {
                     lc.Y = minimapZone.Position.Y - 16f;
@@ -697,17 +901,20 @@ public sealed partial class SiegeHud : Control
 
     private void DrawMinimap(SiegeSimulation sim)
     {
-        float mapSize = 148f;
+        bool isCmd = sim.Mode == SiegeMode.Commander;
+        float mapSize = isCmd ? 172f : 148f;
         float mx = Size.X - mapSize - 14f;
         float my = Size.Y - mapSize - 18f;
         var rect = new Rect2(mx, my, mapSize, mapSize);
         DrawRect(rect, new Color(0.05f, 0.07f, 0.10f, 0.88f));
         DrawRect(rect, new Color(0.85f, 0.70f, 0.34f, 0.45f), false, 1.5f);
 
+        double halfExt = sim.Terrain.WorldHalfExtent;
+        double fullExt = sim.Terrain.WorldExtent;
         Vector2 MapPt(double x, double y)
         {
-            float nx = (float)((x + SiegeTerrain.HalfExtent) / SiegeTerrain.Extent);
-            float ny = (float)(1.0 - (y + SiegeTerrain.HalfExtent) / SiegeTerrain.Extent);
+            float nx = (float)((x + halfExt) / fullExt);
+            float ny = (float)(1.0 - (y + halfExt) / fullExt);
             return new Vector2(mx + nx * mapSize, my + ny * mapSize);
         }
 
@@ -724,16 +931,18 @@ public sealed partial class SiegeHud : Control
             }
         }
 
-        // Dark dull slate-navy water so bright sky-cyan defenders pop immediately!
-        float cellPx = mapSize * 4f / SiegeWater.Cells;
+        // Dark dull slate-navy water so bright sky-cyan defenders pop immediately
+        int cells = sim.Water.GridCells;
+        int stride = isCmd ? 6 : 4;
+        float cellPx = mapSize * stride / cells;
         Color dullWater = new(0.09f, 0.17f, 0.25f, 0.78f);
         Color rubbleCol = new(0.66f, 0.60f, 0.48f, 0.78f);
         Color rampCol = new(0.96f, 0.68f, 0.18f, 0.92f);
-        for (int cy = 0; cy < SiegeWater.Cells; cy += 4)
+        for (int cy = 0; cy < cells; cy += stride)
         {
-            for (int cx = 0; cx < SiegeWater.Cells; cx += 4)
+            for (int cx = 0; cx < cells; cx += stride)
             {
-                var p = MapPt(SiegeTerrain.CellCenterCoord(cx), SiegeTerrain.CellCenterCoord(cy));
+                var p = MapPt(sim.Terrain.CellCenterCoordAt(cx), sim.Terrain.CellCenterCoordAt(cy));
                 if (sim.Water.Depth[cx, cy] >= 0.25)
                     DrawRect(new Rect2(p.X - cellPx * 0.5f, p.Y - cellPx * 0.5f, cellPx, cellPx), dullWater);
                 if (sim.Terrain.CellRubble(cx, cy) >= 0.7)
@@ -763,12 +972,27 @@ public sealed partial class SiegeHud : Control
             }
         }
 
-        // Concentric ring guides
+        // Concentric ring guides (+ Foreland Outpost perimeter and Sector Focus arc in Commander mode)
         var center = MapPt(0, 0);
-        float pxPerM = mapSize / (float)SiegeTerrain.Extent;
-        DrawArc(center, (float)SiegeTerrain.OuterRadius * pxPerM, 0, Mathf.Tau, 32, new Color(0.75f, 0.72f, 0.65f, 0.55f), 2.0f);
-        DrawArc(center, (float)SiegeTerrain.MidRadius * pxPerM, 0, Mathf.Tau, 28, new Color(0.75f, 0.72f, 0.65f, 0.45f), 1.5f);
-        DrawArc(center, (float)SiegeTerrain.InnerRadius * pxPerM, 0, Mathf.Tau, 20, new Color(0.85f, 0.82f, 0.75f, 0.60f), 1.5f);
+        float pxPerM = mapSize / (float)fullExt;
+        if (isCmd)
+        {
+            DrawArc(center, (float)sim.Terrain.ActiveOutpostRadius * pxPerM, 0, Mathf.Tau, 36, new Color(0.26f, 0.76f, 0.70f, 0.30f), 1.2f);
+            if (sim.Commander.FocusFlank is { } ff)
+            {
+                float cAng = ff switch
+                {
+                    FlankDir.North => -Mathf.Pi * 0.5f,
+                    FlankDir.East => 0f,
+                    FlankDir.South => Mathf.Pi * 0.5f,
+                    _ => Mathf.Pi
+                };
+                DrawArc(center, (float)sim.Terrain.ActiveOuterRadius * pxPerM + 5f, cAng - 0.55f, cAng + 0.55f, 14, new Color(0.98f, 0.82f, 0.24f, 0.85f), 2.5f);
+            }
+        }
+        DrawArc(center, (float)sim.Terrain.ActiveOuterRadius * pxPerM, 0, Mathf.Tau, 32, new Color(0.75f, 0.72f, 0.65f, 0.55f), 2.0f);
+        DrawArc(center, (float)sim.Terrain.ActiveMidRadius * pxPerM, 0, Mathf.Tau, 28, new Color(0.75f, 0.72f, 0.65f, 0.45f), 1.5f);
+        DrawArc(center, (float)sim.Terrain.ActiveInnerRadius * pxPerM, 0, Mathf.Tau, 20, new Color(0.85f, 0.82f, 0.75f, 0.60f), 1.5f);
 
         // Damaged wall fragments & repair patches & breach sites
         Color dmgRed = new(1.0f, 0.18f, 0.14f, 0.95f);
@@ -776,9 +1000,9 @@ public sealed partial class SiegeHud : Control
         foreach (var b in sim.Wall.Blocks)
         {
             if (b.IsRepairPatch)
-                DrawCircle(MapPt(b.Bounds.Center.x, b.Bounds.Center.y), 2.8f, patchBrown);
+                DrawCircle(MapPt(b.Bounds.Center.x, b.Bounds.Center.y), 2.6f, patchBrown);
             else if (b.IsDamaged)
-                DrawCircle(MapPt(b.Bounds.Center.x, b.Bounds.Center.y), 3.4f, dmgRed);
+                DrawCircle(MapPt(b.Bounds.Center.x, b.Bounds.Center.y), 3.2f, dmgRed);
         }
         float breachPulse = 3.8f + 1.1f * (float)Math.Abs(Math.Sin(pulseClock * 5.0));
         foreach (var (pos, _) in sim.Wall.BreachSites)
@@ -789,11 +1013,21 @@ public sealed partial class SiegeHud : Control
             DrawLine(bp + new Vector2(-2.5f, 2.5f), bp + new Vector2(2.5f, -2.5f), dmgRed, 1.4f);
         }
 
-        // Districts
+        // Districts & Foreland Outposts
         foreach (var d in sim.Waves.Districts)
         {
-            Color col = d.Owner switch { DistrictOwner.Defender => new Color(0.25f, 0.65f, 1.0f), DistrictOwner.Enemy => new Color(0.95f, 0.22f, 0.18f), _ => new Color(0.98f, 0.74f, 0.20f) };
-            DrawCircle(MapPt(d.Center.x, d.Center.y), 3.6f, col);
+            var dp = MapPt(d.Center.x, d.Center.y);
+            if (d.IsOutpost)
+            {
+                Color col = d.Owner switch { DistrictOwner.Defender => new Color(0.24f, 0.82f, 0.74f), DistrictOwner.Enemy => new Color(0.95f, 0.22f, 0.18f), _ => new Color(0.98f, 0.74f, 0.20f) };
+                Vector2[] dia = { dp + new Vector2(0, -4.2f), dp + new Vector2(4.2f, 0), dp + new Vector2(0, 4.2f), dp + new Vector2(-4.2f, 0) };
+                DrawColoredPolygon(dia, col);
+            }
+            else
+            {
+                Color col = d.Owner switch { DistrictOwner.Defender => new Color(0.25f, 0.65f, 1.0f), DistrictOwner.Enemy => new Color(0.95f, 0.22f, 0.18f), _ => new Color(0.98f, 0.74f, 0.20f) };
+                DrawCircle(dp, 3.5f, col);
+            }
         }
 
         // Defenders & color-coded enemy archetypes

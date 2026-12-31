@@ -13,12 +13,12 @@ namespace LanternLane.Vigil.Godot.Siege;
 /// </summary>
 public sealed partial class SiegeUnitRenderer : Node3D
 {
-    private const int MaxInfantry = 180;
-    private const int MaxSpecial = 80;
-    private const int MaxDefenders = 32;
-    private const int MaxOrbs = 96;
-    private const int MaxArchers = 32;
-    private const int MaxArrows = 80;
+    private const int MaxInfantry = 260;
+    private const int MaxSpecial = 110;
+    private const int MaxDefenders = 36;
+    private const int MaxOrbs = 120;
+    private const int MaxArchers = 40;
+    private const int MaxArrows = 110;
 
     private MultiMeshInstance3D raiderBodies = null!, raiderHelms = null!;
     private MultiMeshInstance3D sapperPicks = null!;

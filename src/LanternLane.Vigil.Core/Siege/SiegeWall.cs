@@ -98,6 +98,22 @@ public sealed class SiegeWall
 
     public SiegeMode Mode { get; }
 
+    /// <summary>
+    /// When true (default in 3D gameplay and tests), blasted-out chunks and collapsed masonry are intersected
+    /// and Voronoi-shattered via SolidFracture into visual 3D rubble meshes. Headless balance runners may set
+    /// false to skip decorative shard meshing while keeping exact wall Difference booleans, topples, and volumes.
+    /// </summary>
+    public bool FractureVisualRubble { get; set; } = true;
+
+    private static void EmitSyntheticRubble(List<RubblePiece> rubble, Vector3d centroid, double totalVolume, int pieces, bool isCollapse)
+    {
+        if (totalVolume <= 0.02 || pieces <= 0) return;
+        double share = totalVolume / pieces;
+        var emptyMesh = new DMesh3();
+        for (int i = 0; i < pieces; i++)
+            rubble.Add(new RubblePiece(emptyMesh, centroid, Array.Empty<Vector3d>(), share, isCollapse));
+    }
+
     public int Version
     {
         get { lock (sync) return version; }
@@ -170,6 +186,12 @@ public sealed class SiegeWall
         {
             BuildRingWall(tier: 1, radius: SiegeTerrain.ToyboxOuterRadius, baseZ: baseZ, sides: 12, thick: 5.8, totalH: 13.5, towerCount: 6, towerHalf: 3.8, towerExtraH: 4.5);
         }
+        else if (mode == SiegeMode.Commander)
+        {
+            BuildRingWall(tier: 1, radius: SiegeTerrain.CommanderOuterRadius, baseZ: SiegeTerrain.CommanderTier1Z, sides: 24, thick: 6.2, totalH: 14.5, towerCount: 12, towerHalf: 4.4, towerExtraH: 4.8);
+            BuildRingWall(tier: 2, radius: SiegeTerrain.CommanderMidRadius,   baseZ: SiegeTerrain.CommanderTier2Z, sides: 16, thick: 5.8, totalH: 14.0, towerCount: 8,  towerHalf: 4.1, towerExtraH: 4.4);
+            BuildRingWall(tier: 3, radius: SiegeTerrain.CommanderInnerRadius, baseZ: SiegeTerrain.CommanderTier3Z, sides: 12, thick: 5.4, totalH: 13.5, towerCount: 4,  towerHalf: 3.9, towerExtraH: 4.2);
+        }
         else
         {
             BuildRingWall(tier: 1, radius: SiegeTerrain.OuterRadius, baseZ: baseZ, sides: 16, thick: 6.0, totalH: 14.0, towerCount: 8, towerHalf: 4.2, towerExtraH: 4.5);
@@ -182,7 +204,8 @@ public sealed class SiegeWall
     {
         double angleStep = (Math.PI * 2.0) / sides;
         // Center segments squarely around the 4 cardinal axes (0, 90, 180, 270 deg)
-        double segLen = 2.0 * radius * Math.Tan(angleStep * 0.5) * 0.985;
+        double segScale = Mode == SiegeMode.Commander ? 1.035 : 0.985;
+        double segLen = 2.0 * radius * Math.Tan(angleStep * 0.5) * segScale;
         const double gap = 0.08;
 
         for (int i = 0; i < sides; i++)
@@ -328,7 +351,11 @@ public sealed class SiegeWall
             }
         }
 
-        int tier = terrain.Mode == SiegeMode.Toybox ? 1 : (r > 88.0 ? 1 : r > 48.0 ? 2 : 3);
+        int tier = terrain.Mode == SiegeMode.Toybox
+            ? 1
+            : terrain.Mode == SiegeMode.Commander
+                ? (r > 127.0 ? 1 : r > 72.0 ? 2 : 3)
+                : (r > 88.0 ? 1 : r > 48.0 ? 2 : 3);
         var flank = SiegeTerrain.ClassifyFlank(center.x, center.y);
         WallBlock block;
         lock (sync)
@@ -461,24 +488,30 @@ public sealed class SiegeWall
         int snapVersion;
         lock (sync)
         {
-            snapshot = blocks.Select(b => new WallBlock
+            snapshot = new List<WallBlock>(blocks.Count);
+            foreach (var b in blocks)
             {
-                Id = b.Id,
-                Mesh = new DMesh3(b.Mesh),
-                Bounds = b.Bounds,
-                Volume = b.Volume,
-                IntactVolume = b.IntactVolume,
-                IsTower = b.IsTower,
-                Course = b.Course,
-                Tier = b.Tier,
-                Flank = b.Flank,
-                IsBasalt = b.IsBasalt,
-                IsRepairPatch = b.IsRepairPatch,
-                IsDamaged = b.IsDamaged,
-                IntactCrossSectionArea = b.IntactCrossSectionArea,
-                Stability = b.Stability,
-                StructuralInfo = b.StructuralInfo
-            }).ToList();
+                bool cloneMesh = b.Bounds.Intersects(craterBounds) || b.Course > 0;
+                snapshot.Add(new WallBlock
+                {
+                    Id = b.Id,
+                    Mesh = cloneMesh ? new DMesh3(b.Mesh) : b.Mesh,
+                    SpatialTree = cloneMesh ? null : b.SpatialTree,
+                    Bounds = b.Bounds,
+                    Volume = b.Volume,
+                    IntactVolume = b.IntactVolume,
+                    IsTower = b.IsTower,
+                    Course = b.Course,
+                    Tier = b.Tier,
+                    Flank = b.Flank,
+                    IsBasalt = b.IsBasalt,
+                    IsRepairPatch = b.IsRepairPatch,
+                    IsDamaged = b.IsDamaged,
+                    IntactCrossSectionArea = b.IntactCrossSectionArea,
+                    Stability = b.Stability,
+                    StructuralInfo = b.StructuralInfo
+                });
+            }
             localNextId = nextId;
             snapVersion = version;
         }
@@ -551,41 +584,44 @@ public sealed class SiegeWall
                 diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
             }
 
-            // 2. Exact Intersection: blasted-out stone chunk
-            var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
-            {
-                TrackFaceProvenance = useProvenance,
-                PreserveTriangleGroups = !useProvenance
-            };
+            // 2. Exact Intersection: blasted-out stone chunk (skipped in headless balance runners)
             DMesh3? cutChunk = null;
-            if (interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0)
+            if (FractureVisualRubble)
             {
-                cutChunk = interOp.Result;
-                if (useProvenance)
+                var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
                 {
-                    TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
-                    if (interOp.ResultProvenance != null)
+                    TrackFaceProvenance = useProvenance,
+                    PreserveTriangleGroups = !useProvenance
+                };
+                if (interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0)
+                {
+                    cutChunk = interOp.Result;
+                    if (useProvenance)
                     {
-                        MeshAttributeTransfer.Transfer(interOp, new AttributeTransferOptions
+                        TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                        if (interOp.ResultProvenance != null)
                         {
-                            TransferUVs = true,
-                            TransferNormals = false,
-                            TransferColors = false
-                        });
+                            MeshAttributeTransfer.Transfer(interOp, new AttributeTransferOptions
+                            {
+                                TransferUVs = true,
+                                TransferNormals = false,
+                                TransferColors = false
+                            });
+                        }
+                        if (!cutChunk.HasVertexUVs)
+                            SiegeArchitecture.ApplyBoxProjectedUVs(cutChunk);
                     }
-                    if (!cutChunk.HasVertexUVs)
-                        SiegeArchitecture.ApplyBoxProjectedUVs(cutChunk);
-                }
-                else if (!cutChunk.HasTriangleGroups)
-                {
-                    cutChunk.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+                    else if (!cutChunk.HasTriangleGroups)
+                    {
+                        cutChunk.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+                    }
                 }
             }
 
             double afterVol = diffMesh.TriangleCount > 0
                 ? Math.Max(0.0, MeshMeasurements.VolumeArea(diffMesh, diffMesh.TriangleIndices(), diffMesh.GetVertex).x)
                 : 0.0;
-            double delta = block.Volume - afterVol;
+            double delta = Math.Max(0.0, block.Volume - afterVol);
             if (delta < 0.01 && cutChunk == null)
             {
                 survivors.Add(block);
@@ -711,14 +747,20 @@ public sealed class SiegeWall
                 var shards = ShatterSolidFracture(cutChunk, hitPoint, radius, seed + block.Id * 31, maxCells: 5, isCollapse: false, DefaultFractureRoughness);
                 rubble.AddRange(shards);
             }
+            else if (!FractureVisualRubble && delta > 0.05)
+            {
+                EmitSyntheticRubble(rubble, hitPoint, delta, Math.Clamp((int)Math.Round(delta / 18.0), 1, 4), isCollapse: false);
+            }
         }
 
         // 5b. Towers that topple: sweep horizontal cross-sections + foot check,
         //     and store live tipping stability on surviving damaged towers!
+        var newlyAddedIds = new HashSet<int>(addedBlocks.Select(ab => ab.Id));
         var toppledTowers = new List<WallBlock>();
         foreach (var b in survivors)
         {
             if (!b.IsTower || !b.IsDamaged) continue;
+            if (!newlyAddedIds.Contains(b.Id) && b.Stability != null) continue;
             var info = EvaluateTowerStability(b.Mesh, b.Id, b.IntactCrossSectionArea);
             b.Stability = info;
             if (info.IsUnstable)
@@ -745,7 +787,6 @@ public sealed class SiegeWall
         }
 
         // 5c. Wall & gate structural collapse via OverhangAnalysis + ray-based MeshWallThickness
-        var newlyAddedIds = new HashSet<int>(addedBlocks.Select(ab => ab.Id));
         var collapsedWalls = new List<WallBlock>();
         foreach (var b in survivors)
         {
@@ -761,7 +802,10 @@ public sealed class SiegeWall
                 if (!removedIds.Contains(b.Id)) removedIds.Add(b.Id);
                 addedBlocks.RemoveAll(ab => ab.Id == b.Id);
                 int cells = b.Volume < 3.5 ? 2 : 3;
-                rubble.AddRange(ShatterSolidFracture(b.Mesh, b.Bounds.Center, Math.Max(2.0, b.Bounds.Diagonal.Length * 0.4), seed * 23 + b.Id, maxCells: cells, isCollapse: true, DefaultFractureRoughness));
+                if (FractureVisualRubble)
+                    rubble.AddRange(ShatterSolidFracture(b.Mesh, b.Bounds.Center, Math.Max(2.0, b.Bounds.Diagonal.Length * 0.4), seed * 23 + b.Id, maxCells: cells, isCollapse: true, DefaultFractureRoughness));
+                else
+                    EmitSyntheticRubble(rubble, b.Bounds.Center, b.Volume, cells, isCollapse: true);
             }
         }
         if (collapsedWalls.Count > 0)
@@ -836,14 +880,22 @@ public sealed class SiegeWall
                 addedBlocks.RemoveAll(ab => ab.Id == c.Id);
 
                 int cellCount = c.Volume < 1.2 ? 1 : c.Volume < 3.5 ? 2 : 3;
-                if (cellCount == 1)
+                if (!FractureVisualRubble)
                 {
-                    var p = BuildRubblePiece(c.Mesh, true);
-                    if (p != null) rubble.Add(p);
+                    EmitSyntheticRubble(rubble, c.Bounds.Center, c.Volume, cellCount, isCollapse: true);
                 }
                 else
                 {
-                    rubble.AddRange(ShatterSolidFracture(c.Mesh, c.Bounds.Center, c.Bounds.Diagonal.Length * 0.5, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true, DefaultFractureRoughness));
+                    var collapsedMesh = new DMesh3(c.Mesh);
+                    if (cellCount == 1)
+                    {
+                        var p = BuildRubblePiece(collapsedMesh, true);
+                        if (p != null) rubble.Add(p);
+                    }
+                    else
+                    {
+                        rubble.AddRange(ShatterSolidFracture(collapsedMesh, c.Bounds.Center, c.Bounds.Diagonal.Length * 0.5, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true, DefaultFractureRoughness));
+                    }
                 }
             }
         }
@@ -1442,16 +1494,16 @@ public sealed class SiegeWall
 
     private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false, double towerHeight = 0.0, bool isPlayerTriggered = false)
     {
-        solid.CompactInPlace();
-        if (solid.TriangleCount < 4) return null;
-        double vol = MeshMeasurements.VolumeArea(solid, solid.TriangleIndices(), solid.GetVertex).x;
+        var centered = new DMesh3(solid);
+        centered.CompactInPlace();
+        if (centered.TriangleCount < 4) return null;
+        double vol = MeshMeasurements.VolumeArea(centered, centered.TriangleIndices(), centered.GetVertex).x;
         if (vol < 0.015 || !double.IsFinite(vol)) return null;
 
-        var verts = solid.Vertices().ToList();
+        var verts = centered.Vertices().ToList();
         var centroid = verts.Aggregate(Vector3d.Zero, (a, v) => a + v) / verts.Count;
 
         // Re-center mesh around its centroid for clean Godot RigidBody3D inertia
-        var centered = new DMesh3(solid);
         foreach (int vid in centered.VertexIndices())
             centered.SetVertex(vid, centered.GetVertex(vid) - centroid);
 

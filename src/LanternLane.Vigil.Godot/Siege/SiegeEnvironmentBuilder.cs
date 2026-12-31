@@ -52,9 +52,12 @@ public sealed class SiegeEnvironmentBuilder
 
     public static MeshInstance3D BuildSurroundingMountains(SiegeTerrain terrain, Material terrainMat)
     {
-        const int res = 68;
-        const double outerHalf = 640.0;
-        const double innerHalf = SiegeTerrain.HalfExtent;
+        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        int res = isCmd ? 88 : 68;
+        double outerHalf = isCmd ? 1280.0 : 640.0;
+        double innerHalf = terrain.WorldHalfExtent;
+        double blendSpan = isCmd ? 220.0 : 120.0;
+        double ridgeSpan = isCmd ? 680.0 : 360.0;
 
         var verts = new List<Vector3>(res * res * 2);
         var norms = new List<Vector3>(res * res * 2);
@@ -72,9 +75,9 @@ public sealed class SiegeEnvironmentBuilder
             if (dist < 1e-4) return SampleEdgeZ(x, y);
 
             double edgeH = SampleEdgeZ(x, y);
-            double blend = Math.Clamp(dist / 120.0, 0.0, 1.0);
+            double blend = Math.Clamp(dist / blendSpan, 0.0, 1.0);
             blend = blend * blend * (3.0 - 2.0 * blend);
-            double ridge = Math.Clamp(dist / 360.0, 0.0, 1.0);
+            double ridge = Math.Clamp(dist / ridgeSpan, 0.0, 1.0);
             double waves = 0.55 * Math.Sin(x * 0.011 + 1.1) * Math.Cos(y * 0.010 - 0.7)
                          + 0.30 * Math.Sin(x * 0.025 - y * 0.019 + 0.4)
                          + 0.15 * Math.Cos(x * 0.044 + y * 0.040);
@@ -247,22 +250,66 @@ public sealed class SiegeEnvironmentBuilder
         });
         root.AddChild(banner);
 
-        // 4 cardinal Trebuchet Bastions (N, E, S, W) so the player can shoot 360 degrees!
+        // 4 cardinal Trebuchet Bastions (N, E, S, W) so the fortress fires 360 degrees
+        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        if (isCmd)
+        {
+            // Monumental Great Hall bailey wings & outer bastion drums filling the expanded R=46 m Sina plateau
+            foreach (var (wx, wz, sx, sz) in new[]
+            {
+                (0f, -18.5f, 15.0f, 12.0f),
+                (18.5f, 0f, 12.0f, 15.0f),
+                (0f, 18.5f, 15.0f, 12.0f),
+                (-18.5f, 0f, 12.0f, 15.0f)
+            })
+            {
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(sx, 14.5f, sz) },
+                    MaterialOverride = wallMat,
+                    Position = new Vector3(wx, 7.25f, wz)
+                });
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(sx + 1.2f, 1.6f, sz + 1.2f) },
+                    MaterialOverride = trimMat,
+                    Position = new Vector3(wx, 14.9f, wz)
+                });
+            }
+            foreach (var (bx, bz) in new[] { (-21.0f, -21.0f), (21.0f, -21.0f), (21.0f, 21.0f), (-21.0f, 21.0f) })
+            {
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new CylinderMesh { TopRadius = 3.8f, BottomRadius = 4.3f, Height = 19.0f, RadialSegments = 10 },
+                    MaterialOverride = wallMat,
+                    Position = new Vector3(bx, 9.5f, bz)
+                });
+                root.AddChild(new MeshInstance3D
+                {
+                    Mesh = new CylinderMesh { TopRadius = 0.2f, BottomRadius = 4.6f, Height = 7.5f, RadialSegments = 10 },
+                    MaterialOverride = roofMat,
+                    Position = new Vector3(bx, 22.7f, bz)
+                });
+            }
+        }
+
+        float mountR = isCmd ? 25.0f : 18.0f;
+        float mountY = isCmd ? 23.3f : 21.8f;
         var mounts = new Node3D[4];
         Vector3[] mountPos =
         {
-            new(0, 21.8f, -18.0f), // North (core +y -> godot -z)
-            new(18.0f, 21.8f, 0),  // East
-            new(0, 21.8f, 18.0f),  // South
-            new(-18.0f, 21.8f, 0)  // West
+            new(0, mountY, -mountR), // North (core +y -> godot -z)
+            new(mountR, mountY, 0),  // East
+            new(0, mountY, mountR),  // South
+            new(-mountR, mountY, 0)  // West
         };
         for (int i = 0; i < 4; i++)
         {
             var pad = new MeshInstance3D
             {
-                Mesh = new CylinderMesh { TopRadius = 5.0f, BottomRadius = 5.6f, Height = 2.6f, RadialSegments = 10 },
+                Mesh = new CylinderMesh { TopRadius = isCmd ? 5.8f : 5.0f, BottomRadius = isCmd ? 6.6f : 5.6f, Height = isCmd ? 23.3f : 2.6f, RadialSegments = 10 },
                 MaterialOverride = trimMat,
-                Position = mountPos[i] - new Vector3(0, 1.3f, 0)
+                Position = isCmd ? new Vector3(mountPos[i].X, 11.65f, mountPos[i].Z) : mountPos[i] - new Vector3(0, 1.3f, 0)
             };
             root.AddChild(pad);
             var m = new Node3D { Position = mountPos[i] };
@@ -311,7 +358,7 @@ public sealed class SiegeEnvironmentBuilder
         };
     }
 
-    /// <summary>Builds signature physical landmarks inside each of the 4 specialized outer wards.</summary>
+    /// <summary>Builds signature physical landmarks inside each of the 4 specialized outer wards (plus 4 Foreland Outposts and 4 Siege Camps in Commander mode).</summary>
     public static Node3D BuildDistrictLandmarks(SiegeTerrain terrain)
     {
         var root = new Node3D { Name = "DistrictLandmarks" };
@@ -322,9 +369,10 @@ public sealed class SiegeEnvironmentBuilder
         var waterMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.28f, 0.34f), Roughness = 0.25f };
         var coalGlow = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.46f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.06f), EmissionEnergyMultiplier = 2.8f };
         var anvilSteel = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.38f, 0.42f), Metallic = 0.85f, Roughness = 0.32f };
+        double wr = terrain.Mode == SiegeMode.Commander ? 128.0 : 92.0;
 
         // I Nord: Quarry Crane + stacked cut stone blocks
-        var qPos = SiegeMeshBuilder.ToGodot(new Vector2d(10.0, 92.0), terrain.SampleHeight(10.0, 92.0));
+        var qPos = SiegeMeshBuilder.ToGodot(new Vector2d(10.0, wr), terrain.SampleHeight(10.0, wr));
         var quarry = new Node3D { Name = "QuarryCrane", Position = qPos };
         quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(1.2f, 15.0f, 1.2f) }, MaterialOverride = woodMat, Position = new Vector3(0, 7.5f, 0) });
         quarry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(12.0f, 0.9f, 0.9f) }, MaterialOverride = woodMat, Position = new Vector3(4.0f, 14.0f, 0), RotationDegrees = new Vector3(0, 0, -14) });
@@ -333,7 +381,7 @@ public sealed class SiegeEnvironmentBuilder
         root.AddChild(quarry);
 
         // II Ost: Waterworks Aqueduct Arch + Waterwheel
-        var wPos = SiegeMeshBuilder.ToGodot(new Vector2d(92.0, 10.0), terrain.SampleHeight(92.0, 10.0));
+        var wPos = SiegeMeshBuilder.ToGodot(new Vector2d(wr, 10.0), terrain.SampleHeight(wr, 10.0));
         var waterworks = new Node3D { Name = "Waterworks", Position = wPos };
         waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.0f, 11.0f, 3.0f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 5.5f, -5.5f) });
         waterworks.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(3.0f, 11.0f, 3.0f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 5.5f, 5.5f) });
@@ -343,7 +391,7 @@ public sealed class SiegeEnvironmentBuilder
         root.AddChild(waterworks);
 
         // III Süd: Armory Forge Pavilion + Glowing Anvil Hearth
-        var aPos = SiegeMeshBuilder.ToGodot(new Vector2d(-10.0, -92.0), terrain.SampleHeight(-10.0, -92.0));
+        var aPos = SiegeMeshBuilder.ToGodot(new Vector2d(-10.0, -wr), terrain.SampleHeight(-10.0, -wr));
         var armory = new Node3D { Name = "ArmoryForge", Position = aPos };
         armory.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.5f, 1.2f, 6.5f) }, MaterialOverride = stoneMat, Position = new Vector3(0, 0.6f, 0) });
         foreach (var (px, pz) in new[] { (-3.4f, -2.4f), (3.4f, -2.4f), (3.4f, 2.4f), (-3.4f, 2.4f) })
@@ -354,13 +402,98 @@ public sealed class SiegeEnvironmentBuilder
         root.AddChild(armory);
 
         // IV West: Foundry Smelter Chimney + Molten Crucible
-        var fPos = SiegeMeshBuilder.ToGodot(new Vector2d(-92.0, -10.0), terrain.SampleHeight(-92.0, -10.0));
+        var fPos = SiegeMeshBuilder.ToGodot(new Vector2d(-wr, -10.0), terrain.SampleHeight(-wr, -10.0));
         var foundry = new Node3D { Name = "FoundrySmelter", Position = fPos };
         foundry.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.0f, 6.5f, 7.5f) }, MaterialOverride = darkIron, Position = new Vector3(0, 3.25f, 0) });
         foundry.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.35f, BottomRadius = 2.0f, Height = 18.0f, RadialSegments = 10 }, MaterialOverride = stoneMat, Position = new Vector3(1.2f, 10.5f, 0) });
         foundry.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.6f, BottomRadius = 1.2f, Height = 1.0f, RadialSegments = 10 }, MaterialOverride = coalGlow, Position = new Vector3(-2.6f, 3.2f, 2.8f) });
         foundry.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.25f, Height = 1.6f }, MaterialOverride = coalGlow, Position = new Vector3(1.2f, 19.6f, 0) });
         root.AddChild(foundry);
+
+        if (terrain.Mode == SiegeMode.Commander)
+        {
+            var slateRoof = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.25f, 0.32f), Roughness = 0.76f };
+            var lumberMat = new StandardMaterial3D { AlbedoColor = new Color(0.62f, 0.44f, 0.22f), Roughness = 0.88f };
+            var tentCrimson = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.14f, 0.12f), Roughness = 0.86f };
+            var tentDark = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.20f, 0.18f), Roughness = 0.90f };
+
+            // VI Nord-Sägewerk: Timber Sawmill Hall + Lumber Stacks + Mill Wheel
+            var ocN = terrain.ForelandOutpostCenter(FlankDir.North);
+            var sawmill = new Node3D { Name = "OutpostSawmill", Position = SiegeMeshBuilder.ToGodot(ocN, terrain.SampleHeight(ocN.x, ocN.y)) };
+            sawmill.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(11.0f, 5.2f, 7.6f) }, MaterialOverride = woodMat, Position = new Vector3(-4.5f, 2.6f, 3.5f) });
+            sawmill.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(12.2f, 3.8f, 8.6f) }, MaterialOverride = slateRoof, Position = new Vector3(-4.5f, 7.1f, 3.5f) });
+            sawmill.AddChild(new MeshInstance3D { Mesh = new TorusMesh { InnerRadius = 2.6f, OuterRadius = 3.5f, Rings = 18, RingSegments = 6 }, MaterialOverride = woodMat, Position = new Vector3(-10.4f, 3.4f, 3.5f), RotationDegrees = new Vector3(0, 0, 90) });
+            sawmill.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(6.8f, 2.2f, 3.2f) }, MaterialOverride = lumberMat, Position = new Vector3(5.5f, 1.1f, -3.5f) });
+            sawmill.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(5.4f, 1.6f, 2.8f) }, MaterialOverride = lumberMat, Position = new Vector3(5.2f, 2.9f, -3.5f) });
+            root.AddChild(sawmill);
+
+            // VII Ost-Wehrbrücke: Stone Weir Bridgehead + Sluice Pylons + Beacon Lantern
+            var ocE = terrain.ForelandOutpostCenter(FlankDir.East);
+            var weir = new Node3D { Name = "OutpostWeir", Position = SiegeMeshBuilder.ToGodot(ocE, terrain.SampleHeight(ocE.x, ocE.y)) };
+            weir.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.2f, 10.5f, 4.2f) }, MaterialOverride = stoneMat, Position = new Vector3(-4.0f, 5.25f, -5.0f) });
+            weir.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.2f, 10.5f, 4.2f) }, MaterialOverride = stoneMat, Position = new Vector3(-4.0f, 5.25f, 5.0f) });
+            weir.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(4.8f, 2.4f, 15.0f) }, MaterialOverride = stoneMat, Position = new Vector3(-4.0f, 11.2f, 0.0f) });
+            weir.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.9f, 5.5f, 5.6f) }, MaterialOverride = darkIron, Position = new Vector3(-4.0f, 4.2f, 0.0f) });
+            weir.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 0.9f, Height = 1.4f }, MaterialOverride = coalGlow, Position = new Vector3(-4.0f, 13.0f, 0.0f) });
+            root.AddChild(weir);
+
+            // VIII Süd-Wachturm: Tall Masonry Signal Watchtower + Timber Balcony + Signal Brazier
+            var ocS = terrain.ForelandOutpostCenter(FlankDir.South);
+            var beacon = new Node3D { Name = "OutpostWatchBeacon", Position = SiegeMeshBuilder.ToGodot(ocS, terrain.SampleHeight(ocS.x, ocS.y)) };
+            beacon.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 3.6f, BottomRadius = 4.6f, Height = 17.5f, RadialSegments = 10 }, MaterialOverride = stoneMat, Position = new Vector3(5.0f, 8.75f, 3.0f) });
+            beacon.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 4.8f, BottomRadius = 4.5f, Height = 1.6f, RadialSegments = 10 }, MaterialOverride = woodMat, Position = new Vector3(5.0f, 17.8f, 3.0f) });
+            beacon.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.5f, Height = 2.2f }, MaterialOverride = coalGlow, Position = new Vector3(5.0f, 19.6f, 3.0f) });
+            root.AddChild(beacon);
+
+            // IX West-Vorwerk: Timber Palisade Redoubt + Fortified Blockhouse
+            var ocW = terrain.ForelandOutpostCenter(FlankDir.West);
+            var redoubt = new Node3D { Name = "OutpostRedoubt", Position = SiegeMeshBuilder.ToGodot(ocW, terrain.SampleHeight(ocW.x, ocW.y)) };
+            redoubt.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(7.5f, 6.8f, 7.5f) }, MaterialOverride = woodMat, Position = new Vector3(4.0f, 3.4f, -3.5f) });
+            redoubt.AddChild(new MeshInstance3D { Mesh = new PrismMesh { Size = new Vector3(8.5f, 3.4f, 8.5f) }, MaterialOverride = slateRoof, Position = new Vector3(4.0f, 8.5f, -3.5f) });
+            for (int k = 0; k < 10; k++)
+            {
+                if (k == 2 || k == 7) continue; // leave two sally-port gaps
+                double pang = k * (Math.PI * 2.0 / 10.0);
+                float px = (float)(Math.Cos(pang) * 14.0);
+                float pz = (float)(Math.Sin(pang) * 14.0);
+                redoubt.AddChild(new MeshInstance3D
+                {
+                    Mesh = new BoxMesh { Size = new Vector3(6.8f, 3.8f, 0.8f) },
+                    MaterialOverride = woodMat,
+                    Position = new Vector3(px, 1.9f, pz),
+                    Rotation = new Vector3(0, (float)(-pang + Math.PI * 0.5), 0)
+                });
+            }
+            root.AddChild(redoubt);
+
+            // 4 Distant Siege Encampments flanking the outer approaches at R = 392 m
+            foreach (FlankDir flank in Enum.GetValues<FlankDir>())
+            {
+                var u = SiegeTerrain.FlankUnit(flank);
+                var t = new Vector2d(-u.y, u.x);
+                foreach (double side in new[] { -44.0, 44.0 })
+                {
+                    var campXY = u * SiegeTerrain.CommanderCampRadius + t * side;
+                    double cz = terrain.SampleHeight(campXY.x, campXY.y);
+                    var camp = new Node3D { Name = $"SiegeCamp_{flank}_{(side < 0 ? "L" : "R")}", Position = SiegeMeshBuilder.ToGodot(campXY, cz) };
+                    for (int ti = 0; ti < 4; ti++)
+                    {
+                        double tang = ti * (Math.PI * 0.5) + 0.35;
+                        float tx = (float)(Math.Cos(tang) * 13.0);
+                        float tz = (float)(Math.Sin(tang) * 13.0);
+                        camp.AddChild(new MeshInstance3D
+                        {
+                            Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 4.6f, Height = 5.6f, RadialSegments = 8 },
+                            MaterialOverride = (ti % 2 == 0) ? tentCrimson : tentDark,
+                            Position = new Vector3(tx, 2.8f, tz)
+                        });
+                    }
+                    camp.AddChild(new MeshInstance3D { Mesh = new CylinderMesh { TopRadius = 1.6f, BottomRadius = 2.0f, Height = 0.6f, RadialSegments = 8 }, MaterialOverride = stoneMat, Position = new Vector3(0, 0.3f, 0) });
+                    camp.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.1f, Height = 1.5f }, MaterialOverride = coalGlow, Position = new Vector3(0, 1.1f, 0) });
+                    root.AddChild(camp);
+                }
+            }
+        }
 
         return root;
     }
@@ -385,6 +518,65 @@ public sealed class SiegeEnvironmentBuilder
                     (float)(-ang + Math.PI * 0.5),
                     new Vector3(0.95f + (float)rng.NextDouble() * 0.25f, 0.85f + (float)rng.NextDouble() * 0.35f, 0.90f + (float)rng.NextDouble() * 0.25f),
                     rng.NextDouble() < 0.72));
+            }
+        }
+        else if (terrain.Mode == SiegeMode.Commander)
+        {
+            // Grand Outer Ring wards (R in [110, 144], avoiding cardinal avenues)
+            for (int i = 0; i < 104; i++)
+            {
+                double ang = (i + 0.30 + rng.NextDouble() * 0.35) * (Math.PI * 2.0 / 104.0);
+                double rr = 110.0 + rng.NextDouble() * 34.0;
+                double x = Math.Cos(ang) * rr;
+                double y = Math.Sin(ang) * rr;
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 17.5) continue;
+                double z = terrain.SampleHeight(x, y);
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(-ang + Math.PI * 0.5),
+                    new Vector3(1.15f + (float)rng.NextDouble() * 0.55f, 1.0f + (float)rng.NextDouble() * 0.75f, 1.05f + (float)rng.NextDouble() * 0.45f),
+                    rng.NextDouble() < 0.74));
+            }
+
+            // Expanded Middle Terraced Ring (R in [57, 86])
+            for (int i = 0; i < 52; i++)
+            {
+                double ang = (i + 0.25 + rng.NextDouble() * 0.40) * (Math.PI * 2.0 / 52.0);
+                double rr = 57.0 + rng.NextDouble() * 29.0;
+                double x = Math.Cos(ang) * rr;
+                double y = Math.Sin(ang) * rr;
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 15.0) continue;
+                double z = terrain.SampleHeight(x, y);
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(-ang + Math.PI * 0.5),
+                    new Vector3(1.25f + (float)rng.NextDouble() * 0.45f, 1.2f + (float)rng.NextDouble() * 0.75f, 1.15f + (float)rng.NextDouble() * 0.45f),
+                    rng.NextDouble() < 0.50));
+            }
+
+            // Countryside Foreland Hamlets & Farmsteads (R in [222, 344], clear of roads, streams, reservoirs, and outposts)
+            for (int i = 0; i < 56; i++)
+            {
+                double ang = (i + 0.20 + rng.NextDouble() * 0.55) * (Math.PI * 2.0 / 56.0);
+                double rr = 224.0 + rng.NextDouble() * 118.0;
+                double x = Math.Cos(ang) * rr;
+                double y = Math.Sin(ang) * rr;
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 26.0) continue;
+                if (terrain.InReservoir(x, y)) continue;
+                bool nearOutpost = false;
+                foreach (FlankDir f in Enum.GetValues<FlankDir>())
+                {
+                    if ((terrain.ForelandOutpostCenter(f) - new Vector2d(x, y)).LengthSquared < 24.0 * 24.0)
+                    {
+                        nearOutpost = true;
+                        break;
+                    }
+                }
+                if (nearOutpost) continue;
+                double z = terrain.SampleHeight(x, y);
+                if (z < 2.85 || z > 11.0) continue; // skip stream channels and steep reservoir dams
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(rng.NextDouble() * Math.PI * 2.0),
+                    new Vector3(1.05f + (float)rng.NextDouble() * 0.45f, 0.90f + (float)rng.NextDouble() * 0.45f, 1.0f + (float)rng.NextDouble() * 0.45f),
+                    rng.NextDouble() < 0.82));
             }
         }
         else
@@ -617,32 +809,47 @@ public sealed class SiegeEnvironmentBuilder
             return water.SampleDepth(x, y) < 0.08;
         }
 
-        double maxCoord = terrain.Mode == SiegeMode.Toybox ? 148.0 : 238.0;
-        double minTreeR = terrain.Mode == SiegeMode.Toybox ? 72.0 : 146.0;
-        double roadGap = terrain.Mode == SiegeMode.Toybox ? 16.0 : 26.0;
-        int targetTrees = terrain.Mode == SiegeMode.Toybox ? 130 : 280;
-        int targetRocks = terrain.Mode == SiegeMode.Toybox ? 70 : 160;
+        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        double maxCoord = isCmd ? 452.0 : terrain.Mode == SiegeMode.Toybox ? 148.0 : 238.0;
+        double minTreeR = isCmd ? 204.0 : terrain.Mode == SiegeMode.Toybox ? 72.0 : 146.0;
+        double roadGap = isCmd ? 30.0 : terrain.Mode == SiegeMode.Toybox ? 16.0 : 26.0;
+        int targetTrees = isCmd ? 540 : terrain.Mode == SiegeMode.Toybox ? 130 : 280;
+        int targetRocks = isCmd ? 260 : terrain.Mode == SiegeMode.Toybox ? 70 : 160;
+        int maxTreeTries = isCmd ? 3600 : 1800;
+        int maxRockTries = isCmd ? 1600 : 900;
 
-        for (int tries = 0; tries < 1800 && trees.Count < targetTrees; tries++)
+        bool ClearOfOutpost(double x, double y, double pad)
+        {
+            if (!isCmd) return true;
+            var pt = new Vector2d(x, y);
+            foreach (FlankDir f in Enum.GetValues<FlankDir>())
+            {
+                if ((terrain.ForelandOutpostCenter(f) - pt).LengthSquared < pad * pad)
+                    return false;
+            }
+            return true;
+        }
+
+        for (int tries = 0; tries < maxTreeTries && trees.Count < targetTrees; tries++)
         {
             double x = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double y = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double r = Math.Sqrt(x * x + y * y);
             if (r < minTreeR) continue;
             if (Math.Min(Math.Abs(x), Math.Abs(y)) < roadGap && r < maxCoord - 10.0) continue;
-            if (!ClearOfWater(x, y, 6.0)) continue;
+            if (!ClearOfWater(x, y, 6.0) || !ClearOfOutpost(x, y, 26.0)) continue;
             double z = terrain.SampleHeight(x, y);
             if (z < 1.8) continue;
             trees.Add((new Vector2d(x, y), z, 2.4 + rng.NextDouble() * 1.4, rng.NextDouble() * Math.PI * 2.0));
         }
 
-        for (int tries = 0; tries < 900 && rocks.Count < targetRocks; tries++)
+        for (int tries = 0; tries < maxRockTries && rocks.Count < targetRocks; tries++)
         {
             double x = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double y = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double r = Math.Sqrt(x * x + y * y);
             if (r < minTreeR - 2.0) continue;
-            if (!ClearOfWater(x, y, 4.0)) continue;
+            if (!ClearOfWater(x, y, 4.0) || !ClearOfOutpost(x, y, 20.0)) continue;
             double z = terrain.SampleHeight(x, y);
             rocks.Add((new Vector2d(x, y), z, 2.2 + rng.NextDouble() * 2.4, rng.NextDouble() * Math.PI * 2.0));
         }
