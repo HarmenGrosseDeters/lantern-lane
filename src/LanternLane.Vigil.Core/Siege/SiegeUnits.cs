@@ -99,6 +99,10 @@ public sealed class SiegeEnemy
     public double StuckTimer { get; set; }
     public double SapperDigTime { get; set; }
     public int WallHackCount { get; set; }
+    public List<Vector2d>? NavWaypoints { get; set; }
+    public int NavWaypointIdx { get; set; }
+    public double NavPathRefreshTimer { get; set; }
+    public int NavPathWallVersion { get; set; } = -1;
 
     public bool IsBoss => SiegeWaveDirector.IsBoss(Kind);
 }
@@ -236,6 +240,67 @@ public sealed class SiegeWaveDirector
     private double autoBastionTimer = 6.5;
     private int floodStreakCount;
     private double floodStreakTimer;
+
+    private PointHashGrid2d<int>? enemyHashGrid;
+    private LooseQuadtree2d? enemyQuadtree;
+    private List<int> enemyQuadtreeMap = new();
+    private readonly List<int> queryScratch = new();
+
+    internal void RebuildEnemySpatialIndex()
+    {
+        var grid = new PointHashGrid2d<int>(cellSize: 12.0, invalidValue: -1);
+        var boxes = new List<AxisAlignedBox2d>(Enemies.Count);
+        var map = new List<int>(Enemies.Count);
+        for (int i = 0; i < Enemies.Count; i++)
+        {
+            var e = Enemies[i];
+            if (!e.Alive) continue;
+            var p = e.Pos.xy;
+            if (!p.IsFinite) continue;
+            grid.InsertPointUnsafe(i, p);
+            boxes.Add(new AxisAlignedBox2d(p, 0.25));
+            map.Add(i);
+        }
+        enemyHashGrid = grid;
+        enemyQuadtreeMap = map;
+        enemyQuadtree = boxes.Count > 0 ? new LooseQuadtree2d(boxes, parallelBuild: false) : null;
+    }
+
+    internal SiegeEnemy? QueryNearestEnemyInRadius(Vector2d center, double radius, Func<SiegeEnemy, bool>? filter = null)
+    {
+        if (enemyHashGrid == null) RebuildEnemySpatialIndex();
+        var hit = enemyHashGrid!.FindNearestInRadius(
+            center,
+            radius,
+            idx => Enemies[idx].Pos.xy.Distance(center),
+            idx => !Enemies[idx].Alive || (filter != null && !filter(Enemies[idx])));
+        return hit.Key >= 0 ? Enemies[hit.Key] : null;
+    }
+
+    internal List<SiegeEnemy> QueryEnemiesInRadius(Vector2d center, double radius)
+    {
+        if (enemyQuadtree == null) RebuildEnemySpatialIndex();
+        var result = new List<SiegeEnemy>();
+        if (enemyQuadtree == null) return result;
+        var box = new AxisAlignedBox2d(center, radius);
+        enemyQuadtree.QueryRectangle(box, queryScratch);
+        var indices = new List<int>(queryScratch.Count);
+        double r2 = radius * radius;
+        for (int i = 0; i < queryScratch.Count; i++)
+        {
+            int qIdx = queryScratch[i];
+            if (qIdx < 0 || qIdx >= enemyQuadtreeMap.Count) continue;
+            int enemyIdx = enemyQuadtreeMap[qIdx];
+            var e = Enemies[enemyIdx];
+            if (e.Alive && e.Pos.xy.DistanceSquared(center) <= r2)
+                indices.Add(enemyIdx);
+        }
+        // Sort ascending so iteration order matches list order deterministically
+        indices.Sort();
+        for (int i = 0; i < indices.Count; i++)
+            result.Add(Enemies[indices[i]]);
+        return result;
+    }
 
     public SiegeMode Mode { get; }
 
@@ -789,10 +854,11 @@ public sealed class SiegeWaveDirector
         int killed = 0;
         double r2 = radius * radius;
         bool hasFoundry = HasDistrictPerk(DistrictPerk.Foundry);
-        int count = Enemies.Count;
-        for (int i = 0; i < count; i++)
+        RebuildEnemySpatialIndex();
+        var candidates = QueryEnemiesInRadius(center.xy, radius);
+        for (int i = 0; i < candidates.Count; i++)
         {
-            var e = Enemies[i];
+            var e = candidates[i];
             if (!e.Alive) continue;
             if (e.Pos.DistanceSquared(center) > r2) continue;
             double falloff = 1.0 - 0.50 * (e.Pos.Distance(center) / radius);
@@ -925,9 +991,10 @@ public sealed class SiegeWaveDirector
         SyncArchers(wall);
         ffToastCooldown = Math.Max(0.0, ffToastCooldown - clampedDt);
 
+        RebuildEnemySpatialIndex();
         StepDistricts(clampedDt, terrain, events);
         StepDefenders(clampedDt, terrain, water, nav, events);
-        StepEnemies(clampedDt, terrain, water, nav, keepPos, events);
+        StepEnemies(clampedDt, terrain, water, nav, keepPos, visibility, events);
         StepEnemyCatapults(clampedDt, terrain, wall, nav, keepPos, visibility, events);
         StepArchers(clampedDt, terrain, visibility, events);
 
@@ -1064,16 +1131,11 @@ public sealed class SiegeWaveDirector
             d.AttackCooldown = Math.Max(0.0, d.AttackCooldown - dt);
             d.StaffSpin += dt * (4.5 + d.Charge * 2.5);
 
-            // Engage closest live grounded enemy within 26 m of post
-            SiegeEnemy? target = null;
-            double bestDist = 26.0;
-            foreach (var e in Enemies)
-            {
-                if (!e.Alive || e.Launched || e.Scaling) continue;
-                if (Math.Abs(e.Pos.z - d.Pos.z) > 12.0) continue;
-                double dist = e.Pos.xy.Distance(d.HomePos.xy);
-                if (dist < bestDist) { bestDist = dist; target = e; }
-            }
+            // Engage closest live grounded enemy within 26 m of post using PointHashGrid2d
+            SiegeEnemy? target = QueryNearestEnemyInRadius(
+                d.HomePos.xy,
+                26.0,
+                e => !e.Launched && !e.Scaling && Math.Abs(e.Pos.z - d.Pos.z) <= 12.0);
 
             if (target != null)
             {
@@ -1093,9 +1155,9 @@ public sealed class SiegeWaveDirector
 
                         if (hasBossParry || d.Charge >= 4)
                         {
-                            foreach (var b in Enemies)
+                            foreach (var b in QueryEnemiesInRadius(d.Pos.xy, 12.0))
                             {
-                                if (b.Alive && b.IsBoss && b.Pos.xy.Distance(d.Pos.xy) <= 12.0)
+                                if (b.IsBoss)
                                     ExposeBoss(b, 5.0, events);
                             }
                         }
@@ -1174,15 +1236,12 @@ public sealed class SiegeWaveDirector
         var bestDir = new Vector2d(victim.Pos.x, victim.Pos.y).LengthSquared > 1.0
             ? victim.Pos.xy.Normalized
             : new Vector2d(0, 1);
-        double bestScore = 0.0;
-        foreach (var other in Enemies)
-        {
-            if (!other.Alive || other.Id == victim.Id || other.Launched || other.Scaling) continue;
-            double dist = other.Pos.xy.Distance(victim.Pos.xy);
-            if (dist < 4.0 || dist > 38.0) continue;
-            double score = 42.0 - dist;
-            if (score > bestScore) { bestScore = score; bestDir = (other.Pos.xy - victim.Pos.xy).Normalized; }
-        }
+        var nearest = QueryNearestEnemyInRadius(
+            victim.Pos.xy,
+            38.0,
+            other => other.Id != victim.Id && !other.Launched && !other.Scaling && other.Pos.xy.Distance(victim.Pos.xy) >= 4.0);
+        if (nearest != null)
+            bestDir = (nearest.Pos.xy - victim.Pos.xy).Normalized;
         return bestDir;
     }
 
@@ -1192,6 +1251,7 @@ public sealed class SiegeWaveDirector
         SiegeWater water,
         SiegeNavGrid nav,
         Vector3d keepPos,
+        SiegeVisibility? visibility,
         SiegeStepEvents events)
     {
         bool hasSpikes = Progression.Has(SiegeUpgradeId.MoatSpikes);
@@ -1627,6 +1687,37 @@ public sealed class SiegeWaveDirector
                 continue;
             }
 
+            // Continuous NavMeshPath2d funnel steering through open breaches (prioritizing heavy units & inner-ring raiders)
+            if (visibility != null && visibility.UsedExactVisibility2d && !e.Scaling && nav.HasOpenPathToKeep(e.Pos.x, e.Pos.y)
+                && (IsHeavyUnit(e.Kind) || rNow <= terrain.ActiveOuterRadius + 30.0))
+            {
+                e.NavPathRefreshTimer -= dt;
+                if (e.NavWaypoints == null || e.NavPathWallVersion != visibility.WallVersion || e.NavPathRefreshTimer <= 0.0)
+                {
+                    var path = visibility.FindContinuousPath(e.Pos.xy, keepPos.xy);
+                    e.NavWaypoints = path != null ? new List<Vector2d>(path) : null;
+                    e.NavWaypointIdx = path != null && path.Count > 1 ? 1 : 0;
+                    e.NavPathWallVersion = visibility.WallVersion;
+                    e.NavPathRefreshTimer = 0.65;
+                }
+                if (e.NavWaypoints != null)
+                {
+                    while (e.NavWaypointIdx < e.NavWaypoints.Count - 1 && e.Pos.xy.Distance(e.NavWaypoints[e.NavWaypointIdx]) <= 2.5)
+                        e.NavWaypointIdx++;
+                    if (e.NavWaypointIdx < e.NavWaypoints.Count)
+                    {
+                        var wp = e.NavWaypoints[e.NavWaypointIdx];
+                        var wpDir = wp - e.Pos.xy;
+                        if (wpDir.LengthSquared > 1e-4 && water.SampleDepth(wp.x, wp.y) < 0.85)
+                        {
+                            var unitWp = wpDir.Normalized;
+                            if (!nav.IsBlockedAt(e.Pos.x + unitWp.x * 2.0, e.Pos.y + unitWp.y * 2.0))
+                                flowDir = unitWp;
+                        }
+                    }
+                }
+            }
+
             MoveAlongFlow(e, flowDir, moveSpeed, dt, terrain, nav);
         }
     }
@@ -1835,7 +1926,7 @@ public sealed class SiegeWaveDirector
 
             if (target.Kind == EnemyKind.ShieldBearer)
                 dmg *= 0.30;
-            else if (Enemies.Any(s => s.Alive && s.Kind == EnemyKind.ShieldBearer && s.Pos.xy.Distance(target.Pos.xy) <= 12.0))
+            else if (QueryEnemiesInRadius(target.Pos.xy, 12.0).Any(s => s.Kind == EnemyKind.ShieldBearer))
                 dmg *= 0.65;
 
             ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events);

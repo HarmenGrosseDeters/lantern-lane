@@ -40,6 +40,7 @@ public sealed class SiegeVisibility
     {
         public required ConstrainedMesh2 Mesh;
         public required Visibility2d Solver;
+        public required NavMeshPath2d NavPath;
         public required AxisAlignedBox2d Bounds;
     }
 
@@ -131,6 +132,7 @@ public sealed class SiegeVisibility
             {
                 Mesh = mesh,
                 Solver = new Visibility2d(mesh),
+                NavPath = new NavMeshPath2d(mesh),
                 Bounds = cleaned.Outer.Bounds
             });
         }
@@ -168,6 +170,22 @@ public sealed class SiegeVisibility
         if (cacheKey is { } storeKey)
             eyeCache[storeKey] = res.Polygon;
         return res.Polygon;
+    }
+
+    /// <summary>
+    /// Computes an exact continuous funnel-pulled shortest path across the shared ConstrainedMesh2
+    /// free-space triangulation when both points lie in the same connected walkable region.
+    /// </summary>
+    public IReadOnlyList<Vector2d>? FindContinuousPath(Vector2d from, Vector2d to)
+    {
+        if (regions.Count == 0) return null;
+        if (!TryLocateSafeEye(from, out var fromRegion, out var safeFrom) || fromRegion == null)
+            return null;
+        if (!TryLocateSafeEye(to, out var toRegion, out var safeTo) || !ReferenceEquals(fromRegion, toRegion))
+            return null;
+
+        var res = fromRegion.NavPath.Find(safeFrom, safeTo);
+        return res.Ok && res.Path.Count >= 2 ? res.Path : null;
     }
 
     public bool HasLineOfSight(Vector2d eye, Vector2d target, int? cacheKey = null)
