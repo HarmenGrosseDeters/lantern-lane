@@ -1005,7 +1005,7 @@ public sealed class SiegeWaveDirector
         StepDefenders(clampedDt, terrain, water, nav, events);
         StepEnemies(clampedDt, terrain, water, nav, keepPos, visibility, events);
         StepEnemyCatapults(clampedDt, terrain, wall, nav, keepPos, visibility, events);
-        StepArchers(clampedDt, terrain, visibility, events);
+        StepArchers(clampedDt, terrain, wall, visibility, events);
 
         if (events.FriendlyFireHits.Count > 0 && ffToastCooldown <= 0.0)
         {
@@ -1929,11 +1929,15 @@ public sealed class SiegeWaveDirector
         }
     }
 
-    private void StepArchers(double dt, SiegeTerrain terrain, SiegeVisibility? visibility, SiegeStepEvents events)
+    private void StepArchers(double dt, SiegeTerrain terrain, SiegeWall wall, SiegeVisibility? visibility, SiegeStepEvents events)
     {
         double baseDmg = HasDistrictPerk(DistrictPerk.Armory) ? 9.0 : 6.0;
         bool hasBallistas = Progression.Has(SiegeUpgradeId.SinaBallistas);
         double lvlMul = Progression.LevelDamageMultiplier;
+
+        // Gather candidates for elevated archers whose 2D Visibility2d check is blocked by lower walls
+        var overParapetRays = new List<(Vector3d From, Vector3d To)>();
+        var pendingArcherChecks = new List<(ArcherSlot Archer, SiegeEnemy Candidate, int RayIdx, int EyeKey)>();
 
         foreach (var a in Archers)
         {
@@ -1947,37 +1951,85 @@ public sealed class SiegeWaveDirector
                 : a.Tier == 1
                     ? a.Pos.xy.Normalized * (terrain.ActiveOuterRadius + 6.5)
                     : a.Pos.xy.Normalized * Math.Max(8.0, terrain.RingRadius(a.Tier) - 6.0);
+            int eyeKey = a.BlockId < 0 ? 5000 + Math.Abs(a.BlockId) + (int)a.Flank : a.BlockId;
+            bool elevated = a.Pos.z > terrain.TierZ(a.Tier) + 5.0;
 
             SiegeEnemy? target = null;
             double best = hasBallistas && a.Tier == 3 ? 105.0 : (terrain.Mode == SiegeMode.Toybox ? 78.0 : 64.0);
+            SiegeEnemy? blockedNearest = null;
+            double blockedBest = best;
+
             foreach (var e in Enemies)
             {
                 if (!e.Alive) continue;
                 double d = e.Pos.xy.Distance(a.Pos.xy);
                 if (d >= best) continue;
-                if (visibility != null && !visibility.HasLineOfSight(eye, e.Pos.xy, cacheKey: a.BlockId < 0 ? 5000 + Math.Abs(a.BlockId) + (int)a.Flank : a.BlockId))
+                if (visibility != null && !visibility.HasLineOfSight(eye, e.Pos.xy, cacheKey: eyeKey))
+                {
+                    if (elevated && d < blockedBest)
+                    {
+                        blockedBest = d;
+                        blockedNearest = e;
+                    }
                     continue;
+                }
                 best = d;
                 target = e;
             }
-            if (target == null) continue;
-            a.Cooldown = (terrain.Mode == SiegeMode.Toybox ? 2.6 : 3.4) + rng.NextDouble() * 1.0;
-            double dmg = baseDmg * lvlMul;
-            if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker || target.Kind == EnemyKind.SiegeTower))
-                dmg *= 3.2;
 
-            // Breach-fire murder-hole bonus when firing straight across a ring through an open breach!
-            int eyeKey = a.BlockId < 0 ? 5000 + Math.Abs(a.BlockId) + (int)a.Flank : a.BlockId;
-            if (visibility != null && visibility.IsThroughBreachSightline(eye, target.Pos.xy, terrain, cacheKey: eyeKey))
-                dmg *= 1.35;
-
-            if (target.Kind == EnemyKind.ShieldBearer)
-                dmg *= 0.30;
-            else if (QueryEnemiesInRadius(target.Pos.xy, 12.0).Any(s => s.Kind == EnemyKind.ShieldBearer))
-                dmg *= 0.65;
-
-            ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events);
-            events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), target.Pos + new Vector3d(0, 0, 2.0), 58.0));
+            if (target != null)
+            {
+                FireArcherAt(a, target, eye, eyeKey, baseDmg, lvlMul, hasBallistas, terrain, visibility, events);
+            }
+            else if (blockedNearest != null)
+            {
+                int rayIdx = overParapetRays.Count;
+                overParapetRays.Add((a.Pos + new Vector3d(0, 0, 1.8), blockedNearest.Pos + new Vector3d(0, 0, 2.0)));
+                pendingArcherChecks.Add((a, blockedNearest, rayIdx, eyeKey));
+            }
         }
+
+        if (overParapetRays.Count > 0)
+        {
+            var blocked3D = wall.BatchLineOfSightBlocked3D(overParapetRays);
+            foreach (var (a, cand, rayIdx, eyeKey) in pendingArcherChecks)
+            {
+                if (!blocked3D[rayIdx] && cand.Alive)
+                {
+                    Vector2d eye = a.BlockId < 0 ? a.Pos.xy : a.Pos.xy.Normalized * Math.Max(8.0, terrain.RingRadius(a.Tier) - 6.0);
+                    FireArcherAt(a, cand, eye, eyeKey, baseDmg, lvlMul, hasBallistas, terrain, visibility, events);
+                }
+            }
+        }
+    }
+
+    private void FireArcherAt(
+        ArcherSlot a,
+        SiegeEnemy target,
+        Vector2d eye,
+        int eyeKey,
+        double baseDmg,
+        double lvlMul,
+        bool hasBallistas,
+        SiegeTerrain terrain,
+        SiegeVisibility? visibility,
+        SiegeStepEvents events)
+    {
+        a.Cooldown = (terrain.Mode == SiegeMode.Toybox ? 2.6 : 3.4) + rng.NextDouble() * 1.0;
+        double dmg = baseDmg * lvlMul;
+        if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker || target.Kind == EnemyKind.SiegeTower))
+            dmg *= 3.2;
+
+        // Breach-fire murder-hole bonus when firing straight across a ring through an open breach!
+        if (visibility != null && visibility.IsThroughBreachSightline(eye, target.Pos.xy, terrain, cacheKey: eyeKey))
+            dmg *= 1.35;
+
+        if (target.Kind == EnemyKind.ShieldBearer)
+            dmg *= 0.30;
+        else if (QueryEnemiesInRadius(target.Pos.xy, 12.0).Any(s => s.Kind == EnemyKind.ShieldBearer))
+            dmg *= 0.65;
+
+        ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events);
+        events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), target.Pos + new Vector3d(0, 0, 2.0), 58.0));
     }
 }

@@ -100,6 +100,15 @@ public sealed partial class SiegeRubble : Node3D
                 body.CollisionMask = 0;
                 body.Freeze = true;
             }
+            else if (piece.SubHulls is { Count: > 1 } subHulls)
+            {
+                foreach (var sub in subHulls)
+                {
+                    if (sub.Length < 4) continue;
+                    var shape = new ConvexPolygonShape3D { Points = sub.Select(SiegeMeshBuilder.ToGodot).ToArray() };
+                    body.AddChild(new CollisionShape3D { Shape = shape });
+                }
+            }
             else
             {
                 var shapePts = piece.HullVertices.Select(SiegeMeshBuilder.ToGodot).ToArray();

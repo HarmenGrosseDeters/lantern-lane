@@ -61,7 +61,8 @@ public sealed record RubblePiece(
     Vector3d ToppleDir = default,
     bool IsTopple = false,
     double TowerHeight = 0.0,
-    bool IsPlayerTriggered = false);
+    bool IsPlayerTriggered = false,
+    IReadOnlyList<Vector3d[]>? SubHulls = null);
 
 public sealed record WallImpactResult(
     Vector3d HitPoint,
@@ -1441,7 +1442,38 @@ public sealed class SiegeWall
             : centered.Vertices().ToArray();
 
         if (hullVerts.Length < 4) return null;
-        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple, towerHeight, isPlayerTriggered);
+
+        IReadOnlyList<Vector3d[]>? subHulls = null;
+        if (isCollapse && !isTopple && vol > 18.0 && solid.TriangleCount >= 24)
+        {
+            try
+            {
+                var decomp = new MeshConvexDecomposition(centered)
+                {
+                    MaxHulls = 4,
+                    MaxDepth = 4,
+                    ConcavityThreshold = 0.08,
+                    EmitParts = false,
+                    MaxThreads = 1
+                };
+                if ((decomp.Compute() || decomp.Pieces.Count > 1) && decomp.Pieces.Count > 1)
+                {
+                    var list = new List<Vector3d[]>(decomp.Pieces.Count);
+                    foreach (var p in decomp.Pieces)
+                    {
+                        if (p.Hull != null && p.Hull.VertexCount >= 4)
+                            list.Add(p.Hull.Vertices().ToArray());
+                    }
+                    if (list.Count > 1) subHulls = list;
+                }
+            }
+            catch
+            {
+                // Keep single convex hull fallback on decomposition failure
+            }
+        }
+
+        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple, towerHeight, isPlayerTriggered, subHulls);
     }
 
     /// <summary>Closed outward-oriented box solid (Group 0 = old weathered masonry).</summary>
@@ -1655,5 +1687,155 @@ public sealed class SiegeWall
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Batched 3D ray-occlusion check against exact wall DMeshAABBTree3 structures using MeshBatchQueries.IntersectBatch.
+    /// Returns one boolean per segment (true = blocked by masonry between From and To).
+    /// </summary>
+    public bool[] BatchLineOfSightBlocked3D(IReadOnlyList<(Vector3d From, Vector3d To)> segments)
+    {
+        var blocked = new bool[segments.Count];
+        if (segments.Count == 0) return blocked;
+
+        List<(AxisAlignedBox3d Bounds, DMeshAABBTree3 Tree)> trees;
+        lock (sync)
+        {
+            trees = new List<(AxisAlignedBox3d, DMeshAABBTree3)>(blocks.Count);
+            foreach (var b in blocks)
+            {
+                b.SpatialTree ??= new DMeshAABBTree3(b.Mesh, autoBuild: true);
+                trees.Add((b.Bounds, b.SpatialTree));
+            }
+        }
+        if (trees.Count == 0) return blocked;
+
+        var segDirs = new Vector3d[segments.Count];
+        var segLens = new double[segments.Count];
+        var segBoxes = new AxisAlignedBox3d[segments.Count];
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var delta = segments[i].To - segments[i].From;
+            double len = delta.Length;
+            segLens[i] = len;
+            segDirs[i] = len > 1e-6 ? delta / len : Vector3d.AxisZ;
+            var box = new AxisAlignedBox3d(segments[i].From, segments[i].To);
+            box.Expand(0.1);
+            segBoxes[i] = box;
+        }
+
+        var rayIdxList = new List<int>();
+        var raysList = new List<Ray3d>();
+        foreach (var (bounds, tree) in trees)
+        {
+            rayIdxList.Clear();
+            raysList.Clear();
+            double maxLen = 0.0;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                if (blocked[i] || segLens[i] <= 0.5) continue;
+                if (!bounds.Intersects(segBoxes[i])) continue;
+                rayIdxList.Add(i);
+                raysList.Add(new Ray3d(segments[i].From, segDirs[i]));
+                if (segLens[i] > maxLen) maxLen = segLens[i];
+            }
+            if (raysList.Count == 0) continue;
+
+            var rays = raysList.ToArray();
+            var hits = new RayHit[rays.Length];
+            var status = MeshBatchQueries.IntersectBatch(
+                tree,
+                rays,
+                hits,
+                options: new BatchOptions { Parallel = false, SortForCoherence = false, MaxDistance = maxLen });
+            if (status != BatchStatus.Ok) continue;
+
+            for (int k = 0; k < hits.Length; k++)
+            {
+                int si = rayIdxList[k];
+                if (hits[k].Triangle != DMesh3.InvalidID && hits[k].T > 0.25 && hits[k].T < segLens[si] - 0.25)
+                    blocked[si] = true;
+            }
+        }
+        return blocked;
+    }
+
+    /// <summary>
+    /// Sweeps a low-poly sphere/octahedron projectile solid from <paramref name="from"/> to <paramref name="to"/>
+    /// against exact wall meshes using MeshSweepCollision. Returns the earliest collision TOI in [0, 1], or null.
+    /// </summary>
+    public (double TimeOfImpact, Vector3d ImpactPoint, int BlockId)? SweepSphereAgainstWalls(Vector3d from, Vector3d to, double radius)
+    {
+        var translation = to - from;
+        if (translation.Length < 0.05 || radius <= 0.01) return null;
+
+        var segBox = new AxisAlignedBox3d(from, to);
+        segBox.Expand(radius + 0.1);
+
+        List<(int Id, DMesh3 Mesh)> candidates;
+        lock (sync)
+        {
+            candidates = blocks
+                .Where(b => b.Bounds.Intersects(segBox))
+                .Select(b => (b.Id, new DMesh3(b.Mesh)))
+                .ToList();
+        }
+        if (candidates.Count == 0) return null;
+
+        // Compact closed octahedron proxy (6 vertices, 8 triangles) for fast deterministic continuous collision
+        var proxy = CreateOctahedronProxy(from, radius);
+        double bestT = double.PositiveInfinity;
+        int bestBlock = -1;
+
+        foreach (var (id, wallMesh) in candidates)
+        {
+            try
+            {
+                var sweep = new MeshSweepCollision(proxy, translation, wallMesh)
+                {
+                    SubSteps = 2,
+                    Parallel = false
+                };
+                var st = sweep.Compute();
+                if (st == MeshSweepStatus.Collision && double.IsFinite(sweep.EarliestTimeOfImpact))
+                {
+                    double t = Math.Clamp(sweep.EarliestTimeOfImpact, 0.0, 1.0);
+                    if (t < bestT)
+                    {
+                        bestT = t;
+                        bestBlock = id;
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore degenerate sweep contact and check remaining walls
+            }
+        }
+
+        if (bestBlock < 0) return null;
+        return (bestT, from + translation * bestT, bestBlock);
+    }
+
+    private static DMesh3 CreateOctahedronProxy(Vector3d center, double r)
+    {
+        var m = new DMesh3();
+        int px = m.AppendVertex(center + new Vector3d(r, 0, 0));
+        int nx = m.AppendVertex(center + new Vector3d(-r, 0, 0));
+        int py = m.AppendVertex(center + new Vector3d(0, r, 0));
+        int ny = m.AppendVertex(center + new Vector3d(0, -r, 0));
+        int pz = m.AppendVertex(center + new Vector3d(0, 0, r));
+        int nz = m.AppendVertex(center + new Vector3d(0, 0, -r));
+        m.AppendTriangle(px, py, pz);
+        m.AppendTriangle(py, nx, pz);
+        m.AppendTriangle(nx, ny, pz);
+        m.AppendTriangle(ny, px, pz);
+        m.AppendTriangle(py, px, nz);
+        m.AppendTriangle(nx, py, nz);
+        m.AppendTriangle(ny, nx, nz);
+        m.AppendTriangle(px, ny, nz);
+        if (MeshMeasurements.VolumeArea(m, m.TriangleIndices(), m.GetVertex).x < 0)
+            m.ReverseOrientation();
+        return m;
     }
 }

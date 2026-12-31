@@ -751,6 +751,28 @@ public sealed partial class SiegeRoom : Node3D
     private void FireShotFrom(Vector3d origin, Vector3d target, bool hitsWall, bool isEnemy, double radius = SiegeSimulation.DefaultCraterRadius, bool isDirectKeepShot = false)
     {
         var plan = sim.PlanShotFrom(origin, target, hitsWall && !isDirectKeepShot, isEnemy, radius, isDirectKeepShot);
+        if (!isEnemy && !isDirectKeepShot && hitsWall && shotPath == null && smokePath == null)
+        {
+            double bRad = 1.15 * sim.Waves.Progression.TrebuchetBoulderScale;
+            bool clipped = false;
+            double[] stops = { 0.60, 0.74, 0.88, 1.00 };
+            for (int k = 0; k < stops.Length - 1; k++)
+            {
+                var p0 = SiegeSimulation.SampleArc(plan, stops[k]);
+                var p1 = SiegeSimulation.SampleArc(plan, stops[k + 1]);
+                var sweepHit = sim.Wall.SweepSphereAgainstWalls(p0, p1, bRad);
+                if (sweepHit is { } sh)
+                {
+                    plan = plan with { Target = sh.ImpactPoint, HitsWall = true };
+                    clipped = true;
+                    break;
+                }
+            }
+            if (!clipped && sim.Wall.SweepSphereAgainstWalls(target - new Vector3d(0, 0, 0.5), target + new Vector3d(0, 0, 0.5), bRad * 1.4) == null)
+            {
+                // Shot passed through open notch / air; leave original target intact
+            }
+        }
         float bScale = isEnemy ? 1.0f : (float)sim.Waves.Progression.TrebuchetBoulderScale;
         var boulder = new MeshInstance3D
         {
