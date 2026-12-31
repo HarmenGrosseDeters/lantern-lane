@@ -23,6 +23,8 @@ Zweikampf (Versuch)
   K wechselt beim Wächter zwischen dem neuen Körper mit Tiefe und dem bisherigen flachen Bild. Am Kampf ändert das nichts.
   L schaltet das Streulicht an und aus: Beleuchtetes wirft sein Licht weiter, auch Funken und Glut. F3 zeigt, wie viele
   Millisekunden das kostet. Mit "Einfache Grafik" gibt es kein Streulicht.
+  G schaltet die Tiefe in den Bildern an und aus: Bögen, Nischen und der Gang hinten verschieben sich beim Gehen
+  gegeneinander.
 
 Duell (Versuch)
   "Duell.bat" (oder LanternLaneVigil.exe -- --exact): ein langsames Duell gegen deinen Schatten. Ein Hieb zählt, wo die

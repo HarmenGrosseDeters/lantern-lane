@@ -14,6 +14,7 @@ public sealed partial class DeepCellar : Node2D
     private const float PerMetre = SideStage.PerMetre, Floor = SideStage.Ground + 12, Usual = 1.6f;
     private const float Middle = 8.07f * PerMetre, Horizon = 345, Much = 0.80f;
     private const float LampAhead = 0.9f, LampSize = 0.26f;
+    private const float DeepSpan = 0.2f;    // share from black to white in the depth pictures
     private static readonly AxisAlignedBox2d Room = new(-5, -2, 22, 10);
     private static readonly Vector2 FirePlace = new(1405, 440);
     private const float FireShare = 0.86f;
@@ -109,7 +110,9 @@ public sealed partial class DeepCellar : Node2D
     {
         var line = about["ground"].AsGodotArray().Select(p => p.AsFloat32Array()).Select(p => new Vector2d(p[0], p[1])).ToArray();
         var r = about["rect"].AsFloat32Array();
-        const int wide = 300, high = 60;
+        // fine enough that the depth inside the painting bends it smoothly
+        const int wide = 300, high = 150;
+        var deepness = Picture("back").GetImage();
         var points = new List<Vector2>();
         var colours = new List<Color>();
         var corners = new List<int>();
@@ -121,19 +124,29 @@ public sealed partial class DeepCellar : Node2D
                 // the stones at the very front are a wall again
                 float ground = Mathf.SmoothStep((float)foot - 4, (float)foot + 8, y) * (1 - Mathf.SmoothStep(634, 646, y));
                 points.Add(new Vector2(x, y));
-                colours.Add(new Color(ground, 0, 0, Packed((float)share)));
+                var spot = deepness.GetPixel(Math.Min(deepness.GetWidth() - 1, i * deepness.GetWidth() / wide), Math.Min(deepness.GetHeight() - 1, j * deepness.GetHeight() / high));
+                // green: how much nearer than the layer, as the depth picture says it
+                colours.Add(new Color(ground, spot.R, 0, Packed((float)share)));
                 if (i == wide || j == high) continue;
                 int a = j * (wide + 1) + i;
                 corners.AddRange([a, a + 1, a + wide + 2, a, a + wide + 2, a + wide + 1]);
             }
         // a pillar on the wall moves over what lies behind it, so what is further away is drawn first
-        corners = [.. corners.Chunk(3).OrderBy(t => t.Min(c => colours[c].A)).SelectMany(t => t)];
+        corners = [.. corners.Chunk(3).OrderBy(t => t.Min(c => colours[c].A * 0.8f + colours[c].G * DeepSpan)).SelectMany(t => t)];
         Set(Make("back", points, colours, corners, r, this), "painted_floor", true);
     }
 
     private static void Set(ShaderMaterial[] both, string name, Variant what)
     {
         foreach (var m in both) m.SetShaderParameter(name, what);
+    }
+
+    private static Texture2D Picture(string layer) => GD.Load<Texture2D>($"res://Side2D/Clash/Cellar/{layer}_deep.png");
+
+    /// <summary>Stones further back and further in front within one painting, or every painting flat.</summary>
+    public void Inside(bool yes)
+    {
+        foreach (var m in known) m.SetShaderParameter("inside", yes ? 1.0f : 0.0f);
     }
 
     private static float Packed(float share) => (share - 0.25f) / 0.8f;
@@ -160,6 +173,8 @@ public sealed partial class DeepCellar : Node2D
         }
         var m = Make(name, points, colours, corners, about["rect"].AsFloat32Array(), under ?? this);
         Set(m, "before", 0.06f);
+        Set(m, "holds_depth", true);
+        Set(m, "deepness", Picture(name));
         return m;
 
         static Polygon2d Ring(Variant v, bool hole)
@@ -184,6 +199,7 @@ public sealed partial class DeepCellar : Node2D
         m.SetShaderParameter("relief", PuppetArt.Smooth($"res://Side2D/Clash/Cellar/{name}_relief.png"));
         m.SetShaderParameter("shade", map.GetTexture());
         m.SetShaderParameter("shade_room", new Vector4((float)Room.Min.x, (float)Room.Min.y, (float)Room.Width, (float)Room.Height));
+        m.SetShaderParameter("painted", new Vector2(rect[2], rect[3]));
         m.SetShaderParameter("usual", Usual);
         m.SetShaderParameter("middle", new Vector2(Middle, Floor));
         m.SetShaderParameter("centre", new Vector2(SideStage.Screen.X / 2, 604));

@@ -9,8 +9,9 @@ namespace LanternLane.Vigil.Godot.Side2D.Clash;
 /// The duel in the cellar (docs/vigil/clash-trial.md): keys, picture and sound. ClashFight decides everything.
 /// V takes the life out of the room again (docs/vigil/cellar-life-trial.md): dust, swinging chains, the light of blows and the computed sounds.
 /// K changes the guard between the figure with depth and the painting on bones.
-/// Arguments: --painted --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still --direct --times --lightmap (what BouncedLight found, instead of the picture)
+/// Arguments: --painted --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still --direct --level --times --lightmap (what BouncedLight found, instead of the picture)
 /// L switches the light that goes on from lit things (docs/vigil/bounced-light-trial.md), F3 shows how long the picture takes.
+/// G takes the depth inside the paintings away and back (docs/vigil/cellar-relief-depth-trial.md).
 /// T changes between the cellar in layers (DeepCellar) and the old one, which is one painting.
 /// </summary>
 public sealed partial class ClashScene : Node2D
@@ -52,7 +53,7 @@ public sealed partial class ClashScene : Node2D
     private PointLight2D spark = null!;
     private Vector2 flashAt;
     private float flash, clink;
-    private bool still, direct, times, stands;
+    private bool still, direct, times, level, stands;
     private BouncedLight bounce = null!;
     private double told;
     private readonly Sprite2D[] shadows = new Sprite2D[6];
@@ -72,6 +73,7 @@ public sealed partial class ClashScene : Node2D
             if (a == "--still") still = true;
             if (a == "--direct") direct = true;
             if (a == "--times") times = true;
+            if (a == "--level") level = true;
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a.StartsWith("--shot=")) shot = a[7..];
             if (a.StartsWith("--at=")) foreach (string n in a[5..].Split(',')) shotsAt.Enqueue(int.Parse(n));
@@ -113,6 +115,7 @@ public sealed partial class ClashScene : Node2D
         foreach (var a in new[] { hunter, guard }) Shines(a.Group);
         Fill(!OS.GetCmdlineUserArgs().Contains("--painted"));
         Bounce(!direct);
+        deep.Inside(!level);
         Time(times);
         if (OS.GetCmdlineUserArgs().Contains("--lightmap"))
         {
@@ -325,6 +328,11 @@ public sealed partial class ClashScene : Node2D
             case Key.L:
                 Bounce(direct);
                 hud.Note(!bounce.Possible ? "Streulicht geht mit dieser Grafik nicht" : flat ? "Streulicht gibt es nur im neuen Keller" : direct ? "Nur direktes Licht" : "Streulicht", new Color(0.90f, 0.88f, 0.80f));
+                break;
+            case Key.G:
+                deep!.Inside(level);
+                level = !level;
+                hud.Note(flat ? "Tiefe in den Bildern gibt es nur im neuen Keller" : level ? "Flache Bilder" : "Tiefe in den Bildern", new Color(0.90f, 0.88f, 0.80f));
                 break;
             case Key.F3: Time(!times); break;
             case Key.K: Fill(!((GuardFigure)guard.Figure).Round); hud.Note(((GuardFigure)guard.Figure).Round ? "Wächter mit Tiefe" : "Gemalter Wächter", new Color(0.90f, 0.88f, 0.80f)); break;
