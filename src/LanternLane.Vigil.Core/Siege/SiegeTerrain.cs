@@ -8,6 +8,32 @@ public enum SiegeMode { Citadel = 0, Toybox = 1 }
 
 public readonly record struct TerrainAnalysis(int BasinCount, double TopSpillLevel, int TinTriangles, bool Ok);
 
+/// <summary>Immutable copy of effective terrain heights (Ground + Rubble) safe to read from background threads.</summary>
+public sealed class TerrainHeightSnapshot
+{
+    private readonly double[,] heights;
+
+    internal TerrainHeightSnapshot(double[,] heights)
+    {
+        this.heights = heights;
+    }
+
+    public double SampleHeight(double x, double y)
+    {
+        double fx = Math.Clamp((x + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize, 0.0, SiegeTerrain.Nodes - 1.0001);
+        double fy = Math.Clamp((y + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize, 0.0, SiegeTerrain.Nodes - 1.0001);
+        int ix = (int)fx, iy = (int)fy;
+        double tx = fx - ix, ty = fy - iy;
+        double h00 = heights[ix, iy];
+        double h10 = heights[ix + 1, iy];
+        double h01 = heights[ix, iy + 1];
+        double h11 = heights[ix + 1, iy + 1];
+        double hx0 = h00 + (h10 - h00) * tx;
+        double hx1 = h01 + (h11 - h01) * tx;
+        return hx0 + (hx1 - hx0) * ty;
+    }
+}
+
 /// <summary>
 /// Deterministic 512x512 m (HalfExtent = 256 m, 129x129 heightfield @ 4.0 m cell size)
 /// concentric Attack-on-Titan alpine fortress valley (Z-up: x east, y north, z up).
@@ -435,6 +461,15 @@ public sealed class SiegeTerrain
         double hx0 = h00 + (h10 - h00) * tx;
         double hx1 = h01 + (h11 - h01) * tx;
         return hx0 + (hx1 - hx0) * ty;
+    }
+
+    public TerrainHeightSnapshot SnapshotHeights()
+    {
+        var copy = new double[Nodes, Nodes];
+        for (int iy = 0; iy < Nodes; iy++)
+            for (int ix = 0; ix < Nodes; ix++)
+                copy[ix, iy] = Ground[ix, iy] + Rubble[ix, iy];
+        return new TerrainHeightSnapshot(copy);
     }
 
     public double Dig(Vector2d center, double radius, double depth) =>

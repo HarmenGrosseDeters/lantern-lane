@@ -4,6 +4,30 @@ using g3.Clipper2;
 
 namespace LanternLane.Vigil.Core.Siege;
 
+public sealed record VisibilityBlockInput(DMesh3 Mesh, AxisAlignedBox3d Bounds, double TierZ, bool IsDamaged);
+
+public sealed record VisibilityInput(int WallVersion, List<VisibilityBlockInput> Blocks);
+
+public sealed class VisibilityResult
+{
+    internal List<SiegeVisibility.VisibilityRegion> Regions { get; }
+    internal List<Polygon2d> Obstacles { get; }
+    public int WallVersion { get; }
+    public double ElapsedMs { get; }
+
+    internal VisibilityResult(
+        List<SiegeVisibility.VisibilityRegion> regions,
+        List<Polygon2d> obstacles,
+        int wallVersion,
+        double elapsedMs)
+    {
+        Regions = regions;
+        Obstacles = obstacles;
+        WallVersion = wallVersion;
+        ElapsedMs = elapsedMs;
+    }
+}
+
 /// <summary>
 /// Exact 2D line-of-sight solver powered by geometry3Sharp's Visibility2d + ConstrainedDelaunayMesh2
 /// and Clipper2Polygons (Offset + Difference + Simplify).
@@ -12,16 +36,16 @@ namespace LanternLane.Vigil.Core.Siege;
 /// </summary>
 public sealed class SiegeVisibility
 {
-    private sealed class VisibilityRegion
+    internal sealed class VisibilityRegion
     {
         public required ConstrainedMesh2 Mesh;
         public required Visibility2d Solver;
         public required AxisAlignedBox2d Bounds;
     }
 
-    private readonly List<VisibilityRegion> regions = new();
-    private readonly Dictionary<int, Polygon2d> eyeCache = new();
-    private readonly List<Polygon2d> lastObstacles = new();
+    private List<VisibilityRegion> regions = new();
+    private Dictionary<int, Polygon2d> eyeCache = new();
+    private List<Polygon2d> lastObstacles = new();
     private SiegeNavGrid? fallbackNav;
 
     public int WallVersion { get; private set; } = -1;
@@ -30,24 +54,32 @@ public sealed class SiegeVisibility
     public double LastRebuildMs { get; private set; }
     public IReadOnlyList<Polygon2d> LastObstaclePolygons => lastObstacles;
 
-    public void Rebuild(SiegeWall wall, SiegeTerrain terrain, SiegeNavGrid nav)
+    public static VisibilityInput CaptureInput(SiegeWall wall, SiegeTerrain terrain)
     {
-        var clock = Stopwatch.StartNew();
-        fallbackNav = nav;
-        regions.Clear();
-        eyeCache.Clear();
-        lastObstacles.Clear();
-
-        var rawObstacles = new List<GeneralPolygon2d>();
-        foreach (var block in wall.Blocks)
+        var blocks = wall.Blocks;
+        int wallVersion = wall.Version;
+        var list = new List<VisibilityBlockInput>(blocks.Count);
+        foreach (var block in blocks)
         {
             double tierZ = terrain.TierZ(block.Tier);
             if (block.Bounds.Max.z < tierZ + 3.0) continue;
+            list.Add(new VisibilityBlockInput(block.Mesh, block.Bounds, tierZ, block.IsDamaged));
+        }
+        return new VisibilityInput(wallVersion, list);
+    }
 
-            var poly = ExtractFootprint(block, tierZ);
+    public static VisibilityResult Compute(VisibilityInput input)
+    {
+        var clock = Stopwatch.StartNew();
+        var nextRegions = new List<VisibilityRegion>();
+        var nextObstacles = new List<Polygon2d>();
+
+        var rawObstacles = new List<GeneralPolygon2d>();
+        foreach (var block in input.Blocks)
+        {
+            var poly = ExtractFootprint(block.Mesh, block.TierZ, block.IsDamaged);
             if (poly == null || poly.VertexCount < 3 || Math.Abs(poly.Area) < 0.25) continue;
-            if (!poly.IsClockwise) { } // ensure CCW
-            else poly.Reverse();
+            if (poly.IsClockwise) poly.Reverse();
             rawObstacles.Add(new GeneralPolygon2d(poly));
         }
 
@@ -62,7 +94,7 @@ public sealed class SiegeVisibility
 
         foreach (var op in obstacles)
             if (op.Outer != null && op.Outer.VertexCount >= 3)
-                lastObstacles.Add(new Polygon2d(op.Outer));
+                nextObstacles.Add(new Polygon2d(op.Outer));
 
         var outer = new Polygon2d(new[]
         {
@@ -95,7 +127,7 @@ public sealed class SiegeVisibility
             if (cleaned == null) continue;
             var mesh = TryTriangulate(cleaned);
             if (mesh == null) continue;
-            regions.Add(new VisibilityRegion
+            nextRegions.Add(new VisibilityRegion
             {
                 Mesh = mesh,
                 Solver = new Visibility2d(mesh),
@@ -103,11 +135,23 @@ public sealed class SiegeVisibility
             });
         }
 
-        UsedExactVisibility2d = regions.Count > 0;
-        WallVersion = wall.Version;
         clock.Stop();
-        LastRebuildMs = clock.Elapsed.TotalMilliseconds;
+        return new VisibilityResult(nextRegions, nextObstacles, input.WallVersion, clock.Elapsed.TotalMilliseconds);
     }
+
+    public void Apply(VisibilityResult result, SiegeNavGrid? nav = null)
+    {
+        if (nav != null) fallbackNav = nav;
+        regions = result.Regions;
+        lastObstacles = result.Obstacles;
+        eyeCache = new Dictionary<int, Polygon2d>();
+        UsedExactVisibility2d = regions.Count > 0;
+        WallVersion = result.WallVersion;
+        LastRebuildMs = result.ElapsedMs;
+    }
+
+    public void Rebuild(SiegeWall wall, SiegeTerrain terrain, SiegeNavGrid nav) =>
+        Apply(Compute(CaptureInput(wall, terrain)), nav);
 
     public Polygon2d? ComputeVisibilityPolygon(Vector2d eye, int? cacheKey = null)
     {
@@ -218,13 +262,12 @@ public sealed class SiegeVisibility
         return true;
     }
 
-    private static Polygon2d? ExtractFootprint(WallBlock block, double tierZ)
+    private static Polygon2d? ExtractFootprint(DMesh3 mesh, double tierZ, bool isDamaged)
     {
         double zSlice = tierZ + 3.013;
         var pts = new List<Vector2d>();
-        var mesh = block.Mesh;
 
-        if (!block.IsDamaged)
+        if (!isDamaged)
         {
             double minCut = tierZ + 1.5;
             double maxCut = tierZ + 5.0;

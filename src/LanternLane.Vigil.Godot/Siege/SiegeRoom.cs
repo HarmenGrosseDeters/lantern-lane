@@ -58,6 +58,7 @@ public sealed partial class SiegeRoom : Node3D
         public required MeshInstance3D Boulder;
         public double Elapsed;
         public double TrailTimer;
+        public InFlightCut? PrecomputedCut;
     }
 
     private sealed class Puff
@@ -73,9 +74,7 @@ public sealed partial class SiegeRoom : Node3D
     private readonly List<Puff> puffs = new();
     private readonly List<(MeshInstance3D Node, double Age, double Life, StandardMaterial3D Mat)> hitFlashes = new();
     private readonly List<(int BlockId, double Age, double Life, StandardMaterial3D OverlayMat)> blockFlashes = new();
-    private readonly Queue<(Vector3d Target, double Radius, int Seed, bool IsPlayerShot)> pendingCuts = new();
-    private (Vector3d Target, double Radius, int Seed, bool IsPlayerShot)? activeCutSpec;
-    private Task<WallImpactResult>? queuedCutTask;
+    private readonly SiegeAsyncCoordinator asyncCoord = new();
 
     // Closer low-haze overview showing all 3 concentric rings, breaches, and danger flanks clearly
     private Vector3 camTarget = new(0.0f, 14.0f, 0.0f);
@@ -97,11 +96,35 @@ public sealed partial class SiegeRoom : Node3D
     private int hoverBlockId = -1;
 
     private bool demo;
+    private bool benchHits;
     private string? shotPath, smokePath;
     private int[] stops = { 210 };
     private int stopIdx, steps, waitFrames;
     private double accumulator;
     private readonly Random rng = new(13);
+
+    // Hit frame-time benchmark state (--bench-hits)
+    private sealed class BenchHitRecord
+    {
+        public int Index;
+        public long LandedTick;
+        public bool Landed;
+        public bool Committed;
+        public double HoleDelayMs;
+        public double MaxFrameMsWithin500ms;
+        public double CommitFrameMs;
+        public string CommitDetail = "";
+        public double WindowElapsedMs;
+    }
+    private readonly List<BenchHitRecord> benchRecords = new();
+    private BenchHitRecord? activeBench;
+    private int benchShotIndex;
+    private int benchCurrentShotId = -1;
+    private long benchLastFrameTick;
+    private double lastFinalizeRecordMs, lastFinalizeNodesMs, lastFinalizeRubbleMs, lastFinalizeTotalMs;
+    private string lastFinalizeStepDetail = "";
+    private bool committedThisFrame;
+    private Vector3d[] benchTargets = Array.Empty<Vector3d>();
 
     public override void _Ready()
     {
@@ -109,12 +132,16 @@ public sealed partial class SiegeRoom : Node3D
         {
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a == "--demo") demo = true;
+            if (a == "--bench-hits") benchHits = true;
             if (a is "--toybox" or "--small") mode = SiegeMode.Toybox;
             if (a.StartsWith("--shot=")) shotPath = a[7..];
             if (a.StartsWith("--at=")) stops = a[5..].Split(',').Select(int.Parse).ToArray();
             if (a.StartsWith("--smoke=")) (smokePath, demo) = (a[8..], true);
             if (a.StartsWith("--without=")) without.UnionWith(a[10..].Split(','));
         }
+
+        if (shotPath == null && smokePath == null)
+            _ = SiegeWall.WarmUpAsync();
 
         SetupEnvironment();
         SetupMaterials();
@@ -126,6 +153,29 @@ public sealed partial class SiegeRoom : Node3D
         if (demo && smokePath == null)
         {
             SpawnDemoUnits();
+        }
+
+        if (benchHits)
+        {
+            double r = sim.Terrain.ActiveOuterRadius;
+            double z = SiegeTerrain.Tier1Z + 4.0;
+            double twAng = 0.5 * (Math.PI * 2.0 / 8.0);
+            benchTargets = new[]
+            {
+                new Vector3d(0.0, r, z),                             // 1: North gate (very first action!)
+                new Vector3d(6.0, r, z),                             // 2: North gate adjacent
+                new Vector3d(r, 0.0, z),                             // 3: East gate
+                new Vector3d(0.0, -r, z),                            // 4: South gate
+                new Vector3d(-r, 0.0, z),                            // 5: West gate
+                new Vector3d(Math.Cos(twAng) * (r + 3.2), Math.Sin(twAng) * (r + 3.2), SiegeTerrain.Tier1Z + 2.5), // 6: NE tower notch
+                new Vector3d(Math.Cos(twAng) * (r + 2.2), Math.Sin(twAng) * (r + 2.2), SiegeTerrain.Tier1Z + 2.2), // 7: NE tower deepen
+                new Vector3d(-6.0, r, z),                            // 8: North gate west side
+                new Vector3d(r, 6.0, z),                             // 9: East gate north side
+                new Vector3d(6.0, -r, z),                            // 10: South gate east side
+                new Vector3d(-r, -6.0, z),                           // 11: West gate south side
+            };
+            benchShotIndex = 0;
+            benchLastFrameTick = 0;
         }
 
         if (smokePath != null)
@@ -386,9 +436,8 @@ public sealed partial class SiegeRoom : Node3D
     private void BuildWorld(uint newSeed)
     {
         seed = newSeed;
-        pendingCuts.Clear();
-        activeCutSpec = null;
-        queuedCutTask = null;
+        asyncCoord.Reset();
+        sim?.CancelBackgroundWork();
         foreach (var s in shots) s.Boulder.QueueFree();
         shots.Clear();
         foreach (var p in puffs) p.Node.QueueFree();
@@ -415,7 +464,7 @@ public sealed partial class SiegeRoom : Node3D
         sightlineWallVersion = -1;
         sightlineNode.Visible = showSightlines;
 
-        sim = new SiegeSimulation(seed, mode);
+        sim = new SiegeSimulation(seed, mode, useBackgroundNavigation: shotPath == null && smokePath == null);
         hoverTarget = new Vector3d(0, sim.Terrain.ActiveOuterRadius, SiegeTerrain.Tier1Z + 4.0);
         hoverBlockId = -1;
         var analysis = sim.Terrain.AnalyzeBasins();
@@ -605,7 +654,7 @@ public sealed partial class SiegeRoom : Node3D
         hud.CollapsedCount = sim.TotalCollapsedCount;
         hud.LastBoolMs = sim.LastBooleanMs;
         hud.Districts = sim.Waves.Districts;
-        hud.ComputingCut = pendingCuts.Count > 0 || queuedCutTask is { IsCompleted: false };
+        hud.ComputingCut = asyncCoord.HasPendingRetryOrLandingCuts;
         if (basins is { } b) hud.BasinCount = b;
 
         if (keepRig != null)
@@ -687,6 +736,8 @@ public sealed partial class SiegeRoom : Node3D
         AddChild(boulder);
 
         var shot = new ActiveShot { Plan = plan, Boulder = boulder };
+        if (plan.HitsWall && shotPath == null && smokePath == null)
+            shot.PrecomputedCut = asyncCoord.BeginShotCut(sim.Wall, sim.Terrain, plan.Target, plan.CraterRadius, plan.Seed, !plan.IsEnemy);
         shots.Add(shot);
         audio.PlayCatapultFire();
         if (!isEnemy)
@@ -919,7 +970,7 @@ public sealed partial class SiegeRoom : Node3D
                 hud.Toast($"Trümmer geräumt: +{gain:0.0} m³ Stein");
             }
         }
-        sim.RebuildNavigation();
+        sim.RebuildNavigation(rebuildVisibility: false);
         terrainDirty = true; sceneryDirty = true;
         audio.PlayDig();
     }
@@ -969,8 +1020,12 @@ public sealed partial class SiegeRoom : Node3D
 
     private void FinalizeWallImpact(WallImpactResult res)
     {
+        var swTotal = System.Diagnostics.Stopwatch.StartNew();
         var ev = new SiegeStepEvents();
+        var swRec = System.Diagnostics.Stopwatch.StartNew();
         sim.RecordImpact(res, ev);
+        swRec.Stop();
+        var swNodes = System.Diagnostics.Stopwatch.StartNew();
         foreach (int id in res.RemovedBlockIds) RemoveWallNode(id);
         foreach (var b in res.AddedOrUpdatedBlocks)
         {
@@ -1010,8 +1065,11 @@ public sealed partial class SiegeRoom : Node3D
         };
         AddChild(flashNode);
         hitFlashes.Add((flashNode, 0.0, 0.70, flashMat));
+        swNodes.Stop();
 
+        var swRubble = System.Diagnostics.Stopwatch.StartNew();
         rubble.Spawn(res.Rubble, res.HitPoint);
+        swRubble.Stop();
         shakeIntensity = Math.Max(shakeIntensity, res.CollapsedCount > 0 ? 1.8 : 0.9);
         audio.PlayWallImpact();
         if (res.CollapsedCount > 0) { audio.PlayWallCollapse(); hud.Toast($"Einsturz! {res.CollapsedCount} Mauerblock{(res.CollapsedCount > 1 ? "e" : "")} gefallen"); }
@@ -1021,6 +1079,23 @@ public sealed partial class SiegeRoom : Node3D
             SpawnSpillwaySpray(sp.Pos, sp.Dir);
         foreach (var t in ev.Toasts) hud.Toast(t);
         SpawnPuffs(SiegeMeshBuilder.ToGodot(res.HitPoint), 16, new Color(0.55f, 0.48f, 0.39f), 10.0f, gravity: false, maxRadius: 2.8f);
+        swTotal.Stop();
+
+        if (benchHits)
+        {
+            committedThisFrame = true;
+            lastFinalizeRecordMs = swRec.Elapsed.TotalMilliseconds;
+            lastFinalizeNodesMs = swNodes.Elapsed.TotalMilliseconds;
+            lastFinalizeRubbleMs = swRubble.Elapsed.TotalMilliseconds;
+            lastFinalizeTotalMs = swTotal.Elapsed.TotalMilliseconds;
+            lastFinalizeStepDetail = $"rec={lastFinalizeRecordMs:F1}ms(visLast={sim.Visibility.LastRebuildMs:F1}) nodes={lastFinalizeNodesMs:F1}ms rub={lastFinalizeRubbleMs:F1}ms bool={res.ElapsedMs:F0}ms";
+            if (activeBench != null && activeBench.Landed && !activeBench.Committed)
+            {
+                activeBench.Committed = true;
+                activeBench.HoleDelayMs = (System.Diagnostics.Stopwatch.GetTimestamp() - activeBench.LandedTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                activeBench.CommitDetail = lastFinalizeStepDetail;
+            }
+        }
     }
 
     private void StepDemoScript()
@@ -1035,7 +1110,7 @@ public sealed partial class SiegeRoom : Node3D
             {
                 // Single player trebuchet hit notches the East watchtower so live tipping arrow shows at step 60
                 if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(notchSpot, 5.2, 41, sim.Terrain, isPlayerShot: true));
-                else pendingCuts.Enqueue((notchSpot, 5.2, 41, true));
+                else asyncCoord.EnqueueImmediateCut(notchSpot, 5.2, 41, true);
             }
             if (steps == 110)
             {
@@ -1053,7 +1128,7 @@ public sealed partial class SiegeRoom : Node3D
             {
                 var finishSpot = new Vector3d(radial.x * (SiegeTerrain.ToyboxOuterRadius + 3.2), radial.y * (SiegeTerrain.ToyboxOuterRadius + 3.2), SiegeTerrain.Tier1Z + 2.2);
                 if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(finishSpot, 6.0, 42, sim.Terrain, isPlayerShot: true));
-                else pendingCuts.Enqueue((finishSpot, 6.0, 42, true));
+                else asyncCoord.EnqueueImmediateCut(finishSpot, 6.0, 42, true);
             }
             return;
         }
@@ -1066,7 +1141,7 @@ public sealed partial class SiegeRoom : Node3D
             var radial = new Vector2d(Math.Cos(ang), Math.Sin(ang));
             var notchSpot = new Vector3d(radial.x * (SiegeTerrain.OuterRadius + 5.6), radial.y * (SiegeTerrain.OuterRadius + 5.6), SiegeTerrain.Tier1Z + 2.5);
             if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(notchSpot, 5.4, 61, sim.Terrain, isPlayerShot: true));
-            else pendingCuts.Enqueue((notchSpot, 5.4, 61, true));
+            else asyncCoord.EnqueueImmediateCut(notchSpot, 5.4, 61, true);
         }
         if (steps == 135)
         {
@@ -1088,7 +1163,7 @@ public sealed partial class SiegeRoom : Node3D
             var radial = new Vector2d(Math.Cos(ang), Math.Sin(ang));
             var finishSpot = new Vector3d(radial.x * (SiegeTerrain.OuterRadius + 3.6), radial.y * (SiegeTerrain.OuterRadius + 3.6), SiegeTerrain.Tier1Z + 2.2);
             if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(finishSpot, 6.4, 62, sim.Terrain, isPlayerShot: true));
-            else pendingCuts.Enqueue((finishSpot, 6.4, 62, true));
+            else asyncCoord.EnqueueImmediateCut(finishSpot, 6.4, 62, true);
             FireShotFrom(sim.NextTrebuchetOrigin(new Vector3d(0, 155, 4)), new Vector3d(0, 152, 4), false, false, 6.0);
             FireShotFrom(sim.NextTrebuchetOrigin(new Vector3d(155, 0, 4)), new Vector3d(152, 0, 4), false, false, 6.0);
         }
@@ -1096,23 +1171,9 @@ public sealed partial class SiegeRoom : Node3D
 
     private void PumpQueuedCuts()
     {
-        if (queuedCutTask != null && queuedCutTask.IsCompleted)
-        {
-            var res = queuedCutTask.GetAwaiter().GetResult();
-            var spec = activeCutSpec;
-            queuedCutTask = null;
-            activeCutSpec = null;
-            if (sim.Wall.TryCommitImpact(res))
-                FinalizeWallImpact(res);
-            else if (spec != null)
-                pendingCuts.Enqueue(spec.Value);
-        }
-        if (queuedCutTask == null && pendingCuts.Count > 0)
-        {
-            var next = pendingCuts.Dequeue();
-            activeCutSpec = next;
-            queuedCutTask = Task.Run(() => sim.Wall.ComputeImpact(next.Target, next.Radius, next.Seed, sim.Terrain, next.IsPlayerShot));
-        }
+        sim.PumpBackgroundWork();
+        foreach (var res in asyncCoord.PumpCuts(sim.Wall, sim.Terrain))
+            FinalizeWallImpact(res);
     }
 
     private void StepSim(double dt)
@@ -1162,7 +1223,7 @@ public sealed partial class SiegeRoom : Node3D
         {
             audio.PlayRamSlam();
             if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain, isPlayerShot: false));
-            else pendingCuts.Enqueue((rh.Target, rh.Radius, steps * 17, false));
+            else asyncCoord.EnqueueImmediateCut(rh.Target, rh.Radius, steps * 17, false);
         }
 
         // Auto-open Citadel Council draft modal right when a wave is cleared (in interactive play)
@@ -1199,9 +1260,19 @@ public sealed partial class SiegeRoom : Node3D
                 }
                 else if (s.Plan.HitsWall)
                 {
+                    if (benchHits && activeBench != null && s.Plan.Id == benchCurrentShotId && !activeBench.Landed)
+                    {
+                        activeBench.Landed = true;
+                        activeBench.LandedTick = System.Diagnostics.Stopwatch.GetTimestamp();
+                    }
                     bool isPlayerShot = !s.Plan.IsEnemy;
                     if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, sim.Terrain, isPlayerShot));
-                    else pendingCuts.Enqueue((s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, isPlayerShot));
+                    else if (s.PrecomputedCut != null)
+                    {
+                        if (asyncCoord.CompleteOrQueueLandingCut(s.PrecomputedCut, sim.Wall) is { } committed)
+                            FinalizeWallImpact(committed);
+                    }
+                    else asyncCoord.EnqueueImmediateCut(s.Plan.Target, s.Plan.CraterRadius, s.Plan.Seed, isPlayerShot);
                 }
                 else
                 {
@@ -1280,6 +1351,32 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _Process(double delta)
     {
+        long procStartTick = 0;
+        double wallFrameMs = 0.0;
+        if (benchHits)
+        {
+            procStartTick = System.Diagnostics.Stopwatch.GetTimestamp();
+            wallFrameMs = benchLastFrameTick != 0
+                ? (procStartTick - benchLastFrameTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency
+                : delta * 1000.0;
+            benchLastFrameTick = procStartTick;
+            committedThisFrame = false;
+
+            // Fire hit 1 immediately on the very first frame, then each subsequent hit after commit + 0.55 s window
+            if (activeBench == null && benchShotIndex < benchTargets.Length)
+            {
+                var target = benchTargets[benchShotIndex];
+                activeBench = new BenchHitRecord { Index = benchShotIndex + 1 };
+                benchRecords.Add(activeBench);
+                FireShotFrom(sim.NextTrebuchetOrigin(target), target, true, false);
+                benchCurrentShotId = shots[^1].Plan.Id;
+                benchShotIndex++;
+            }
+            // Continuously move/orbit the camera while shots fly and land
+            camYaw += 0.55 * delta;
+            camTarget = new Vector3((float)Math.Sin(animClock * 0.7) * 18f, 14f, (float)Math.Cos(animClock * 0.5) * 18f);
+        }
+
         if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && shotPath == null)
         {
             double panSpeed = (65.0 + camDist * 0.45) * delta;
@@ -1341,6 +1438,39 @@ public sealed partial class SiegeRoom : Node3D
         if (waterMeshTimer >= 0.08) { waterMeshTimer = 0.0; SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh); }
         RefreshSightlineMesh();
         SyncHud();
+
+        if (benchHits && activeBench != null)
+        {
+            double procMs = (System.Diagnostics.Stopwatch.GetTimestamp() - procStartTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            if (activeBench.Landed)
+            {
+                activeBench.WindowElapsedMs = (System.Diagnostics.Stopwatch.GetTimestamp() - activeBench.LandedTick) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                if (activeBench.WindowElapsedMs <= 500.0)
+                {
+                    if (procMs > activeBench.MaxFrameMsWithin500ms)
+                        activeBench.MaxFrameMsWithin500ms = procMs;
+                }
+                if (committedThisFrame)
+                {
+                    activeBench.CommitFrameMs = Math.Max(activeBench.CommitFrameMs, procMs);
+                }
+                if (activeBench.Committed && activeBench.WindowElapsedMs >= 550.0)
+                {
+                    GD.Print($"BENCH_HIT {activeBench.Index:00}: max500={activeBench.MaxFrameMsWithin500ms:F1}ms commitFrame={activeBench.CommitFrameMs:F1}ms holeDelay={activeBench.HoleDelayMs:F1}ms wallDelta={wallFrameMs:F1}ms {activeBench.CommitDetail}");
+                    activeBench = null;
+                    if (benchShotIndex >= benchTargets.Length)
+                    {
+                        string row = string.Join(", ", benchRecords.Select(r => $"{r.MaxFrameMsWithin500ms:F1}"));
+                        string commitRow = string.Join(", ", benchRecords.Select(r => $"{r.CommitFrameMs:F1}"));
+                        string delayRow = string.Join(", ", benchRecords.Select(r => $"{r.HoleDelayMs:F0}"));
+                        GD.Print($"BENCH_HITS_SUMMARY max500ms=[{row}]");
+                        GD.Print($"BENCH_HITS_COMMIT  commitMs=[{commitRow}]");
+                        GD.Print($"BENCH_HITS_DELAY   holeDelayMs=[{delayRow}]");
+                        GetTree().Quit(0);
+                    }
+                }
+            }
+        }
     }
 
     private void UpdateAimVisual()
