@@ -28,6 +28,11 @@ uniform float bumps = 1.0;
 uniform float before = 0.0;         // a layer looks up its shadows a little in front of itself
 uniform bool painted_floor = false;
 uniform vec3 embers = vec3(0.0);    // a painted fire: where, and how bright
+// depth inside a painting (tools/vigil/side-rooms/cellar_deep.py): 0 leaves every layer flat. The back carries it in its corners (green), cut-outs in "deepness"
+uniform float inside = 1.0;
+uniform bool holds_depth = false;
+uniform sampler2D deepness : filter_linear, repeat_disable;
+uniform vec2 painted = vec2(1280.0, 720.0);   // the size of the painting, in pixels of the room
 
 // light that comes from other lit things (BouncedLight.cs): how much from all sides, and from which side most of it
 uniform sampler2D bounce : filter_linear, repeat_disable;
@@ -51,7 +56,7 @@ varying vec3 corner;
 
 void vertex() {
 	// alpha: the share. The rest: rounding for a cut-out, or how much this is floor
-	share = COLOR.a * 0.8 + 0.25;
+	share = COLOR.a * 0.8 + 0.25 + (painted_floor ? (COLOR.g - 128.0 / 255.0) * 0.2 * inside : 0.0);
 	corner = COLOR.rgb;
 	flat_at = VERTEX;
 	float zoom = usual * (1.0 + (camera.y / usual - 1.0) * share);
@@ -67,11 +72,22 @@ float noise(vec2 p) {
 }
 
 void fragment() {
-	vec4 paint = texture(TEXTURE, UV);
+	vec2 uv = UV, place = flat_at;
+	if (holds_depth && inside > 0.0) {
+		// which spot of the painting is seen here, if every spot moves as far as its own depth says: a few rounds find it
+		float wide = usual + (camera.y - usual) * share;
+		vec2 per_share = (flat_at - middle) * (camera.y - usual) - vec2((camera.x - middle.x) * (wide + share * (camera.y - usual)), 0.0);
+		for (int i = 0; i < 3; i++) {
+			float nearer = (textureLod(deepness, uv, 0.0).r - 128.0 / 255.0) * 0.2 * inside;
+			place = flat_at - per_share / wide * nearer;
+			uv = UV + (place - flat_at) / painted;
+		}
+	}
+	vec4 paint = texture(TEXTURE, uv);
 #ifdef FOR_BOUNCE
 	if (paint.a < 0.5) discard;
 #endif
-	vec3 n = texture(relief, UV).rgb * 2.0 - 1.0;
+	vec3 n = texture(relief, uv).rgb * 2.0 - 1.0;
 	float deep = EYE * (1.0 / share - 1.0);
 	vec3 at = vec3((middle.x + (flat_at.x - middle.x) / share) / METRE, (middle.y - flat_at.y) / METRE / share, deep);
 	float ground = 0.0;
