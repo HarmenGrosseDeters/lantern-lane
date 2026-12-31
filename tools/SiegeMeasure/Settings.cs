@@ -18,6 +18,7 @@ public sealed record Settings
     public double SplashRadius { get; init; } = 1.0; // factor on the splash radius (game: 22 m and more)
     public double SplashDamage { get; init; } = 1.0; // factor on the splash damage (game: 260 and more)
     public double AimError { get; init; }             // the players: standard deviation of their aim in metres
+    public double CitadelCapture { get; init; } = 1.0; // factor on how fast enemies take the citadel district (it ends the game)
     public bool FreeStone { get; init; }             // broken on purpose
     public bool Harmless { get; init; }              // broken on purpose
     public double Think { get; init; } = 1.0;        // the players: seconds between moves

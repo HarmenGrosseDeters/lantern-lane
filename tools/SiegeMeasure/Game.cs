@@ -87,7 +87,11 @@ public sealed class Game
 
         double stone = W.StoneBudget, keep = W.KeepHp;
         var phase = W.Phase;
+        var citadel = W.Districts.First(d => d.Id == 5);
+        double control = citadel.Control;
         var ev = Sim.StepBattle(Dt);
+        if (Set.CitadelCapture != 1.0 && W.Phase != SiegePhase.Defeat && citadel.Control < control)
+            citadel.Control = control + (citadel.Control - control) * Set.CitadelCapture;
         if (phase == SiegePhase.WaveActive && W.Phase != SiegePhase.WaveActive && Waves.Count > 0)
             Waves[^1] = (Waves[^1].Start, Time);
         foreach (var es in ev.EnemyShots) Fire(es.Origin, es.Target, true, true, es.Radius, null);
