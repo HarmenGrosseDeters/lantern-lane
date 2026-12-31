@@ -154,7 +154,7 @@ public sealed class Player
     {
         if (g.W.Phase != SiegePhase.WaveActive) return false;
         if (g.W.Districts.Any(d => d.Owner != DistrictOwner.Defender) && g.W.StoneBudget >= g.W.Progression.CounterAttackCost && g.Counter()) return true;
-        if (g.W.StoneBudget < SiegeWaveDirector.StaffDefenderCost) return false;
+        if (g.W.StoneBudget < g.Set.GuardCost) return false;
         var seen = g.SeenAgo(g.Set.React);
         if (seen.Count == 0) return false;
         return g.Guard(Ground(seen.MinBy(e => e.Pos.LengthSquared)!.Pos));
@@ -169,7 +169,7 @@ public sealed class Player
         legal.Add((p, _) => g.Earth(p, false));
         legal.Add((p, _) => g.Earth(p, true));
         if (g.W.StoneBudget >= g.BlockCost) legal.Add((p, _) => g.Block(p));
-        if (g.W.StoneBudget >= SiegeWaveDirector.StaffDefenderCost) legal.Add((p, _) => g.Guard(p));
+        if (g.W.StoneBudget >= g.Set.GuardCost) legal.Add((p, _) => g.Guard(p));
         if (g.W.StoneBudget >= g.W.Progression.CounterAttackCost) legal.Add((_, _) => g.Counter());
         if (!g.Sim.NwDamBreached) legal.Add((_, _) => g.Dam(true));
         if (!g.Sim.SeDamBreached) legal.Add((_, _) => g.Dam(false));

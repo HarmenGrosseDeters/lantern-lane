@@ -232,8 +232,11 @@ public sealed class Game
     public bool Guard(Vector3d at)
     {
         double before = W.StoneBudget;
-        var (_, ok) = Sim.DeployOrRallyStaffDefender(at);
+        bool full = W.AliveDefenderCount >= SiegeWaveDirector.MaxStaffDefenders;
+        if (!full && before < Set.GuardCost) return false;
+        var (spawned, ok) = Sim.DeployOrRallyStaffDefender(at);
         if (!ok) return false;
+        if (spawned) W.StoneBudget -= Set.GuardCost - SiegeWaveDirector.StaffDefenderCost;
         StoneSpent += Math.Max(0, before - W.StoneBudget);
         Record(Act.Guard).Mattered = true;
         return true;
