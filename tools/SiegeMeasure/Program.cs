@@ -17,6 +17,11 @@ string Arg(string name, string fallback)
 var settings = new Settings();
 if (Arg("set", "") is { Length: > 0 } json)
     settings = JsonSerializer.Deserialize<Settings>(json) ?? settings;
+if (Arg("mode", "").Equals("alpine", StringComparison.OrdinalIgnoreCase))
+{
+    AlpineRunner.Run(args);
+    return;
+}
 if (Arg("mode", "") is { Length: > 0 } modeStr)
     settings = settings with { Mode = Enum.Parse<SiegeMode>(modeStr, ignoreCase: true), Name = settings.Name == "base" ? modeStr.ToLowerInvariant() : settings.Name };
 if (args.Contains("--free-stone")) settings = settings with { Name = settings.Name + "+free-stone", FreeStone = true };
