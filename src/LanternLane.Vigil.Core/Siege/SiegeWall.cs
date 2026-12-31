@@ -115,6 +115,42 @@ public sealed class SiegeWall
         }
     }
 
+    private static readonly object warmUpLock = new();
+    private static Task? warmUpTask;
+
+    private SiegeWall(SiegeMode mode, bool empty)
+    {
+        Mode = mode;
+        _ = empty;
+    }
+
+    /// <summary>Runs one isolated practice impact on a tiny throwaway wall and terrain to warm JIT/geometry paths.</summary>
+    public static void RunPracticeHit()
+    {
+        var practiceTerrain = new SiegeTerrain(1, SiegeMode.Toybox);
+        var practiceWall = new SiegeWall(SiegeMode.Toybox, empty: true);
+        double r = SiegeTerrain.ToyboxOuterRadius;
+        double baseZ = SiegeTerrain.Tier1Z;
+        var radial = new Vector2d(0.0, 1.0);
+        var tangent = new Vector2d(-1.0, 0.0);
+        var mid = radial * r;
+        practiceWall.AddInternal(CreateOrientedBox(mid, tangent, radial, 10.0, 2.9, baseZ, baseZ + 6.7), false, 0, 1, FlankDir.North);
+        practiceWall.AddInternal(CreateOrientedBox(mid, tangent, radial, 10.0, 2.9, baseZ + 6.78, baseZ + 13.5), false, 2, 1, FlankDir.North);
+        var heights = practiceTerrain.SnapshotHeights();
+        _ = practiceWall.ComputeImpact(new Vector3d(0.0, r, baseZ + 3.5), 4.6, 1, heights, isPlayerShot: true);
+    }
+
+    /// <summary>Starts a single guarded background practice hit during loading without touching any real wall.</summary>
+    public static Task WarmUpAsync()
+    {
+        lock (warmUpLock)
+        {
+            if (warmUpTask == null || warmUpTask.IsFaulted)
+                warmUpTask = Task.Run(RunPracticeHit);
+            return warmUpTask;
+        }
+    }
+
     public SiegeWall(double baseZ = SiegeTerrain.Tier1Z, SiegeMode mode = SiegeMode.Citadel)
     {
         Mode = mode;
@@ -299,7 +335,15 @@ public sealed class SiegeWall
     /// Computes an exact boolean wall breach + Voronoi convex rubble shatter + structural collapse BFS.
     /// Thread-safe: takes a snapshot under lock, runs ExactMeshBoolean off-thread, then commits via CommitImpact.
     /// </summary>
-    public WallImpactResult ComputeImpact(Vector3d hitPoint, double radius, int seed, SiegeTerrain terrain, bool isPlayerShot = false)
+    public WallImpactResult ComputeImpact(Vector3d hitPoint, double radius, int seed, SiegeTerrain terrain, bool isPlayerShot = false) =>
+        ComputeImpact(hitPoint, radius, seed, terrain.SnapshotHeights(), isPlayerShot);
+
+    /// <summary>
+    /// Computes an exact boolean wall breach + Voronoi convex rubble shatter + structural collapse BFS.
+    /// Thread-safe: takes a snapshot under lock, reads only the immutable TerrainHeightSnapshot,
+    /// runs ExactMeshBoolean off-thread, then commits via CommitImpact.
+    /// </summary>
+    public WallImpactResult ComputeImpact(Vector3d hitPoint, double radius, int seed, TerrainHeightSnapshot heights, bool isPlayerShot = false)
     {
         var clock = Stopwatch.StartNew();
         var crater = CreateCraterSolid(hitPoint, radius, seed);
@@ -488,6 +532,7 @@ public sealed class SiegeWall
                         bool stayTower = !hasSeveredUpper;
                         var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0);
                         newBlock.IsDamaged = true;
+                        newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
                         survivors.Add(newBlock);
                     }
@@ -505,6 +550,7 @@ public sealed class SiegeWall
                         }
                         var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea);
                         newBlock.IsDamaged = true;
+                        newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
                         survivors.Add(newBlock);
                     }
@@ -569,11 +615,11 @@ public sealed class SiegeWall
                     supported.Add(b.Id);
                     continue;
                 }
-                double maxG = terrain.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
-                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Min.x, b.Bounds.Min.y));
-                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Max.x, b.Bounds.Min.y));
-                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Min.x, b.Bounds.Max.y));
-                maxG = Math.Max(maxG, terrain.SampleHeight(b.Bounds.Max.x, b.Bounds.Max.y));
+                double maxG = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
+                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Min.y));
+                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Min.y));
+                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Max.y));
+                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Max.y));
                 if (b.Bounds.Min.z <= maxG + 0.55 || (b.IsTower && b.Course == 0))
                 {
                     supported.Add(b.Id);

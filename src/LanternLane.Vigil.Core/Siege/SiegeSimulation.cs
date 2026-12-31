@@ -61,6 +61,12 @@ public sealed class SiegeSimulation
     private readonly List<PendingTowerFall> pendingTowerFalls = new();
     public IReadOnlyList<PendingTowerFall> PendingTowerFalls => pendingTowerFalls;
 
+    public readonly bool UseBackgroundNavigation;
+    private readonly LatestAsyncRunner<FlowFieldInput, FlowFieldResult> flowRunner = new(SiegeNavGrid.ComputeFlowField);
+    private readonly LatestAsyncRunner<VisibilityInput, VisibilityResult> visibilityRunner = new(SiegeVisibility.Compute);
+
+    public bool HasPendingBackgroundWork => flowRunner.IsBusy || visibilityRunner.IsBusy;
+
     private int shotSeq;
     private double navRefreshTimer;
 
@@ -73,10 +79,11 @@ public sealed class SiegeSimulation
         return true;
     }
 
-    public SiegeSimulation(uint seed = 7, SiegeMode mode = SiegeMode.Citadel)
+    public SiegeSimulation(uint seed = 7, SiegeMode mode = SiegeMode.Citadel, bool useBackgroundNavigation = false)
     {
         Seed = seed;
         Mode = mode;
+        UseBackgroundNavigation = useBackgroundNavigation;
         Terrain = new SiegeTerrain(seed, mode);
         Water = new SiegeWater(Terrain);
         Wall = new SiegeWall(SiegeTerrain.Tier1Z, mode);
@@ -100,7 +107,8 @@ public sealed class SiegeSimulation
             new Vector3d(-trebR, 0.0, trebZ)   // West bastion
         };
 
-        RebuildNavigation();
+        // Initial load always builds navigation and visibility directly so frame 0 is valid.
+        RebuildNavigationDirect();
     }
 
     public Vector3d NextTrebuchetOrigin(Vector3d? toward = null)
@@ -137,13 +145,63 @@ public sealed class SiegeSimulation
         return (target, true);
     }
 
-    public void RebuildNavigation()
+    private void RebuildNavigationDirect()
     {
         Nav.RebuildWallMask(Wall, Terrain);
         Nav.RebuildFlowField(Terrain, Water);
         Water.SyncWallBarriers(Wall, Nav);
         Visibility.Rebuild(Wall, Terrain, Nav);
         Waves.SyncArchers(Wall);
+        navRefreshTimer = 0.0;
+    }
+
+    public void RequestFlowFieldRebuild()
+    {
+        var input = Nav.CaptureFlowFieldInput(Terrain, Water);
+        flowRunner.Request(input);
+    }
+
+    public void RequestVisibilityRebuild()
+    {
+        var input = SiegeVisibility.CaptureInput(Wall, Terrain);
+        visibilityRunner.Request(input);
+    }
+
+    public void PumpBackgroundWork()
+    {
+        if (flowRunner.TryTakeCompleted(out var flow))
+            Nav.ApplyFlowField(flow);
+        if (visibilityRunner.TryTakeCompleted(out var vis))
+            Visibility.Apply(vis, Nav);
+    }
+
+    public void WaitForBackgroundWork()
+    {
+        flowRunner.WaitForIdle(Nav.ApplyFlowField);
+        visibilityRunner.WaitForIdle(vis => Visibility.Apply(vis, Nav));
+    }
+
+    public void CancelBackgroundWork()
+    {
+        flowRunner.CancelAll();
+        visibilityRunner.CancelAll();
+    }
+
+    public void RebuildNavigation(bool rebuildVisibility = true)
+    {
+        Nav.RebuildWallMask(Wall, Terrain);
+        Water.SyncWallBarriers(Wall, Nav);
+        Waves.SyncArchers(Wall);
+        if (UseBackgroundNavigation)
+        {
+            RequestFlowFieldRebuild();
+            if (rebuildVisibility) RequestVisibilityRebuild();
+        }
+        else
+        {
+            Nav.RebuildFlowField(Terrain, Water);
+            if (rebuildVisibility) Visibility.Rebuild(Wall, Terrain, Nav);
+        }
         navRefreshTimer = 0.0;
     }
 
@@ -215,8 +273,16 @@ public sealed class SiegeSimulation
             Water.SyncWallBarriers(Wall, Nav);
         }
 
-        Nav.RebuildFlowField(Terrain, Water);
-        Visibility.Rebuild(Wall, Terrain, Nav);
+        if (UseBackgroundNavigation)
+        {
+            RequestFlowFieldRebuild();
+            RequestVisibilityRebuild();
+        }
+        else
+        {
+            Nav.RebuildFlowField(Terrain, Water);
+            Visibility.Rebuild(Wall, Terrain, Nav);
+        }
         Waves.SyncArchers(Wall);
         navRefreshTimer = 0.0;
     }
@@ -235,7 +301,7 @@ public sealed class SiegeSimulation
     {
         Hits++;
         double vol = Terrain.Dig(target.xy, radius, depth);
-        RebuildNavigation();
+        RebuildNavigation(rebuildVisibility: false);
         return vol;
     }
 
@@ -355,7 +421,7 @@ public sealed class SiegeSimulation
         BlocksPlaced++;
         bool isBasalt = forceBasalt || Waves.Progression.Has(SiegeUpgradeId.BasaltMasonry);
         var block = Wall.AddBlock(center, Terrain, isBasalt);
-        RebuildNavigation();
+        RebuildNavigation(rebuildVisibility: true);
         return block;
     }
 
@@ -369,7 +435,8 @@ public sealed class SiegeSimulation
         navRefreshTimer += dt;
         if (navRefreshTimer >= 1.2)
         {
-            Nav.RebuildFlowField(Terrain, Water);
+            if (UseBackgroundNavigation) RequestFlowFieldRebuild();
+            else Nav.RebuildFlowField(Terrain, Water);
             navRefreshTimer = 0.0;
         }
         var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos, Visibility);
