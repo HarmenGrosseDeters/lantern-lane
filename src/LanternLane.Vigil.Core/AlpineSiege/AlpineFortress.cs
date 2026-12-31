@@ -62,7 +62,6 @@ public sealed class AlpineFortress
     public int Version { get; private set; }
     public double GateDurabilityMultiplier { get; set; } = 1.0;
     public bool FractureVisualRubble { get; set; } = true;
-    public bool TransferVisualAttributes { get; set; } = true;
 
     public IReadOnlyList<AlpineWallBlock> Blocks => blocks;
     public IReadOnlyList<Vector3d> BreachSites => breachSites;
@@ -90,7 +89,7 @@ public sealed class AlpineFortress
         // Tier 3 High Alpine Keep Gate Bastion (y = +140, z = 126..142)
         AddWallBox(-42.0, -14.0, AlpineTerrain.KeepGateY - 3.2, AlpineTerrain.KeepGateY + 3.2, AlpineTerrain.Tier3Z - 1.0, AlpineTerrain.Tier3Z + 16.5, tier: 3, side: 0, isBastion: true);
         AddWallBox(-14.0,  14.0, AlpineTerrain.KeepGateY - 3.0, AlpineTerrain.KeepGateY + 3.0, AlpineTerrain.Tier3Z - 0.5, AlpineTerrain.Tier3Z + 14.5, tier: 3, side: -1, isGate: true);
-        AddWallBox( 14.0,  42.0, AlpineTerrain.KeepGateY - 3.2, AlpineTerrain.KeepGateY + 3.2, AlpineTerrain.Tier3Z - 1.0, AlpineTerrain.KeepGateY - 140.0 + AlpineTerrain.Tier3Z + 16.5, tier: 3, side: 1, isBastion: true);
+        AddWallBox( 14.0,  42.0, AlpineTerrain.KeepGateY - 3.2, AlpineTerrain.KeepGateY + 3.2, AlpineTerrain.Tier3Z - 1.0, AlpineTerrain.Tier3Z + 16.5, tier: 3, side: 1, isBastion: true);
     }
 
     private void AddWallBox(double x0, double x1, double y0, double y1, double z0, double z1, int tier, int side, bool isGate = false, bool isBastion = false)
@@ -159,8 +158,8 @@ public sealed class AlpineFortress
                 {
                     b.DropAngle = Math.PI * 0.52;
                     b.State = AlpineBridgeState.Collapsed;
-                    if (autoResetCollapsed && b.Cooldown <= 0.0)
-                        b.Cooldown = 16.0;
+                    if (autoResetCollapsed)
+                        b.Cooldown = oneWayFast ? 6.0 : 16.0;
                     Version++;
                 }
             }
@@ -188,6 +187,12 @@ public sealed class AlpineFortress
         return false;
     }
 
+    public void MarkGateBreached(int tier, int side)
+    {
+        if (breachedGates.Add((tier, side)))
+            Version++;
+    }
+
     /// <summary>
     /// Realistic enemy catapult chip damage: shallow spall (r = 1.8..2.2 m) + accumulated
     /// fracture stress. Intact masonry resists instant scoops; repeated hits fracture deeper.
@@ -206,8 +211,10 @@ public sealed class AlpineFortress
         double effRadius = Math.Min(3.4, baseRadius * (0.42 + 0.25 * Math.Min(2.2, target.FractureStress)));
         var crater = SiegeWall.CreateCraterSolid(hitPoint, effRadius, seed);
         var res = SubtractFromBlock(target, crater, hitPoint, effRadius, seed, terrain);
-        if (target.IsGate && (res.Collapsed || res.AddedBlocks.Count != 1 || res.AddedBlocks[0].Volume < target.IntactVolume * 0.80))
-            breachedGates.Add((target.Tier, target.Side));
+        if (res.BreachedVolume > 0.5)
+            breachSites.Add(hitPoint);
+        if (target.IsGate && (target.FractureStress >= 1.5 || res.Collapsed || res.AddedBlocks.Count != 1 || res.AddedBlocks[0].Volume < target.IntactVolume * 0.80))
+            MarkGateBreached(target.Tier, target.Side);
         return res;
     }
 
@@ -232,17 +239,15 @@ public sealed class AlpineFortress
 
         var res = SubtractFromBlock(target, swept, mid, Math.Max(halfWidth, halfHeight), seed, terrain);
         if (res.BreachedVolume > 12.0)
-        {
             breachSites.Add(mid);
-            if (target.IsGate && (res.BreachedVolume > 15.0 || res.AddedBlocks.Count != 1))
-                breachedGates.Add((target.Tier, target.Side));
-        }
+        if (target.IsGate && (res.BreachedVolume > 12.0 || res.AddedBlocks.Count != 1 || res.Collapsed))
+            MarkGateBreached(target.Tier, target.Side);
         return res;
     }
 
     private AlpineBreachResult SubtractFromBlock(AlpineWallBlock block, DMesh3 tool, Vector3d hitPoint, double radius, int seed, AlpineTerrain terrain)
     {
-        bool useProvenance = TransferVisualAttributes && block.Mesh.HasVertexUVs;
+        bool useProvenance = block.Mesh.HasVertexUVs;
         var diffOp = new ExactMeshBoolean(block.Mesh, tool, ExactMeshBoolean.Operations.Difference)
         {
             TrackFaceProvenance = useProvenance,
@@ -261,7 +266,7 @@ public sealed class AlpineFortress
                 TransferColors = false
             });
         }
-        if (TransferVisualAttributes && !diffMesh.HasVertexUVs)
+        if (!diffMesh.HasVertexUVs)
             SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
 
         if (!diffMesh.HasTriangleGroups)
@@ -467,5 +472,37 @@ public sealed class AlpineFortress
             }
         }
         return gate != null;
+    }
+
+    public bool IsBlockedBySolidWall(double x, double y, double pad = 0.5)
+    {
+        foreach (var b in blocks)
+        {
+            if (b.IsGate) continue;
+            var bb = b.Bounds;
+            if (x >= bb.Min.x - pad && x <= bb.Max.x + pad &&
+                y >= bb.Min.y - pad && y <= bb.Max.y + pad)
+                return true;
+        }
+        return false;
+    }
+
+    public bool IsBlockedByIntactGate(double x, double y, out AlpineWallBlock? gate, double padY = 1.0)
+    {
+        gate = null;
+        foreach (var b in blocks)
+        {
+            if (!b.IsGate) continue;
+            if (breachedGates.Contains((b.Tier, b.Side))) continue;
+            if (b.Volume < b.IntactVolume * 0.78) continue;
+            var bb = b.Bounds;
+            if (x >= bb.Min.x && x <= bb.Max.x &&
+                y >= bb.Min.y - padY && y <= bb.Max.y + padY)
+            {
+                gate = b;
+                return true;
+            }
+        }
+        return false;
     }
 }

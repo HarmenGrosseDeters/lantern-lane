@@ -58,25 +58,33 @@ public sealed class AlpineNavGrid
             }
         }
 
-        // Mark solid bastion wall footprints once instead of scanning fortress.Blocks inside Dijkstra
+        // Strictly block solid non-gate curtain walls so columns funnel to gates/breaches instead of ghosting through masonry.
+        // Gates stay passable in Dijkstra (mild +12.0 cost) so enemies converge on them to breach them.
         foreach (var wb in fortress.Blocks)
         {
-            if (wb.IsGate) continue;
             var box = wb.Bounds;
-            int minIx = Math.Max(0, (int)Math.Floor((box.Min.x + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
-            int maxIx = Math.Min(Cells - 1, (int)Math.Ceiling((box.Max.x + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
-            int minIy = Math.Max(0, (int)Math.Floor((box.Min.y + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
-            int maxIy = Math.Min(Cells - 1, (int)Math.Ceiling((box.Max.y + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
+            double pad = wb.IsGate ? 0.0 : 0.5;
+            int minIx = Math.Max(0, (int)Math.Floor((box.Min.x - pad + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
+            int maxIx = Math.Min(Cells - 1, (int)Math.Ceiling((box.Max.x + pad + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
+            int minIy = Math.Max(0, (int)Math.Floor((box.Min.y - pad + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
+            int maxIy = Math.Min(Cells - 1, (int)Math.Ceiling((box.Max.y + pad + AlpineTerrain.HalfExtent) / AlpineTerrain.CellSize));
             for (int ix = minIx; ix <= maxIx; ix++)
             {
                 double wx = CellCenter(ix);
-                if (wx < box.Min.x || wx > box.Max.x) continue;
+                if (wx < box.Min.x - pad || wx > box.Max.x + pad) continue;
                 int rowOff = ix * Cells;
                 for (int iy = minIy; iy <= maxIy; iy++)
                 {
                     double wy = CellCenter(iy);
-                    if (wy < box.Min.y || wy > box.Max.y) continue;
-                    bastionCost[rowOff + iy] = 28.0;
+                    if (wy < box.Min.y - pad || wy > box.Max.y + pad) continue;
+                    int idx = rowOff + iy;
+                    if (wb.IsGate)
+                        bastionCost[idx] = Math.Max(bastionCost[idx], 12.0);
+                    else
+                    {
+                        blockedFlat[idx] = true;
+                        blocked[ix, iy] = true;
+                    }
                 }
             }
         }

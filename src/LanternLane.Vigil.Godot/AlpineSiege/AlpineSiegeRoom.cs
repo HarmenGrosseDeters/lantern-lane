@@ -39,9 +39,13 @@ public sealed partial class AlpineSiegeRoom : Node3D
     private readonly Dictionary<int, MeshInstance3D> wallNodes = new();
     private readonly List<(Node3D Pivot, MeshInstance3D Deck)> bridgeRigs = new();
     private readonly List<MeshInstance3D> enemyMeshes = new();
-    private readonly List<MeshInstance3D> boulderMeshes = new();
+    private readonly Dictionary<int, MeshInstance3D> boulderNodes = new();
+    private readonly CylinderMesh millstoneMesh = new() { TopRadius = 1.0f, BottomRadius = 1.0f, Height = 2.6f, RadialSegments = 12 };
+    private readonly SphereMesh fallbackBoulderMesh = new() { Radius = 1.0f, Height = 2.0f, RadialSegments = 7, Rings = 5 };
+    private readonly StandardMaterial3D boulderMat = new() { AlbedoColor = new Color(0.44f, 0.40f, 0.36f), Roughness = 0.88f };
     private readonly List<MeshInstance3D> defenderMeshes = new();
     private readonly List<MeshInstance3D> sweeperBeams = new();
+    private List<MeshInstance3D> damBreachSegments = new();
     private readonly List<(MeshInstance3D Node, double Life)> transientNodes = new();
 
     private readonly LatestAsyncRunner<AlpineHeightSnapshot, IReadOnlyList<TerrainContourLine>> contourRunner =
@@ -245,6 +249,12 @@ public sealed partial class AlpineSiegeRoom : Node3D
         layer.AddChild(hud);
     }
 
+    public override void _ExitTree()
+    {
+        contourRunner.CancelAll();
+        base._ExitTree();
+    }
+
     private void BuildWorld(uint s, AlpineCastellanId castellan, bool autoOn)
     {
         contourRunner.CancelAll();
@@ -257,9 +267,10 @@ public sealed partial class AlpineSiegeRoom : Node3D
         bridgeRigs.Clear();
         foreach (var ch in trapRoot.GetChildren()) ch.QueueFree();
         sweeperBeams.Clear();
+        damBreachSegments.Clear();
         foreach (var ch in dynamicRoot.GetChildren()) ch.QueueFree();
         enemyMeshes.Clear();
-        boulderMeshes.Clear();
+        boulderNodes.Clear();
         defenderMeshes.Clear();
         transientNodes.Clear();
 
@@ -275,7 +286,9 @@ public sealed partial class AlpineSiegeRoom : Node3D
 
         // Static landmarks: High Alpine Keep, Glacial Dam Wall, Terraced Houses, Pines
         trapRoot.AddChild(AlpineMeshBuilder.BuildHighAlpineKeep(sim.Terrain));
-        trapRoot.AddChild(AlpineMeshBuilder.BuildAlpineDamWall(sim.Terrain));
+        var (damRoot, breachSegs) = AlpineMeshBuilder.BuildAlpineDamWall(sim.Terrain);
+        trapRoot.AddChild(damRoot);
+        damBreachSegments = breachSegs;
         trapRoot.AddChild(AlpineMeshBuilder.BuildTerracedVillage(sim.Terrain));
         trapRoot.AddChild(AlpineMeshBuilder.BuildPines(sim.Terrain));
 
@@ -304,7 +317,8 @@ public sealed partial class AlpineSiegeRoom : Node3D
         AlpineMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Fluids, waterMesh);
         AlpineMeshBuilder.BuildPitchFireMesh(sim.Terrain, sim.Fluids, pitchMesh);
         hud.TerrainContours = Array.Empty<TerrainContourLine>();
-        contourRunner.Request(sim.Terrain.SnapshotHeights());
+        if (smokePath == null)
+            contourRunner.Request(sim.Terrain.SnapshotHeights());
         contoursDirty = false;
         contourCooldown = 0.0;
         SetCameraPreset(1);
@@ -438,6 +452,27 @@ public sealed partial class AlpineSiegeRoom : Node3D
         }
         else if (e is InputEventKey { Pressed: true, Echo: false } k)
         {
+            if (hud.ShowCastellanPicker) return;
+            if (hud.IsShopModalOpen)
+            {
+                switch (k.PhysicalKeycode)
+                {
+                    case Key.F1: SetCameraPreset(1); break;
+                    case Key.F2: SetCameraPreset(2); break;
+                    case Key.F3: SetCameraPreset(3); break;
+                    case Key.F4: SetCameraPreset(4); break;
+                    case Key.Space:
+                        if (sim.Phase == AlpinePhase.Build)
+                        {
+                            hud.ShowShopModal = false;
+                            var sev = new AlpineEventLog();
+                            sim.StartNextWave(sev);
+                            HandleEvents(sev);
+                        }
+                        break;
+                }
+                return;
+            }
             switch (k.PhysicalKeycode)
             {
                 case Key.Key1: TriggerTrapGroup(0); break;
@@ -449,7 +484,10 @@ public sealed partial class AlpineSiegeRoom : Node3D
                     var ev = new AlpineEventLog();
                     if (sim.BlowMainDam(ev)) HandleEvents(ev);
                     break;
-                case Key.A: sim.AutoCommanderEnabled = !sim.AutoCommanderEnabled; break;
+                case Key.T:
+                    sim.AutoCommanderEnabled = !sim.AutoCommanderEnabled;
+                    hud.Toast(sim.AutoCommanderEnabled ? "Auto-Commander ON" : "Auto-Commander OFF");
+                    break;
                 case Key.F1: SetCameraPreset(1); break;
                 case Key.F2: SetCameraPreset(2); break;
                 case Key.F3: SetCameraPreset(3); break;
@@ -482,6 +520,7 @@ public sealed partial class AlpineSiegeRoom : Node3D
             if (++waitFrames < 8) return;
             GetViewport().GetTexture().GetImage().SavePng(shopShotPath);
             GD.Print($"alpine: saved shop shot {shopShotPath}");
+            contourRunner.CancelAll();
             GetTree().Quit(0);
             return;
         }
@@ -517,6 +556,7 @@ public sealed partial class AlpineSiegeRoom : Node3D
             if (++waitFrames < 8) return;
             GetViewport().GetTexture().GetImage().SavePng(shotPath);
             GD.Print($"alpine: step={steps} castellan={sim.Build.Castellan.Id} wave={sim.WaveNumber} kills={sim.TotalKills} keep={sim.KeepHp:0} minZ={sim.Terrain.MinElevation:0.0} maxZ={sim.Terrain.MaxElevation:0.0} reservoir={sim.Fluids.ReservoirFraction * 100:0}%");
+            contourRunner.CancelAll();
             GetTree().Quit(0);
             return;
         }
@@ -569,9 +609,14 @@ public sealed partial class AlpineSiegeRoom : Node3D
 
     private void SyncDynamicMeshes(double dt)
     {
-        // Collapsible bridge drop hinges
+        // Glacial dam breach opening
+        bool showDamCenter = !sim.Fluids.MainDamBreached;
+        for (int i = 0; i < damBreachSegments.Count; i++)
+            damBreachSegments[i].Visible = showDamCenter;
+
+        // Collapsible bridge drop hinges (+DropAngle rotates +Z deck downward into chasm)
         for (int i = 0; i < bridgeRigs.Count && i < sim.Fortress.Bridges.Length; i++)
-            bridgeRigs[i].Pivot.Rotation = new Vector3(-(float)sim.Fortress.Bridges[i].DropAngle, 0f, 0f);
+            bridgeRigs[i].Pivot.Rotation = new Vector3((float)sim.Fortress.Bridges[i].DropAngle, 0f, 0f);
 
         // Ledge sweeper beams
         for (int i = 0; i < sweeperBeams.Count && i < sim.Sweepers.Length; i++)
@@ -613,24 +658,54 @@ public sealed partial class AlpineSiegeRoom : Node3D
             mat.AlbedoColor = e.BurnTimer > 0.1 ? new Color(1.0f, 0.55f, 0.12f) : col;
         }
 
-        // Sync boulders & rolling millstones
-        while (boulderMeshes.Count < sim.Boulders.Count)
+        // Sync boulders & rolling millstones (cached per ID, rendering SolidFracture shards when present)
+        var liveBoulderIds = new HashSet<int>();
+        for (int i = 0; i < sim.Boulders.Count; i++)
         {
-            var mi = new MeshInstance3D { MaterialOverride = new StandardMaterial3D { AlbedoColor = new Color(0.44f, 0.40f, 0.36f), Roughness = 0.88f } };
-            dynamicRoot.AddChild(mi);
-            boulderMeshes.Add(mi);
-        }
-        for (int i = 0; i < boulderMeshes.Count; i++)
-        {
-            if (i >= sim.Boulders.Count) { boulderMeshes[i].Visible = false; continue; }
             var b = sim.Boulders[i];
-            var mi = boulderMeshes[i];
+            liveBoulderIds.Add(b.Id);
+            if (!boulderNodes.TryGetValue(b.Id, out var mi))
+            {
+                float r = (float)b.Radius;
+                if (!b.IsMillstone && b.VisualMesh != null && b.VisualMesh.TriangleCount >= 4)
+                {
+                    float maxExt = (float)Math.Max(0.5, b.VisualMesh.CachedBounds.MaxDim * 0.5);
+                    float sc = r / maxExt;
+                    mi = new MeshInstance3D
+                    {
+                        Mesh = SiegeMeshBuilder.BuildStoneMesh(b.VisualMesh),
+                        MaterialOverride = stoneMat,
+                        Scale = new Vector3(sc, sc, sc)
+                    };
+                }
+                else
+                {
+                    mi = new MeshInstance3D
+                    {
+                        Mesh = b.IsMillstone ? millstoneMesh : fallbackBoulderMesh,
+                        MaterialOverride = boulderMat,
+                        Scale = b.IsMillstone ? new Vector3(r, 1.0f, r) : new Vector3(r, r, r)
+                    };
+                }
+                dynamicRoot.AddChild(mi);
+                boulderNodes[b.Id] = mi;
+            }
             mi.Visible = true;
-            mi.Mesh = b.IsMillstone
-                ? new CylinderMesh { TopRadius = (float)b.Radius, BottomRadius = (float)b.Radius, Height = 2.6f, RadialSegments = 12 }
-                : new SphereMesh { Radius = (float)b.Radius, Height = (float)b.Radius * 2f, RadialSegments = 7, Rings = 5 };
             mi.Position = AlpineMeshBuilder.ToGodot(b.Pos);
             mi.Rotation = new Vector3((float)b.SpinAngle, 0f, b.IsMillstone ? Mathf.Pi * 0.5f : (float)b.SpinAngle * 0.5f);
+        }
+        if (boulderNodes.Count > liveBoulderIds.Count)
+        {
+            var stale = new List<int>();
+            foreach (var kv in boulderNodes)
+            {
+                if (!liveBoulderIds.Contains(kv.Key))
+                {
+                    kv.Value.QueueFree();
+                    stale.Add(kv.Key);
+                }
+            }
+            foreach (int id in stale) boulderNodes.Remove(id);
         }
 
         // Sync staff defenders
@@ -672,6 +747,7 @@ public sealed partial class AlpineSiegeRoom : Node3D
         System.IO.File.WriteAllText(smokePath!, line);
         GD.Print(line.Trim());
         bool ok = (sim.Terrain.MaxElevation - sim.Terrain.MinElevation) >= 195.0 && sim.Fluids.ReservoirVolume() > 100.0;
+        contourRunner.CancelAll();
         GetTree().Quit(ok ? 0 : 1);
     }
 }

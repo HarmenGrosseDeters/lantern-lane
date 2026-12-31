@@ -58,17 +58,21 @@ public sealed partial class AlpineHud : Control
         QueueRedraw();
     }
 
+    public bool IsShopModalOpen => ShowShopModal || (Sim != null && Sim.Phase == AlpinePhase.Build && !Sim.AutoCommanderEnabled);
+    public bool IsModalOpen => ShowCastellanPicker || IsShopModalOpen;
+
     public bool TryClick(Vector2 pos)
     {
-        foreach (var (rect, onClick) in buttons)
+        for (int i = buttons.Count - 1; i >= 0; i--)
         {
+            var (rect, onClick) = buttons[i];
             if (rect.HasPoint(pos))
             {
                 onClick();
                 return true;
             }
         }
-        return false;
+        return IsModalOpen;
     }
 
     public override void _Draw()
@@ -91,11 +95,19 @@ public sealed partial class AlpineHud : Control
         }
 
         if (ShowCastellanPicker)
+        {
+            buttons.Clear();
             DrawCastellanModal(font, vp);
-        else if (ShowShopModal || (Sim.Phase == AlpinePhase.Build && !Sim.AutoCommanderEnabled))
+        }
+        else if (IsShopModalOpen)
+        {
+            buttons.Clear();
             DrawShopModal(font, vp);
+        }
         else if (Sim.Phase is AlpinePhase.Victory or AlpinePhase.Defeat)
+        {
             DrawEndBanner(font, vp);
+        }
     }
 
     private void DrawTopBar(Font font, Vector2 vp)
@@ -106,7 +118,7 @@ public sealed partial class AlpineHud : Control
         DrawString(font, new Vector2(16, 29), info, HorizontalAlignment.Left, vp.X - 260, 15, new Color(0.92f, 0.94f, 0.98f));
 
         var autoRect = new Rect2(vp.X - 236, 8, 114, 30);
-        DrawButton(font, autoRect, Sim.AutoCommanderEnabled ? "AUTO: ON [A]" : "AUTO: OFF [A]", Sim.AutoCommanderEnabled ? new Color(0.18f, 0.56f, 0.36f) : new Color(0.24f, 0.28f, 0.36f), () => AutoToggleClicked?.Invoke());
+        DrawButton(font, autoRect, Sim.AutoCommanderEnabled ? "AUTO: ON [T]" : "AUTO: OFF [T]", Sim.AutoCommanderEnabled ? new Color(0.18f, 0.56f, 0.36f) : new Color(0.24f, 0.28f, 0.36f), () => AutoToggleClicked?.Invoke());
 
         var spdRect = new Rect2(vp.X - 114, 8, 102, 30);
         string spdTxt = Paused ? "PAUSED" : $"{SpeedScale}x SPD";
@@ -116,16 +128,16 @@ public sealed partial class AlpineHud : Control
     private void DrawActiveHotbar(Font font, Vector2 vp)
     {
         float y = vp.Y - 60f;
-        float w = 132f, gap = 8f;
+        float w = 136f, gap = 8f;
         float x = 16f;
         var c = Sim.Build.Castellan;
 
         DrawHotbarButton(font, new Rect2(x, y, w, 46), "[1] Rockslide", c.AllowRockslides, () => RockslideClicked?.Invoke()); x += w + gap;
         DrawHotbarButton(font, new Rect2(x, y, w, 46), "[2] Millstone", c.AllowMillstones, () => MillstoneClicked?.Invoke()); x += w + gap;
         DrawHotbarButton(font, new Rect2(x, y, w, 46), "[3] Drop Bridge", c.AllowBridgeDrops, () => DropBridgeClicked?.Invoke()); x += w + gap;
-        DrawHotbarButton(font, new Rect2(x, y, w, 46), "[4] Glacial Sluice", c.AllowSluices && !Sim.Fluids.MainDamBreached, () => SluiceClicked?.Invoke()); x += w + gap;
-        DrawHotbarButton(font, new Rect2(x, y, w, 46), "[5] Boiling Pitch", c.AllowPitch, () => PitchClicked?.Invoke()); x += w + gap;
-        DrawHotbarButton(font, new Rect2(x, y, 148, 46), "[B] BLOW DAM!", c.AllowSluices && !Sim.Fluids.MainDamBreached, () => BlowDamClicked?.Invoke(), new Color(0.68f, 0.24f, 0.16f));
+        DrawHotbarButton(font, new Rect2(x, y, w, 46), "[4] Sluice", c.AllowSluices && !Sim.Fluids.MainDamBreached, () => SluiceClicked?.Invoke()); x += w + gap;
+        DrawHotbarButton(font, new Rect2(x, y, w, 46), "[5] Pitch", c.AllowPitch, () => PitchClicked?.Invoke()); x += w + gap;
+        DrawHotbarButton(font, new Rect2(x, y, 152, 46), "[B] BLOW DAM", c.AllowSluices && !Sim.Fluids.MainDamBreached, () => BlowDamClicked?.Invoke(), new Color(0.68f, 0.24f, 0.16f));
     }
 
     private void DrawHotbarButton(Font font, Rect2 r, string label, bool enabled, Action onClick, Color? activeCol = null)
@@ -133,7 +145,7 @@ public sealed partial class AlpineHud : Control
         Color bg = enabled ? (activeCol ?? new Color(0.18f, 0.26f, 0.38f, 0.92f)) : new Color(0.10f, 0.11f, 0.13f, 0.65f);
         DrawRect(r, bg);
         DrawRect(r, enabled ? new Color(0.62f, 0.72f, 0.86f, 0.75f) : new Color(0.28f, 0.30f, 0.34f, 0.5f), filled: false, width: 1.5f);
-        DrawString(font, new Vector2(r.Position.X + 8, r.Position.Y + 28), enabled ? label : label + " (X)", HorizontalAlignment.Left, r.Size.X - 14, 13, enabled ? Colors.White : new Color(0.55f, 0.55f, 0.58f));
+        DrawString(font, new Vector2(r.Position.X + 8, r.Position.Y + 28), enabled ? label : label + " (X)", HorizontalAlignment.Left, r.Size.X - 12, 13, enabled ? Colors.White : new Color(0.55f, 0.55f, 0.58f));
         if (enabled) buttons.Add((r, onClick));
     }
 

@@ -46,7 +46,6 @@ internal static class AlpineRunner
                 FractureVisualRubble = false
             };
             sim.Fortress.FractureVisualRubble = false;
-            sim.Fortress.TransferVisualAttributes = false;
             if (!job.Castellan.HasValue)
             {
                 sim.AutoCommanderEnabled = false;

@@ -91,8 +91,8 @@ public sealed class AlpineBuildState
         new(
             AlpineCastellanId.AvalancheWarden,
             "Avalanche Warden",
-            "+55% boulder crush & radius · Double rockslides · Rubble thorns",
-            "No Sluice Gates · No Pitch · No Defenders · No Ballistas",
+            "+75% boulder dmg · +30% radius · Double rockslides · Rubble thorns",
+            "No Sluices · No Pitch · No Defenders · No Ballistas",
             AllowRockslides: true, AllowMillstones: true, AllowBridgeDrops: true,
             AllowSluices: false, AllowPitch: false, AllowStaffDefenders: false, AllowBallistas: false,
             StartingBallistas: 0, StartingDefenders: 0, GateDurabilityMult: 1.05),
@@ -100,15 +100,15 @@ public sealed class AlpineBuildState
             AlpineCastellanId.GlacierEngineer,
             "Glacier Engineer",
             "+160% snowmelt refill · +85% wash-off force · Glacial Ice cascades",
-            "-35% Gate durability · No Rockslides · No Staff Defenders",
+            "-35% Gate HP · No Rockslides · No Millstones · No Pitch · No Defenders · No Ballistas",
             AllowRockslides: false, AllowMillstones: false, AllowBridgeDrops: true,
             AllowSluices: true, AllowPitch: false, AllowStaffDefenders: false, AllowBallistas: false,
             StartingBallistas: 0, StartingDefenders: 0, GateDurabilityMult: 0.65),
         new(
             AlpineCastellanId.CliffAlchemist,
             "Cliffside Alchemist",
-            "+120% pitch & burn DPS · Starts with Oil-on-Waterfall · Fire cascades",
-            "No Rockslides · No Staff Defenders",
+            "+120% pitch & burn DPS · Oil-on-Waterfall · Fire cascades",
+            "No Rockslides · No Millstones · No Bridge Drops · No Defenders · No Ballistas",
             AllowRockslides: false, AllowMillstones: false, AllowBridgeDrops: false,
             AllowSluices: true, AllowPitch: true, AllowStaffDefenders: false, AllowBallistas: false,
             StartingBallistas: 0, StartingDefenders: 0, GateDurabilityMult: 0.90),
@@ -116,15 +116,15 @@ public sealed class AlpineBuildState
             AlpineCastellanId.ViaductMarshal,
             "Viaduct Marshal",
             "4x Staff-Defender cliff-pushers · +100% knockback · Auto ledge sweepers",
-            "No Sluice Gates · No Pitch Cauldrons",
+            "No Rockslides · No Millstones · No Sluices · No Pitch · No Ballistas",
             AllowRockslides: false, AllowMillstones: false, AllowBridgeDrops: true,
             AllowSluices: false, AllowPitch: false, AllowStaffDefenders: true, AllowBallistas: false,
             StartingBallistas: 0, StartingDefenders: 4, GateDurabilityMult: 1.0),
         new(
             AlpineCastellanId.EyrieArchitect,
             "Eyrie Architect",
-            "6x elevated 3D-LOS Ballistas · +60% Gate durability · +45% fire rate",
-            "No Rockslides · No Millstones · No Bridge Drops",
+            "6x elevated 3D-LOS Ballistas · +60% Gate HP · +53% fire rate",
+            "No Rockslides · No Millstones · No Bridges · No Sluices · No Pitch · No Defenders",
             AllowRockslides: false, AllowMillstones: false, AllowBridgeDrops: false,
             AllowSluices: false, AllowPitch: false, AllowStaffDefenders: false, AllowBallistas: true,
             StartingBallistas: 6, StartingDefenders: 0, GateDurabilityMult: 1.60)
@@ -286,11 +286,15 @@ public sealed class AlpineBuildState
 
     private bool IsAllowedForCastellan(AlpineShopItemDef item)
     {
+        if (item.Relic is { } r && Relics.Contains(r)) return false;
         if (item.PrimaryTag == AlpineTag.Hydraulic && !Castellan.AllowSluices) return false;
         if (item.PrimaryTag == AlpineTag.Pyro && !Castellan.AllowPitch) return false;
         if (item.PrimaryTag == AlpineTag.Avalanche && !Castellan.AllowRockslides && !Castellan.AllowMillstones) return false;
         if (item.BonusBallistas > 0 && !Castellan.AllowBallistas) return false;
         if (item.BonusDefenders > 0 && !Castellan.AllowStaffDefenders) return false;
+        if (item.Relic == AlpineRelicId.KillBoxSlits && !Castellan.AllowBallistas) return false;
+        if (item.Relic is AlpineRelicId.LivingScree or AlpineRelicId.RubbleThorns or AlpineRelicId.DoubleChute && !Castellan.AllowRockslides) return false;
+        if (item.Relic == AlpineRelicId.MountainEcho && !Castellan.AllowPitch) return false;
         if (item.Relic == AlpineRelicId.OilOnWaterfall && !Castellan.AllowPitch) return false;
         if (item.Relic == AlpineRelicId.FriendlyFireMagnet && !Castellan.AllowStaffDefenders) return false;
         if (item.Relic == AlpineRelicId.OneWayBridges && !Castellan.AllowBridgeDrops) return false;
@@ -304,14 +308,17 @@ public sealed class AlpineBuildState
             : new List<AlpineShopOffer>();
 
         var pool = Catalog.Where(IsAllowedForCastellan).ToList();
-        if (pool.Count == 0) pool = Catalog.ToList();
+        if (pool.Count == 0)
+            pool = Catalog.Where(i => !i.Relic.HasValue && IsAllowedForCastellan(i)).ToList();
+        if (pool.Count == 0)
+            pool = Catalog.Where(i => i.Relic == null || !Relics.Contains(i.Relic.Value)).ToList();
 
         var next = new List<AlpineShopOffer>(4);
         foreach (var lo in locked)
             if (next.Count < 4) next.Add(lo);
 
         int guard = 0;
-        while (next.Count < 4 && guard++ < 48)
+        while (next.Count < 4 && pool.Count > 0 && guard++ < 48)
         {
             var pick = pool[rng.Next(pool.Count)];
             if (next.Any(o => o.Item.Id == pick.Id) && guard < 24) continue;
