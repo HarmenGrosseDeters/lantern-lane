@@ -31,8 +31,10 @@ public sealed class AlpineFluids
     private double[] pNext = new double[GridCount];
     private double[] fCur = new double[GridCount];
     private double[] fNext = new double[GridCount];
-    private readonly double[] vxNext = new double[GridCount];
-    private readonly double[] vyNext = new double[GridCount];
+    private double[] vxCur = new double[GridCount];
+    private double[] vxNext = new double[GridCount];
+    private double[] vyCur = new double[GridCount];
+    private double[] vyNext = new double[GridCount];
     private readonly double[] iceFlat = new double[GridCount];
 
     public double WestSluiceTimer { get; private set; }
@@ -256,6 +258,8 @@ public sealed class AlpineFluids
         Buffer.BlockCopy(PitchDepth, 0, pCur, 0, GridBytes);
         Buffer.BlockCopy(FireTimer, 0, fCur, 0, GridBytes);
         Buffer.BlockCopy(IceTimer, 0, iceFlat, 0, GridBytes);
+        Buffer.BlockCopy(VelX, 0, vxCur, 0, GridBytes);
+        Buffer.BlockCopy(VelY, 0, vyCur, 0, GridBytes);
 
         // Substep steep-slope flux solver for rock-solid stability across 200 m vertical relief
         int substeps = 2;
@@ -281,8 +285,8 @@ public sealed class AlpineFluids
         Buffer.BlockCopy(pCur, 0, PitchDepth, 0, GridBytes);
         Buffer.BlockCopy(fCur, 0, FireTimer, 0, GridBytes);
         Buffer.BlockCopy(iceFlat, 0, IceTimer, 0, GridBytes);
-        Buffer.BlockCopy(vxNext, 0, VelX, 0, GridBytes);
-        Buffer.BlockCopy(vyNext, 0, VelY, 0, GridBytes);
+        Buffer.BlockCopy(vxCur, 0, VelX, 0, GridBytes);
+        Buffer.BlockCopy(vyCur, 0, VelY, 0, GridBytes);
     }
 
     private void InjectSluiceTorrent(int side, double dt)
@@ -350,8 +354,11 @@ public sealed class AlpineFluids
 
     private void StepFluidSubstepFlat(double dt)
     {
-        Array.Clear(vxNext, 0, GridCount);
-        Array.Clear(vyNext, 0, GridCount);
+        for (int idx = 0; idx < GridCount; idx++)
+        {
+            vxNext[idx] = vxCur[idx] * 0.25;
+            vyNext[idx] = vyCur[idx] * 0.25;
+        }
         Array.Copy(wCur, wNext, GridCount);
         Array.Copy(pCur, pNext, GridCount);
         Array.Copy(fCur, fNext, GridCount);
@@ -487,7 +494,7 @@ public sealed class AlpineFluids
         for (int idx = 0; idx < GridCount; idx++)
         {
             double wv = wNext[idx];
-            wNext[idx] = wv <= 0.0 ? 0.0 : (wv > 9.0 ? 9.0 : wv);
+            wNext[idx] = wv <= 0.0 ? 0.0 : (wv > 20.0 ? 20.0 : wv);
             double pv = pNext[idx];
             pNext[idx] = pv <= 0.0 ? 0.0 : (pv > 4.0 ? 4.0 : pv);
             double fv = fNext[idx];
@@ -503,5 +510,7 @@ public sealed class AlpineFluids
         (wCur, wNext) = (wNext, wCur);
         (pCur, pNext) = (pNext, pCur);
         (fCur, fNext) = (fNext, fCur);
+        (vxCur, vxNext) = (vxNext, vxCur);
+        (vyCur, vyNext) = (vyNext, vyCur);
     }
 }

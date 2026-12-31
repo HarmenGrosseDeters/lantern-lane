@@ -691,23 +691,27 @@ public sealed class AlpineSimulation
             if (!bal.Enabled) continue;
             if (bal.Cooldown > 0.0) { bal.Cooldown -= dt; continue; }
 
-            var target = Enemies
+            var targets = Enemies
                 .Where(e => e.Alive && e.Pos.Distance(bal.Anchor.Position) <= range)
                 .OrderByDescending(e => e.Pos.y)
-                .FirstOrDefault();
-            if (target == null) continue;
-
-            candidates.Add((bal, target));
-            segments.Add((bal.Anchor.Position, target.Pos + new Vector3d(0.0, 0.0, 2.2)));
+                .Take(4)
+                .ToList();
+            foreach (var target in targets)
+            {
+                candidates.Add((bal, target));
+                segments.Add((bal.Anchor.Position, target.Pos + new Vector3d(0.0, 0.0, 2.2)));
+            }
         }
 
         if (segments.Count == 0) return;
         // Real 3D line-of-sight occlusion via geometry3Sharp MeshBatchQueries.IntersectBatch!
         var blocked = Fortress.BatchLineOfSightBlocked3D(segments);
+        var fired = new HashSet<AlpineBallista>();
         for (int i = 0; i < candidates.Count; i++)
         {
             if (blocked[i]) continue;
             var (bal, target) = candidates[i];
+            if (!target.Alive || !fired.Add(bal)) continue;
             bal.Cooldown = fireInterval;
             bal.LastTarget = target.Pos;
             bal.ShotFlashTimer = 0.22;
@@ -822,9 +826,11 @@ public sealed class AlpineSimulation
                 continue;
             }
 
-            // Fluid hazards: evaluate burning pitch / OilOnWaterfall fire FIRST so flaming cascades credit PitchFire!
-            double pitchD = Fluids.SamplePitchDepth(e.Pos.x, e.Pos.y);
-            double fireT = Fluids.SampleFireTimer(e.Pos.x, e.Pos.y);
+            // Fluid & rubble hazards: enemies on intact viaduct bridges (44 m above chasm floor) are immune to pitch, fire, water, ice, and thorns below!
+            bool onIntactBridge = Fortress.IsOnWalkableBridge(e.Pos.x, e.Pos.y, out _);
+            bool aboveGroundFluids = onIntactBridge || (e.Pos.z > Terrain.SampleHeight(e.Pos.x, e.Pos.y) + 6.0);
+            double pitchD = aboveGroundFluids ? 0.0 : Fluids.SamplePitchDepth(e.Pos.x, e.Pos.y);
+            double fireT = aboveGroundFluids ? 0.0 : Fluids.SampleFireTimer(e.Pos.x, e.Pos.y);
             if (fireT > 0.0)
             {
                 e.BurnTimer = Math.Max(e.BurnTimer, 3.6);
@@ -838,15 +844,15 @@ public sealed class AlpineSimulation
                 if (!e.Alive) continue;
             }
 
-            bool onIntactBridge = Fortress.IsOnWalkableBridge(e.Pos.x, e.Pos.y, out _);
-            double waterD = onIntactBridge ? 0.0 : Fluids.SampleWaterDepth(e.Pos.x, e.Pos.y);
+            double waterD = aboveGroundFluids ? 0.0 : Fluids.SampleWaterDepth(e.Pos.x, e.Pos.y);
             if (waterD > 0.14)
             {
                 var wv = Fluids.SampleWaterVelocity(e.Pos.x, e.Pos.y);
                 double wSpd = wv.Length;
                 if (wSpd > 1.8)
                 {
-                    double push = Math.Min(28.0, wSpd * 0.95 * waterForceMult / Math.Max(0.7, e.Mass));
+                    double depthFactor = Math.Clamp((waterD - 0.10) / 0.45, 0.15, 1.0);
+                    double push = Math.Min(28.0, wSpd * 0.95 * waterForceMult * depthFactor / Math.Max(0.7, e.Mass));
                     double px = e.Pos.x + wv.x / wSpd * push * dt;
                     double py = e.Pos.y + wv.y / wSpd * push * dt;
                     double nextG = Terrain.SampleHeight(px, py);
@@ -858,12 +864,12 @@ public sealed class AlpineSimulation
                     }
                     e.Pos = new Vector3d(px, py, nextG);
                 }
-                if (waterD > 0.18 && fireT <= 0.0 && e.BurnTimer <= 0.0)
+                if (fireT <= 0.0 && e.BurnTimer <= 0.0)
                     ApplyEnemyDamage(e, (42.0 + waterD * 34.0) * waterForceMult * dt, AlpineKillSource.Water, ev);
                 if (!e.Alive) continue;
             }
 
-            if (thorns && Terrain.Rubble[AlpineNavGrid.WorldToCell(e.Pos.x), AlpineNavGrid.WorldToCell(e.Pos.y)] > 0.25)
+            if (thorns && !aboveGroundFluids && Terrain.Rubble[AlpineNavGrid.WorldToCell(e.Pos.x), AlpineNavGrid.WorldToCell(e.Pos.y)] > 0.25)
             {
                 ApplyEnemyDamage(e, 26.0 * dt, AlpineKillSource.Avalanche, ev);
                 if (!e.Alive) continue;
@@ -872,33 +878,72 @@ public sealed class AlpineSimulation
             // Compute ground speed modifiers (glacial ice, sticky pitch)
             double speedMult = 1.0;
             if (pitchD > 0.08) speedMult *= 0.42;
-            if (Fluids.SampleIceTimer(e.Pos.x, e.Pos.y) > 0.0) speedMult *= 0.45;
+            if (!aboveGroundFluids && Fluids.SampleIceTimer(e.Pos.x, e.Pos.y) > 0.0) speedMult *= 0.45;
 
-            // Realistic enemy siege behavior at intact gates (Rams & Sappers carve ExactMeshSweptVolume breaches!)
+            // Realistic enemy siege behavior at intact closed gates (no enemy may ghost through an intact gate!)
             if (e.AttackCooldown > 0.0) e.AttackCooldown -= dt;
-            if (e.Kind is AlpineEnemyKind.BatteringRam or AlpineEnemyKind.Sapper or AlpineEnemyKind.BossColossus
-                && Fortress.IsPointNearIntactGate(e.Pos, 9.5, out var gate) && gate != null)
+            if (Fortress.IsPointNearIntactGate(e.Pos, 9.5, out var gate) && gate != null && e.Pos.y <= gate.Bounds.Max.y + 1.0)
             {
+                double gx = Math.Clamp(e.Pos.x, gate.Bounds.Min.x + 3.5, gate.Bounds.Max.x - 3.5);
                 if (e.AttackCooldown <= 0.0)
                 {
-                    e.AttackCooldown = e.Kind == AlpineEnemyKind.BossColossus ? 2.8 : 4.2;
-                    var into = new Vector3d(gate.Bounds.Center.x, gate.Bounds.Center.y + 7.5, e.Pos.z + 2.5);
-                    var start = new Vector3d(gate.Bounds.Center.x, gate.Bounds.Center.y - 7.5, e.Pos.z + 2.5);
-                    var res = e.Kind == AlpineEnemyKind.BossColossus
-                        ? Fortress.ApplyChipImpact(gate.Bounds.Center, 3.6, nextEntityId++, Terrain)
-                        : Fortress.ApplySweptBreach(start, into, 2.2, 2.6, nextEntityId++, Terrain);
-                    if (res.BreachedVolume > 0.5)
+                    if (e.Kind == AlpineEnemyKind.BossColossus)
                     {
-                        TotalBreaches++;
-                        TotalBreachedVolume += res.BreachedVolume;
-                        ev?.WallMeshDirty = true;
-                        ev?.RemovedWallIds.AddRange(res.RemovedIds);
-                        ev?.AddedWallBlocks.AddRange(res.AddedBlocks);
-                        ev?.NewRubblePieces.AddRange(res.Rubble);
-                        if (Build.HasRelic(AlpineRelicId.LivingScree) && LivingScreeCooldown <= 0.0)
+                        e.AttackCooldown = 2.4;
+                        var start = new Vector3d(gx, gate.Bounds.Min.y - 3.5, e.Pos.z + 2.6);
+                        var into = new Vector3d(gx, gate.Bounds.Max.y + 3.5, e.Pos.z + 2.6);
+                        var res = Fortress.ApplySweptBreach(start, into, 3.0, 3.2, nextEntityId++, Terrain);
+                        RecordBreachResult(res, e.Side, ev);
+                        if (res.BreachedVolume <= 0.5)
+                            Fortress.MarkGateBreached(gate.Tier, gate.Side);
+                    }
+                    else if (e.Kind is AlpineEnemyKind.BatteringRam or AlpineEnemyKind.Sapper)
+                    {
+                        e.AttackCooldown = 4.0;
+                        var start = new Vector3d(gx, gate.Bounds.Min.y - 3.5, e.Pos.z + 2.5);
+                        var into = new Vector3d(gx, gate.Bounds.Max.y + 3.5, e.Pos.z + 2.5);
+                        var res = Fortress.ApplySweptBreach(start, into, 2.2, 2.6, nextEntityId++, Terrain);
+                        RecordBreachResult(res, e.Side, ev);
+                        if (res.BreachedVolume <= 0.5)
+                            Fortress.MarkGateBreached(gate.Tier, gate.Side);
+                    }
+                    else if (e.Kind == AlpineEnemyKind.PowderRunner)
+                    {
+                        double stressAdd = 0.85 / Math.Max(0.45, Fortress.GateDurabilityMultiplier);
+                        gate.FractureStress += stressAdd;
+                        var hitPt = new Vector3d(gx, gate.Bounds.Min.y + 1.0, e.Pos.z + 2.0);
+                        var res = Fortress.ApplyChipImpact(hitPt, 3.8, nextEntityId++, Terrain);
+                        RecordBreachResult(res, e.Side, ev);
+                        if (gate.FractureStress >= 1.5)
                         {
-                            LivingScreeCooldown = 5.0;
-                            TriggerRockslide(e.Side, ev);
+                            var bRes = Fortress.ApplySweptBreach(
+                                new Vector3d(gx, gate.Bounds.Min.y - 3.5, e.Pos.z + 2.5),
+                                new Vector3d(gx, gate.Bounds.Max.y + 3.5, e.Pos.z + 2.5),
+                                2.4, 2.8, nextEntityId++, Terrain);
+                            RecordBreachResult(bRes, e.Side, ev);
+                            Fortress.MarkGateBreached(gate.Tier, gate.Side);
+                        }
+                        ev?.FireBursts.Add(hitPt);
+                        e.Hp = 0.0;
+                    }
+                    else
+                    {
+                        e.AttackCooldown = 2.6;
+                        double prevStress = gate.FractureStress;
+                        gate.FractureStress += 0.26 / Math.Max(0.45, Fortress.GateDurabilityMultiplier);
+                        if (prevStress < 0.75 && gate.FractureStress >= 0.75)
+                        {
+                            var res = Fortress.ApplyChipImpact(new Vector3d(gx, gate.Bounds.Min.y + 1.0, e.Pos.z + 2.0), 3.0, nextEntityId++, Terrain);
+                            RecordBreachResult(res, e.Side, ev);
+                        }
+                        else if (gate.FractureStress >= 1.5)
+                        {
+                            var bRes = Fortress.ApplySweptBreach(
+                                new Vector3d(gx, gate.Bounds.Min.y - 3.5, e.Pos.z + 2.5),
+                                new Vector3d(gx, gate.Bounds.Max.y + 3.5, e.Pos.z + 2.5),
+                                2.2, 2.6, nextEntityId++, Terrain);
+                            RecordBreachResult(bRes, e.Side, ev);
+                            Fortress.MarkGateBreached(gate.Tier, gate.Side);
                         }
                     }
                 }
@@ -915,57 +960,35 @@ public sealed class AlpineSimulation
 
             double stepLen = e.Speed * speedMult * dt;
             double nx, ny, nz;
+            Vector2d desiredDir;
             if (e.StuckTimer >= 2.5)
             {
-                var toKeep = new Vector2d(0.0 - e.Pos.x, AlpineTerrain.KeepCenterY - e.Pos.y);
-                if (toKeep.LengthSquared > 1e-4) toKeep.Normalize();
-                else toKeep = new Vector2d(0.0, 1.0);
-                nx = Math.Clamp(e.Pos.x + toKeep.x * Math.Max(stepLen, e.Speed * dt * 0.75), -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-                ny = Math.Clamp(e.Pos.y + toKeep.y * Math.Max(stepLen, e.Speed * dt * 0.75), -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-                nz = Terrain.SampleHeight(nx, ny);
+                Vector2d stuckTarget;
+                if (e.Pos.y < AlpineTerrain.BridgeSouthY + 6.0 && !Fortress.Bridges[e.Side].IsWalkable && Math.Abs(e.Pos.x) < 166.0)
+                    stuckTarget = new Vector2d(e.Side == 0 ? -176.0 : 176.0, -188.0);
+                else if (e.Pos.y < AlpineTerrain.Tier1WallY - 2.0)
+                    stuckTarget = new Vector2d(e.Side == 0 ? -72.0 : 72.0, AlpineTerrain.Tier1WallY);
+                else if (e.Pos.y < AlpineTerrain.Tier2WallY - 2.0)
+                    stuckTarget = new Vector2d(0.0, AlpineTerrain.Tier2WallY);
+                else
+                    stuckTarget = new Vector2d(0.0, AlpineTerrain.KeepCenterY);
+
+                desiredDir = stuckTarget - e.Pos.xy;
+                if (desiredDir.LengthSquared > 1e-4) desiredDir.Normalize();
+                else desiredDir = new Vector2d(0.0, 1.0);
+                stepLen = Math.Max(stepLen, e.Speed * dt * 0.75);
+                ResolveSafeStep(e, desiredDir, stepLen, out nx, out ny, out nz);
             }
             else
             {
                 // Follow Dijkstra amphitheater flow field up bridges (or outer goat trails if dropped) -> switchbacks -> Keep
-                var dir = Nav.SampleFlow(e.Pos.x, e.Pos.y);
+                desiredDir = Nav.SampleFlow(e.Pos.x, e.Pos.y);
                 if (e.Pos.y < AlpineTerrain.BridgeSouthY + 6.0 && e.Pos.y > -220.0 && !Fortress.Bridges[e.Side].IsWalkable && Math.Abs(e.Pos.x) < 166.0)
                 {
                     double trailX = e.Side == 0 ? -176.0 : 176.0;
-                    dir = new Vector2d(trailX - e.Pos.x, -172.0 - e.Pos.y).Normalized;
+                    desiredDir = new Vector2d(trailX - e.Pos.x, -188.0 - e.Pos.y).Normalized;
                 }
-
-                nx = Math.Clamp(e.Pos.x + dir.x * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-                ny = Math.Clamp(e.Pos.y + dir.y * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-
-                nz = Terrain.SampleHeight(nx, ny);
-                bool onBridge = Fortress.IsOnWalkableBridge(nx, ny, out double deckZ);
-                if (onBridge)
-                {
-                    nz = deckZ;
-                }
-                else if (Nav.IsBlocked(nx, ny) || nz < e.Pos.z - 6.5)
-                {
-                    // Steer TOWARD the outer goat trail (x = ±176), never past it into the mountain wings
-                    double targetTrailX = (e.Pos.x < 0 ? -1.0 : 1.0) * 176.0;
-                    double slideX = Math.Sign(targetTrailX - e.Pos.x);
-                    if (Math.Abs(targetTrailX - e.Pos.x) < 4.0) slideX = 0.0;
-                    double altX = Math.Clamp(e.Pos.x + slideX * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-                    double altY = Math.Clamp(e.Pos.y + stepLen * 0.45, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
-                    double altZ = Terrain.SampleHeight(altX, altY);
-                    if (altZ >= e.Pos.z - 6.5 && !Nav.IsBlocked(altX, altY))
-                    {
-                        nx = altX; ny = altY; nz = altZ;
-                    }
-                    else
-                    {
-                        // Gentle climb clamp so columns on steep upper switchbacks always reach the Keep
-                        var toKeep = new Vector2d(0.0 - e.Pos.x, AlpineTerrain.KeepCenterY - e.Pos.y);
-                        if (toKeep.LengthSquared > 1e-4) toKeep.Normalize();
-                        nx = e.Pos.x + toKeep.x * stepLen * 0.65;
-                        ny = e.Pos.y + toKeep.y * stepLen * 0.65;
-                        nz = Terrain.SampleHeight(nx, ny);
-                    }
-                }
+                ResolveSafeStep(e, desiredDir, stepLen, out nx, out ny, out nz);
             }
 
             e.Pos = new Vector3d(nx, ny, nz);
@@ -985,6 +1008,118 @@ public sealed class AlpineSimulation
                 ev?.DustBursts.Add(e.Pos);
             }
         }
+    }
+
+    private void RecordBreachResult(AlpineBreachResult res, int side, AlpineEventLog? ev)
+    {
+        if (res.BreachedVolume <= 0.5) return;
+        TotalBreaches++;
+        TotalBreachedVolume += res.BreachedVolume;
+        ev?.WallMeshDirty = true;
+        ev?.RemovedWallIds.AddRange(res.RemovedIds);
+        ev?.AddedWallBlocks.AddRange(res.AddedBlocks);
+        ev?.NewRubblePieces.AddRange(res.Rubble);
+        if (Build.HasRelic(AlpineRelicId.LivingScree) && LivingScreeCooldown <= 0.0)
+        {
+            LivingScreeCooldown = 5.0;
+            TriggerRockslide(side, ev);
+        }
+    }
+
+    private void ResolveSafeStep(AlpineEnemy e, Vector2d desiredDir, double stepLen, out double nx, out double ny, out double nz)
+    {
+        bool TryPoint(double px, double py, out double pz)
+        {
+            px = Math.Clamp(px, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+            py = Math.Clamp(py, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+            if (Fortress.IsBlockedBySolidWall(px, py, pad: 0.4) || Fortress.IsBlockedByIntactGate(px, py, out _, padY: 0.6))
+            {
+                pz = 0.0;
+                return false;
+            }
+            if (Fortress.IsOnWalkableBridge(px, py, out double deckZ))
+            {
+                pz = deckZ;
+                return true;
+            }
+            double gz = Terrain.SampleHeight(px, py);
+            // Refuse stepping into the open chasm floor (keep south abutment lip z ~24m traversable to back out)
+            if (Terrain.IsInChasm(px, py) && gz < 12.0)
+            {
+                pz = 0.0;
+                return false;
+            }
+            if (gz < e.Pos.z - 8.0)
+            {
+                pz = 0.0;
+                return false;
+            }
+            pz = gz;
+            return true;
+        }
+
+        // 1. Full desired step
+        if (TryPoint(e.Pos.x + desiredDir.x * stepLen, e.Pos.y + desiredDir.y * stepLen, out double zFull))
+        {
+            nx = Math.Clamp(e.Pos.x + desiredDir.x * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+            ny = Math.Clamp(e.Pos.y + desiredDir.y * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+            nz = zFull;
+            return;
+        }
+
+        // 2. Axis-separated Y-only slide (clears bastion outer corners)
+        if (Math.Abs(desiredDir.y) > 0.05)
+        {
+            double ty = e.Pos.y + Math.Sign(desiredDir.y) * stepLen;
+            if (TryPoint(e.Pos.x, ty, out double zY))
+            {
+                nx = e.Pos.x;
+                ny = Math.Clamp(ty, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+                nz = zY;
+                return;
+            }
+        }
+
+        // 3. Axis-separated X-only slide (slides along curtain walls toward gates)
+        if (Math.Abs(desiredDir.x) > 0.05)
+        {
+            double tx = e.Pos.x + Math.Sign(desiredDir.x) * stepLen;
+            if (TryPoint(tx, e.Pos.y, out double zX))
+            {
+                nx = Math.Clamp(tx, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+                ny = e.Pos.y;
+                nz = zX;
+                return;
+            }
+        }
+
+        // 4. Explicit lateral slide toward nearest gate opening or south goat trail
+        double slideTargetX = e.Pos.y < AlpineTerrain.BridgeSouthY + 6.0
+            ? (e.Pos.x < 0 ? -176.0 : 176.0)
+            : e.Pos.y < AlpineTerrain.Tier1WallY - 2.0
+                ? (e.Pos.x < 0 ? -72.0 : 72.0)
+                : 0.0;
+        double slideSign = Math.Abs(slideTargetX - e.Pos.x) < 2.0 ? 0.0 : Math.Sign(slideTargetX - e.Pos.x);
+        if (slideSign != 0.0 && TryPoint(e.Pos.x + slideSign * stepLen, e.Pos.y, out double zSlide))
+        {
+            nx = Math.Clamp(e.Pos.x + slideSign * stepLen, -AlpineTerrain.HalfExtent + 8.0, AlpineTerrain.HalfExtent - 8.0);
+            ny = e.Pos.y;
+            nz = zSlide;
+            return;
+        }
+        // If trapped on south chasm lip, step south onto solid valley ground
+        if (e.Pos.y < AlpineTerrain.BridgeSouthY + 6.0 && e.Pos.y > -192.0 && TryPoint(e.Pos.x, e.Pos.y - stepLen, out double zBack))
+        {
+            nx = e.Pos.x;
+            ny = e.Pos.y - stepLen;
+            nz = zBack;
+            return;
+        }
+
+        // Stay safely in place rather than phasing through intact masonry or dropping off a bridge
+        nx = e.Pos.x;
+        ny = e.Pos.y;
+        nz = Fortress.IsOnWalkableBridge(e.Pos.x, e.Pos.y, out double curDeckZ) ? curDeckZ : Terrain.SampleHeight(e.Pos.x, e.Pos.y);
     }
 
     private void LaunchEnemy(AlpineEnemy e, Vector3d vel, AlpineKillSource src)

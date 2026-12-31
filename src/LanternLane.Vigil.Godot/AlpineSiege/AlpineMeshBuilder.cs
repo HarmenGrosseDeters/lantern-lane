@@ -305,9 +305,10 @@ public static class AlpineMeshBuilder
         return root;
     }
 
-    public static Node3D BuildAlpineDamWall(AlpineTerrain terrain)
+    public static (Node3D Root, List<MeshInstance3D> BreachSegments) BuildAlpineDamWall(AlpineTerrain terrain)
     {
         var root = new Node3D { Name = "GlacialDam" };
+        var breachSegments = new List<MeshInstance3D>();
         var mat = new StandardMaterial3D { AlbedoColor = new Color(0.46f, 0.47f, 0.50f), Roughness = 0.88f };
         // Massive curved concrete/ashlar alpine dam wall holding the 194 m glacial lake
         for (int i = -5; i <= 5; i++)
@@ -322,8 +323,10 @@ public static class AlpineMeshBuilder
                 Rotation = new Vector3(0f, (float)(-0.001 * x), 0f)
             };
             root.AddChild(seg);
+            if (Math.Abs(i) <= 1)
+                breachSegments.Add(seg);
         }
-        return root;
+        return (root, breachSegments);
     }
 
     public static Node3D BuildTerracedVillage(AlpineTerrain terrain)

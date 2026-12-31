@@ -185,4 +185,115 @@ public sealed class AlpineSiegeTests
         // 2/4/6 Tag synergy tier checks
         Assert.True(s1.SynergyTier(AlpineTag.Avalanche) >= 1);
     }
+
+    [Fact]
+    public void BossColossus_breaches_intact_gate_and_advances_without_deadlocking()
+    {
+        var sim = new AlpineSimulation(7, AlpineCastellanId.GlacierEngineer);
+        sim.StartNextWave();
+        var gate = sim.Fortress.Blocks.First(b => b.IsGate && b.Tier == 1 && b.Side == 0);
+        sim.Enemies.Add(new AlpineEnemy
+        {
+            Id = 9001, Kind = AlpineEnemyKind.BossColossus, Side = 0,
+            Pos = new Vector3d(gate.Bounds.Center.x, gate.Bounds.Min.y - 4.0, AlpineTerrain.Tier1Z),
+            Hp = 2000, MaxHp = 2000, Speed = 7.6, Mass = 4.5
+        });
+
+        for (int i = 0; i < 600; i++)
+            sim.Step(0.05);
+
+        var boss = sim.Enemies.FirstOrDefault(e => e.Id == 9001);
+        Assert.NotNull(boss);
+        bool stillNearIntact = sim.Fortress.IsPointNearIntactGate(boss!.Pos, 9.5, out _);
+        Assert.False(stillNearIntact, "Expected BossColossus to breach intact Tier 1 West Gate instead of deadlocking");
+        Assert.True(boss.Pos.y > gate.Bounds.Max.y, $"Expected BossColossus to advance past gate Y={gate.Bounds.Max.y:F1}, got Y={boss.Pos.y:F1}");
+    }
+
+    [Fact]
+    public void Raider_cannot_ghost_through_intact_solid_wall_or_closed_gate()
+    {
+        var sim = new AlpineSimulation(7, AlpineCastellanId.GlacierEngineer);
+        sim.StartNextWave();
+        var wall = sim.Fortress.Blocks.First(b => !b.IsGate && b.Tier == 1 && b.Side == -1);
+        sim.Enemies.Add(new AlpineEnemy
+        {
+            Id = 9002, Kind = AlpineEnemyKind.Raider, Side = 0,
+            Pos = new Vector3d(0.0, wall.Bounds.Min.y - 2.0, AlpineTerrain.Tier1Z),
+            Hp = 200, MaxHp = 200, Speed = 13.0, Mass = 1.0
+        });
+
+        for (int i = 0; i < 120; i++)
+            sim.Step(0.05);
+
+        var raider = sim.Enemies.FirstOrDefault(e => e.Id == 9002);
+        Assert.NotNull(raider);
+        Assert.True(raider!.Pos.y < wall.Bounds.Max.y || sim.TotalBreaches > 0,
+            $"Expected raider to be blocked by intact wall/gate (maxY={wall.Bounds.Max.y:F1}), got Y={raider.Pos.y:F1} with breaches={sim.TotalBreaches}");
+    }
+
+    [Fact]
+    public void Viaduct_bridge_protects_enemies_from_chasm_pitch_fire_water_and_ice_below()
+    {
+        var sim = new AlpineSimulation(7, AlpineCastellanId.CliffAlchemist);
+        sim.StartNextWave();
+        var br = sim.Fortress.Bridges[0];
+        double bx = br.Spec.CenterX, by = 0.5 * (br.Spec.SouthY + br.Spec.NorthY);
+        sim.Fluids.PourPitch(new Vector2d(bx, by), depth: 1.5, radius: 15.0, igniteImmediately: true);
+        sim.Enemies.Add(new AlpineEnemy
+        {
+            Id = 9003, Kind = AlpineEnemyKind.Raider, Side = 0,
+            Pos = new Vector3d(bx, by, br.Spec.DeckZ),
+            Hp = 200, MaxHp = 200, Speed = 0.0
+        });
+
+        for (int i = 0; i < 20; i++)
+            sim.Step(0.05);
+
+        var e = sim.Enemies.First(x => x.Id == 9003);
+        Assert.Equal(200.0, e.Hp, precision: 6);
+        Assert.Equal(0.0, e.BurnTimer, precision: 6);
+    }
+
+    [Fact]
+    public void Closed_glacial_reservoir_preserves_full_depth_without_spontaneous_drain()
+    {
+        var terrain = new AlpineTerrain(7);
+        var fluids = new AlpineFluids(terrain);
+        double volBefore = fluids.ReservoirVolume();
+
+        for (int i = 0; i < 40; i++)
+            fluids.Step(0.05);
+
+        double volAfter = fluids.ReservoirVolume();
+        Assert.True(volAfter >= volBefore * 0.99,
+            $"Expected closed reservoir to retain >= 99% volume, got {volAfter:F1}/{volBefore:F1} ({100.0 * volAfter / volBefore:F1}%)");
+        Assert.True(fluids.ReservoirFraction >= 0.99, $"Expected ReservoirFraction >= 0.99, got {fluids.ReservoirFraction:F4}");
+    }
+
+    [Fact]
+    public void Brotato_shop_never_offers_banned_relics_or_duplicate_owned_relics()
+    {
+        var b = new AlpineBuildState(AlpineCastellanId.AvalancheWarden, 7);
+        b.Currency = 5000;
+        for (int r = 0; r < 15; r++)
+        {
+            Assert.DoesNotContain(b.Offers, o => o.Item.Id == "killbox_slits");
+            Assert.DoesNotContain(b.Offers, o => o.Item.Relic.HasValue && b.HasRelic(o.Item.Relic.Value));
+            Assert.True(b.Reroll());
+        }
+    }
+
+    [Fact]
+    public void Idle_defender_loses_keep_hp_without_bastion_corner_deadlock()
+    {
+        var sim = new AlpineSimulation(101, AlpineCastellanId.AvalancheWarden);
+        Assert.Equal(0, sim.ActiveBallistaCount);
+        Assert.Empty(sim.Defenders);
+        sim.StartNextWave();
+        for (int i = 0; i < 1800 && sim.Phase == AlpinePhase.WaveActive; i++)
+            sim.Step(0.05);
+
+        Assert.True(sim.KeepHp < AlpineSimulation.KeepMaxHp,
+            $"Expected idle wave 1 to breach gates, navigate past bastions, and damage the Keep, but KeepHp={sim.KeepHp:F1}, alive={sim.AliveEnemies}, breaches={sim.TotalBreaches}");
+    }
 }
