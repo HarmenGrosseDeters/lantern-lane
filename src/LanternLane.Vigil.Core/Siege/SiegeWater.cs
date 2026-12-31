@@ -18,13 +18,18 @@ public sealed class SiegeWater
     public readonly double[,] VelX;
     public readonly double[,] VelY;
 
-    private readonly double[,] bed;
-    private readonly bool[,] wallBarrier;
-    private readonly double[,] wallCrestZ;
-    private readonly double[,] flowL;
-    private readonly double[,] flowR;
-    private readonly double[,] flowD;
-    private readonly double[,] flowU;
+    private readonly int gridCount;
+    private readonly int gridBytes;
+    private readonly double[] depthFlat;
+    private readonly double[] velXFlat;
+    private readonly double[] velYFlat;
+    private readonly double[] bed;
+    private readonly bool[] wallBarrier;
+    private readonly double[] wallCrestZ;
+    private readonly double[] flowL;
+    private readonly double[] flowR;
+    private readonly double[] flowD;
+    private readonly double[] flowU;
 
     private readonly SiegeTerrain terrain;
     private int terrainVersion = -1;
@@ -35,16 +40,21 @@ public sealed class SiegeWater
     {
         this.terrain = terrain;
         GridCells = terrain.GridCells;
+        gridCount = GridCells * GridCells;
+        gridBytes = gridCount * sizeof(double);
         Depth = new double[GridCells, GridCells];
         VelX = new double[GridCells, GridCells];
         VelY = new double[GridCells, GridCells];
-        bed = new double[GridCells, GridCells];
-        wallBarrier = new bool[GridCells, GridCells];
-        wallCrestZ = new double[GridCells, GridCells];
-        flowL = new double[GridCells, GridCells];
-        flowR = new double[GridCells, GridCells];
-        flowD = new double[GridCells, GridCells];
-        flowU = new double[GridCells, GridCells];
+        depthFlat = new double[gridCount];
+        velXFlat = new double[gridCount];
+        velYFlat = new double[gridCount];
+        bed = new double[gridCount];
+        wallBarrier = new bool[gridCount];
+        wallCrestZ = new double[gridCount];
+        flowL = new double[gridCount];
+        flowR = new double[gridCount];
+        flowD = new double[gridCount];
+        flowU = new double[gridCount];
 
         SyncBed();
         SeedInitialWater();
@@ -52,15 +62,18 @@ public sealed class SiegeWater
         initialSeVolume = Math.Max(100.0, ReservoirVolume(isNorthwest: false));
     }
 
-    public double Bed(int cx, int cy) => bed[cx, cy];
-    public bool IsWallBarrier(int cx, int cy) => wallBarrier[cx, cy];
+    public double Bed(int cx, int cy) => bed[cx * GridCells + cy];
+    public bool IsWallBarrier(int cx, int cy) => wallBarrier[cx * GridCells + cy];
 
     public void SyncBed()
     {
         if (terrainVersion == terrain.Version) return;
-        for (int cy = 0; cy < GridCells; cy++)
-            for (int cx = 0; cx < GridCells; cx++)
-                bed[cx, cy] = terrain.CellBed(cx, cy);
+        for (int cx = 0; cx < GridCells; cx++)
+        {
+            int rowOff = cx * GridCells;
+            for (int cy = 0; cy < GridCells; cy++)
+                bed[rowOff + cy] = terrain.CellBed(cx, cy);
+        }
         terrainVersion = terrain.Version;
     }
 
@@ -71,54 +84,58 @@ public sealed class SiegeWater
     public void SyncWallBarriers(SiegeWall wall, SiegeNavGrid nav)
     {
         SyncBed();
-        var prev = (bool[,])wallBarrier.Clone();
+        var prev = (bool[])wallBarrier.Clone();
         var blockList = wall.Blocks;
 
-        for (int cy = 0; cy < GridCells; cy++)
+        for (int cx = 0; cx < GridCells; cx++)
         {
-            double y = terrain.CellCenterCoordAt(cy);
-            for (int cx = 0; cx < GridCells; cx++)
+            double x = terrain.CellCenterCoordAt(cx);
+            int rowOff = cx * GridCells;
+            for (int cy = 0; cy < GridCells; cy++)
             {
+                int idx = rowOff + cy;
                 bool blocked = nav.WallBlocked[cx, cy] && !nav.RubbleRamp[cx, cy];
-                wallBarrier[cx, cy] = blocked;
+                wallBarrier[idx] = blocked;
                 if (!blocked)
                 {
-                    wallCrestZ[cx, cy] = 0.0;
+                    wallCrestZ[idx] = 0.0;
                     continue;
                 }
-                double crest = bed[cx, cy] + 10.5;
-                double x = terrain.CellCenterCoordAt(cx);
+                double crest = bed[idx] + 10.5;
+                double y = terrain.CellCenterCoordAt(cy);
                 for (int i = 0; i < blockList.Count; i++)
                 {
                     var bb = blockList[i].Bounds;
                     if (x >= bb.Min.x - 1.0 && x <= bb.Max.x + 1.0 && y >= bb.Min.y - 1.0 && y <= bb.Max.y + 1.0)
                         crest = Math.Max(crest, bb.Max.z);
                 }
-                wallCrestZ[cx, cy] = crest;
+                wallCrestZ[idx] = crest;
             }
         }
 
         // Conserve water: displace trapped depth from newly placed barrier cells onto open neighbors
-        for (int cy = 0; cy < GridCells; cy++)
+        for (int cx = 0; cx < GridCells; cx++)
         {
-            for (int cx = 0; cx < GridCells; cx++)
+            int rowOff = cx * GridCells;
+            for (int cy = 0; cy < GridCells; cy++)
             {
-                if (!wallBarrier[cx, cy] || prev[cx, cy] || Depth[cx, cy] <= 0.01) continue;
+                int idx = rowOff + cy;
+                if (!wallBarrier[idx] || prev[idx] || Depth[cx, cy] <= 0.01) continue;
                 int openCount = 0;
-                if (cx > 0 && !wallBarrier[cx - 1, cy]) openCount++;
-                if (cx < GridCells - 1 && !wallBarrier[cx + 1, cy]) openCount++;
-                if (cy > 0 && !wallBarrier[cx, cy - 1]) openCount++;
-                if (cy < GridCells - 1 && !wallBarrier[cx, cy + 1]) openCount++;
+                if (cx > 0 && !wallBarrier[idx - GridCells]) openCount++;
+                if (cx < GridCells - 1 && !wallBarrier[idx + GridCells]) openCount++;
+                if (cy > 0 && !wallBarrier[idx - 1]) openCount++;
+                if (cy < GridCells - 1 && !wallBarrier[idx + 1]) openCount++;
                 if (openCount > 0)
                 {
                     double share = Depth[cx, cy] / openCount;
-                    if (cx > 0 && !wallBarrier[cx - 1, cy]) Depth[cx - 1, cy] += share;
-                    if (cx < GridCells - 1 && !wallBarrier[cx + 1, cy]) Depth[cx + 1, cy] += share;
-                    if (cy > 0 && !wallBarrier[cx, cy - 1]) Depth[cx, cy - 1] += share;
-                    if (cy < GridCells - 1 && !wallBarrier[cx, cy + 1]) Depth[cx, cy + 1] += share;
+                    if (cx > 0 && !wallBarrier[idx - GridCells]) Depth[cx - 1, cy] += share;
+                    if (cx < GridCells - 1 && !wallBarrier[idx + GridCells]) Depth[cx + 1, cy] += share;
+                    if (cy > 0 && !wallBarrier[idx - 1]) Depth[cx, cy - 1] += share;
+                    if (cy < GridCells - 1 && !wallBarrier[idx + 1]) Depth[cx, cy + 1] += share;
                     Depth[cx, cy] = 0.0;
                 }
-                flowL[cx, cy] = flowR[cx, cy] = flowD[cx, cy] = flowU[cx, cy] = 0.0;
+                flowL[idx] = flowR[idx] = flowD[idx] = flowU[idx] = 0.0;
             }
         }
     }
@@ -151,18 +168,19 @@ public sealed class SiegeWater
                 double d2 = (x - breachPos.x) * (x - breachPos.x) + (y - breachPos.y) * (y - breachPos.y);
                 if (d2 > r2) continue;
 
-                if (wallBarrier[cx, cy])
+                int idx = cx * GridCells + cy;
+                if (wallBarrier[idx])
                     prevBlocked.Add((cx, cy));
 
                 double d = Depth[cx, cy];
-                double surf = bed[cx, cy] + d;
+                double surf = bed[idx] + d;
                 if (d >= 0.40)
                 {
                     if (surf > maxWetH) maxWetH = surf;
                     wetSum += new Vector2d(x, y) * d;
                     wetWt += d;
                 }
-                else if (!wallBarrier[cx, cy])
+                else if (!wallBarrier[idx])
                 {
                     if (surf < minLowH) minLowH = surf;
                 }
@@ -174,7 +192,7 @@ public sealed class SiegeWater
         var opened = new List<(int cx, int cy)>();
         foreach (var cell in prevBlocked)
         {
-            if (!wallBarrier[cell.cx, cell.cy])
+            if (!wallBarrier[cell.cx * GridCells + cell.cy])
                 opened.Add(cell);
         }
 
@@ -202,7 +220,7 @@ public sealed class SiegeWater
         {
             for (int cx = minX; cx <= maxX; cx++)
             {
-                if (wallBarrier[cx, cy] || Depth[cx, cy] < 0.25) continue;
+                if (wallBarrier[cx * GridCells + cy] || Depth[cx, cy] < 0.25) continue;
                 VelX[cx, cy] = Math.Clamp(VelX[cx, cy] + dir.x * speed * 0.55, -14.0, 14.0);
                 VelY[cx, cy] = Math.Clamp(VelY[cx, cy] + dir.y * speed * 0.55, -14.0, 14.0);
             }
@@ -221,7 +239,7 @@ public sealed class SiegeWater
             for (int cx = 0; cx < GridCells; cx++)
             {
                 double x = terrain.CellCenterCoordAt(cx);
-                double b = bed[cx, cy];
+                double b = bed[cx * GridCells + cy];
 
                 // 1. NW High Mountain Reservoir
                 if (terrain.InNorthwestReservoir(x, y) && b < nwWater)
@@ -268,10 +286,6 @@ public sealed class SiegeWater
         }
     }
 
-    private bool IsPipeBlocked(int ax, int ay, int bx, int by, double hA) =>
-        (wallBarrier[bx, by] && hA <= wallCrestZ[bx, by])
-        || (wallBarrier[ax, ay] && hA <= wallCrestZ[ax, ay]);
-
     public void Step(double dt, double springMultiplier = 1.0)
     {
         SyncBed();
@@ -298,6 +312,12 @@ public sealed class SiegeWater
         int seY0 = terrain.Mode == SiegeMode.Toybox ? 42 : isCmd ? 34 : 15;
         int seY1 = terrain.Mode == SiegeMode.Toybox ? 47 : isCmd ? 46 : 25;
 
+        int n = GridCells;
+        int last = n - 1;
+        Buffer.BlockCopy(Depth, 0, depthFlat, 0, gridBytes);
+        Buffer.BlockCopy(VelX, 0, velXFlat, 0, gridBytes);
+        Buffer.BlockCopy(VelY, 0, velYFlat, 0, gridBytes);
+
         for (int s = 0; s < substeps; s++)
         {
             // Headwater spring feeding NW high reservoir
@@ -305,9 +325,11 @@ public sealed class SiegeWater
             {
                 for (int cx = nwX0; cx <= nwX1; cx++)
                 {
-                    double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < nwWater + 0.15 && bed[cx, cy] < nwWater - 0.6)
-                        Depth[cx, cy] += Math.Min(springRate * subDt, nwWater + 0.15 - surf);
+                    int idx = cx * n + cy;
+                    double b = bed[idx];
+                    double surf = b + depthFlat[idx];
+                    if (surf < nwWater + 0.15 && b < nwWater - 0.6)
+                        depthFlat[idx] += Math.Min(springRate * subDt, nwWater + 0.15 - surf);
                 }
             }
 
@@ -316,39 +338,72 @@ public sealed class SiegeWater
             {
                 for (int cx = seX0; cx <= seX1; cx++)
                 {
-                    double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < seWater + 0.15 && bed[cx, cy] < seWater - 0.6)
-                        Depth[cx, cy] += Math.Min(springRate * subDt, seWater + 0.15 - surf);
+                    int idx = cx * n + cy;
+                    double b = bed[idx];
+                    double surf = b + depthFlat[idx];
+                    if (surf < seWater + 0.15 && b < seWater - 0.6)
+                        depthFlat[idx] += Math.Min(springRate * subDt, seWater + 0.15 - surf);
                 }
             }
 
             // 1. Update virtual pipe fluxes (intact walls act as dams!)
-            int n = GridCells;
-            int last = n - 1;
             for (int cx = 0; cx < n; cx++)
             {
+                int rowOff = cx * n;
+                bool hasL = cx > 0;
+                bool hasR = cx < last;
                 for (int cy = 0; cy < n; cy++)
                 {
-                    double d = Depth[cx, cy];
+                    int idx = rowOff + cy;
+                    double d = depthFlat[idx];
                     if (d <= 0.0)
                     {
-                        flowL[cx, cy] = 0.0;
-                        flowR[cx, cy] = 0.0;
-                        flowD[cx, cy] = 0.0;
-                        flowU[cx, cy] = 0.0;
+                        if (flowL[idx] != 0.0) flowL[idx] = 0.0;
+                        if (flowR[idx] != 0.0) flowR[idx] = 0.0;
+                        if (flowD[idx] != 0.0) flowD[idx] = 0.0;
+                        if (flowU[idx] != 0.0) flowU[idx] = 0.0;
                         continue;
                     }
 
-                    double h = bed[cx, cy] + d;
+                    double h = bed[idx] + d;
+                    bool selfBlocked = wallBarrier[idx] && h <= wallCrestZ[idx];
+                    if (selfBlocked)
+                    {
+                        flowL[idx] = 0.0;
+                        flowR[idx] = 0.0;
+                        flowD[idx] = 0.0;
+                        flowU[idx] = 0.0;
+                        continue;
+                    }
 
-                    double fL = cx > 0 && !IsPipeBlocked(cx, cy, cx - 1, cy, h)
-                        ? Math.Max(0.0, flowL[cx, cy] * Damping + accel * (h - (bed[cx - 1, cy] + Depth[cx - 1, cy]))) : 0.0;
-                    double fR = cx < last && !IsPipeBlocked(cx, cy, cx + 1, cy, h)
-                        ? Math.Max(0.0, flowR[cx, cy] * Damping + accel * (h - (bed[cx + 1, cy] + Depth[cx + 1, cy]))) : 0.0;
-                    double fD = cy > 0 && !IsPipeBlocked(cx, cy, cx, cy - 1, h)
-                        ? Math.Max(0.0, flowD[cx, cy] * Damping + accel * (h - (bed[cx, cy - 1] + Depth[cx, cy - 1]))) : 0.0;
-                    double fU = cy < last && !IsPipeBlocked(cx, cy, cx, cy + 1, h)
-                        ? Math.Max(0.0, flowU[cx, cy] * Damping + accel * (h - (bed[cx, cy + 1] + Depth[cx, cy + 1]))) : 0.0;
+                    double fL = 0.0;
+                    if (hasL)
+                    {
+                        int nIdx = idx - n;
+                        if (!(wallBarrier[nIdx] && h <= wallCrestZ[nIdx]))
+                            fL = Math.Max(0.0, flowL[idx] * Damping + accel * (h - (bed[nIdx] + depthFlat[nIdx])));
+                    }
+                    double fR = 0.0;
+                    if (hasR)
+                    {
+                        int nIdx = idx + n;
+                        if (!(wallBarrier[nIdx] && h <= wallCrestZ[nIdx]))
+                            fR = Math.Max(0.0, flowR[idx] * Damping + accel * (h - (bed[nIdx] + depthFlat[nIdx])));
+                    }
+                    double fD = 0.0;
+                    if (cy > 0)
+                    {
+                        int nIdx = idx - 1;
+                        if (!(wallBarrier[nIdx] && h <= wallCrestZ[nIdx]))
+                            fD = Math.Max(0.0, flowD[idx] * Damping + accel * (h - (bed[nIdx] + depthFlat[nIdx])));
+                    }
+                    double fU = 0.0;
+                    if (cy < last)
+                    {
+                        int nIdx = idx + 1;
+                        if (!(wallBarrier[nIdx] && h <= wallCrestZ[nIdx]))
+                            fU = Math.Max(0.0, flowU[idx] * Damping + accel * (h - (bed[nIdx] + depthFlat[nIdx])));
+                    }
 
                     double sumOut = fL + fR + fD + fU;
                     if (sumOut > 1e-12)
@@ -361,10 +416,10 @@ public sealed class SiegeWater
                         fL = fR = fD = fU = 0.0;
                     }
 
-                    flowL[cx, cy] = fL;
-                    flowR[cx, cy] = fR;
-                    flowD[cx, cy] = fD;
-                    flowU[cx, cy] = fU;
+                    flowL[idx] = fL;
+                    flowR[idx] = fR;
+                    flowD[idx] = fD;
+                    flowU[idx] = fU;
                 }
             }
 
@@ -372,23 +427,27 @@ public sealed class SiegeWater
             double invAreaSubDt = subDt / area;
             for (int cx = 0; cx < n; cx++)
             {
+                int rowOff = cx * n;
+                bool hasL = cx > 0;
+                bool hasR = cx < last;
                 for (int cy = 0; cy < n; cy++)
                 {
-                    double inL = cx > 0 ? flowR[cx - 1, cy] : 0.0;
-                    double inR = cx < last ? flowL[cx + 1, cy] : 0.0;
-                    double inD = cy > 0 ? flowU[cx, cy - 1] : 0.0;
-                    double inU = cy < last ? flowD[cx, cy + 1] : 0.0;
+                    int idx = rowOff + cy;
+                    double inL = hasL ? flowR[idx - n] : 0.0;
+                    double inR = hasR ? flowL[idx + n] : 0.0;
+                    double inD = cy > 0 ? flowU[idx - 1] : 0.0;
+                    double inU = cy < last ? flowD[idx + 1] : 0.0;
                     double inSum = inL + inR + inD + inU;
-                    double curD = Depth[cx, cy];
+                    double curD = depthFlat[idx];
 
                     if (curD <= 0.0 && inSum <= 0.0)
                     {
-                        VelX[cx, cy] = 0.0;
-                        VelY[cx, cy] = 0.0;
+                        if (velXFlat[idx] != 0.0) velXFlat[idx] = 0.0;
+                        if (velYFlat[idx] != 0.0) velYFlat[idx] = 0.0;
                         continue;
                     }
 
-                    double fL = flowL[cx, cy], fR = flowR[cx, cy], fD = flowD[cx, cy], fU = flowU[cx, cy];
+                    double fL = flowL[idx], fR = flowR[idx], fD = flowD[idx], fU = flowU[idx];
                     double outSum = fL + fR + fD + fU;
 
                     double nextDepth = curD + (inSum - outSum) * invAreaSubDt;
@@ -398,31 +457,37 @@ public sealed class SiegeWater
                     }
                     else if (isCmd)
                     {
-                        double bZ = bed[cx, cy];
+                        double bZ = bed[idx];
                         if (bZ < 12.0 && bZ + nextDepth > 3.65)
                             nextDepth = Math.Max(Math.Max(0.0, 3.65 - bZ), nextDepth - 0.065 * subDt);
                         if (nextDepth < 5e-5)
                             nextDepth = 0.0;
                     }
-                    Depth[cx, cy] = nextDepth;
+                    depthFlat[idx] = nextDepth;
 
                     double qx = 0.5 * ((inL - fL) + (fR - inR));
                     double qy = 0.5 * ((inD - fD) + (fU - inU));
                     double avgD = Math.Max(0.22, nextDepth);
-                    VelX[cx, cy] = Math.Clamp(qx / (cellSize * avgD), -14.0, 14.0);
-                    VelY[cx, cy] = Math.Clamp(qy / (cellSize * avgD), -14.0, 14.0);
+                    velXFlat[idx] = Math.Clamp(qx / (cellSize * avgD), -14.0, 14.0);
+                    velYFlat[idx] = Math.Clamp(qy / (cellSize * avgD), -14.0, 14.0);
                 }
             }
 
             // 3. Gentle perimeter drainage so floods never pile up against outer world edge
-            for (int i = 0; i < GridCells; i++)
+            int lastRow = last * n;
+            for (int i = 0; i < n; i++)
             {
-                if (bed[0, i] < 10.0) Depth[0, i] *= 0.85;
-                if (bed[GridCells - 1, i] < 10.0) Depth[GridCells - 1, i] *= 0.85;
-                if (bed[i, 0] < 10.0) Depth[i, 0] *= 0.85;
-                if (bed[i, GridCells - 1] < 10.0) Depth[i, GridCells - 1] *= 0.85;
+                if (bed[i] < 10.0) depthFlat[i] *= 0.85;
+                if (bed[lastRow + i] < 10.0) depthFlat[lastRow + i] *= 0.85;
+                int rowI = i * n;
+                if (bed[rowI] < 10.0) depthFlat[rowI] *= 0.85;
+                if (bed[rowI + last] < 10.0) depthFlat[rowI + last] *= 0.85;
             }
         }
+
+        Buffer.BlockCopy(depthFlat, 0, Depth, 0, gridBytes);
+        Buffer.BlockCopy(velXFlat, 0, VelX, 0, gridBytes);
+        Buffer.BlockCopy(velYFlat, 0, VelY, 0, gridBytes);
     }
 
     public double TotalVolume()
@@ -478,6 +543,6 @@ public sealed class SiegeWater
         int cx = Math.Clamp((int)Math.Floor((p.x + terrain.WorldHalfExtent) / terrain.GridCellSize), 0, GridCells - 1);
         int cy = Math.Clamp((int)Math.Floor((p.y + terrain.WorldHalfExtent) / terrain.GridCellSize), 0, GridCells - 1);
         double d = Depth[cx, cy];
-        return (d, new Vector2d(VelX[cx, cy], VelY[cx, cy]), bed[cx, cy] + d);
+        return (d, new Vector2d(VelX[cx, cy], VelY[cx, cy]), bed[cx * GridCells + cy] + d);
     }
 }

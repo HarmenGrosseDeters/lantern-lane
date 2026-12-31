@@ -105,6 +105,12 @@ public sealed class SiegeWall
     /// </summary>
     public bool FractureVisualRubble { get; set; } = true;
 
+    /// <summary>
+    /// When true (default in 3D gameplay and tests), boolean cuts track face provenance and transfer
+    /// vertex UVs onto surviving masonry. Headless runners may set false to skip decorative UV transfer.
+    /// </summary>
+    public bool TransferVisualAttributes { get; set; } = true;
+
     private static void EmitSyntheticRubble(List<RubblePiece> rubble, Vector3d centroid, double totalVolume, int pieces, bool isCollapse)
     {
         if (totalVolume <= 0.02 || pieces <= 0) return;
@@ -491,7 +497,7 @@ public sealed class SiegeWall
             snapshot = new List<WallBlock>(blocks.Count);
             foreach (var b in blocks)
             {
-                bool cloneMesh = b.Bounds.Intersects(craterBounds) || b.Course > 0;
+                bool cloneMesh = b.Bounds.Intersects(craterBounds);
                 snapshot.Add(new WallBlock
                 {
                     Id = b.Id,
@@ -567,17 +573,20 @@ public sealed class SiegeWall
             if (useProvenance)
             {
                 TagFreshGroups(diffMesh, diffOp.ResultProvenance, block.Mesh);
-                if (diffOp.ResultProvenance != null)
+                if (TransferVisualAttributes)
                 {
-                    MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
+                    if (diffOp.ResultProvenance != null)
                     {
-                        TransferUVs = true,
-                        TransferNormals = false,
-                        TransferColors = false
-                    });
+                        MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
+                        {
+                            TransferUVs = true,
+                            TransferNormals = false,
+                            TransferColors = false
+                        });
+                    }
+                    if (!diffMesh.HasVertexUVs)
+                        SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
                 }
-                if (!diffMesh.HasVertexUVs)
-                    SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
             }
             else if (!diffMesh.HasTriangleGroups)
             {
@@ -792,7 +801,7 @@ public sealed class SiegeWall
         {
             if (b.IsTower || !b.IsDamaged || !newlyAddedIds.Contains(b.Id)) continue;
             double groundZ = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
-            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree);
+            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree, skipAnalysisIfAboveVolumeCap: true);
             b.StructuralInfo = sInfo;
             if (sInfo.ShouldCollapse)
             {
@@ -1399,7 +1408,8 @@ public sealed class SiegeWall
         int blockId,
         double groundZ,
         double intactVolume,
-        DMeshAABBTree3? spatialTree = null)
+        DMeshAABBTree3? spatialTree = null,
+        bool skipAnalysisIfAboveVolumeCap = false)
     {
         if (mesh.TriangleCount < 4)
             return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, Vector3d.AxisX);
@@ -1412,6 +1422,8 @@ public sealed class SiegeWall
             : new Vector3d(1.0, 0.0, 0.0);
 
         const double OverhangCollapseVolumeFraction = 0.62;
+        if (skipAnalysisIfAboveVolumeCap && refVol > 1e-3 && curVol >= refVol * OverhangCollapseVolumeFraction)
+            return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, collapseDir);
         double overhangFraction = 0.0;
         int unsupportedMinimaCount = 0;
         bool severeOverhang = false;

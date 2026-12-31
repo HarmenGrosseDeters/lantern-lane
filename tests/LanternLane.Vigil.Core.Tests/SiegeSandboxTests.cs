@@ -2556,5 +2556,57 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.Equal(runA.Nav.SampleApproachDistance(0.0, 175.0), runBg.Nav.SampleApproachDistance(0.0, 175.0), 6);
         Assert.Equal(runA.Nav.SampleFlow(0.0, 175.0), runBg.Nav.SampleFlow(0.0, 175.0));
     }
+
+    [Fact]
+    public void Fast_path_volume_cap_and_TransferVisualAttributes_match_full_evaluation()
+    {
+        // (a) EvaluateWallStructure(..., skipAnalysisIfAboveVolumeCap: true) matches false on ShouldCollapse
+        //     both above and below the 62% remaining-volume cap, while default call still computes full metrics.
+        var intact = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-6, -2, 0), new Vector3d(6, 2, 8)));
+        double intactVol = MeshMeasurements.VolumeArea(intact, intact.TriangleIndices(), intact.GetVertex).x;
+        var fullIntact = SiegeWall.EvaluateWallStructure(intact, 1, groundZ: 0.0, intactVol, skipAnalysisIfAboveVolumeCap: false);
+        var fastIntact = SiegeWall.EvaluateWallStructure(intact, 1, groundZ: 0.0, intactVol, skipAnalysisIfAboveVolumeCap: true);
+        Assert.False(fullIntact.ShouldCollapse);
+        Assert.Equal(fullIntact.ShouldCollapse, fastIntact.ShouldCollapse);
+        Assert.True(fullIntact.MinThickness >= 3.5);
+
+        var topSlab = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-6, -2, 4.0), new Vector3d(6, 2, 8.0)));
+        var thinFoot = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-0.8, -0.4, 0.0), new Vector3d(0.8, 0.4, 4.2)));
+        var unionOp = new ExactMeshBoolean(topSlab, thinFoot, ExactMeshBoolean.Operations.Union);
+        Assert.True(unionOp.Compute());
+        var undermined = unionOp.Result;
+        double underminedVol = MeshMeasurements.VolumeArea(undermined, undermined.TriangleIndices(), undermined.GetVertex).x;
+
+        var fullAbove62 = SiegeWall.EvaluateWallStructure(undermined, 2, groundZ: 0.0, intactVolume: underminedVol / 0.70, skipAnalysisIfAboveVolumeCap: false);
+        var fastAbove62 = SiegeWall.EvaluateWallStructure(undermined, 2, groundZ: 0.0, intactVolume: underminedVol / 0.70, skipAnalysisIfAboveVolumeCap: true);
+        Assert.False(fullAbove62.ShouldCollapse);
+        Assert.Equal(fullAbove62.ShouldCollapse, fastAbove62.ShouldCollapse);
+
+        var fullBelow62 = SiegeWall.EvaluateWallStructure(undermined, 3, groundZ: 0.0, intactVolume: intactVol, skipAnalysisIfAboveVolumeCap: false);
+        var fastBelow62 = SiegeWall.EvaluateWallStructure(undermined, 3, groundZ: 0.0, intactVolume: intactVol, skipAnalysisIfAboveVolumeCap: true);
+        Assert.True(fullBelow62.ShouldCollapse);
+        Assert.Equal(fullBelow62.ShouldCollapse, fastBelow62.ShouldCollapse);
+
+        // (b) ComputeImpact with TransferVisualAttributes = false matches true on exact geometry outcomes.
+        var simFull = new SiegeSimulation(7, SiegeMode.Toybox);
+        var simFast = new SiegeSimulation(7, SiegeMode.Toybox);
+        simFull.Wall.FractureVisualRubble = false;
+        simFast.Wall.FractureVisualRubble = false;
+        simFull.Wall.TransferVisualAttributes = true;
+        simFast.Wall.TransferVisualAttributes = false;
+
+        var target = simFull.Wall.Blocks.First(b => !b.IsTower && b.Tier == 1).Bounds.Center;
+        var resFull = simFull.Wall.ApplyImpact(target, 4.6, seed: 123, simFull.Terrain);
+        var resFast = simFast.Wall.ApplyImpact(target, 4.6, seed: 123, simFast.Terrain);
+
+        Assert.True(resFull.BreachedVolume > 1.0);
+        Assert.Equal(resFull.BreachedVolume, resFast.BreachedVolume, 9);
+        Assert.Equal(resFull.CollapsedCount, resFast.CollapsedCount);
+        Assert.Equal(simFull.Wall.Blocks.Count, simFast.Wall.Blocks.Count);
+        Assert.Equal(
+            simFull.Wall.Blocks.Sum(b => b.Volume),
+            simFast.Wall.Blocks.Sum(b => b.Volume),
+            9);
+    }
 }
 

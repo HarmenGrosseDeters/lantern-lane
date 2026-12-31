@@ -123,7 +123,8 @@ static double Q(List<Row> l, Func<Row, double> f, double q)
 
 static Row Run(string playerName, uint seed, Settings set)
 {
-    var g = new Game(seed, set, unchecked((int)(seed * 7919 + 17)));
+    bool trackHistory = playerName != "idle" && !playerName.StartsWith("cmd-", StringComparison.Ordinal);
+    var g = new Game(seed, set, unchecked((int)(seed * 7919 + 17)), trackHistory);
     var player = new Player(playerName, g);
     while (!g.Over)
     {

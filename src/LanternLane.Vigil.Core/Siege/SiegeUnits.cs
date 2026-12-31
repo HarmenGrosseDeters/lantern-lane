@@ -275,11 +275,30 @@ public sealed class SiegeWaveDirector
     private PointHashGrid2d<int>? enemyHashGrid;
     private LooseQuadtree2d? enemyQuadtree;
     private List<int> enemyQuadtreeMap = new();
+    private bool enemyQuadtreeDirty = true;
+    private int lastSyncedWallVersion = -1;
+    private int lastSyncedOutpostMask = -1;
     private readonly List<int> queryScratch = new();
 
     internal void RebuildEnemySpatialIndex()
     {
         var grid = new PointHashGrid2d<int>(cellSize: 12.0, invalidValue: -1);
+        for (int i = 0; i < Enemies.Count; i++)
+        {
+            var e = Enemies[i];
+            if (!e.Alive) continue;
+            var p = e.Pos.xy;
+            if (!p.IsFinite) continue;
+            grid.InsertPointUnsafe(i, p);
+        }
+        enemyHashGrid = grid;
+        enemyQuadtree = null;
+        enemyQuadtreeDirty = true;
+    }
+
+    private void EnsureEnemyQuadtree()
+    {
+        if (!enemyQuadtreeDirty) return;
         var boxes = new List<AxisAlignedBox2d>(Enemies.Count);
         var map = new List<int>(Enemies.Count);
         for (int i = 0; i < Enemies.Count; i++)
@@ -288,13 +307,12 @@ public sealed class SiegeWaveDirector
             if (!e.Alive) continue;
             var p = e.Pos.xy;
             if (!p.IsFinite) continue;
-            grid.InsertPointUnsafe(i, p);
             boxes.Add(new AxisAlignedBox2d(p, 0.25));
             map.Add(i);
         }
-        enemyHashGrid = grid;
         enemyQuadtreeMap = map;
         enemyQuadtree = boxes.Count > 0 ? new LooseQuadtree2d(boxes, parallelBuild: false) : null;
+        enemyQuadtreeDirty = false;
     }
 
     internal SiegeEnemy? QueryNearestEnemyInRadius(Vector2d center, double radius, Func<SiegeEnemy, bool>? filter = null)
@@ -310,7 +328,8 @@ public sealed class SiegeWaveDirector
 
     internal List<SiegeEnemy> QueryEnemiesInRadius(Vector2d center, double radius)
     {
-        if (enemyQuadtree == null) RebuildEnemySpatialIndex();
+        if (enemyHashGrid == null) RebuildEnemySpatialIndex();
+        EnsureEnemyQuadtree();
         var result = new List<SiegeEnemy>();
         if (enemyQuadtree == null) return result;
         var box = new AxisAlignedBox2d(center, radius);
@@ -461,6 +480,8 @@ public sealed class SiegeWaveDirector
     public void InitArchers(SiegeWall wall)
     {
         Archers.Clear();
+        lastSyncedWallVersion = -1;
+        lastSyncedOutpostMask = -1;
         if (Mode == SiegeMode.Toybox)
         {
             // 6 Watchtower archers atop the single outer ring + 2 Keep archers firing through breaches!
@@ -523,8 +544,23 @@ public sealed class SiegeWaveDirector
 
     public void SyncArchers(SiegeWall wall)
     {
+        int wallVersion = wall.Version;
+        int outpostMask = 0;
+        for (int i = 0; i < Districts.Count; i++)
+        {
+            var d = Districts[i];
+            if (d.IsOutpost && d.Owner == DistrictOwner.Enemy)
+                outpostMask |= 1 << (d.Id & 31);
+        }
+        if (wallVersion == lastSyncedWallVersion && outpostMask == lastSyncedOutpostMask)
+            return;
+        lastSyncedWallVersion = wallVersion;
+        lastSyncedOutpostMask = outpostMask;
+
         var blocks = wall.Blocks;
-        var liveIds = blocks.Select(b => b.Id).ToHashSet();
+        var liveIds = new HashSet<int>(blocks.Count);
+        for (int i = 0; i < blocks.Count; i++)
+            liveIds.Add(blocks[i].Id);
         foreach (var a in Archers)
         {
             if (a.BlockId <= -100)
