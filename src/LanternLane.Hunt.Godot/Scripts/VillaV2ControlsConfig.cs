@@ -11,6 +11,7 @@ public sealed class VillaV2ControlsJson
     public string Down { get; set; } = "S";
     public string Jump { get; set; } = "Space";
     public string Use { get; set; } = "E";
+    public string Trap { get; set; } = "T";
     public string PartnerToggle { get; set; } = "Q";
     public string P2Left { get; set; } = "Left";
     public string P2Right { get; set; } = "Right";
@@ -19,6 +20,7 @@ public sealed class VillaV2ControlsJson
     public string P2Jump { get; set; } = "RightControl";
     public string P2Hook { get; set; } = "Enter";
     public string P2Use { get; set; } = "RightShift";
+    public string P2Trap { get; set; } = "N";
     public string Fullscreen { get; set; } = "F11";
     public string Pause { get; set; } = "Escape";
     public string Restart { get; set; } = "R";
@@ -32,6 +34,7 @@ public sealed class VillaV2ControlsConfig
     public Key Down { get; init; } = Key.S;
     public Key Jump { get; init; } = Key.Space;
     public Key Use { get; init; } = Key.E;
+    public Key Trap { get; init; } = Key.T;
     public Key PartnerToggle { get; init; } = Key.Q;
     public Key P2Left { get; init; } = Key.Left;
     public Key P2Right { get; init; } = Key.Right;
@@ -42,6 +45,7 @@ public sealed class VillaV2ControlsConfig
     public Key P2Hook { get; init; } = Key.Enter;
     public Key P2Use { get; init; } = Key.Shift;
     public bool P2UseRequiresRightShift { get; init; } = true;
+    public Key P2Trap { get; init; } = Key.N;
     public Key Fullscreen { get; init; } = Key.F11;
     public Key Pause { get; init; } = Key.Escape;
     public Key Restart { get; init; } = Key.R;
@@ -97,6 +101,7 @@ public sealed class VillaV2ControlsConfig
             Down = ParseKey(raw.Down, Key.S),
             Jump = ParseKey(raw.Jump, Key.Space),
             Use = ParseKey(raw.Use, Key.E),
+            Trap = ParseKey(raw.Trap, Key.T),
             PartnerToggle = ParseKey(raw.PartnerToggle, Key.Q),
             P2Left = ParseKey(raw.P2Left, Key.Left),
             P2Right = ParseKey(raw.P2Right, Key.Right),
@@ -107,6 +112,7 @@ public sealed class VillaV2ControlsConfig
             P2Hook = ParseKey(raw.P2Hook, Key.Enter),
             P2Use = p2RightShift ? Key.Shift : ParseKey(raw.P2Use, Key.Shift),
             P2UseRequiresRightShift = p2RightShift,
+            P2Trap = ParseKey(raw.P2Trap, Key.N),
             Fullscreen = ParseKey(raw.Fullscreen, Key.F11),
             Pause = ParseKey(raw.Pause, Key.Escape),
             Restart = ParseKey(raw.Restart, Key.R),

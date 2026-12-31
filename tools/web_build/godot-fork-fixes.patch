@@ -1,0 +1,71 @@
+diff --git a/modules/mono/csharp_script.cpp b/modules/mono/csharp_script.cpp
+index ee4c621..ccfbf3b 100644
+--- a/modules/mono/csharp_script.cpp
++++ b/modules/mono/csharp_script.cpp
+@@ -489,6 +489,9 @@ String CSharpLanguage::debug_get_stack_level_source(int p_level) const {
+ }
+ 
+ Vector<ScriptLanguage::StackInfo> CSharpLanguage::debug_get_current_stack_info() {
++#ifdef WEB_ENABLED
++	return Vector<StackInfo>(); // spike: the icall crashes in the browser
++#endif
+ 	// Printing an error here will result in endless recursion, so we must be careful
+ 	static thread_local bool _recursion_flag_ = false;
+ 	if (_recursion_flag_) {
+diff --git a/modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs b/modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs
+index 22420e2..73648a5 100644
+--- a/modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs
++++ b/modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs
+@@ -95,6 +95,7 @@ namespace GodotTools.ProjectEditor
+ 
+         private static void EnsureTargetFrameworkMatchesMinimumRequirement(MSBuildProject project)
+         {
++            return; // spike: keep net9 for web
+             var root = project.Root;
+             string minTfmValue = ProjectGenerator.GodotMinimumRequiredTfm;
+             var minTfmVersion = NuGetFramework.Parse(minTfmValue).Version;
+diff --git a/modules/mono/runtime/GetRuntimePack/ManagedCallbacks.cs b/modules/mono/runtime/GetRuntimePack/ManagedCallbacks.cs
+index 9e6582c..77aaddb 100644
+--- a/modules/mono/runtime/GetRuntimePack/ManagedCallbacks.cs
++++ b/modules/mono/runtime/GetRuntimePack/ManagedCallbacks.cs
+@@ -92,6 +92,15 @@ namespace Godot.Bridge
+ {
+     public static class ScriptManagerBridge
+     {
++        [UnmanagedCallersOnly]
++        internal static unsafe void RaiseEventSignalViaTrampoline(IntPtr t, IntPtr owner, godot_variant** args, int argCount, godot_variant_call_error* err, godot_bool* gone) { }
++
++        [UnmanagedCallersOnly]
++        internal static unsafe godot_bool CallStaticWithTrampoline(IntPtr t, godot_variant** args, int argCount, godot_variant_call_error* err, godot_variant* ret) { throw null!; }
++
++        [UnmanagedCallersOnly]
++        internal static unsafe void UpdateScriptTrampolines(IntPtr script, godot_bool* legacy, IntPtr a, IntPtr b, IntPtr c) { }
++
+         [UnmanagedCallersOnly]
+         internal static void FrameCallback() { }
+ 
+@@ -111,7 +120,7 @@ namespace Godot.Bridge
+         internal static unsafe void GetScriptNativeName(IntPtr scriptPtr, godot_string_name* outRes) { }
+ 
+         [UnmanagedCallersOnly]
+-        internal static unsafe void GetGlobalClassName(godot_string* scriptPath, godot_string* outBaseType, godot_string* outIconPath, godot_string* outClassName) { }
++        internal static unsafe void GetGlobalClassName(godot_string* scriptPath, godot_string* outBaseType, godot_string* outIconPath, godot_string* outClassName, IntPtr extra1, IntPtr extra2) { }
+ 
+         [UnmanagedCallersOnly]
+         internal static void SetGodotObjectPtr(IntPtr gcHandlePtr, IntPtr newPtr) { }
+@@ -167,6 +176,15 @@ namespace Godot.Bridge
+ 
+     internal static class CSharpInstanceBridge
+     {
++        [UnmanagedCallersOnly]
++        internal static unsafe godot_bool CallViaTrampoline(IntPtr t, IntPtr obj, godot_variant** args, int argCount, godot_variant_call_error* err, godot_variant* ret) { throw null!; }
++
++        [UnmanagedCallersOnly]
++        internal static unsafe godot_bool SetViaTrampoline(IntPtr t, IntPtr obj, godot_variant* value) { throw null!; }
++
++        [UnmanagedCallersOnly]
++        internal static unsafe godot_bool GetViaTrampoline(IntPtr t, IntPtr obj, godot_variant* ret) { throw null!; }
++
+         [UnmanagedCallersOnly]
+         internal static unsafe godot_bool Call(IntPtr godotObjectGCHandle, godot_string_name* method, godot_variant** args, int argCount, godot_variant_call_error* refCallError, godot_variant* ret)
+         {

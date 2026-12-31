@@ -62,6 +62,7 @@
 
   "partnerFollowDistance": 2.4,
   "partnerStuckHopSec": 2.8,
-  "roomFadeSec": 0.22,
+  "roomFadeSec": 0.30,
+  "doorPushSec": 0.16,
   "easyMode": true
 }

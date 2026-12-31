@@ -96,7 +96,10 @@ public sealed partial class VillaV2GameRoot : Node2D
         ParseArgs();
         sim = new VillaV2Simulation(seed: currentSeed);
         exterior = new VillaExteriorState(seed: currentSeed, settings: sim.Settings);
-        exteriorRenderer.LoadAssets();
+        ManorUi.Init();
+        var art = new ManorArtLibrary();
+        art.LoadAll();
+        exteriorRenderer.LoadAssets(art);
         inExterior = true;
         interiorFadeInTimer = 0.0;
         audio.ResetAudio(currentSeed);
@@ -1063,7 +1066,7 @@ public sealed partial class VillaV2GameRoot : Node2D
 
         if (inExterior)
         {
-            exteriorRenderer.Draw(this, exterior, interpAlpha, showDebug, fpsDisplay);
+            exteriorRenderer.Draw(this, exterior, interpAlpha, showHints: true);
             if (!smokeTest && !perfCanary && captureDir == null && recordDir == null && !paused)
             {
                 var mp = inputLayer.MouseScreenPos;

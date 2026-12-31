@@ -9,7 +9,7 @@ An original 2D top-down co-op ghost-hunting game for ages 10–12, built on top 
 Both Villa clients share the exact same `LanternLane.Core` simulation (zero duplicated game logic):
 
 - **`src/LanternLane.Web/`** — **Playable in the browser** via Blazor WebAssembly (`net10.0`) with a procedural Canvas 2D renderer, real-time offscreen darkness/bloom lightmap, Web Audio API sound effects, and two-player Gamepad API support.
-- **`src/LanternLane.Godot/`** — Thin **Godot 4.8 .NET** desktop client (Godot 4.8 C# does not support Web export).
+- **`src/LanternLane.Godot/`** — Thin **Godot 4.8 .NET** desktop client (official Godot 4.8 C# has no Web export; the villa game has a browser build through a fork, see `tools/web_build`).
 - **`src/LanternLane.Core/`** — Pure C# library (`net10.0`) referencing `geometry3Sharp` and `geometry3Sharp.Clipper2` directly.
 - **`tests/LanternLane.Core.Tests/`** — xUnit test suite covering cone clipping, visibility cutouts, CDT navmesh rebuilds, `2^k` scale invariance, flour footprints, scare resets, trap capture, and determinism.
 - **`src/LanternLane.Platformer.Core/`** & **`src/LanternLane.Platformer.Web/`** — **Platformer V1 (painted sprites):** 2D co-op action-platformer spin-off (Lighter girl & Tinkerer boy with 3-frame run art and `BezierCurve2` capes, 7 multi-phase ghost bosses including *The Collector* finale with unique painted wing backdrops, scrolling approach levels with Boss Rush toggle, `DistLine2Segment2` sloped ramps, wall-slide/wall-jump chimneys, `PolygonFont2d` boss sigils, `Clipper2` carving, `ConstrainedDelaunayMesh2` glass shatter, `MarchingQuads` metaballs, `ConvexHull2` shields, `Arrangement2d` Salt-Light Seals, Cozy/Hero difficulty + speedrun timer, 2-player Gamepad API, and bit-for-bit `2^k` replay checks). Shares artwork with `LanternLane.Web` at build time.
@@ -37,6 +37,20 @@ dotnet publish src/LanternLane.Web/LanternLane.Web.csproj -c Release -o out/web
 ```bash
 dotnet test LanternLane.sln -c Release
 ```
+
+## The villa ghost hunt on two PCs (`LanternLane.Hunt.Godot`)
+
+"Die Spukvilla" can be played by two people on two PCs in the same home network. Each has a full screen and mouse.
+
+1. Both PCs run the same build of the game.
+2. First PC: `Esc`, "Zu zweit über das Netzwerk", "Spiel eröffnen". If Windows asks about the firewall, allow private networks.
+3. Second PC: the same menu, "Mitspielen", then pick the game from the list or type the address the first PC shows.
+
+The first PC runs the rules and the ghost and turns the night pages. If the connection drops, the computer partner takes over. The game listens only while a game is open, on UDP port 47810, and accepts only local network addresses. It is meant for a home network you trust: the traffic is not encrypted.
+
+## The villa ghost hunt by tapping or clicking
+
+A second way to play, chosen in the menu under "Steuerung": tap where the figure shall go, tap doors, stairs, lamps and stars, tap the symbols for the trap, the ear trumpet and the house plan, and keep the finger down to shine. It needs one button only. The ghost pulls more gently on the rope in this way of playing.
 
 ## Run on Desktop (Godot 4.8 .NET)
 

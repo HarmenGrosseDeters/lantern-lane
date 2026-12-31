@@ -117,6 +117,39 @@ public class VillaSoundTests
     }
 
     [Fact]
+    public void GhostVoice_HasManyMoods_AndPlaysEveryTakeBeforeOneComesAgain()
+    {
+        // Five minutes of each night, a child that listens now and then: what does one hear?
+        for (int night = 1; night <= 5; night++)
+        {
+            var sim = new ManorSimulation(seed: 60 + night, nightNumber: night);
+            var eng = new VillaSoundEngine();
+            eng.Reset(night);
+            var heard = new List<string>();
+            for (int t = 0; t < 60 * 300; t++)
+            {
+                sim.StepFixed(new VillaV2FrameInput(new VillaV2PlayerInput(InstrumentHeld: t % 900 < 200), default), computeRenderVisibility: false);
+                eng.Update(sim.BuildSoundFrameState());
+                foreach (var v in eng.Voices)
+                    if (v.Kind is VillaSoundKind.GhostVoice or VillaSoundKind.GhostCalmSigh) heard.Add(v.ClipName);
+                eng.Voices.Clear();
+            }
+            Assert.True(heard.Count > 25, $"night {night}: only {heard.Count} ghost sounds");
+            for (int i = 1; i < heard.Count; i++) Assert.NotEqual(heard[i - 1], heard[i]);
+            Assert.True(heard.Distinct().Count() >= 16, $"night {night}: only {heard.Distinct().Count()} different ghost sounds");
+            int moods = heard.Select(h => h[..h.LastIndexOf('_')]).Distinct().Count();
+            Assert.True(moods >= 6, $"night {night}: only {moods} moods");
+            // No take takes over: none is heard more than twice as often as its share.
+            foreach (var g in heard.GroupBy(h => h[..h.LastIndexOf('_')]))
+            {
+                var counts = g.GroupBy(h => h).Select(c => c.Count()).ToArray();
+                Assert.True(counts.Max() - (counts.Length == 1 ? 1 : counts.Min()) <= 1, $"night {night}: {g.Key} repeats itself");
+            }
+            output.WriteLine($"night {night}: {heard.Count} ghost sounds, {heard.Distinct().Count()} different, {moods} moods");
+        }
+    }
+
+    [Fact]
     public void AttenuationPanMufflingDuckingAndVariants_MatchExactSpec()
     {
         // 1. Exact distance dB curve: 0 @ 3, -9 @ 15, -16 @ 30, -22 @ 45, -28 @ 60+
@@ -286,6 +319,62 @@ public class VillaSoundTests
             prev = pick;
         }
         Assert.Equal(bank.Length, seen.Count);
+    }
+
+    [Fact]
+    public void ManorRooms_HaveTheirOwnSound_NoneTooLoud_AndTheLimiterNeverJumps()
+    {
+        string dir = LocateSoundsDirectory();
+        var mixer = new VillaSoundMixer();
+        mixer.LoadDirectory(dir);
+
+        var layout = ManorDataLoader.LoadLayout();
+        var heard = layout.Rooms.Select(r => VillaSoundEngine.AmbienceClipFor(r.Ambience)).ToArray();
+        Assert.True(heard.Distinct().Count() >= 8, "Rooms must be told apart by ear.");
+        foreach (string clip in heard.Concat(VillaSoundEngine.ManorClipFiles))
+            Assert.True(File.Exists(Path.Combine(dir, clip)), clip);
+
+        foreach (string clip in heard.Distinct())
+        {
+            var eng = new VillaSoundEngine();
+            eng.Reset(1);
+            eng.Update(MakeState(tickEvents: []) with { AmbienceClip = clip });
+            var pcm = new float[VillaSoundMixer.SampleRate * 2 * 22];
+            mixer.MixStereo(eng, pcm, pcm.Length / 2);
+            float peak = 0;
+            for (int i = 0; i < pcm.Length; i++) peak = Math.Max(peak, Math.Abs(pcm[i]));
+            Assert.InRange(peak, 0.01f, 0.5f); // audible, but never in the foreground
+        }
+
+        // Many loud things at once stay below full scale and louder input never comes out quieter.
+        float last = 0;
+        for (int voices = 1; voices <= 12; voices++)
+        {
+            var one = new VillaSoundMixer();
+            one.LoadWavBytes("door_ghost_slam_1.wav", FlatWav(6000));
+            one.LoadWavBytes("door_ghost_slam_2.wav", FlatWav(6000));
+            one.LoadWavBytes("door_ghost_slam_3.wav", FlatWav(6000));
+            var eng = new VillaSoundEngine();
+            eng.Reset(1);
+            eng.Update(MakeState(tickEvents: Enumerable.Range(0, voices).Select(_ => new VillaAudioEvent(VillaV2Simulation.EventDoorSlam, 20.0, 1.0)).ToArray()));
+            var pcm = new float[200];
+            one.MixStereo(eng, pcm, 100);
+            Assert.True(pcm[100] >= last && pcm[100] <= 1f, $"{voices} voices: {last} -> {pcm[100]}");
+            last = pcm[100];
+        }
+    }
+
+    private static byte[] FlatWav(short level)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        const int n = 2000;
+        w.Write("RIFF"u8); w.Write(36 + n * 2); w.Write("WAVE"u8); w.Write("fmt "u8); w.Write(16);
+        w.Write((short)1); w.Write((short)1); w.Write(VillaSoundMixer.SampleRate); w.Write(VillaSoundMixer.SampleRate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(n * 2);
+        for (int i = 0; i < n; i++) w.Write(level);
+        w.Flush();
+        return ms.ToArray();
     }
 
     private static VillaSoundFrameState MakeState(
