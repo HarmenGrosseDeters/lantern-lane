@@ -39,6 +39,7 @@ public sealed class SiegeStepEvents
     public readonly List<string> Toasts = new();
     public bool KeepDamaged;
     public bool TerrainChanged;
+    public bool CitadelIntrusionAlarm;
 }
 
 public sealed class SiegeDistrict
@@ -206,6 +207,10 @@ public sealed class SiegeWaveDirector
     public int PowderChainExplosions { get; private set; }
     public int SiegeTowersDestroyed { get; private set; }
     public int ShamansEliminated { get; private set; }
+    public bool CitadelUnderThreat { get; private set; }
+    public int CitadelEnemiesInside { get; private set; }
+    public double CitadelControl { get; private set; } = 1.0;
+    private double citadelAlarmCooldown;
 
     public int AliveEnemyCount => Enemies.Count(e => e.Alive);
     public int AliveDefenderCount => Defenders.Count(d => d.Alive);
@@ -885,6 +890,30 @@ public sealed class SiegeWaveDirector
 
             d.DefendersInside = def;
             d.EnemiesInside = ene;
+
+            if (d.Id == 5)
+            {
+                CitadelEnemiesInside = ene;
+                CitadelControl = d.Control;
+                if (ene > 0 && Phase != SiegePhase.Defeat)
+                {
+                    bool entered = !CitadelUnderThreat;
+                    CitadelUnderThreat = true;
+                    citadelAlarmCooldown -= dt;
+                    if (entered || citadelAlarmCooldown <= 0.0)
+                    {
+                        citadelAlarmCooldown = 3.5;
+                        events.CitadelIntrusionAlarm = true;
+                        if (entered)
+                            events.Toasts.Add("ALARM! Feinde in der Zitadelle!");
+                    }
+                }
+                else
+                {
+                    CitadelUnderThreat = false;
+                    citadelAlarmCooldown = 0.0;
+                }
+            }
 
             if (def > 0 || ene > 0)
             {

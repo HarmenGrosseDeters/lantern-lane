@@ -207,6 +207,22 @@ public sealed partial class SiegeHud : Control
                 DrawTowerTipArrows(Sim);
             }
 
+            if (Sim?.Waves.CitadelUnderThreat == true && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat && !ShowHelp && !ShowDraft && !ShowConfirmNew)
+            {
+                float flash = 0.62f + 0.38f * (float)Math.Abs(Math.Sin(pulseClock * 9.5));
+                Color alarmRed = new(0.98f, 0.14f, 0.12f, flash);
+                // Subtle pulsing crimson screen-edge border
+                DrawRect(new Rect2(0, 0, Size.X, Size.Y), new Color(0.98f, 0.14f, 0.12f, flash * 0.45f), false, 6.0f);
+                // Prominent top-center alarm banner with live Citadel control bar
+                float aw = 470f, ah = 38f;
+                float ax = Size.X * 0.5f - aw * 0.5f, ay = boss != null ? 94f : 64f;
+                DrawRect(new Rect2(ax, ay, aw, ah), new Color(0.28f, 0.02f, 0.02f, 0.94f));
+                DrawRect(new Rect2(ax, ay, aw, ah), alarmRed, false, 2.2f);
+                float cFrac = (float)Math.Clamp((Sim.Waves.CitadelControl + 0.45) / 1.45, 0.0, 1.0);
+                DrawRect(new Rect2(ax + 6, ay + ah - 8, (aw - 12) * cFrac, 5), new Color(1.0f, 0.78f, 0.24f, 0.92f));
+                Text($"ALARM! FEINDE IN DER ZITADELLE! ({Sim.Waves.CitadelEnemiesInside})", new Vector2(Size.X * 0.5f, ay + 21f), 16, new Color(1.0f, 0.92f, 0.88f), 0.5f);
+            }
+
             if (Sim != null)
                 DrawMinimap(Sim);
         }

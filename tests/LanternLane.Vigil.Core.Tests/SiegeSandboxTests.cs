@@ -1037,4 +1037,43 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.NotEmpty(landingImpacts);
         Assert.True(enemy.Hp < hpBeforeFall - 200.0 || !enemy.Alive, $"Falling tower must crush enemies at tower-height reach on landing (hp={enemy.Hp:F0}/{hpBeforeFall:F0})");
     }
+
+    [Fact]
+    public void Citadel_district_warns_immediately_when_enemies_enter_before_it_falls()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+
+        var citadel = sim.Waves.Districts.First(d => d.Id == 5);
+        Assert.False(sim.Waves.CitadelUnderThreat);
+
+        // Place one Raider inside Citadel district 5 -> alarm must fire on the VERY first step while control is still high!
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, citadel.Center + new Vector3d(4.0, 0.0, 0.0), FlankDir.North);
+        var ev1 = sim.StepBattle(1.0 / 30.0);
+        Assert.True(sim.Waves.CitadelUnderThreat);
+        Assert.True(ev1.CitadelIntrusionAlarm);
+        Assert.Contains(ev1.Toasts, t => t.Contains("ALARM") && t.Contains("Zitadelle"));
+        Assert.True(citadel.Control > 0.95, $"Alarm must fire well before Citadel falls, got control={citadel.Control:F2}");
+        Assert.Equal(SiegePhase.WaveActive, sim.Waves.Phase);
+
+        // Alarm repeats periodically while occupied (~3.5 s)
+        int repeats = 0;
+        for (int i = 0; i < 80; i++) // 4.0 s
+        {
+            raider.Pos = citadel.Center + new Vector3d(4.0, 0.0, 0.0);
+            var ev = sim.StepBattle(0.05);
+            if (ev.CitadelIntrusionAlarm) repeats++;
+        }
+        Assert.True(repeats >= 1, $"Expected periodic Citadel alarm repeat while occupied, got {repeats}");
+
+        // Clears immediately when enemies leave / die
+        raider.Alive = false;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.False(sim.Waves.CitadelUnderThreat);
+        Assert.Equal(0, sim.Waves.CitadelEnemiesInside);
+    }
 }

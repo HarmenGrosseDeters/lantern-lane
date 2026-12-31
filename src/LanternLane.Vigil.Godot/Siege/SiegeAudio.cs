@@ -70,6 +70,7 @@ public sealed partial class SiegeAudio : Node
     public void PlayRamSlam() => Play("thump", -1f, 0.62f, 0.78f, 0.30);
     public void PlayArrow() => Play("swish", -14f, 1.10f, 1.38f, 0.16);
     public void PlayWaveBell() => Play("bell", -4f, 0.88f, 1.00f, 0.50);
+    public void PlayCitadelAlarm() { Play("bell", 2f, 1.18f, 1.24f, 0.35); Play("clank", 0f, 0.72f, 0.80f, 0.35); }
     public void PlaySplash() => Play("clank", -16f, 0.50f, 0.68f, 0.22);
     public void PlayParry() => Play("clank", -5f, 1.22f, 1.45f, 0.14);
     public void PlayStaffLaunch() { Play("swish", -4f, 0.85f, 1.05f, 0.16); Play("thump", -6f, 1.05f, 1.25f, 0.16); }

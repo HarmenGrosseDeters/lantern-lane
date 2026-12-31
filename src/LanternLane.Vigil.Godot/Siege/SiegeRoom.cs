@@ -833,6 +833,7 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var pr in battleEv.StaffParries) { audio.PlayParry(); }
         foreach (var ln in battleEv.StaffLaunches) { audio.PlayStaffLaunch(); }
         foreach (var ff in battleEv.FriendlyFireHits) { audio.PlayFriendlyFire(); }
+        if (battleEv.CitadelIntrusionAlarm) { audio.PlayCitadelAlarm(); }
         foreach (var cp in battleEv.CrushImpacts)
         {
             audio.PlayWallCollapse();
