@@ -104,7 +104,7 @@ public sealed partial class ClashHud : Control
             var c = new Color(0.93f, 0.91f, 0.82f, a);
             Words("A/D gehen    Linke Maus schlagen, gehalten: schwerer Hieb    Rechte Maus decken, im letzten Moment: parieren", new Vector2(0, 138), 18, c, HorizontalAlignment.Center, Size.X);
             Words("Leertaste ausweichen (nach vorn: hindurch / ablenken)    Q/Tab Waffe    E Licht atmen    0 Übung    Esc Pause", new Vector2(0, 164), 18, c, HorizontalAlignment.Center, Size.X);
-            Words("L Streulicht an/aus    T alter Keller    V stiller Keller    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
+            Words("L Streulicht an/aus    T alter Keller    V stiller Keller    G flache Bilder    K flacher Wächter    F3 Zeiten", new Vector2(0, 190), 18, c, HorizontalAlignment.Center, Size.X);
         }
         if (over > 1.6f && !Paused)
         {
@@ -125,7 +125,7 @@ public sealed partial class ClashHud : Control
             "Senkt er die Schulter und leuchtet das Visier: nach vorn hindurch ausweichen lenkt den Stoß ab.",
             "",
             "Esc: weiter    R: neu    0: Übung, niemand stirbt    H: Balken an und aus    F11: Vollbild    X: beenden",
-            "T: alter oder neuer Keller    V: stiller oder lebendiger Keller    L: Streulicht an und aus    F3: Zeiten"
+            "T: alter oder neuer Keller    V: stiller oder lebendiger Keller    L: Streulicht an und aus    K: Wächter    F3: Zeiten"
         ];
         for (int i = 0; i < lines.Length; i++) Words(lines[i], new Vector2(0, 258 + i * 35), 19, new Color(0.92f, 0.90f, 0.82f), HorizontalAlignment.Center, Size.X);
     }

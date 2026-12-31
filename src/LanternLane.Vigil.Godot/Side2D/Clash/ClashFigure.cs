@@ -158,10 +158,14 @@ public abstract partial class ClashFigure : Puppet
         float edge = (float)p.Of(Part.Edge);
         Weapon.Scale = new Vector2(Mathf.Abs(length) < 0.12f ? 0.12f * (length < 0 ? -1 : 1) : length, Mathf.Abs(edge) < 0.25f ? 0.25f * (edge < 0 ? -1 : 1) : edge);
         Rest(p, body, blade, length);
+        Posed(p);
 
         (Footing.Foot Foot, float Part) Between(Footing.Foot a, Footing.Foot b) =>
             (new Footing.Foot { X = a.X + (b.X - a.X) * part, Up = a.Up + (b.Up - a.Up) * part, Turn = a.Turn + (b.Turn - a.Turn) * part }, (float)part);
     }
+
+    /// <summary>After the bones have their places.</summary>
+    protected virtual void Posed(double[] p) { }
 
     /// <summary>What is different for each figure: the other hand, and what hangs on it.</summary>
     protected abstract void Rest(double[] p, in Body body, float blade, float length);
@@ -430,6 +434,8 @@ public sealed partial class GuardFigure : ClashFigure
         Weapon = Stiff("sword");
         Grip("arm_far", Flat(Build.Far), 24, FarTint, 0.55f, 0.95f, "far_arm", "far_fore", "far_hand");
         Skin("arm_near", Flat(Build.Near), 24, Colors.White, "near_arm", "near_fore", "near_hand");
+        flat = GetChildren().OfType<CanvasItem>().ToArray();
+        FillOut();
     }
 
     protected override void Rest(double[] p, in Body body, float blade, float length)
