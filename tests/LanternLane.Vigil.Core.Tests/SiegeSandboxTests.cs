@@ -826,4 +826,70 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
         Assert.False(sim.Waves.Progression.FreeCounterAttackReady);
     }
+
+    [Fact]
+    public void Stalled_enemy_in_front_of_intact_wall_hacks_3m_crater_every_8s()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var hits = new List<WallImpactRequest>();
+
+        // First let the raider slide along Wall Maria until it comes to rest (StuckTimer advancing past 0.5 s)
+        for (int i = 0; i < 200 && raider.StuckTimer < 0.5; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            Assert.Empty(ev.RamHits);
+        }
+        Assert.True(raider.StuckTimer >= 0.5, $"Expected raider to stall against intact Wall Maria, stuck={raider.StuckTimer:F2}");
+        Assert.True(raider.Pos.xy.Length >= SiegeTerrain.OuterRadius + 1.0);
+
+        // Next 7.0 s (~7.5 s stationary) -> no hack yet
+        for (int i = 0; i < 140; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        Assert.Empty(hits);
+
+        // Next 1.0 s (~8.5 s stationary) -> first 3 m crater hack!
+        for (int i = 0; i < 20; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        output.WriteLine($"First hack: pos=({raider.Pos.x:F2},{raider.Pos.y:F2}), r={raider.Pos.xy.Length:F2}, count={hits.Count}");
+        Assert.Single(hits);
+        Assert.Equal(3.0, hits[0].Radius, 3);
+        Assert.True(hits[0].Target.xy.Length <= SiegeTerrain.OuterRadius + 14.0);
+
+        // Repeats every 8 s if wall is still intact
+        hits.Clear();
+        for (int i = 0; i < 170; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        Assert.Single(hits);
+        Assert.Equal(3.0, hits[0].Radius, 3);
+
+        // Confirm applying emitted 3 m hacks breaches Wall Maria and lets the raider walk inside!
+        int seed = 300;
+        for (int i = 0; i < 1600 && raider.Pos.xy.Length >= SiegeTerrain.OuterRadius - 4.0; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            foreach (var rh in ev.RamHits)
+            {
+                Assert.Equal(3.0, rh.Radius, 3);
+                var res = sim.Wall.ApplyImpact(rh.Target, rh.Radius, seed++, sim.Terrain);
+                sim.RecordImpact(res, ev);
+            }
+        }
+        output.WriteLine($"After hack loop: r={raider.Pos.xy.Length:F2}, breachedVol={sim.TotalBreachedVolume:F1}, breachT1={sim.Nav.HasBreachAcrossWall(1)}, hacksApplied={seed - 300}");
+        Assert.True(sim.TotalBreachedVolume > 50.0, $"Expected 3 m wall-hack craters to breach masonry, got {sim.TotalBreachedVolume:F1}");
+        Assert.True(raider.Pos.xy.Length < SiegeTerrain.OuterRadius - 4.0, $"Expected stalled raider to tunnel through Wall Maria, still at r={raider.Pos.xy.Length:F2}");
+    }
 }

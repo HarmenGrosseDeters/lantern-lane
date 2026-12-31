@@ -92,6 +92,11 @@ public sealed class SiegeEnemy
     public double ScaleProgress { get; set; }
     public bool BridgeDeployed { get; set; }
     public bool ShamanHealed { get; set; }
+    public Vector2d LastMoveAnchorPos { get; set; }
+    public bool HasMoveAnchor { get; set; }
+    public double StuckTimer { get; set; }
+    public double SapperDigTime { get; set; }
+    public int WallHackCount { get; set; }
 
     public bool IsBoss => SiegeWaveDirector.IsBoss(Kind);
 }
@@ -1307,6 +1312,52 @@ public sealed class SiegeWaveDirector
             bool smasherRingBlocked = rNow > ringR + 1.5 && rNow < ringR + 18.0 && nav.IsBlockedAt(wallHitPt.x, wallHitPt.y);
             Vector2d hitPt = smasherRingBlocked ? wallHitPt : lookAhead;
 
+            // Track stalled enemies so intact walls can never trap a wave forever
+            if (!e.Scaling)
+            {
+                if (!e.HasMoveAnchor || e.Pos.xy.Distance(e.LastMoveAnchorPos) > 2.0)
+                {
+                    e.LastMoveAnchorPos = e.Pos.xy;
+                    e.HasMoveAnchor = true;
+                    e.StuckTimer = 0.0;
+                    e.WallHackCount = 0;
+                }
+                else
+                {
+                    e.StuckTimer += dt;
+                }
+
+                if (e.StuckTimer >= 8.0 && rNow >= 16.0 && !(e.Kind == EnemyKind.SiegeTower && e.BridgeDeployed))
+                {
+                    int hackTier = rNow > SiegeTerrain.MidRadius ? 1 : rNow > SiegeTerrain.InnerRadius ? 2 : 3;
+                    double hackR = SiegeTerrain.TierRadius(hackTier);
+                    var hackRadial = (e.Pos.xy / rNow) * hackR;
+                    if (wallAhead || (rNow < hackR + 14.0 && nav.IsBlockedAt(hackRadial.x, hackRadial.y)))
+                    {
+                        var basePt = (rNow < hackR + 14.0 && nav.IsBlockedAt(hackRadial.x, hackRadial.y)) ? hackRadial : lookAhead;
+                        double radShift = (e.WallHackCount % 3) switch { 0 => 0.0, 1 => -2.2, _ => 2.2 };
+                        var hackPt = basePt + dirIn * radShift;
+                        double hackBaseZ = SiegeTerrain.TierBaseZ(hackTier);
+                        events.RamHits.Add(new WallImpactRequest(
+                            new Vector3d(hackPt.x, hackPt.y, hackBaseZ + 3.5),
+                            3.0,
+                            FromBreaker: false,
+                            FromBoss: false));
+                        e.WallHackCount++;
+                        e.Attacking = true;
+                        e.WalkPhase += dt * 8.0;
+                        e.StuckTimer = 0.0;
+                    }
+                    else if (rNow >= hackR + 14.0 && e.Kind != EnemyKind.Sapper)
+                    {
+                        // Wedged in outer valley far from any intact wall: nudge directly inward toward the Keep
+                        MoveToward(e, Vector2d.Zero, moveSpeed, dt, terrain, nav);
+                        e.StuckTimer = 0.0;
+                        continue;
+                    }
+                }
+            }
+
             // Grappler hook-climb right over intact concentric walls!
             if (e.Kind == EnemyKind.Grappler)
             {
@@ -1370,8 +1421,8 @@ public sealed class SiegeWaveDirector
                 e.BridgeDeployed = false;
             }
 
-            // WarShaman hangs back behind injured allies or active Bosses to channel healing aura
-            if (e.Kind == EnemyKind.WarShaman && rNow > 42.0)
+            // WarShaman hangs back behind injured allies or active Bosses to channel healing aura (but advances if stalled!)
+            if (e.Kind == EnemyKind.WarShaman && rNow > 42.0 && e.StuckTimer < 6.0)
             {
                 bool supporting = false;
                 for (int j = 0; j < initialCount; j++)
@@ -1406,17 +1457,19 @@ public sealed class SiegeWaveDirector
                 }
             }
 
-            // Sapper digs drainage channel at wet moat bank
-            if (e.Kind == EnemyKind.Sapper && TryFindWetMoatBank(e.Pos.xy, water, out var bankTarget))
+            // Sapper digs drainage channel at wet moat bank (capped so refilling moats never stall a wave forever)
+            if (e.Kind == EnemyKind.Sapper && e.SapperDigTime < 14.0 && TryFindWetMoatBank(e.Pos.xy, water, out var bankTarget))
             {
                 if (e.Pos.xy.Distance(bankTarget) < 10.0)
                 {
                     e.Attacking = true; e.WalkPhase += dt * 10.0; e.ActionTimer -= dt;
+                    e.SapperDigTime += dt;
                     terrain.Dig(bankTarget, 7.0, 1.4 * dt);
                     events.TerrainChanged = true;
                     if (e.ActionTimer <= 0) { e.ActionTimer = 0.6; events.SapperDigs.Add(new SapperDigEvent(new Vector3d(bankTarget.x, bankTarget.y, terrain.SampleHeight(bankTarget.x, bankTarget.y)))); }
                     continue;
                 }
+                e.SapperDigTime += dt * 0.25;
                 MoveToward(e, bankTarget, moveSpeed, dt, terrain, nav);
                 continue;
             }
