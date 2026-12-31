@@ -892,4 +892,72 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.True(sim.TotalBreachedVolume > 50.0, $"Expected 3 m wall-hack craters to breach masonry, got {sim.TotalBreachedVolume:F1}");
         Assert.True(raider.Pos.xy.Length < SiegeTerrain.OuterRadius - 4.0, $"Expected stalled raider to tunnel through Wall Maria, still at r={raider.Pos.xy.Length:F2}");
     }
+
+    [Fact]
+    public void Raycast_hits_notched_mesh_so_clickable_4_6m_shots_topple_tower()
+    {
+        var sim = new SiegeSimulation(7);
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        var tangent = new Vector2d(-outward.y, outward.x);
+        double baseZ = tower.Bounds.Min.z;
+
+        // Cast a camera ray at the lower outer face of the watchtower
+        var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, baseZ + 1.8);
+        var centerDir = (new Vector3d(center.x, center.y, baseZ + 1.8) - camPos).Normalized;
+        var leftDir = (new Vector3d(center.x + tangent.x * 2.6, center.y + tangent.y * 2.6, baseZ + 1.8) - camPos).Normalized;
+        var rightDir = (new Vector3d(center.x - tangent.x * 2.6, center.y - tangent.y * 2.6, baseZ + 1.8) - camPos).Normalized;
+
+        var hit1 = sim.Wall.Raycast(camPos, centerDir, 120.0);
+        Assert.NotNull(hit1);
+        Assert.Equal(tower.Id, hit1.Value.BlockId);
+        double dist1 = hit1.Value.Point.Distance(camPos);
+
+        var res1 = sim.Wall.ApplyImpact(hit1.Value.Point, SiegeSimulation.DefaultCraterRadius, 910, sim.Terrain);
+        sim.RecordImpact(res1);
+        bool toppled = res1.Rubble.Any(r => r.IsTopple);
+        output.WriteLine($"Shot 1 at dist={dist1:F2}m: breached={res1.BreachedVolume:F1}m3, toppled={toppled}");
+
+        if (!toppled)
+        {
+            // Re-casting the SAME ray must now travel INSIDE the carved notch (strictly deeper than the old AABB face!)
+            var deepenCheck = sim.Wall.Raycast(camPos, centerDir, 120.0);
+            Assert.NotNull(deepenCheck);
+            double distDeep = deepenCheck.Value.Point.Distance(camPos);
+            output.WriteLine($"Mesh raycast deepening: dist1={dist1:F2}m, distDeep={distDeep:F2}m, delta={distDeep - dist1:F2}m");
+            Assert.True(distDeep > dist1 + 1.5, $"Expected raycast after notch to penetrate deeper than old AABB face (dist1={dist1:F2}, distDeep={distDeep:F2})");
+        }
+
+        // Shots 2 and 3 strictly at clickable raycast points on the tower's lower outer face
+        var nextRays = new[] { leftDir, rightDir };
+        int shotsFired = 1;
+        foreach (var dir in nextRays)
+        {
+            if (toppled || shotsFired >= 3) break;
+            var hit = sim.Wall.Raycast(camPos, dir, 120.0);
+            Assert.NotNull(hit);
+            shotsFired++;
+            var res = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 910 + shotsFired, sim.Terrain);
+            sim.RecordImpact(res);
+            toppled = res.Rubble.Any(r => r.IsTopple);
+            output.WriteLine($"Shot {shotsFired} at dist={hit.Value.Point.Distance(camPos):F2}m: breached={res.BreachedVolume:F1}m3, toppled={toppled}");
+        }
+
+        if (!toppled)
+        {
+            var rem = sim.Wall.Blocks.FirstOrDefault(b => b.IsTower && b.IsDamaged);
+            if (rem != null)
+            {
+                bool st = SiegeWall.CheckTowerStability(rem.Mesh, out double rv, out var rcom, out var rdir);
+                var baseVerts = rem.Mesh.Vertices().Where(v => v.z <= rem.Mesh.CachedBounds.Min.z + 0.70).ToList();
+                double minRad = baseVerts.Min(v => (v.xy - center.xy).Dot(outward));
+                double maxRad = baseVerts.Max(v => (v.xy - center.xy).Dot(outward));
+                double comRad = (rcom.xy - center.xy).Dot(outward);
+                output.WriteLine($"Still standing: vol={rv:F1}, stable={st}, comRad={comRad:F2}, baseRad=[{minRad:F2}..{maxRad:F2}], baseVerts={baseVerts.Count}");
+            }
+        }
+
+        Assert.True(toppled, $"Expected 2-3 clickable radius 4.6 m shots to topple the watchtower (shots={shotsFired})");
+    }
 }

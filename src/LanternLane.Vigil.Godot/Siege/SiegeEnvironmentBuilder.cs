@@ -484,7 +484,7 @@ public sealed class SiegeEnvironmentBuilder
         var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.76f, 0.28f), Metallic = 0.5f, Roughness = 0.35f };
         root.AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 7.4f, Height = 9.0f, RadialSegments = 4 },
+            Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 6.2f, Height = 9.0f, RadialSegments = 4 },
             MaterialOverride = roofMat,
             RotationDegrees = new Vector3(0, 45, 0),
             Position = new Vector3(0, 4.4f, 0)

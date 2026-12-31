@@ -19,6 +19,7 @@ public sealed class WallBlock
     public FlankDir Flank { get; init; } = FlankDir.North;
     public bool IsBasalt { get; init; }
     public bool IsDamaged { get; set; }
+    internal DMeshAABBTree3? SpatialTree { get; set; }
 }
 
 public sealed record RubblePiece(
@@ -75,9 +76,9 @@ public sealed class SiegeWall
 
     public SiegeWall(double baseZ = SiegeTerrain.Tier1Z)
     {
-        BuildRingWall(tier: 1, radius: SiegeTerrain.OuterRadius, baseZ: baseZ, sides: 16, thick: 6.0, totalH: 14.0, towerCount: 8, towerHalf: 5.5, towerExtraH: 4.5);
-        BuildRingWall(tier: 2, radius: SiegeTerrain.MidRadius,   baseZ: SiegeTerrain.Tier2Z, sides: 12, thick: 5.6, totalH: 13.5, towerCount: 4, towerHalf: 5.2, towerExtraH: 4.2);
-        BuildRingWall(tier: 3, radius: SiegeTerrain.InnerRadius, baseZ: SiegeTerrain.Tier3Z, sides: 8,  thick: 5.2, totalH: 13.0, towerCount: 4, towerHalf: 4.8, towerExtraH: 4.0);
+        BuildRingWall(tier: 1, radius: SiegeTerrain.OuterRadius, baseZ: baseZ, sides: 16, thick: 6.0, totalH: 14.0, towerCount: 8, towerHalf: 4.2, towerExtraH: 4.5);
+        BuildRingWall(tier: 2, radius: SiegeTerrain.MidRadius,   baseZ: SiegeTerrain.Tier2Z, sides: 12, thick: 5.6, totalH: 13.5, towerCount: 4, towerHalf: 4.0, towerExtraH: 4.2);
+        BuildRingWall(tier: 3, radius: SiegeTerrain.InnerRadius, baseZ: SiegeTerrain.Tier3Z, sides: 8,  thick: 5.2, totalH: 13.0, towerCount: 4, towerHalf: 3.8, towerExtraH: 4.0);
     }
 
     private void BuildRingWall(int tier, double radius, double baseZ, int sides, double thick, double totalH, int towerCount, double towerHalf, double towerExtraH)
@@ -168,7 +169,7 @@ public sealed class SiegeWall
         return block;
     }
 
-    /// <summary>Raycasts a ray (origin, dir) against all wall block AABBs; returns closest hit or null.</summary>
+    /// <summary>Raycasts a ray (origin, dir) against exact wall block meshes via lazy DMeshAABBTree3; returns closest hit or null.</summary>
     public (Vector3d Point, int BlockId)? Raycast(Vector3d origin, Vector3d dir, double maxDist = 120.0)
     {
         if (dir.LengthSquared < 1e-12) return null;
@@ -179,15 +180,23 @@ public sealed class SiegeWall
         {
             foreach (var b in blocks)
             {
+                if (b.Mesh.TriangleCount == 0) continue;
                 var box = b.Bounds;
-                if (IntrRay3AxisAlignedBox3.Intersects(ref ray, ref box, double.MaxValue))
+                if (!IntrRay3AxisAlignedBox3.Intersects(ref ray, ref box, bestT))
+                    continue;
+
+                var tree = b.SpatialTree ??= new DMeshAABBTree3(b.Mesh, autoBuild: true);
+                int hitTri = tree.FindNearestHitTriangle(ray, bestT);
+                if (hitTri == DMesh3.InvalidID)
+                    continue;
+
+                Vector3d v0 = Vector3d.Zero, v1 = Vector3d.Zero, v2 = Vector3d.Zero;
+                b.Mesh.GetTriVertices(hitTri, ref v0, ref v1, ref v2);
+                var triIntr = new IntrRay3Triangle3(ray, new Triangle3d(v0, v1, v2));
+                if (triIntr.Find() && triIntr.RayParameter >= 0.0 && triIntr.RayParameter < bestT)
                 {
-                    var intr = new IntrRay3AxisAlignedBox3(ray, box);
-                    if (intr.Find() && intr.RayParam0 >= 0 && intr.RayParam0 < bestT)
-                    {
-                        bestT = intr.RayParam0;
-                        bestId = b.Id;
-                    }
+                    bestT = triIntr.RayParameter;
+                    bestId = b.Id;
                 }
             }
         }
