@@ -32,16 +32,16 @@ public static class SiegeMeshBuilder
         var norms = new Vector3[n * n];
         var cols = new Color[n * n];
 
-        Color grassLow = new(0.20f, 0.32f, 0.14f);
-        Color grassHigh = new(0.28f, 0.39f, 0.18f);
-        Color moss = new(0.16f, 0.26f, 0.13f);
-        Color road = new(0.46f, 0.36f, 0.24f);
+        Color grassLow = new(0.22f, 0.26f, 0.15f);
+        Color grassHigh = new(0.31f, 0.33f, 0.20f);
+        Color moss = new(0.18f, 0.22f, 0.14f);
+        Color road = new(0.42f, 0.34f, 0.25f);
         Color dirt = new(0.39f, 0.26f, 0.16f);
-        Color sand = new(0.48f, 0.42f, 0.30f);
+        Color sand = new(0.42f, 0.38f, 0.29f);
         Color rock = new(0.35f, 0.33f, 0.31f);
         Color mud = new(0.20f, 0.16f, 0.12f);
-        Color rubbleCol = new(0.50f, 0.47f, 0.42f);
-        Color plateauCol = new(0.29f, 0.33f, 0.20f);
+        Color rubbleCol = new(0.38f, 0.33f, 0.28f);
+        Color plateauCol = new(0.30f, 0.29f, 0.21f);
 
         for (int iy = 0; iy < n; iy++)
         {
@@ -69,7 +69,7 @@ public static class SiegeMeshBuilder
                 // Subtle alpine meadow variation across the 512x512 m bowl
                 float macro = (float)(0.5 + 0.5 * Math.Sin(x * 0.055 + y * 0.048));
                 double r = Math.Sqrt(x * x + y * y);
-                Color snow = new(0.84f, 0.88f, 0.94f);
+                Color snow = new(0.72f, 0.74f, 0.80f);
                 Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 2.0) / 22.0, 0.0, 1.0));
                 c = c.Lerp(moss, macro * 0.25f);
 
@@ -252,8 +252,8 @@ public static class SiegeMeshBuilder
         var norms = new Vector3[solid.TriangleCount * 3];
         var cols = new Color[solid.TriangleCount * 3];
 
-        Color oldWall = isTower ? new Color(0.42f, 0.39f, 0.35f) : new Color(0.48f, 0.45f, 0.39f);
-        Color freshBreak = new Color(0.86f, 0.77f, 0.60f);
+        Color oldWall = isTower ? new Color(0.39f, 0.37f, 0.34f) : new Color(0.46f, 0.43f, 0.38f);
+        Color freshBreak = new Color(0.30f, 0.23f, 0.18f);
         Color timberPatch = new Color(0.38f, 0.26f, 0.16f);
         Color basaltPatch = new Color(0.18f, 0.20f, 0.26f);
 

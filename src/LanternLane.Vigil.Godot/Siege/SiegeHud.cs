@@ -444,7 +444,7 @@ public sealed partial class SiegeHud : Control
                 "[B] / [G]: NW- & SO-Schleuse beliebig öffnen und wieder schließen — Mauern stauen echtes Wasser",
                 "Durchbruch-Flut: Fällt eine Mauer vor aufgestautem Wasser, fegt eine Druckwelle Feinde weg!",
                 "Trümmer bleiben liegen: Außen bremsen sie Angreifer, dick an Mauern werden sie zur Kletter-Rampe.",
-                $"[M] Wechsel zur 512×512m 3-Ring-Zitadelle · TerrainBasins: {BasinCount}"
+                $"[M] Wechsel zur 512×512m 3-Ring-Zitadelle · F6: Grafik · TerrainBasins: {BasinCount}"
             }
             : new[]
             {
@@ -457,7 +457,7 @@ public sealed partial class SiegeHud : Control
                 "V: Exakte Visibility2d-Sichtlinien anzeigen (×1.35 Breschen-Feuer, Gefahr für Burgfried!)",
                 "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl) · M: Wechsel zur Kleinen Festung (1 Ring)",
                 "Trümmer bleiben liegen: verlangsamen Angreifer, dämmen Wasser oder bilden Rampen an Mauern.",
-                $"F1: Gesamtübersicht · F2–F5: Flanken · Becken laut TerrainBasins: {BasinCount}"
+                $"F1: Gesamtübersicht · F2–F5: Flanken · F6: Grafik hoch/mittel/niedrig · Becken laut TerrainBasins: {BasinCount}"
             };
         for (int i = 0; i < lines.Length; i++)
             Text(lines[i], new Vector2(hcx, hcy + 42 + i * 24), 14, pale, 0.5f);
