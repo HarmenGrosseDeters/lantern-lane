@@ -760,6 +760,9 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         if (res1 != toppleRes) sim.RecordImpact(res1, ev);
         sim.RecordImpact(toppleRes, ev);
 
+        Assert.NotEmpty(sim.PendingTowerFalls);
+        for (int i = 0; i < 40; i++) sim.StepBattle(0.05); // wait for landing (~2.0 s > 1.45 s)
+
         output.WriteLine($"Full topple hit: totalMs={swFull.Elapsed.TotalMilliseconds:F1}ms, internalMs={toppleRes.ElapsedMs:F1}ms, dotOut={dotOut:F3}, toppleDir=({topple.ToppleDir.x:F2},{topple.ToppleDir.y:F2}), breachSites={sim.Wall.BreachSites.Count}, enemyAlive={enemyAtBase.Alive}");
 
         Assert.True(dotOut > 0.3, $"Notched tower should topple outward toward enemy (dotOut={dotOut:F3})");
@@ -959,5 +962,79 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         }
 
         Assert.True(toppled, $"Expected 2-3 clickable radius 4.6 m shots to topple the watchtower (shots={shotsFired})");
+    }
+
+    [Fact]
+    public void Falling_tower_deals_damage_on_landing_at_tower_height_reach_and_exposes_tip_direction()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        double towerH = tower.Bounds.Max.z - tower.Bounds.Min.z;
+        double baseZ = tower.Bounds.Min.z;
+
+        // Place a heavy BatteringRam right at full tower-height reach outward along the tipping path
+        var targetPos = new Vector3d(center.x + outward.x * towerH, center.y + outward.y * towerH, SiegeTerrain.Tier1Z);
+        var enemy = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, targetPos, tower.Flank);
+
+        // First notch must populate Stability with outward TipDirection & TowerHeight
+        var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, baseZ + 1.8);
+        var centerDir = (new Vector3d(center.x, center.y, baseZ + 1.8) - camPos).Normalized;
+        var hit1 = sim.Wall.Raycast(camPos, centerDir, 120.0);
+        Assert.NotNull(hit1);
+        var r1 = sim.Wall.ApplyImpact(hit1.Value.Point, SiegeSimulation.DefaultCraterRadius, 920, sim.Terrain);
+        sim.RecordImpact(r1);
+        bool toppled = r1.Rubble.Any(p => p.IsTopple);
+
+        if (!toppled)
+        {
+            var damagedTower = sim.Wall.Blocks.First(b => b.IsTower && b.IsDamaged);
+            Assert.NotNull(damagedTower.Stability);
+            output.WriteLine($"After shot 1: stress={damagedTower.Stability.StressFraction:F2}, minMargin={damagedTower.Stability.MinEdgeMargin:F2}, tipDotOut={damagedTower.Stability.TipDirection.Dot(outward):F2}, h={damagedTower.Stability.TowerHeight:F1}");
+            Assert.True(damagedTower.Stability.TowerHeight > 15.0);
+            Assert.True(damagedTower.Stability.TipDirection.Length > 0.99);
+
+            // Second & third clickable shots to finish toppling; place fresh enemy before the shot so earlier crater breach doesn't pre-kill it
+            var tangent = new Vector2d(-outward.y, outward.x);
+            foreach (double side in new[] { 2.6, -2.6 })
+            {
+                if (toppled) break;
+                sim.Waves.Enemies.Clear();
+                enemy = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, targetPos, tower.Flank);
+                var dir = (new Vector3d(center.x + tangent.x * side, center.y + tangent.y * side, baseZ + 1.8) - camPos).Normalized;
+                var hit = sim.Wall.Raycast(camPos, dir, 120.0);
+                Assert.NotNull(hit);
+                var r = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, side > 0 ? 921 : 922, sim.Terrain);
+                sim.RecordImpact(r);
+                toppled = r.Rubble.Any(p => p.IsTopple);
+            }
+        }
+
+        Assert.True(toppled);
+        Assert.Single(sim.PendingTowerFalls);
+        var fall = sim.PendingTowerFalls[0];
+        Assert.True(fall.TowerHeight > 15.0);
+        Assert.True(fall.ToppleDir.xy.Normalized.Dot(outward) > 0.3, $"Expected outward topple dir, got dot={fall.ToppleDir.xy.Normalized.Dot(outward):F2}");
+        Assert.True(fall.LandingPoint.xy.Distance(center.xy) > towerH - 3.5);
+        // Right after the toppling shot, the tower is STILL falling so the enemy at reach is NOT damaged yet!
+        double hpBeforeFall = enemy.Hp;
+        Assert.True(enemy.Alive, "Falling tower must not deal crush damage until it lands");
+
+        // After stepping 1.75 s (> TowerFallDuration), tower lands and crushes the enemy at tower-height reach!
+        var landingImpacts = new List<Vector3d>();
+        for (int i = 0; i < 35; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            landingImpacts.AddRange(ev.CrushImpacts);
+        }
+        output.WriteLine($"Landing: reach={fall.LandingPoint.xy.Distance(center.xy):F1}m (towerH={towerH:F1}m), enemyDist={enemy.Pos.xy.Distance(fall.LandingPoint.xy):F1}m, hp={enemy.Hp:F0}/{hpBeforeFall:F0}, alive={enemy.Alive}");
+        Assert.Empty(sim.PendingTowerFalls);
+        Assert.NotEmpty(landingImpacts);
+        Assert.True(enemy.Hp < hpBeforeFall - 200.0 || !enemy.Alive, $"Falling tower must crush enemies at tower-height reach on landing (hp={enemy.Hp:F0}/{hpBeforeFall:F0})");
     }
 }

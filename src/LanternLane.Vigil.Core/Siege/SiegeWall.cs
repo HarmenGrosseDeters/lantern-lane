@@ -4,6 +4,14 @@ using gs;
 
 namespace LanternLane.Vigil.Core.Siege;
 
+public sealed record TowerStabilityInfo(
+    Vector3d CenterOfMass,
+    Vector2d SupportCenter,
+    Vector2d TipDirection,
+    double MinEdgeMargin,
+    double StressFraction,
+    double TowerHeight);
+
 public sealed class WallBlock
 {
     public const int GroupOldStone = 0;
@@ -19,6 +27,7 @@ public sealed class WallBlock
     public FlankDir Flank { get; init; } = FlankDir.North;
     public bool IsBasalt { get; init; }
     public bool IsDamaged { get; set; }
+    public TowerStabilityInfo? Stability { get; set; }
     internal DMeshAABBTree3? SpatialTree { get; set; }
 }
 
@@ -29,7 +38,8 @@ public sealed record RubblePiece(
     double Volume,
     bool IsCollapse,
     Vector3d ToppleDir = default,
-    bool IsTopple = false);
+    bool IsTopple = false,
+    double TowerHeight = 0.0);
 
 public sealed record WallImpactResult(
     Vector3d HitPoint,
@@ -360,14 +370,21 @@ public sealed class SiegeWall
         foreach (var b in survivors)
         {
             if (!b.IsTower || !b.IsDamaged) continue;
-            if (!CheckTowerStability(b.Mesh, out _, out _, out var tipDir))
+            bool stable = EvaluateTowerStability(b.Mesh, out var info);
+            b.Stability = info;
+            if (!stable)
             {
                 toppledTowers.Add(b);
                 collapsedCount++;
                 breachedVol += b.Volume;
                 if (!removedIds.Contains(b.Id)) removedIds.Add(b.Id);
                 addedBlocks.RemoveAll(ab => ab.Id == b.Id);
-                var topplePiece = BuildRubblePiece(b.Mesh, isCollapse: true, toppleDir: new Vector3d(tipDir.x, tipDir.y, 0.0), isTopple: true);
+                var topplePiece = BuildRubblePiece(
+                    b.Mesh,
+                    isCollapse: true,
+                    toppleDir: new Vector3d(info.TipDirection.x, info.TipDirection.y, 0.0),
+                    isTopple: true,
+                    towerHeight: info.TowerHeight);
                 if (topplePiece != null) rubble.Add(topplePiece);
             }
         }
@@ -628,20 +645,25 @@ public sealed class SiegeWall
     }
 
     /// <summary>
-    /// Computes exact volume and center of mass via MeshMeasurements.MassProperties and checks whether
-    /// the CoM projects inside the 2D convex hull of the tower's bottom support vertices.
-    /// Returns false when unstable, with toppleDir pointing from the support centroid toward the CoM.
+    /// Computes exact volume, center of mass, weak-edge tipping direction, stress fraction (0..1),
+    /// and tower height over the 2D convex hull of the bottom support vertices.
+    /// Returns false when unstable.
     /// </summary>
-    public static bool CheckTowerStability(DMesh3 mesh, out double volume, out Vector3d centerOfMass, out Vector2d toppleDir)
+    public static bool EvaluateTowerStability(DMesh3 mesh, out TowerStabilityInfo info)
     {
-        toppleDir = Vector2d.Zero;
-        volume = 0.0;
-        centerOfMass = Vector3d.Zero;
-        if (mesh.TriangleCount < 4) return false;
-
-        MeshMeasurements.MassProperties(mesh.Triangles(), mesh.GetVertex, out volume, out centerOfMass, out _, bodyCoords: true);
-        if (volume <= 0.05 || !double.IsFinite(volume) || !double.IsFinite(centerOfMass.x) || !double.IsFinite(centerOfMass.y))
+        double height = Math.Max(0.0, mesh.CachedBounds.Max.z - mesh.CachedBounds.Min.z);
+        if (mesh.TriangleCount < 4)
+        {
+            info = new TowerStabilityInfo(Vector3d.Zero, Vector2d.Zero, new Vector2d(1.0, 0.0), -1.0, 1.0, height);
             return false;
+        }
+
+        MeshMeasurements.MassProperties(mesh.Triangles(), mesh.GetVertex, out double volume, out Vector3d centerOfMass, out _, bodyCoords: true);
+        if (volume <= 0.05 || !double.IsFinite(volume) || !double.IsFinite(centerOfMass.x) || !double.IsFinite(centerOfMass.y))
+        {
+            info = new TowerStabilityInfo(Vector3d.Zero, Vector2d.Zero, new Vector2d(1.0, 0.0), -1.0, 1.0, height);
+            return false;
+        }
 
         double baseCutZ = mesh.CachedBounds.Min.z + 0.70;
         var supportPts = new List<Vector2d>();
@@ -657,15 +679,66 @@ public sealed class SiegeWall
             ? hull.Aggregate(Vector2d.Zero, (a, p) => a + p) / hull.Count
             : (supportPts.Count > 0 ? supportPts.Aggregate(Vector2d.Zero, (a, p) => a + p) / supportPts.Count : Vector2d.Zero);
 
-        if (hull.Count < 3 || !PointInConvexPolygon2D(centerOfMass.xy, hull, margin: -0.05))
+        if (hull.Count < 3)
         {
             var tip = centerOfMass.xy - supportCenter;
-            toppleDir = tip.LengthSquared > 1e-6
+            var tipDir = tip.LengthSquared > 1e-6
                 ? tip.Normalized
                 : (centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0));
+            info = new TowerStabilityInfo(centerOfMass, supportCenter, tipDir, -1.0, 1.0, height);
             return false;
         }
-        return true;
+
+        // Find the closest hull edge and its outward normal (weak edge where the tower tips first)
+        double minMargin = double.MaxValue;
+        Vector2d weakOutward = Vector2d.Zero;
+        double maxRadius = 0.0;
+        for (int i = 0; i < hull.Count; i++)
+        {
+            var a = hull[i];
+            var b = hull[(i + 1) % hull.Count];
+            maxRadius = Math.Max(maxRadius, a.Distance(supportCenter));
+            var e = b - a;
+            double len = e.Length;
+            if (len < 1e-9) continue;
+            // Signed distance inside CCW edge (positive = inside)
+            double side = (e.x * (centerOfMass.y - a.y) - e.y * (centerOfMass.x - a.x)) / len;
+            if (side < minMargin)
+            {
+                minMargin = side;
+                weakOutward = new Vector2d(e.y / len, -e.x / len);
+            }
+        }
+
+        var comOffset = centerOfMass.xy - supportCenter;
+        Vector2d tipDirection = weakOutward.LengthSquared > 1e-6 && comOffset.Length > 0.15
+            ? (comOffset.Normalized * 0.4 + weakOutward * 0.6).Normalized
+            : (comOffset.LengthSquared > 1e-6 ? comOffset.Normalized : weakOutward);
+        if (tipDirection.LengthSquared < 1e-6)
+            tipDirection = centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0);
+
+        bool stable = minMargin >= -0.05;
+        double halfSpan = Math.Max(1.0, maxRadius * 0.85);
+        double stress = stable ? Math.Clamp(1.0 - minMargin / halfSpan, 0.0, 0.99) : 1.0;
+        info = new TowerStabilityInfo(centerOfMass, supportCenter, tipDirection, minMargin, stress, height);
+        return stable;
+    }
+
+    /// <summary>
+    /// Computes exact volume and center of mass via MeshMeasurements.MassProperties and checks whether
+    /// the CoM projects inside the 2D convex hull of the tower's bottom support vertices.
+    /// Returns false when unstable, with toppleDir pointing from the support centroid toward the CoM.
+    /// </summary>
+    public static bool CheckTowerStability(DMesh3 mesh, out double volume, out Vector3d centerOfMass, out Vector2d toppleDir)
+    {
+        volume = 0.0;
+        centerOfMass = Vector3d.Zero;
+        if (mesh.TriangleCount >= 4)
+            MeshMeasurements.MassProperties(mesh.Triangles(), mesh.GetVertex, out volume, out centerOfMass, out _, bodyCoords: true);
+
+        bool stable = EvaluateTowerStability(mesh, out var info);
+        toppleDir = stable ? Vector2d.Zero : info.TipDirection;
+        return stable;
     }
 
     private static List<Vector2d> ConvexHull2D(List<Vector2d> pts)
@@ -707,26 +780,7 @@ public sealed class SiegeWall
         return lower;
     }
 
-    private static bool PointInConvexPolygon2D(Vector2d p, IReadOnlyList<Vector2d> ccwHull, double margin)
-    {
-        int n = ccwHull.Count;
-        if (n < 3) return false;
-        for (int i = 0; i < n; i++)
-        {
-            var a = ccwHull[i];
-            var b = ccwHull[(i + 1) % n];
-            var e = b - a;
-            double len = e.Length;
-            if (len < 1e-9) continue;
-            // Signed distance inside CCW edge (positive = inside)
-            double side = (e.x * (p.y - a.y) - e.y * (p.x - a.x)) / len;
-            if (side < margin)
-                return false;
-        }
-        return true;
-    }
-
-    private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false)
+    private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false, double towerHeight = 0.0)
     {
         solid.CompactInPlace();
         if (solid.TriangleCount < 4) return null;
@@ -747,7 +801,7 @@ public sealed class SiegeWall
             : centered.Vertices().ToArray();
 
         if (hullVerts.Length < 4) return null;
-        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple);
+        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple, towerHeight);
     }
 
     /// <summary>Closed outward-oriented box solid (Group 0 = old weathered masonry).</summary>

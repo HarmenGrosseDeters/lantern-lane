@@ -1,4 +1,5 @@
 using Godot;
+using g3;
 using LanternLane.Vigil.Core.Siege;
 
 namespace LanternLane.Vigil.Godot.Siege;
@@ -201,7 +202,10 @@ public sealed partial class SiegeHud : Control
             }
 
             if (Sim != null && Cam != null && !ShowHelp && !ShowDraft && !ShowConfirmNew && Phase != SiegePhase.Victory && Phase != SiegePhase.Defeat)
+            {
                 DrawDangerMarkers(Sim);
+                DrawTowerTipArrows(Sim);
+            }
 
             if (Sim != null)
                 DrawMinimap(Sim);
@@ -652,6 +656,55 @@ public sealed partial class SiegeHud : Control
         Text("S", new Vector2(mx + mapSize * 0.5f, my + mapSize - 3), 10, dim, 0.5f);
         Text("W", new Vector2(mx + 8, my + mapSize * 0.5f + 3), 10, dim, 0.5f);
         Text("O", new Vector2(mx + mapSize - 8, my + mapSize * 0.5f + 3), 10, dim, 0.5f);
+    }
+
+    private void DrawTowerTipArrows(SiegeSimulation sim)
+    {
+        if (Cam == null) return;
+        float pulse = 0.70f + 0.30f * (float)Math.Abs(Math.Sin(pulseClock * 8.0));
+
+        // 1. Live preview arrow on damaged standing towers showing where they will tip
+        foreach (var b in sim.Wall.Blocks)
+        {
+            if (!b.IsTower || !b.IsDamaged || b.Stability is not { StressFraction: >= 0.12 } st) continue;
+            var basePt = new Vector3d(b.Bounds.Center.x, b.Bounds.Center.y, b.Bounds.Min.z + 1.5);
+            double reach = st.TowerHeight > 1.0 ? st.TowerHeight : 18.0;
+            var endXY = b.Bounds.Center.xy + st.TipDirection * reach;
+            var endPt = new Vector3d(endXY.x, endXY.y, sim.Terrain.SampleHeight(endXY.x, endXY.y) + 1.0);
+            DrawProjectedArrow(basePt, endPt, new Color(1.0f, 0.66f, 0.18f, 0.88f), $"Kippt → {CompassLabel(st.TipDirection)}");
+        }
+
+        // 2. Pulsing danger arrow & landing ring for actively falling towers
+        foreach (var fall in sim.PendingTowerFalls)
+        {
+            var col = new Color(1.0f, 0.28f, 0.16f, pulse);
+            DrawProjectedArrow(fall.Origin, fall.LandingPoint, col, $"STURZ! ({fall.RemainingSeconds:0.0}s)");
+        }
+    }
+
+    private void DrawProjectedArrow(Vector3d startCore, Vector3d endCore, Color col, string label)
+    {
+        if (Cam == null) return;
+        var aWorld = SiegeMeshBuilder.ToGodot(startCore);
+        var bWorld = SiegeMeshBuilder.ToGodot(endCore);
+        if (Cam.IsPositionBehind(aWorld) && Cam.IsPositionBehind(bWorld)) return;
+        var p0 = Cam.UnprojectPosition(aWorld);
+        var p1 = Cam.UnprojectPosition(bWorld);
+        if (p0.DistanceTo(p1) < 6f) return;
+
+        DrawLine(p0, p1, new Color(0, 0, 0, 0.55f), 5.0f);
+        DrawLine(p0, p1, col, 2.8f);
+        var dir = (p1 - p0).Normalized();
+        var perp = new Vector2(-dir.Y, dir.X);
+        DrawColoredPolygon(new[] { p1, p1 - dir * 12f + perp * 6f, p1 - dir * 12f - perp * 6f }, col);
+        DrawArc(p1, 9f, 0, Mathf.Tau, 16, col, 2.0f);
+        Text(label, p1 + new Vector2(0, -14f), 11, col, 0.5f);
+    }
+
+    private static string CompassLabel(Vector2d d)
+    {
+        if (Math.Abs(d.x) > Math.Abs(d.y)) return d.x >= 0 ? "O" : "W";
+        return d.y >= 0 ? "N" : "S";
     }
 
     private void Text(string s, Vector2 at, int size, Color c, float along)

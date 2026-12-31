@@ -23,6 +23,14 @@ public sealed class SiegeSimulation
     public const double DefaultCraterRadius = 4.6;
     public const double BlockStoneCost = 20.0;
     public const double TrebuchetReloadSeconds = 5.0;
+    public const double TowerFallDuration = 1.45;
+
+    public readonly record struct PendingTowerFall(
+        Vector3d Origin,
+        Vector3d ToppleDir,
+        double TowerHeight,
+        Vector3d LandingPoint,
+        double RemainingSeconds);
 
     public readonly uint Seed;
     public readonly SiegeTerrain Terrain;
@@ -43,6 +51,9 @@ public sealed class SiegeSimulation
     public bool SeDamBreached { get; private set; }
     public double TrebuchetReloadRemaining { get; private set; }
     public bool CanFireTrebuchet => TrebuchetReloadRemaining <= 0.0;
+
+    private readonly List<PendingTowerFall> pendingTowerFalls = new();
+    public IReadOnlyList<PendingTowerFall> PendingTowerFalls => pendingTowerFalls;
 
     private int shotSeq;
     private double navRefreshTimer;
@@ -151,21 +162,24 @@ public sealed class SiegeSimulation
         TotalCollapsedCount += result.CollapsedCount;
         LastBooleanMs = result.ElapsedMs;
 
-        // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath falling masonry!
-        if (result.CollapsedCount > 0 || result.BreachedVolume > 120.0)
+        var topplePieces = result.Rubble.Where(p => p.IsTopple).ToList();
+
+        // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath non-topple collapsing masonry!
+        if (result.CollapsedCount > topplePieces.Count || (topplePieces.Count == 0 && result.BreachedVolume > 120.0))
         {
             int crushed = Waves.ApplyCollapseCrush(result.HitPoint, 20.0, events);
             if (crushed > 0)
                 events?.CrushImpacts.Add(result.HitPoint);
         }
 
-        // Toppling towers crash forward toward the enemy with massive crush damage!
-        foreach (var piece in result.Rubble)
+        // Toppling towers deal their crush damage when they land, as far out as the tower is tall!
+        foreach (var piece in topplePieces)
         {
-            if (!piece.IsTopple) continue;
-            var landing = piece.Centroid + piece.ToppleDir * 9.5;
-            Waves.ApplyTowerToppleCrush(landing, 15.0, events);
-            events?.CrushImpacts.Add(landing);
+            double reach = piece.TowerHeight > 1.0 ? piece.TowerHeight : 18.0;
+            var dir = piece.ToppleDir.LengthSquared > 1e-6 ? piece.ToppleDir.Normalized : new Vector3d(1.0, 0.0, 0.0);
+            var landingXY = piece.Centroid.xy + dir.xy * reach;
+            var landing = new Vector3d(landingXY.x, landingXY.y, Terrain.SampleHeight(landingXY.x, landingXY.y));
+            pendingTowerFalls.Add(new PendingTowerFall(piece.Centroid, dir, reach, landing, TowerFallDuration));
         }
 
         RebuildNavigation();
@@ -316,6 +330,22 @@ public sealed class SiegeSimulation
             Nav.RebuildFlowField(Terrain, Water);
             navRefreshTimer = 0.0;
         }
-        return Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos);
+        var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos);
+        for (int i = pendingTowerFalls.Count - 1; i >= 0; i--)
+        {
+            var fall = pendingTowerFalls[i];
+            double left = fall.RemainingSeconds - clampedDt;
+            if (left <= 0.0)
+            {
+                pendingTowerFalls.RemoveAt(i);
+                Waves.ApplyTowerToppleCrush(fall.LandingPoint, 15.0, events);
+                events.CrushImpacts.Add(fall.LandingPoint);
+            }
+            else
+            {
+                pendingTowerFalls[i] = fall with { RemainingSeconds = left };
+            }
+        }
+        return events;
     }
 }

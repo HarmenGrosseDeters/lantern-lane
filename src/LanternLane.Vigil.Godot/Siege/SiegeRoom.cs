@@ -833,6 +833,12 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var pr in battleEv.StaffParries) { audio.PlayParry(); }
         foreach (var ln in battleEv.StaffLaunches) { audio.PlayStaffLaunch(); }
         foreach (var ff in battleEv.FriendlyFireHits) { audio.PlayFriendlyFire(); }
+        foreach (var cp in battleEv.CrushImpacts)
+        {
+            audio.PlayWallCollapse();
+            shakeIntensity = Math.Max(shakeIntensity, 2.0);
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(cp), 22, new Color(0.95f, 0.72f, 0.34f), 16.0f, gravity: false, maxRadius: 3.2f);
+        }
         foreach (var sl in battleEv.BossSlams)
         {
             shakeIntensity = Math.Max(shakeIntensity, 2.2);
