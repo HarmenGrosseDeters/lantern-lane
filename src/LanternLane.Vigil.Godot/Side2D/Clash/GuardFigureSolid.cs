@@ -29,7 +29,7 @@ public sealed partial class GuardFigure
     private void FillOut()
     {
         AddChild(Solid = new GuardSolid());
-        Solid.Begin((Texture2D)Weapon.Texture);
+        Solid.Begin((Texture2D)((Polygon2D)Weapon).Texture);
         var far = FarTint;
 
         // legs: hip, knee, ankle, toe. Behind each other in depth

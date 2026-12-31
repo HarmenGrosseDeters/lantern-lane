@@ -37,6 +37,20 @@ public sealed class Mind(uint seed)
     private Blow? lastBlow;
 
     public bool JustLearned { get; private set; }
+    /// <summary>The habit that crossed the recognition threshold during the last step, if any.</summary>
+    public Custom? LearnedHabit { get; private set; }
+    /// <summary>The strongest currently known player habit, if any.</summary>
+    public Custom? TopHabit
+    {
+        get
+        {
+            int best = -1;
+            double most = 0.55;
+            for (int i = 0; i < customs.Length; i++)
+                if (customs[i] > most) (most, best) = (customs[i], i);
+            return best < 0 ? null : (Custom)best;
+        }
+    }
     /// <summary>He has another blow in mind after this one.</summary>
     public bool GoesOn => left > 0;
     public double Of(Custom c) => customs[(int)c];
@@ -52,14 +66,14 @@ public sealed class Mind(uint seed)
         for (int i = 0; i < customs.Length; i++) customs[i] *= 0.90;
         ref double v = ref customs[(int)c];
         v += (1 - v) * much;
-        if (v > 0.55 && !known[(int)c]) (known[(int)c], JustLearned) = (true, true);
+        if (v > 0.55 && !known[(int)c]) (known[(int)c], JustLearned, LearnedHabit) = (true, true, c);
         for (int i = 0; i < customs.Length; i++) if (customs[i] < 0.35) known[i] = false;
     }
 
     public Order Next(in Seen seen, in Own own)
     {
         const double dt = Fighter.Dt;
-        JustLearned = false;
+        (JustLearned, LearnedHabit) = (false, null);
         // where the hunter will be by now, as everybody would guess it
         double at = seen.X + seen.Speed * 0.14, apart = Math.Abs(at - own.X);
         int side = at > own.X ? 1 : -1;

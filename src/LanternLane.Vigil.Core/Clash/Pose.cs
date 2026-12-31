@@ -48,7 +48,7 @@ public sealed record Build(double PerMetre, Vector2d Chest, Vector2d Neck, Vecto
 /// <summary>A pose on its bones: where everything is, still looking to the right.</summary>
 public readonly record struct Body(Vector2d Hip, Vector2d Chest, Vector2d Neck, Vector2d Head, Vector2d Near, Vector2d Far, Vector2d Hand, Vector2d Tip)
 {
-    public static Body Of(double[] p, Build b)
+    public static Body Of(double[] p, Build b, double bladeScale = 1.0)
     {
         double lean = p.Of(Part.Lean), up = lean + p.Of(Part.Bend), twist = p.Of(Part.Twist) * b.Turned;
         var hip = new Vector2d(p.Of(Part.HipX), p.Of(Part.HipY));
@@ -59,7 +59,7 @@ public readonly record struct Body(Vector2d Hip, Vector2d Chest, Vector2d Neck, 
         var neck = On(b.Neck);
         var hand = Within(near, new Vector2d(p.Of(Part.HandX), p.Of(Part.HandY)), b.NearArm);
         double a = p.Of(Part.Blade);
-        return new Body(hip, chest, neck, neck + Forward(new Vector2d(0.02, b.Head), up * 0.25 + p.Of(Part.Nod)), near, far, hand, hand + new Vector2d(Math.Cos(a), Math.Sin(a)) * (b.Blade * p.Of(Part.Long)));
+        return new Body(hip, chest, neck, neck + Forward(new Vector2d(0.02, b.Head), up * 0.25 + p.Of(Part.Nod)), near, far, hand, hand + new Vector2d(Math.Cos(a), Math.Sin(a)) * (b.Blade * bladeScale * p.Of(Part.Long)));
     }
 
     /// <summary>An arm is only so long. Whatever a pose asks for, the hand stays where it can be, and the blade with it.</summary>

@@ -29,7 +29,7 @@ public abstract partial class ClashFigure : Puppet
     protected readonly Dictionary<string, Piece2> Parts = new();
     private Skeleton2D skeleton = null!;
     private Texture2D sheet = null!;
-    protected Polygon2D Weapon = null!;
+    protected Node2D Weapon = null!;
     private const float Wrist = 0.95f;
     private readonly Dictionary<string, float> fists = new();
 
@@ -138,7 +138,7 @@ public abstract partial class ClashFigure : Puppet
         var p = Pose.Between(f.Before, f.Now, part);
         double turn = Math.IEEERemainder(f.Now.Of(Part.Blade) - f.Before.Of(Part.Blade), Math.Tau);
         p[(int)Part.Blade] = f.Before.Of(Part.Blade) + turn * part;
-        var body = Body.Of(p, Build);
+        var body = Body.Of(p, Build, f.BladeScale);
         double x = f.BeforeX + (f.X - f.BeforeX) * part;
         float lean = (float)p.Of(Part.Lean), up = lean + (float)p.Of(Part.Bend), nod = (float)p.Of(Part.Nod);
 
@@ -239,6 +239,8 @@ public abstract partial class ClashFigure : Puppet
     /// <summary>One sixtieth of a second for everything that hangs.</summary>
     /// <param name="speed">Metres for one second, in the direction the figure looks.</param>
     public abstract void Swing(float speed);
+    /// <summary>Adds a brief wind kick to cloth on turns, dashes, and parries.</summary>
+    public virtual void KickCloth(float impulse) { }
 
     protected Func<Vector2d, Vector2d> On(string bone, Vector2 rest)
     {
@@ -266,9 +268,10 @@ public sealed partial class HunterFigure : ClashFigure
     protected override Vector2 FarLeg => new(12, 2);
     private const float LanternDrop = 64;
 
-    private Polygon2D lantern = null!;
+    private Polygon2D lantern = null!, sabre = null!;
+    private Node2D halberd = null!;
     private ClothView cape = null!, cloak = null!, skirt = null!;
-    private float swing, swingSpeed, time;
+    private float swing, swingSpeed, time, gust;
     private Vector2 palm, lastPalm;
 
     /// <summary>The middle of the glass.</summary>
@@ -287,9 +290,80 @@ public sealed partial class HunterFigure : ClashFigure
         Skin("arm_near", Flat(Build.Near), 50, Colors.White, "near_arm", "near_fore", "near_hand");
         cape = Hang("cape", 70, CapeHold);
         Skin("head", Flat(Build.Neck), 70, Colors.White, "neck", "head");
-        // the cape lies on the shoulder and the upper arm, but the hand with the sabre comes out in front of it
-        Weapon = Stiff("sabre");
+        // the cape lies on the shoulder and the upper arm, but the hand with the weapon comes out in front of it
+        sabre = Stiff("sabre");
+        halberd = BuildHalberd();
+        AddChild(halberd);
+        halberd.Visible = false;
+        Weapon = sabre;
         Grip("arm_near", Flat(Build.Near), 50, Colors.White, 0.05f, 0.45f, "near_arm", "near_fore", "near_hand");
+    }
+
+    private static Node2D BuildHalberd()
+    {
+        var n = new Node2D { Name = "halberd" };
+        // exact 1.45 m * 292 px/m = 423 px from grip (0,0) to spear tip (423,0)
+        n.Draw += () =>
+        {
+            var ink = new Color(0.05f, 0.04f, 0.05f);
+            var woodDark = new Color(0.24f, 0.14f, 0.08f);
+            var woodLight = new Color(0.42f, 0.25f, 0.14f);
+            var brassDark = new Color(0.46f, 0.34f, 0.14f);
+            var brass = new Color(0.76f, 0.58f, 0.24f);
+            var steelDark = new Color(0.26f, 0.28f, 0.34f);
+            var steel = new Color(0.62f, 0.66f, 0.74f);
+            var edge = new Color(0.90f, 0.94f, 1.0f);
+
+            // walnut shaft with upper bevel highlight
+            n.DrawLine(new Vector2(-92, 0), new Vector2(316, 0), ink, 14, true);
+            n.DrawLine(new Vector2(-90, 0), new Vector2(314, 0), woodDark, 9, true);
+            n.DrawLine(new Vector2(-88, -2), new Vector2(312, -2), woodLight, 3, true);
+            // brass buttcap pommel & grip wraps
+            n.DrawCircle(new Vector2(-92, 0), 8.5f, ink);
+            n.DrawCircle(new Vector2(-92, 0), 6, brass);
+            foreach (float gx in new[] { -26f, 26f, 120f, 224f })
+            {
+                n.DrawLine(new Vector2(gx, -7), new Vector2(gx, 7), ink, 8);
+                n.DrawLine(new Vector2(gx, -5), new Vector2(gx, 5), brassDark, 4);
+            }
+            // crescent axe-head hanging below shaft + rear fluke hook
+            Vector2[] axe =
+            [
+                new(280, 4), new(328, 4), new(346, 36), new(334, 66), new(306, 78),
+                new(284, 72), new(296, 48), new(288, 22)
+            ];
+            n.DrawColoredPolygon(axe, steelDark);
+            n.DrawPolyline([.. axe, axe[0]], ink, 2.8f, true);
+            n.DrawPolyline([new(328, 8), new(344, 36), new(332, 64), new(306, 76)], edge, 2.8f, true);
+            Vector2[] fluke = [new(284, -4), new(294, -4), new(274, -36), new(266, -18)];
+            n.DrawColoredPolygon(fluke, steelDark);
+            n.DrawPolyline([.. fluke, fluke[0]], ink, 2.4f, true);
+            // riveted clockwork brass gear collar
+            n.DrawCircle(new Vector2(304, 0), 17, ink);
+            n.DrawCircle(new Vector2(304, 0), 14, brassDark);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.Tau / 8f;
+                n.DrawLine(new Vector2(304, 0) + Vector2.FromAngle(a) * 10, new Vector2(304, 0) + Vector2.FromAngle(a) * 19, brass, 4.2f);
+            }
+            n.DrawCircle(new Vector2(304, 0), 8, steelDark);
+            n.DrawCircle(new Vector2(304, 0), 4, brass);
+            // long diamond spearhead reaching exactly (423, 0)
+            Vector2[] tip = [new(314, -10), new(356, -13), new(423, 0), new(356, 13), new(314, 10)];
+            n.DrawColoredPolygon(tip, steel);
+            n.DrawColoredPolygon([new(314, 0), new(356, 13), new(423, 0)], steelDark);
+            n.DrawPolyline([.. tip, tip[0]], ink, 2.6f, true);
+            n.DrawLine(new Vector2(316, -2), new Vector2(418, -1), edge, 2.2f, true);
+        };
+        return n;
+    }
+
+    public void SetWeapon(WeaponKind kind)
+    {
+        bool h = kind == WeaponKind.Halberd;
+        sabre.Visible = !h;
+        halberd.Visible = h;
+        Weapon = h ? halberd : sabre;
     }
 
     private static double CapeHold(Vector2d p)
@@ -309,6 +383,8 @@ public sealed partial class HunterFigure : ClashFigure
         Glass = palm + new Vector2(0, LanternDrop).Rotated(swing);
     }
 
+    public override void KickCloth(float impulse) => gust = Mathf.Clamp(gust + impulse, -1200, 1200);
+
     public override void Swing(float speed)
     {
         const float dt = 1 / 60f;
@@ -322,7 +398,8 @@ public sealed partial class HunterFigure : ClashFigure
         swingSpeed = Mathf.Clamp(swingSpeed, -9, 9);
         swing = Mathf.Clamp(swing + swingSpeed * dt, -1.3f, 1.3f);
 
-        var wind = new Vector2d(-speed * PerMetre + 34 * Math.Sin(time * 1.3) + 20 * Math.Sin(time * 2.9 + 1), 10 * Math.Sin(time * 2.1));
+        var wind = new Vector2d(-speed * PerMetre + gust + 34 * Math.Sin(time * 1.3) + 20 * Math.Sin(time * 2.9 + 1), 10 * Math.Sin(time * 2.1));
+        gust *= 0.86f;
         cape.Cloth.Pass(On("chest", new Vector2(-6, -182)), wind, -2);
         cloak.Cloth.Pass(On("chest", new Vector2(-40, -172)), wind, -2);
         skirt.Cloth.Pass(OverKnees(new Vector2(-2, -22), 90, 16, 96, 0.42f), wind, -2);
@@ -341,7 +418,7 @@ public sealed partial class GuardFigure : ClashFigure
     protected override Vector2 FarLeg => new(14, 0);
 
     private ClothView skirt = null!;
-    private float time;
+    private float time, gust;
     /// <summary>The slit of the helmet.</summary>
     public Vector2 Eyes { get; private set; }
 
@@ -373,10 +450,13 @@ public sealed partial class GuardFigure : ClashFigure
         Eyes = Bones["head"].Moved(Bones["head"].Rest + new Vector2(17, -8));
     }
 
+    public override void KickCloth(float impulse) => gust = Mathf.Clamp(gust + impulse, -900, 900);
+
     public override void Swing(float speed)
     {
         time += 1 / 60f;
-        var wind = new Vector2d(-speed * PerMetre + 16 * Math.Sin(time * 1.1), 0);
+        var wind = new Vector2d(-speed * PerMetre + gust + 16 * Math.Sin(time * 1.1), 0);
+        gust *= 0.85f;
         skirt.Cloth.Pass(OverKnees(new Vector2(-2, -2), 50, 6, 60, 0.45f), wind, -2);
         skirt.QueueRedraw();
     }

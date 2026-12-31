@@ -27,6 +27,7 @@ uniform sampler2D bounce_way : filter_linear, repeat_disable;
 uniform vec4 bounce_field = vec4(-192.0, -88.0, 1664.0, 896.0);
 uniform float bounced = 0.0;
 uniform float bounce_much = 4.2;
+uniform float steel = 0.0;
 // a figure with depth says itself which way each spot faces (GuardSolid.cs): its picture of that, and where the picture lies
 uniform sampler2D solid_ways : filter_linear, repeat_disable;
 uniform vec4 solid_field = vec4(0.0, 0.0, 1.0, 1.0);
@@ -80,6 +81,12 @@ float falls(vec3 n, vec2 way_there, float high, float metres) {
 	float far = length(way);
 	return max(dot(n, way / far), 0.0) * pow(clamp(1.0 - far / metres, 0.0, 1.0), 1.5);
 }
+float glint(vec3 n, vec2 way_there, float high, float metres) {
+	vec3 way = vec3(way_there / (104.0 * near), high);
+	float far = length(way);
+	vec3 h = normalize(way / max(far, 1e-4) + vec3(0.0, 0.0, 1.0));
+	return pow(max(dot(n, h), 0.0), 22.0) * pow(clamp(1.0 - far / metres, 0.0, 1.0), 1.3);
+}
 
 void fragment() {
 	vec4 c = textureLod(screen_texture, SCREEN_UV, 0.0);
@@ -99,6 +106,14 @@ void fragment() {
 			lit *= 0.64 + 0.56 * clamp((l + f) * 1.5, 0.0, 1.0);
 			lit += (vec3(1.0, 0.80, 0.52) * gleam(n, lamp_at - at, 0.9, 4.2) * lamp_much + vec3(1.0, 0.55, 0.28) * gleam(n, fire_at - at, 0.8, 5.5)
 				+ vec3(0.40, 0.46, 0.75) * pow(max(dot(n, normalize(vec3(-0.55, -0.65, 0.5))), 0.0), 10.0) * 0.45) * (0.15 + 1.3 * paint * paint);
+		}
+		if (steel > 0.0) {
+			float lum = dot(c.rgb, vec3(0.33));
+			float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+			float mask = steel * smoothstep(0.16, 0.52, lum) * (1.0 - smoothstep(0.14, 0.42, sat));
+			float sl = glint(n, lamp_at - at, 0.52, 4.2) * lamp_much;
+			float sf = glint(n, fire_at - at, 0.42, 5.8);
+			lit += mask * (vec3(1.0, 0.84, 0.62) * sl * 0.75 + vec3(1.0, 0.62, 0.34) * sf * 0.55);
 		}
 		if (bounced > 0.0) {
 			vec2 there = (at - bounce_field.xy) / bounce_field.zw;
