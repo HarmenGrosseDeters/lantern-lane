@@ -18,6 +18,15 @@ public readonly record struct TowerStabilityInfo(
     public double MinEdgeMargin => MarginToEdge;
 }
 
+public readonly record struct WallStructuralInfo(
+    int BlockId,
+    double OverhangFraction,
+    int UnsupportedMinimaCount,
+    double MinThickness,
+    double ThinFraction,
+    bool ShouldCollapse,
+    Vector3d CollapseDir);
+
 public sealed class WallBlock
 {
     public const int GroupOldStone = 0;
@@ -29,6 +38,7 @@ public sealed class WallBlock
     public required DMesh3 Mesh { get; set; }
     public AxisAlignedBox3d Bounds { get; set; }
     public double Volume { get; set; }
+    public double IntactVolume { get; set; }
     public bool IsTower { get; init; }
     public int Course { get; init; }
     public int Tier { get; init; } = 1;
@@ -38,6 +48,7 @@ public sealed class WallBlock
     public bool IsDamaged { get; set; }
     public double IntactCrossSectionArea { get; set; }
     public TowerStabilityInfo? Stability { get; set; }
+    public WallStructuralInfo? StructuralInfo { get; set; }
     internal DMeshAABBTree3? SpatialTree { get; set; }
 }
 
@@ -50,7 +61,8 @@ public sealed record RubblePiece(
     Vector3d ToppleDir = default,
     bool IsTopple = false,
     double TowerHeight = 0.0,
-    bool IsPlayerTriggered = false);
+    bool IsPlayerTriggered = false,
+    IReadOnlyList<Vector3d[]>? SubHulls = null);
 
 public sealed record WallImpactResult(
     Vector3d HitPoint,
@@ -214,7 +226,7 @@ public sealed class SiegeWall
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0, double intactVolume = 0.0)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -225,6 +237,7 @@ public sealed class SiegeWall
             Mesh = mesh,
             Bounds = mesh.CachedBounds,
             Volume = vol,
+            IntactVolume = intactVolume > 0.0 ? intactVolume : vol,
             IsTower = isTower,
             Course = course,
             Tier = tier,
@@ -261,26 +274,57 @@ public sealed class SiegeWall
                 .ToList();
         }
 
-        foreach (var nMesh in neighbors)
+        if (neighbors.Count > 0)
         {
-            try
+            patchMesh.EnableTriangleGroups(patchGroup);
+            foreach (int t in patchMesh.TriangleIndices())
+                patchMesh.SetTriangleGroup(t, patchGroup);
+
+            bool narySucceeded = false;
+            var inputs = new List<DMesh3>(1 + neighbors.Count) { patchMesh };
+            inputs.AddRange(neighbors);
+            var naryDiffOp = new ExactMeshBoolean(inputs, ExactMeshBoolean.Operations.Difference)
             {
-                var diffOp = new ExactMeshBoolean(patchMesh, nMesh, ExactMeshBoolean.Operations.Difference);
-                if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success || diffOp.Result.TriangleCount < 4)
-                    continue;
-                var candidate = diffOp.Result;
+                PreserveTriangleGroups = true
+            };
+            if (naryDiffOp.Compute() && naryDiffOp.Status == ExactMeshBoolean.BooleanStatus.Success && naryDiffOp.Result.TriangleCount >= 4)
+            {
+                var candidate = naryDiffOp.Result;
                 candidate.CompactInPlace();
-                if (!candidate.IsClosed()) continue;
-                double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
-                if (candVol < 1.5 || !double.IsFinite(candVol)) continue;
-                candidate.EnableTriangleGroups(patchGroup);
-                foreach (int t in candidate.TriangleIndices())
-                    candidate.SetTriangleGroup(t, patchGroup);
-                patchMesh = candidate;
+                if (candidate.IsClosed())
+                {
+                    double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
+                    if (candVol >= 1.5 && double.IsFinite(candVol))
+                    {
+                        candidate.EnableTriangleGroups(patchGroup);
+                        foreach (int t in candidate.TriangleIndices())
+                            candidate.SetTriangleGroup(t, patchGroup);
+                        patchMesh = candidate;
+                        narySucceeded = true;
+                    }
+                }
             }
-            catch
+
+            if (!narySucceeded)
             {
-                // Keep previous valid closed buttress mesh on degenerate contact
+                foreach (var nMesh in neighbors)
+                {
+                    var diffOp = new ExactMeshBoolean(patchMesh, nMesh, ExactMeshBoolean.Operations.Difference)
+                    {
+                        PreserveTriangleGroups = true
+                    };
+                    if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success || diffOp.Result.TriangleCount < 4)
+                        continue;
+                    var candidate = diffOp.Result;
+                    candidate.CompactInPlace();
+                    if (!candidate.IsClosed()) continue;
+                    double candVol = MeshMeasurements.VolumeArea(candidate, candidate.TriangleIndices(), candidate.GetVertex).x;
+                    if (candVol < 1.5 || !double.IsFinite(candVol)) continue;
+                    candidate.EnableTriangleGroups(patchGroup);
+                    foreach (int t in candidate.TriangleIndices())
+                        candidate.SetTriangleGroup(t, patchGroup);
+                    patchMesh = candidate;
+                }
             }
         }
 
@@ -347,6 +391,66 @@ public sealed class SiegeWall
     {
         var clock = Stopwatch.StartNew();
         var crater = CreateCraterSolid(hitPoint, radius, seed);
+        return ComputeImpactWithSolid(crater, hitPoint, radius, seed, heights, isPlayerShot, clock);
+    }
+
+    public WallImpactResult ComputeSweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        SiegeTerrain terrain,
+        bool isPlayerShot = false) =>
+        ComputeSweptImpact(start, end, halfWidth, halfHeight, seed, terrain.SnapshotHeights(), isPlayerShot);
+
+    public WallImpactResult ComputeSweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        TerrainHeightSnapshot heights,
+        bool isPlayerShot = false)
+    {
+        var clock = Stopwatch.StartNew();
+        var mid = 0.5 * (start + end);
+        double equivRadius = Math.Max(halfWidth, halfHeight);
+        var swept = CreateSweptTunnelSolid(start, end, halfWidth, halfHeight)
+                    ?? CreateCraterSolid(mid, equivRadius, seed);
+        return ComputeImpactWithSolid(swept, mid, equivRadius, seed, heights, isPlayerShot, clock, sweptStart: start, sweptEnd: end, halfWidth: halfWidth, halfHeight: halfHeight);
+    }
+
+    public WallImpactResult ApplySweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        SiegeTerrain terrain,
+        bool isPlayerShot = false)
+    {
+        lock (impactLock)
+        {
+            var result = ComputeSweptImpact(start, end, halfWidth, halfHeight, seed, terrain, isPlayerShot);
+            CommitImpact(result);
+            return result;
+        }
+    }
+
+    private WallImpactResult ComputeImpactWithSolid(
+        DMesh3 crater,
+        Vector3d hitPoint,
+        double radius,
+        int seed,
+        TerrainHeightSnapshot heights,
+        bool isPlayerShot,
+        Stopwatch clock,
+        Vector3d? sweptStart = null,
+        Vector3d? sweptEnd = null,
+        double halfWidth = 0.0,
+        double halfHeight = 0.0)
+    {
         var craterBounds = crater.CachedBounds;
         craterBounds.Expand(0.06);
         DMesh3? basaltCrater = null;
@@ -363,6 +467,7 @@ public sealed class SiegeWall
                 Mesh = new DMesh3(b.Mesh),
                 Bounds = b.Bounds,
                 Volume = b.Volume,
+                IntactVolume = b.IntactVolume,
                 IsTower = b.IsTower,
                 Course = b.Course,
                 Tier = b.Tier,
@@ -371,7 +476,8 @@ public sealed class SiegeWall
                 IsRepairPatch = b.IsRepairPatch,
                 IsDamaged = b.IsDamaged,
                 IntactCrossSectionArea = b.IntactCrossSectionArea,
-                Stability = b.Stability
+                Stability = b.Stability,
+                StructuralInfo = b.StructuralInfo
             }).ToList();
             localNextId = nextId;
             snapVersion = version;
@@ -392,7 +498,10 @@ public sealed class SiegeWall
             {
                 if (basaltCrater == null)
                 {
-                    basaltCrater = CreateCraterSolid(hitPoint, radius * 0.60, seed);
+                    basaltCrater = sweptStart.HasValue && sweptEnd.HasValue
+                        ? (CreateSweptTunnelSolid(sweptStart.Value, sweptEnd.Value, halfWidth * 0.65, halfHeight * 0.65)
+                           ?? CreateCraterSolid(hitPoint, radius * 0.60, seed))
+                        : CreateCraterSolid(hitPoint, radius * 0.60, seed);
                     basaltBounds = basaltCrater.CachedBounds;
                     basaltBounds.Expand(0.06);
                 }
@@ -406,10 +515,14 @@ public sealed class SiegeWall
                 continue;
             }
 
-            // 1. Exact Difference: block - crater, tracking provenance to tag fresh broken faces as Group 1
+            // 1. Exact Difference: block - crater.
+            // Note: ExactMeshBoolean skips PreserveTriangleGroups if TrackFaceProvenance is true,
+            // so use TrackFaceProvenance only when we also transfer UVs (Commit 6), and PreserveTriangleGroups otherwise.
+            bool useProvenance = block.Mesh.HasVertexUVs;
             var diffOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Difference)
             {
-                TrackFaceProvenance = true
+                TrackFaceProvenance = useProvenance,
+                PreserveTriangleGroups = !useProvenance
             };
             if (!diffOp.Compute() || diffOp.Status != ExactMeshBoolean.BooleanStatus.Success)
             {
@@ -418,33 +531,55 @@ public sealed class SiegeWall
             }
 
             var diffMesh = diffOp.Result;
-            var prov = diffOp.ResultProvenance;
-            diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
-            foreach (int t in diffMesh.TriangleIndices())
+            if (useProvenance)
             {
-                if (prov != null && t < prov.Length && prov[t].IsValid && prov[t].MeshIndex == 0)
+                TagFreshGroups(diffMesh, diffOp.ResultProvenance, block.Mesh);
+                if (diffOp.ResultProvenance != null)
                 {
-                    int srcGroup = block.Mesh.HasTriangleGroups && block.Mesh.IsTriangle(prov[t].SourceTriangle)
-                        ? block.Mesh.GetTriangleGroup(prov[t].SourceTriangle)
-                        : WallBlock.GroupOldStone;
-                    diffMesh.SetTriangleGroup(t, srcGroup);
+                    MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
+                    {
+                        TransferUVs = true,
+                        TransferNormals = false,
+                        TransferColors = false
+                    });
                 }
-                else
-                {
-                    diffMesh.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
-                }
+                if (!diffMesh.HasVertexUVs)
+                    SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
+            }
+            else if (!diffMesh.HasTriangleGroups)
+            {
+                diffMesh.EnableTriangleGroups(WallBlock.GroupOldStone);
             }
 
             // 2. Exact Intersection: blasted-out stone chunk
             var interOp = new ExactMeshBoolean(block.Mesh, activeCrater, ExactMeshBoolean.Operations.Intersection)
             {
-                TrackFaceProvenance = true
+                TrackFaceProvenance = useProvenance,
+                PreserveTriangleGroups = !useProvenance
             };
             DMesh3? cutChunk = null;
             if (interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0)
             {
                 cutChunk = interOp.Result;
-                TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                if (useProvenance)
+                {
+                    TagFreshGroups(cutChunk, interOp.ResultProvenance, block.Mesh);
+                    if (interOp.ResultProvenance != null)
+                    {
+                        MeshAttributeTransfer.Transfer(interOp, new AttributeTransferOptions
+                        {
+                            TransferUVs = true,
+                            TransferNormals = false,
+                            TransferColors = false
+                        });
+                    }
+                    if (!cutChunk.HasVertexUVs)
+                        SiegeArchitecture.ApplyBoxProjectedUVs(cutChunk);
+                }
+                else if (!cutChunk.HasTriangleGroups)
+                {
+                    cutChunk.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+                }
             }
 
             double afterVol = diffMesh.TriangleCount > 0
@@ -471,15 +606,29 @@ public sealed class SiegeWall
             if (diffMesh.TriangleCount > 0)
             {
                 var parts = SplitComponents(diffMesh);
+                var partEntries = new List<(DMesh3 Mesh, double Vol)>(parts.Count);
+                double totalPartsVol = 0.0;
+                foreach (var part in parts)
+                {
+                    double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
+                    partEntries.Add((part, partVol));
+                    if (partVol >= 0.08)
+                        totalPartsVol += partVol;
+                }
+                int keptCount = partEntries.Count(p => p.Vol >= 0.08);
+                double ShareIntactVolume(double partVol) =>
+                    keptCount > 1 && totalPartsVol > 1e-6
+                        ? block.IntactVolume * (partVol / totalPartsVol)
+                        : block.IntactVolume;
+
                 var severedTopples = new List<(DMesh3 Mesh, double Vol)>();
-                var keptParts = new List<(DMesh3 Mesh, bool IsSeveredStump)>();
+                var keptParts = new List<(DMesh3 Mesh, double Vol)>();
                 bool hasSeveredUpper = false;
 
-                if (block.IsTower && parts.Count >= 1)
+                if (block.IsTower && partEntries.Count >= 1)
                 {
-                    foreach (var part in parts)
+                    foreach (var (part, partVol) in partEntries)
                     {
-                        double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
                         if (partVol < 0.08)
                         {
                             var piece = BuildRubblePiece(part, false);
@@ -495,7 +644,7 @@ public sealed class SiegeWall
                         }
                         else
                         {
-                            keptParts.Add((part, false));
+                            keptParts.Add((part, partVol));
                         }
                     }
 
@@ -527,10 +676,10 @@ public sealed class SiegeWall
                         if (topplePiece != null) rubble.Add(topplePiece);
                     }
 
-                    foreach (var (part, _) in keptParts)
+                    foreach (var (part, partVol) in keptParts)
                     {
                         bool stayTower = !hasSeveredUpper;
-                        var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0);
+                        var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0, ShareIntactVolume(partVol));
                         newBlock.IsDamaged = true;
                         newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
@@ -539,16 +688,15 @@ public sealed class SiegeWall
                 }
                 else
                 {
-                    foreach (var part in parts)
+                    foreach (var (part, partVol) in partEntries)
                     {
-                        double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
                         if (partVol < 0.08)
                         {
                             var piece = BuildRubblePiece(part, false);
                             if (piece != null) rubble.Add(piece);
                             continue;
                         }
-                        var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea);
+                        var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea, ShareIntactVolume(partVol));
                         newBlock.IsDamaged = true;
                         newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
                         addedBlocks.Add(newBlock);
@@ -594,6 +742,32 @@ public sealed class SiegeWall
         {
             var toppleIds = new HashSet<int>(toppledTowers.Select(t => t.Id));
             survivors.RemoveAll(b => toppleIds.Contains(b.Id));
+        }
+
+        // 5c. Wall & gate structural collapse via OverhangAnalysis + ray-based MeshWallThickness
+        var newlyAddedIds = new HashSet<int>(addedBlocks.Select(ab => ab.Id));
+        var collapsedWalls = new List<WallBlock>();
+        foreach (var b in survivors)
+        {
+            if (b.IsTower || !b.IsDamaged || !newlyAddedIds.Contains(b.Id)) continue;
+            double groundZ = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
+            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree);
+            b.StructuralInfo = sInfo;
+            if (sInfo.ShouldCollapse)
+            {
+                collapsedWalls.Add(b);
+                collapsedCount++;
+                breachedVol += b.Volume;
+                if (!removedIds.Contains(b.Id)) removedIds.Add(b.Id);
+                addedBlocks.RemoveAll(ab => ab.Id == b.Id);
+                int cells = b.Volume < 3.5 ? 2 : 3;
+                rubble.AddRange(ShatterSolidFracture(b.Mesh, b.Bounds.Center, Math.Max(2.0, b.Bounds.Diagonal.Length * 0.4), seed * 23 + b.Id, maxCells: cells, isCollapse: true, DefaultFractureRoughness));
+            }
+        }
+        if (collapsedWalls.Count > 0)
+        {
+            var colIds = new HashSet<int>(collapsedWalls.Select(w => w.Id));
+            survivors.RemoveAll(b => colIds.Contains(b.Id));
         }
 
         // 6. Structural support BFS: only evaluate blocks in tiers actually struck by this crater,
@@ -774,24 +948,11 @@ public sealed class SiegeWall
         var list = new List<DMesh3>(cc.Count);
         for (int i = 0; i < cc.Count; i++)
         {
-            var sub = new DMesh3();
-            sub.EnableTriangleGroups(WallBlock.GroupOldStone);
-            var map = new Dictionary<int, int>();
-            foreach (int t in cc.Components[i].Indices)
-            {
-                var tri = mesh.GetTriangle(t);
-                int nv0 = GetOrAdd(tri.a), nv1 = GetOrAdd(tri.b), nv2 = GetOrAdd(tri.c);
-                int nt = sub.AppendTriangle(nv0, nv1, nv2, mesh.HasTriangleGroups ? mesh.GetTriangleGroup(t) : WallBlock.GroupOldStone);
-                int GetOrAdd(int v)
-                {
-                    if (map.TryGetValue(v, out int existing)) return existing;
-                    int nv = sub.AppendVertex(mesh.GetVertex(v));
-                    map[v] = nv;
-                    return nv;
-                }
-            }
+            var sub = DSubmesh3.QuickSubmesh(mesh, cc.Components[i].Indices);
             if (sub.TriangleCount > 0)
             {
+                if (!sub.HasTriangleGroups)
+                    sub.EnableTriangleGroups(WallBlock.GroupOldStone);
                 sub.CompactInPlace();
                 list.Add(sub);
             }
@@ -875,7 +1036,7 @@ public sealed class SiegeWall
                 supportPts.Add(new Vector2d(v.x, v.y));
         }
 
-        var footHull = ConvexHull2D(supportPts);
+        var footHull = ComputeConvexHull2D(supportPts);
         Vector2d footCentroid = ComputePolygonCentroid(footHull, supportPts);
         ComputeHullMargin(footHull, centerOfMass.xy, out double footMargin, out Vector2d footWeakOutward);
         bool footUnstable = footHull.Count < 3 || footMargin < -0.05;
@@ -1004,7 +1165,7 @@ public sealed class SiegeWall
                 ? new Vector2d(ox + cutMx / (6.0 * cutArea), oy + cutMy / (6.0 * cutArea))
                 : new Vector2d(ox, oy);
 
-            var hull = ConvexHull2D(cutPts);
+            var hull = ComputeConvexHull2D(cutPts);
             double sliceMargin;
             Vector2d sliceWeakOutward;
             if (hull.Count < 3 || cutArea <= 1e-6)
@@ -1177,43 +1338,106 @@ public sealed class SiegeWall
         return !info.IsUnstable;
     }
 
-    private static List<Vector2d> ConvexHull2D(List<Vector2d> pts)
+    /// <summary>
+    /// Evaluates structural integrity of a damaged non-tower wall or gate block using
+    /// geometry3Sharp's OverhangAnalysis and fast ray-based MeshWallThickness.
+    /// </summary>
+    public static WallStructuralInfo EvaluateWallStructure(
+        DMesh3 mesh,
+        int blockId,
+        double groundZ,
+        double intactVolume,
+        DMeshAABBTree3? spatialTree = null)
+    {
+        if (mesh.TriangleCount < 4)
+            return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, Vector3d.AxisX);
+
+        double curVol = Math.Max(0.0, MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x);
+        double refVol = intactVolume > 1e-3 ? intactVolume : curVol;
+        var center = mesh.CachedBounds.Center;
+        var collapseDir = center.xy.LengthSquared > 1e-4
+            ? new Vector3d(center.x, center.y, 0.0).Normalized
+            : new Vector3d(1.0, 0.0, 0.0);
+
+        const double OverhangCollapseVolumeFraction = 0.62;
+        double overhangFraction = 0.0;
+        int unsupportedMinimaCount = 0;
+        bool severeOverhang = false;
+        var oa = new OverhangAnalysis(mesh)
+        {
+            BuildDirection = Vector3d.AxisZ,
+            MaxOverhangDegrees = 55.0,
+            BuildPlateHeight = groundZ + 0.6
+        };
+        if (oa.Compute() == OverhangAnalysisStatus.Success)
+        {
+            overhangFraction = oa.OverhangFraction;
+            unsupportedMinimaCount = oa.UnsupportedMinima.Count;
+            bool hasHighMinimum = oa.UnsupportedMinima.Any(m => m.Height > groundZ + 2.2);
+            bool hasHighIsland = oa.OverhangIslands.Any(i => i.MinHeight > groundZ + 2.2 && i.Area > 4.0);
+            severeOverhang = curVol < refVol * OverhangCollapseVolumeFraction &&
+                ((overhangFraction > 0.28 && hasHighMinimum) ||
+                 (overhangFraction > 0.16 && hasHighIsland));
+        }
+
+        double minThickness = double.PositiveInfinity;
+        double thinFraction = 0.0;
+        bool criticallyThin = false;
+        var wt = new MeshWallThickness(mesh)
+        {
+            Spatial = spatialTree,
+            Method = MeshWallThickness.Methods.Ray,
+            ComputeVertices = false,
+            ComputeTriangles = true
+        };
+        if (wt.Compute() && wt.TriangleThickness != null)
+        {
+            double totalArea = 0.0;
+            double thinArea = 0.0;
+            foreach (int tid in mesh.TriangleIndices())
+            {
+                if (tid >= wt.TriangleThickness.Length) continue;
+                double t = wt.TriangleThickness[tid];
+                if (!double.IsFinite(t) || t < 0.0) continue;
+                double area = mesh.GetTriArea(tid);
+                totalArea += area;
+                if (t < minThickness) minThickness = t;
+                if (t < 1.2) thinArea += area;
+            }
+            if (totalArea > 1e-6)
+                thinFraction = thinArea / totalArea;
+            criticallyThin = thinFraction > 0.45 && curVol < refVol * 0.58;
+        }
+
+        if (!double.IsFinite(minThickness)) minThickness = 0.0;
+        bool shouldCollapse = refVol > 1e-3 && (severeOverhang || criticallyThin);
+        return new WallStructuralInfo(blockId, overhangFraction, unsupportedMinimaCount, minThickness, thinFraction, shouldCollapse, collapseDir);
+    }
+
+    internal static List<Vector2d> ComputeConvexHull2D(List<Vector2d> pts)
     {
         if (pts.Count <= 1) return pts;
-        var sorted = pts
-            .OrderBy(p => p.x)
-            .ThenBy(p => p.y)
-            .ToList();
+        var finite = new List<Vector2d>(pts.Count);
+        foreach (var p in pts)
+            if (p.IsFinite)
+                finite.Add(p);
+        if (finite.Count <= 2) return finite;
+
+        var hull = new ConvexHull2(finite, 1e-9, QueryNumberType.QT_DOUBLE);
+        if (hull.Dimension == 2)
+        {
+            var poly = hull.GetHullPolygon();
+            if (poly.IsClockwise) poly.Reverse();
+            return new List<Vector2d>(poly.Vertices);
+        }
+
+        // Degenerate 0D/1D fallback: deduplicated sorted points
+        var sorted = finite.OrderBy(p => p.x).ThenBy(p => p.y).ToList();
         var unique = new List<Vector2d>(sorted.Count);
         foreach (var p in sorted)
-        {
             if (unique.Count == 0 || unique[^1].DistanceSquared(p) > 1e-6)
                 unique.Add(p);
-        }
-        if (unique.Count <= 2) return unique;
-
-        static double Cross(in Vector2d o, in Vector2d a, in Vector2d b) =>
-            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-
-        var lower = new List<Vector2d>();
-        foreach (var p in unique)
-        {
-            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], p) <= 0.0)
-                lower.RemoveAt(lower.Count - 1);
-            lower.Add(p);
-        }
-        var upper = new List<Vector2d>();
-        for (int i = unique.Count - 1; i >= 0; i--)
-        {
-            var p = unique[i];
-            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], p) <= 0.0)
-                upper.RemoveAt(upper.Count - 1);
-            upper.Add(p);
-        }
-        lower.RemoveAt(lower.Count - 1);
-        upper.RemoveAt(upper.Count - 1);
-        lower.AddRange(upper);
-        return lower;
+        return unique;
     }
 
     private static RubblePiece? BuildRubblePiece(DMesh3 solid, bool isCollapse, Vector3d toppleDir = default, bool isTopple = false, double towerHeight = 0.0, bool isPlayerTriggered = false)
@@ -1237,7 +1461,31 @@ public sealed class SiegeWall
             : centered.Vertices().ToArray();
 
         if (hullVerts.Length < 4) return null;
-        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple, towerHeight, isPlayerTriggered);
+
+        IReadOnlyList<Vector3d[]>? subHulls = null;
+        if (isCollapse && !isTopple && vol > 18.0 && solid.TriangleCount >= 24)
+        {
+            var decomp = new MeshConvexDecomposition(centered)
+            {
+                MaxHulls = 4,
+                MaxDepth = 4,
+                ConcavityThreshold = 0.08,
+                EmitParts = false,
+                MaxThreads = 1
+            };
+            if ((decomp.Compute() || decomp.Pieces.Count > 1) && decomp.Pieces.Count > 1)
+            {
+                var list = new List<Vector3d[]>(decomp.Pieces.Count);
+                foreach (var p in decomp.Pieces)
+                {
+                    if (p.Hull != null && p.Hull.VertexCount >= 4)
+                        list.Add(p.Hull.Vertices().ToArray());
+                }
+                if (list.Count > 1) subHulls = list;
+            }
+        }
+
+        return new RubblePiece(centered, centroid, hullVerts, vol, isCollapse, toppleDir, isTopple, towerHeight, isPlayerTriggered, subHulls);
     }
 
     /// <summary>Closed outward-oriented box solid (Group 0 = old weathered masonry).</summary>
@@ -1253,6 +1501,7 @@ public sealed class SiegeWall
         // Ensure outward positive signed volume
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 
@@ -1273,6 +1522,7 @@ public sealed class SiegeWall
         mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 
@@ -1317,6 +1567,7 @@ public sealed class SiegeWall
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
         mesh.CompactInPlace();
+        SiegeArchitecture.ApplyBoxProjectedUVs(mesh);
         return mesh;
     }
 
@@ -1376,6 +1627,187 @@ public sealed class SiegeWall
 
         if (MeshMeasurements.VolumeArea(mesh, mesh.TriangleIndices(), mesh.GetVertex).x < 0)
             mesh.ReverseOrientation();
+        mesh.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+        foreach (int t in mesh.TriangleIndices())
+            mesh.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
         return mesh;
+    }
+
+    /// <summary>
+    /// Builds a closed outward-oriented swept tunnel solid using ExactMeshSweptVolume,
+    /// tagged with GroupFreshBreak for clean interior masonry shading on ram/sapper breaches.
+    /// </summary>
+    public static DMesh3? CreateSweptTunnelSolid(Vector3d start, Vector3d end, double halfWidth, double halfHeight)
+    {
+        var delta = end - start;
+        if (delta.Length < 0.25 || !start.IsFinite || !end.IsFinite) return null;
+
+        var radial = new Vector2d(delta.x, delta.y);
+        if (radial.LengthSquared < 1e-6) radial = new Vector2d(1.0, 0.0);
+        else radial.Normalize();
+        var tangent = new Vector2d(-radial.y, radial.x);
+
+        var tool = CreateOrientedBox(Vector2d.Zero, tangent, radial, halfWidth, 0.6, -halfHeight, halfHeight);
+        tool.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+        foreach (int t in tool.TriangleIndices())
+            tool.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
+
+        var sweep = new ExactMeshSweptVolume(tool, new[] { start, end })
+        {
+            SafeRounding = true,
+            SimplifyFlatRegions = true
+        };
+        if (!sweep.Compute() || sweep.Status != SweepStatus.Success || sweep.Result == null || sweep.Result.TriangleCount < 4)
+            return null;
+        var res = sweep.Result;
+        res.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+        foreach (int t in res.TriangleIndices())
+            res.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
+        if (MeshMeasurements.VolumeArea(res, res.TriangleIndices(), res.GetVertex).x < 0)
+            res.ReverseOrientation();
+        return res;
+    }
+
+    /// <summary>
+    /// Batched 3D ray-occlusion check against exact wall DMeshAABBTree3 structures using MeshBatchQueries.IntersectBatch.
+    /// Returns one boolean per segment (true = blocked by masonry between From and To).
+    /// </summary>
+    public bool[] BatchLineOfSightBlocked3D(IReadOnlyList<(Vector3d From, Vector3d To)> segments)
+    {
+        var blocked = new bool[segments.Count];
+        if (segments.Count == 0) return blocked;
+
+        List<(AxisAlignedBox3d Bounds, DMeshAABBTree3 Tree)> trees;
+        lock (sync)
+        {
+            trees = new List<(AxisAlignedBox3d, DMeshAABBTree3)>(blocks.Count);
+            foreach (var b in blocks)
+            {
+                b.SpatialTree ??= new DMeshAABBTree3(b.Mesh, autoBuild: true);
+                trees.Add((b.Bounds, b.SpatialTree));
+            }
+        }
+        if (trees.Count == 0) return blocked;
+
+        var segDirs = new Vector3d[segments.Count];
+        var segLens = new double[segments.Count];
+        var segBoxes = new AxisAlignedBox3d[segments.Count];
+        for (int i = 0; i < segments.Count; i++)
+        {
+            var delta = segments[i].To - segments[i].From;
+            double len = delta.Length;
+            segLens[i] = len;
+            segDirs[i] = len > 1e-6 ? delta / len : Vector3d.AxisZ;
+            var box = new AxisAlignedBox3d(segments[i].From, segments[i].To);
+            box.Expand(0.1);
+            segBoxes[i] = box;
+        }
+
+        var rayIdxList = new List<int>();
+        var raysList = new List<Ray3d>();
+        foreach (var (bounds, tree) in trees)
+        {
+            rayIdxList.Clear();
+            raysList.Clear();
+            double maxLen = 0.0;
+            for (int i = 0; i < segments.Count; i++)
+            {
+                if (blocked[i] || segLens[i] <= 0.5) continue;
+                if (!bounds.Intersects(segBoxes[i])) continue;
+                rayIdxList.Add(i);
+                raysList.Add(new Ray3d(segments[i].From, segDirs[i]));
+                if (segLens[i] > maxLen) maxLen = segLens[i];
+            }
+            if (raysList.Count == 0) continue;
+
+            var rays = raysList.ToArray();
+            var hits = new RayHit[rays.Length];
+            var status = MeshBatchQueries.IntersectBatch(
+                tree,
+                rays,
+                hits,
+                options: new BatchOptions { Parallel = false, SortForCoherence = false, MaxDistance = maxLen });
+            if (status != BatchStatus.Ok) continue;
+
+            for (int k = 0; k < hits.Length; k++)
+            {
+                int si = rayIdxList[k];
+                if (hits[k].Triangle != DMesh3.InvalidID && hits[k].T > 0.25 && hits[k].T < segLens[si] - 0.25)
+                    blocked[si] = true;
+            }
+        }
+        return blocked;
+    }
+
+    /// <summary>
+    /// Sweeps a low-poly sphere/octahedron projectile solid from <paramref name="from"/> to <paramref name="to"/>
+    /// against exact wall meshes using MeshSweepCollision. Returns the earliest collision TOI in [0, 1], or null.
+    /// </summary>
+    public (double TimeOfImpact, Vector3d ImpactPoint, int BlockId)? SweepSphereAgainstWalls(Vector3d from, Vector3d to, double radius)
+    {
+        var translation = to - from;
+        if (translation.Length < 0.05 || radius <= 0.01) return null;
+
+        var segBox = new AxisAlignedBox3d(from, to);
+        segBox.Expand(radius + 0.1);
+
+        List<(int Id, DMesh3 Mesh)> candidates;
+        lock (sync)
+        {
+            candidates = blocks
+                .Where(b => b.Bounds.Intersects(segBox))
+                .Select(b => (b.Id, new DMesh3(b.Mesh)))
+                .ToList();
+        }
+        if (candidates.Count == 0) return null;
+
+        // Compact closed octahedron proxy (6 vertices, 8 triangles) for fast deterministic continuous collision
+        var proxy = CreateOctahedronProxy(from, radius);
+        double bestT = double.PositiveInfinity;
+        int bestBlock = -1;
+
+        foreach (var (id, wallMesh) in candidates)
+        {
+            var sweep = new MeshSweepCollision(proxy, translation, wallMesh)
+            {
+                SubSteps = 2,
+                Parallel = false
+            };
+            var st = sweep.Compute();
+            if (st == MeshSweepStatus.Collision && double.IsFinite(sweep.EarliestTimeOfImpact))
+            {
+                double t = Math.Clamp(sweep.EarliestTimeOfImpact, 0.0, 1.0);
+                if (t < bestT)
+                {
+                    bestT = t;
+                    bestBlock = id;
+                }
+            }
+        }
+
+        if (bestBlock < 0) return null;
+        return (bestT, from + translation * bestT, bestBlock);
+    }
+
+    private static DMesh3 CreateOctahedronProxy(Vector3d center, double r)
+    {
+        var m = new DMesh3();
+        int px = m.AppendVertex(center + new Vector3d(r, 0, 0));
+        int nx = m.AppendVertex(center + new Vector3d(-r, 0, 0));
+        int py = m.AppendVertex(center + new Vector3d(0, r, 0));
+        int ny = m.AppendVertex(center + new Vector3d(0, -r, 0));
+        int pz = m.AppendVertex(center + new Vector3d(0, 0, r));
+        int nz = m.AppendVertex(center + new Vector3d(0, 0, -r));
+        m.AppendTriangle(px, py, pz);
+        m.AppendTriangle(py, nx, pz);
+        m.AppendTriangle(nx, ny, pz);
+        m.AppendTriangle(ny, px, pz);
+        m.AppendTriangle(py, px, nz);
+        m.AppendTriangle(nx, py, nz);
+        m.AppendTriangle(ny, nx, nz);
+        m.AppendTriangle(px, ny, nz);
+        if (MeshMeasurements.VolumeArea(m, m.TriangleIndices(), m.GetVertex).x < 0)
+            m.ReverseOrientation();
+        return m;
     }
 }

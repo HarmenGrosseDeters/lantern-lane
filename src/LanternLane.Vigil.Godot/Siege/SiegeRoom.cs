@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Godot;
 using g3;
+using gs;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Siege;
 using LanternLane.Vigil.Godot.Room3D;
@@ -75,6 +76,7 @@ public sealed partial class SiegeRoom : Node3D
     private readonly List<(MeshInstance3D Node, double Age, double Life, StandardMaterial3D Mat)> hitFlashes = new();
     private readonly List<(int BlockId, double Age, double Life, StandardMaterial3D OverlayMat)> blockFlashes = new();
     private readonly SiegeAsyncCoordinator asyncCoord = new();
+    private readonly LatestAsyncRunner<TerrainHeightSnapshot, IReadOnlyList<TerrainContourLine>> contourRunner = new(snap => SiegeTerrain.ComputeContoursFromSnapshot(snap, interval: 4.0));
 
     // Closer low-haze overview showing all 3 concentric rings, breaches, and danger flanks clearly
     private Vector3 camTarget = new(0.0f, 14.0f, 0.0f);
@@ -83,9 +85,10 @@ public sealed partial class SiegeRoom : Node3D
     private double animClock;
     private bool orbiting;
     private bool digging;
-    private double terrainTimer, waterMeshTimer, sceneryTimer;
+    private double terrainTimer, waterMeshTimer, sceneryTimer, contourCooldown;
     private bool terrainDirty = true;
     private bool sceneryDirty;
+    private bool contoursDirty;
     private uint seed = 7;
     private SiegeMode mode = SiegeMode.Citadel;
     private bool showSightlines;
@@ -463,6 +466,7 @@ public sealed partial class SiegeRoom : Node3D
     {
         seed = newSeed;
         asyncCoord.Reset();
+        contourRunner.CancelAll();
         sim?.CancelBackgroundWork();
         foreach (var s in shots) s.Boulder.QueueFree();
         shots.Clear();
@@ -531,6 +535,11 @@ public sealed partial class SiegeRoom : Node3D
 
         SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
         SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
+        hud.TerrainContours = Array.Empty<TerrainContourLine>();
+        contourRunner.Request(sim.Terrain.SnapshotHeights());
+        contoursDirty = false;
+        contourCooldown = 0.0;
+        hud.FloodContourLevel = SiegeTerrain.ValleyZ;
         terrainDirty = false;
         sceneryDirty = false;
         SetCameraPreset(1);
@@ -1248,8 +1257,16 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var rh in battleEv.RamHits)
         {
             audio.PlayRamSlam();
-            if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain, isPlayerShot: false));
-            else asyncCoord.EnqueueImmediateCut(rh.Target, rh.Radius, steps * 17, false);
+            if (rh.IsSweptTunnel)
+            {
+                if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplySweptImpact(rh.SweepStart, rh.SweepEnd, rh.HalfWidth, rh.HalfHeight, steps * 17, sim.Terrain, isPlayerShot: false));
+                else asyncCoord.EnqueueImmediateSweptCut(rh.SweepStart, rh.SweepEnd, rh.HalfWidth, rh.HalfHeight, steps * 17, false);
+            }
+            else
+            {
+                if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain, isPlayerShot: false));
+                else asyncCoord.EnqueueImmediateCut(rh.Target, rh.Radius, steps * 17, false);
+            }
         }
 
         // Auto-open Citadel Council draft modal right when a wave is cleared (in interactive play)
@@ -1377,6 +1394,9 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _Process(double delta)
     {
+        if (contourRunner.TryTakeCompleted(out var readyContours))
+            hud.TerrainContours = readyContours;
+
         long procStartTick = 0;
         double wallFrameMs = 0.0;
         if (benchHits)
@@ -1437,6 +1457,8 @@ public sealed partial class SiegeRoom : Node3D
                 SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
                 SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain);
                 RefreshSightlineMesh();
+                if (hud.TerrainContours.Count == 0 && contourRunner.IsBusy)
+                    contourRunner.WaitForIdle(c => hud.TerrainContours = c);
             }
             unitRenderer.Sync(sim, cam, districtFlags, 0.0);
             SyncHud();
@@ -1518,7 +1540,20 @@ public sealed partial class SiegeRoom : Node3D
         unitRenderer.Sync(sim, cam, districtFlags, delta);
 
         terrainTimer += delta;
-        if (terrainDirty && terrainTimer >= 0.08) { terrainDirty = false; terrainTimer = 0.0; SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh); }
+        if (terrainDirty && terrainTimer >= 0.08)
+        {
+            terrainDirty = false;
+            terrainTimer = 0.0;
+            SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
+            contoursDirty = true;
+        }
+        contourCooldown += delta;
+        if (contoursDirty && contourCooldown >= 1.0)
+        {
+            contoursDirty = false;
+            contourCooldown = 0.0;
+            contourRunner.Request(sim.Terrain.SnapshotHeights());
+        }
         sceneryTimer += delta;
         if (sceneryDirty && sceneryTimer >= 0.18) { sceneryDirty = false; sceneryTimer = 0.0; SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain); }
         waterMeshTimer += delta;

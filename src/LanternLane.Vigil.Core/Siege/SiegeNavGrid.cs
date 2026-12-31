@@ -91,14 +91,15 @@ public sealed class SiegeNavGrid
                     int sMaxX = Math.Min(maxX, (int)Math.Ceiling((Math.Max(p0.x, p1.x) + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
                     int sMinY = Math.Max(minY, (int)Math.Floor((Math.Min(p0.y, p1.y) - halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
                     int sMaxY = Math.Min(maxY, (int)Math.Ceiling((Math.Max(p0.y, p1.y) + halfPad + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+                    double halfPadSq = halfPad * halfPad;
                     for (int cy = sMinY; cy <= sMaxY; cy++)
                     {
                         double yc = SiegeTerrain.CellCenterCoord(cy);
                         for (int cx = sMinX; cx <= sMaxX; cx++)
                         {
                             if (WallBlocked[cx, cy]) continue;
-                            double xc = SiegeTerrain.CellCenterCoord(cx);
-                            if (DistPointToSegment2D(xc, yc, p0.x, p0.y, p1.x, p1.y) <= halfPad)
+                            var cellPt = new Vector2d(SiegeTerrain.CellCenterCoord(cx), yc);
+                            if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq)
                                 WallBlocked[cx, cy] = true;
                         }
                     }
@@ -182,16 +183,6 @@ public sealed class SiegeNavGrid
         TestEdge(a, b); TestEdge(b, c); TestEdge(c, a);
         p0 = lp0; p1 = count == 1 ? lp0 : lp1;
         return count >= 1;
-    }
-
-    private static double DistPointToSegment2D(double px, double py, double ax, double ay, double bx, double by)
-    {
-        double abx = bx - ax, aby = by - ay;
-        double len2 = abx * abx + aby * aby;
-        if (len2 < 1e-12) return Math.Sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay));
-        double t = Math.Clamp(((px - ax) * abx + (py - ay) * aby) / len2, 0.0, 1.0);
-        double dx = px - (ax + t * abx), dy = py - (ay + t * aby);
-        return Math.Sqrt(dx * dx + dy * dy);
     }
 
     public FlowFieldInput CaptureFlowFieldInput(SiegeTerrain terrain, SiegeWater water)

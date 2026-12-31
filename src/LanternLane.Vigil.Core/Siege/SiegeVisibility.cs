@@ -40,6 +40,7 @@ public sealed class SiegeVisibility
     {
         public required ConstrainedMesh2 Mesh;
         public required Visibility2d Solver;
+        public required NavMeshPath2d NavPath;
         public required AxisAlignedBox2d Bounds;
     }
 
@@ -131,6 +132,7 @@ public sealed class SiegeVisibility
             {
                 Mesh = mesh,
                 Solver = new Visibility2d(mesh),
+                NavPath = new NavMeshPath2d(mesh),
                 Bounds = cleaned.Outer.Bounds
             });
         }
@@ -168,6 +170,22 @@ public sealed class SiegeVisibility
         if (cacheKey is { } storeKey)
             eyeCache[storeKey] = res.Polygon;
         return res.Polygon;
+    }
+
+    /// <summary>
+    /// Computes an exact continuous funnel-pulled shortest path across the shared ConstrainedMesh2
+    /// free-space triangulation when both points lie in the same connected walkable region.
+    /// </summary>
+    public IReadOnlyList<Vector2d>? FindContinuousPath(Vector2d from, Vector2d to)
+    {
+        if (regions.Count == 0) return null;
+        if (!TryLocateSafeEye(from, out var fromRegion, out var safeFrom) || fromRegion == null)
+            return null;
+        if (!TryLocateSafeEye(to, out var toRegion, out var safeTo) || !ReferenceEquals(fromRegion, toRegion))
+            return null;
+
+        var res = fromRegion.NavPath.Find(safeFrom, safeTo);
+        return res.Ok && res.Path.Count >= 2 ? res.Path : null;
     }
 
     public bool HasLineOfSight(Vector2d eye, Vector2d target, int? cacheKey = null)
@@ -264,11 +282,9 @@ public sealed class SiegeVisibility
 
     private static Polygon2d? ExtractFootprint(DMesh3 mesh, double tierZ, bool isDamaged)
     {
-        double zSlice = tierZ + 3.013;
-        var pts = new List<Vector2d>();
-
         if (!isDamaged)
         {
+            var pts = new List<Vector2d>();
             double minCut = tierZ + 1.5;
             double maxCut = tierZ + 5.0;
             foreach (int vid in mesh.VertexIndices())
@@ -279,114 +295,51 @@ public sealed class SiegeVisibility
             }
             if (pts.Count >= 3)
             {
-                var hull = ConvexHull2D(pts);
+                var hull = SiegeWall.ComputeConvexHull2D(pts);
                 if (hull.Count >= 3) return new Polygon2d(hull);
             }
         }
 
-        // For damaged blocks, slice triangles at zSlice so boolean notches open exact 2D sightlines
-        var segs = new List<(Vector2d A, Vector2d B)>();
-        Vector3d va = Vector3d.Zero, vb = Vector3d.Zero, vc = Vector3d.Zero;
-        foreach (int t in mesh.TriangleIndices())
+        // For damaged blocks, slice with geometry3Sharp's exact MeshSlicer at sightline height only
+        // so boolean notches/breaches at eye level remain wide open instead of being occluded by intact stone above or below.
+        double zSlice = tierZ + 3.013;
+        var slicer = new MeshSlicer
         {
-            mesh.GetTriVertices(t, ref va, ref vb, ref vc);
-            double minZ = Math.Min(va.z, Math.Min(vb.z, vc.z));
-            double maxZ = Math.Max(va.z, Math.Max(vb.z, vc.z));
-            if (maxZ < zSlice || minZ > zSlice) continue;
-            if (!TrySliceTri(va, vb, vc, zSlice, out var p0, out var p1)) continue;
-            pts.Add(p0);
-            pts.Add(p1);
-            if (p0.DistanceSquared(p1) > 1e-4)
-                segs.Add((p0, p1));
-        }
+            Mesh = mesh,
+            SliceDirection = Vector3d.AxisZ,
+            SliceHeights = new[] { zSlice },
+            Parallel = false
+        };
+        var slicerStatus = slicer.Compute();
+        if ((slicerStatus == MeshSlicerStatus.Success || slicerStatus == MeshSlicerStatus.OpenOrNonManifoldSlice) && slicer.Layers.Count > 0)
+        {
+            var layer = slicer.Layers[0];
+            Polygon2d? best = null;
+            double bestArea = 0.0;
+            foreach (var gp in layer.Polygons)
+            {
+                if (gp.Outer == null || gp.Outer.VertexCount < 3) continue;
+                double a = Math.Abs(gp.Outer.Area);
+                if (a >= 0.25 && a > bestArea)
+                {
+                    bestArea = a;
+                    best = new Polygon2d(gp.Outer);
+                }
+            }
+            if (best != null) return best;
 
-        if (segs.Count >= 3)
-        {
-            var loop = ChainLargestLoop(segs);
-            if (loop != null && loop.VertexCount >= 3 && Math.Abs(loop.Area) >= 0.25)
-                return loop;
-        }
-
-        if (pts.Count >= 3)
-        {
-            var hull = ConvexHull2D(pts);
-            if (hull.Count >= 3) return new Polygon2d(hull);
+            // Fallback to convex hull of open chains only if the plane actually intersected the mesh
+            var chainPts = new List<Vector2d>();
+            foreach (var chain in layer.OpenChains)
+                for (int i = 0; i < chain.VertexCount; i++)
+                    chainPts.Add(chain[i]);
+            if (chainPts.Count >= 3)
+            {
+                var hull = SiegeWall.ComputeConvexHull2D(chainPts);
+                if (hull.Count >= 3) return new Polygon2d(hull);
+            }
         }
         return null;
-    }
-
-    private static bool TrySliceTri(in Vector3d a, in Vector3d b, in Vector3d c, double z, out Vector2d p0, out Vector2d p1)
-    {
-        Vector2d lp0 = default, lp1 = default;
-        int count = 0;
-
-        void Test(in Vector3d u, in Vector3d v)
-        {
-            double du = u.z - z, dv = v.z - z;
-            if ((du < 0 && dv < 0) || (du > 0 && dv > 0)) return;
-            double denom = v.z - u.z;
-            if (Math.Abs(denom) < 1e-12) return;
-            double t = (z - u.z) / denom;
-            if (t < 0 || t > 1) return;
-            var hit = new Vector2d(u.x + (v.x - u.x) * t, u.y + (v.y - u.y) * t);
-            if (count == 0) { lp0 = hit; count = 1; }
-            else if (hit.DistanceSquared(lp0) > 1e-6) { lp1 = hit; count = 2; }
-        }
-
-        Test(a, b); Test(b, c); Test(c, a);
-        p0 = lp0; p1 = count == 1 ? lp0 : lp1;
-        return count >= 2;
-    }
-
-    private static Polygon2d? ChainLargestLoop(List<(Vector2d A, Vector2d B)> segs)
-    {
-        var used = new bool[segs.Count];
-        Polygon2d? best = null;
-        double bestArea = 0.0;
-        const double tol2 = 0.16;
-
-        for (int start = 0; start < segs.Count; start++)
-        {
-            if (used[start]) continue;
-            used[start] = true;
-            var poly = new List<Vector2d> { segs[start].A, segs[start].B };
-            bool progressed = true;
-            while (progressed)
-            {
-                progressed = false;
-                var tail = poly[^1];
-                for (int j = 0; j < segs.Count; j++)
-                {
-                    if (used[j]) continue;
-                    if (segs[j].A.DistanceSquared(tail) <= tol2)
-                    {
-                        used[j] = true;
-                        poly.Add(segs[j].B);
-                        progressed = true;
-                        break;
-                    }
-                    if (segs[j].B.DistanceSquared(tail) <= tol2)
-                    {
-                        used[j] = true;
-                        poly.Add(segs[j].A);
-                        progressed = true;
-                        break;
-                    }
-                }
-                if (poly.Count >= 4 && poly[^1].DistanceSquared(poly[0]) <= tol2)
-                {
-                    poly.RemoveAt(poly.Count - 1);
-                    break;
-                }
-            }
-            if (poly.Count >= 3)
-            {
-                var p = new Polygon2d(poly);
-                double a = Math.Abs(p.Area);
-                if (a > bestArea) { bestArea = a; best = p; }
-            }
-        }
-        return best;
     }
 
     private static GeneralPolygon2d? CleanGeneralPolygon(GeneralPolygon2d gp, double minEdgeLen)
@@ -450,39 +403,5 @@ public sealed class SiegeVisibility
         {
             return null;
         }
-    }
-
-    private static List<Vector2d> ConvexHull2D(List<Vector2d> pts)
-    {
-        if (pts.Count <= 1) return pts;
-        var sorted = pts.OrderBy(p => p.x).ThenBy(p => p.y).ToList();
-        var unique = new List<Vector2d>(sorted.Count);
-        foreach (var p in sorted)
-            if (unique.Count == 0 || unique[^1].DistanceSquared(p) > 1e-6)
-                unique.Add(p);
-        if (unique.Count <= 2) return unique;
-
-        static double Cross(in Vector2d o, in Vector2d a, in Vector2d b) =>
-            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-
-        var lower = new List<Vector2d>();
-        foreach (var p in unique)
-        {
-            while (lower.Count >= 2 && Cross(lower[^2], lower[^1], p) <= 0.0)
-                lower.RemoveAt(lower.Count - 1);
-            lower.Add(p);
-        }
-        var upper = new List<Vector2d>();
-        for (int i = unique.Count - 1; i >= 0; i--)
-        {
-            var p = unique[i];
-            while (upper.Count >= 2 && Cross(upper[^2], upper[^1], p) <= 0.0)
-                upper.RemoveAt(upper.Count - 1);
-            upper.Add(p);
-        }
-        lower.RemoveAt(lower.Count - 1);
-        upper.RemoveAt(upper.Count - 1);
-        lower.AddRange(upper);
-        return lower;
     }
 }

@@ -174,12 +174,20 @@ public sealed class SiegeEnvironmentBuilder
             MaterialOverride = trimMat,
             Position = new Vector3(0, 20.4f, 0)
         });
+        var keepRoofPkg = SiegeArchitecture.GetKeepRoofPackage();
+        var keepRoofMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.20f, 0.24f, 0.32f),
+            Roughness = 0.72f,
+            AOEnabled = keepRoofPkg.BakeOk && keepRoofPkg.HasUvs,
+            AOTexture = keepRoofPkg.BakeOk && keepRoofPkg.HasUvs ? SiegeMeshBuilder.CreateAoTexture(keepRoofPkg) : null,
+            AOLightAffect = 0.65f
+        };
         root.AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.5f, BottomRadius = 19.2f, Height = 12.5f, RadialSegments = 4 },
-            MaterialOverride = roofMat,
-            RotationDegrees = new Vector3(0, 45, 0),
-            Position = new Vector3(0, 27.2f, 0)
+            Mesh = SiegeMeshBuilder.BuildTexturedMesh(keepRoofPkg.Mesh, keepRoofPkg.HasUvs),
+            MaterialOverride = keepRoofMat,
+            Position = new Vector3(0, 21.3f, 0)
         });
 
         // 4 monumental corner spires around the High Keep
@@ -410,35 +418,77 @@ public sealed class SiegeEnvironmentBuilder
             }
         }
 
-        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.60f, 0.54f, 0.45f), Roughness = 0.90f };
-        var roofTerra = new StandardMaterial3D { AlbedoColor = new Color(0.43f, 0.23f, 0.17f), Roughness = 0.80f };
-        var roofSlate = new StandardMaterial3D { AlbedoColor = new Color(0.23f, 0.24f, 0.28f), Roughness = 0.76f };
-
-        var bodyMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(5.6f, 5.2f, 5.0f) }, InstanceCount = houses.Count };
-        var terraList = houses.Where(h => h.Terracotta).ToList();
-        var slateList = houses.Where(h => !h.Terracotta).ToList();
-        var terraMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(6.4f, 4.0f, 5.8f) }, InstanceCount = terraList.Count };
-        var slateMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new PrismMesh { Size = new Vector3(6.4f, 4.0f, 5.8f) }, InstanceCount = slateList.Count };
+        var archetypes = SiegeArchitecture.GetHouseArchetypes();
+        var buckets = Enumerable.Range(0, archetypes.Count)
+            .Select(_ => (Terra: new List<(Vector3 Pos, float Yaw, Vector3 Scale)>(), Slate: new List<(Vector3 Pos, float Yaw, Vector3 Scale)>()))
+            .ToArray();
 
         for (int i = 0; i < houses.Count; i++)
         {
             var h = houses[i];
-            bodyMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 2.3f * h.Scale.Y, 0)));
-        }
-        for (int i = 0; i < terraList.Count; i++)
-        {
-            var h = terraList[i];
-            terraMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 6.8f * h.Scale.Y, 0)));
-        }
-        for (int i = 0; i < slateList.Count; i++)
-        {
-            var h = slateList[i];
-            slateMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos + new Vector3(0, 6.8f * h.Scale.Y, 0)));
+            int v = i % archetypes.Count;
+            if (h.Terracotta) buckets[v].Terra.Add((h.Pos, h.Yaw, h.Scale));
+            else buckets[v].Slate.Add((h.Pos, h.Yaw, h.Scale));
         }
 
-        root.AddChild(new MultiMeshInstance3D { Multimesh = bodyMm, MaterialOverride = wallMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
-        if (terraList.Count > 0) root.AddChild(new MultiMeshInstance3D { Multimesh = terraMm, MaterialOverride = roofTerra, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
-        if (slateList.Count > 0) root.AddChild(new MultiMeshInstance3D { Multimesh = slateMm, MaterialOverride = roofSlate, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
+        for (int v = 0; v < archetypes.Count; v++)
+        {
+            var arch = archetypes[v];
+            var all = buckets[v].Terra.Concat(buckets[v].Slate).ToList();
+            if (all.Count == 0) continue;
+
+            var bodyMat = new StandardMaterial3D
+            {
+                AlbedoColor = new Color(0.62f, 0.56f, 0.47f),
+                Roughness = 0.90f,
+                AOEnabled = arch.Body.BakeOk && arch.Body.HasUvs,
+                AOTexture = arch.Body.BakeOk && arch.Body.HasUvs ? SiegeMeshBuilder.CreateAoTexture(arch.Body) : null,
+                AOLightAffect = 0.70f
+            };
+            var bodyMm = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = SiegeMeshBuilder.BuildTexturedMesh(arch.Body.Mesh, arch.Body.HasUvs),
+                InstanceCount = all.Count
+            };
+            for (int i = 0; i < all.Count; i++)
+            {
+                var h = all[i];
+                bodyMm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos));
+            }
+            root.AddChild(new MultiMeshInstance3D { Multimesh = bodyMm, MaterialOverride = bodyMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
+
+            var roofMesh = SiegeMeshBuilder.BuildTexturedMesh(arch.Roof.Mesh, arch.Roof.HasUvs);
+            var roofAo = arch.Roof.BakeOk && arch.Roof.HasUvs ? SiegeMeshBuilder.CreateAoTexture(arch.Roof) : null;
+
+            void AddRoofBatch(List<(Vector3 Pos, float Yaw, Vector3 Scale)> list, Color albedo, float rough)
+            {
+                if (list.Count == 0) return;
+                var mat = new StandardMaterial3D
+                {
+                    AlbedoColor = albedo,
+                    Roughness = rough,
+                    AOEnabled = roofAo != null,
+                    AOTexture = roofAo,
+                    AOLightAffect = 0.65f
+                };
+                var mm = new MultiMesh
+                {
+                    TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                    Mesh = roofMesh,
+                    InstanceCount = list.Count
+                };
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var h = list[i];
+                    mm.SetInstanceTransform(i, new Transform3D(Basis.Identity.Rotated(Vector3.Up, h.Yaw).Scaled(h.Scale), h.Pos));
+                }
+                root.AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
+            }
+
+            AddRoofBatch(buckets[v].Terra, new Color(0.45f, 0.24f, 0.17f), 0.80f);
+            AddRoofBatch(buckets[v].Slate, new Color(0.24f, 0.25f, 0.30f), 0.76f);
+        }
         return root;
     }
 
@@ -501,20 +551,27 @@ public sealed class SiegeEnvironmentBuilder
     public static Node3D BuildTowerRoofCap(Vector3 topWorldPos, Color roofColor)
     {
         var root = new Node3D { Position = topWorldPos };
-        var roofMat = new StandardMaterial3D { AlbedoColor = roofColor, Roughness = 0.72f };
+        var capPkg = SiegeArchitecture.GetTowerRoofCapPackage();
+        var roofMat = new StandardMaterial3D
+        {
+            AlbedoColor = roofColor,
+            Roughness = 0.72f,
+            AOEnabled = capPkg.BakeOk && capPkg.HasUvs,
+            AOTexture = capPkg.BakeOk && capPkg.HasUvs ? SiegeMeshBuilder.CreateAoTexture(capPkg) : null,
+            AOLightAffect = 0.65f
+        };
         var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.55f, 0.28f), Metallic = 0.5f, Roughness = 0.35f };
         root.AddChild(new MeshInstance3D
         {
-            Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 6.2f, Height = 9.0f, RadialSegments = 4 },
+            Mesh = SiegeMeshBuilder.BuildTexturedMesh(capPkg.Mesh, capPkg.HasUvs),
             MaterialOverride = roofMat,
-            RotationDegrees = new Vector3(0, 45, 0),
-            Position = new Vector3(0, 4.4f, 0)
+            Position = Vector3.Zero
         });
         root.AddChild(new MeshInstance3D
         {
             Mesh = new SphereMesh { Radius = 0.65f, Height = 1.3f },
             MaterialOverride = trimMat,
-            Position = new Vector3(0, 9.1f, 0)
+            Position = new Vector3(0, (float)capPkg.Mesh.CachedBounds.Height + 0.25f, 0)
         });
         return root;
     }

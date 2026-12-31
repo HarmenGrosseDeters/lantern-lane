@@ -32,6 +32,15 @@ public sealed class TerrainHeightSnapshot
         double hx1 = h01 + (h11 - h01) * tx;
         return hx0 + (hx1 - hx0) * ty;
     }
+
+    internal double[] CopyFlatHeights()
+    {
+        var flat = new double[SiegeTerrain.Nodes * SiegeTerrain.Nodes];
+        for (int iy = 0; iy < SiegeTerrain.Nodes; iy++)
+            for (int ix = 0; ix < SiegeTerrain.Nodes; ix++)
+                flat[ix + SiegeTerrain.Nodes * iy] = heights[ix, iy];
+        return flat;
+    }
 }
 
 /// <summary>
@@ -632,8 +641,8 @@ public sealed class SiegeTerrain
             b = isNorthwest ? new Vector2d(-92.0, 92.0) : new Vector2d(92.0, -92.0);
             width = 28.0;
         }
-        var ab = b - a;
-        double ab2 = Math.Max(1e-6, ab.LengthSquared);
+        var seg = new Segment2d(a, b);
+        double widthSq = width * width;
         bool changed = false;
 
         for (int iy = 0; iy < Nodes; iy++)
@@ -643,9 +652,7 @@ public sealed class SiegeTerrain
             {
                 double x = NodeCoord(ix);
                 var p = new Vector2d(x, y);
-                double t = Math.Clamp((p - a).Dot(ab) / ab2, 0.0, 1.0);
-                var closest = a + ab * t;
-                if (p.DistanceSquared(closest) > width * width) continue;
+                if (seg.DistanceSquared(p) > widthSq) continue;
                 if (Ground[ix, iy] < BaseGround[ix, iy] - 0.01)
                 {
                     Ground[ix, iy] = BaseGround[ix, iy];
@@ -657,24 +664,35 @@ public sealed class SiegeTerrain
         return changed;
     }
 
-    /// <summary>Runs geometry3Sharp's TerrainGridTin and TerrainBasins on the current effective terrain.</summary>
-    public TerrainAnalysis AnalyzeBasins(double epsilon = 0.75)
+    private static DMesh3? BuildTinFromHeights(double[] heights, double epsilon)
+    {
+        var grid = new HeightGrid(heights, Nodes, Nodes, -HalfExtent, -HalfExtent, CellSize);
+        var tin = new TerrainGridTin { Grid = grid, Epsilon = epsilon };
+        tin.Compute();
+        return tin.Result != null && tin.Result.TriangleCount > 0 ? tin.Result : null;
+    }
+
+    /// <summary>Builds a simplified Z-up TIN DMesh3 from Ground+Rubble via HeightGrid + TerrainGridTin.</summary>
+    public DMesh3? BuildTin(double epsilon = 0.75)
     {
         var heights = new double[Nodes * Nodes];
         for (int iy = 0; iy < Nodes; iy++)
             for (int ix = 0; ix < Nodes; ix++)
                 heights[ix + Nodes * iy] = Effective(ix, iy);
+        return BuildTinFromHeights(heights, epsilon);
+    }
 
-        var grid = new HeightGrid(heights, Nodes, Nodes, -HalfExtent, -HalfExtent, CellSize);
-        var tin = new TerrainGridTin { Grid = grid, Epsilon = epsilon };
-        tin.Compute();
-        if (tin.Result == null || tin.Result.TriangleCount == 0)
+    /// <summary>Runs geometry3Sharp's TerrainGridTin and TerrainBasins on the current effective terrain.</summary>
+    public TerrainAnalysis AnalyzeBasins(double epsilon = 0.75)
+    {
+        var tin = BuildTin(epsilon: epsilon);
+        if (tin == null)
             return new TerrainAnalysis(0, double.NaN, 0, false);
 
-        var basins = new TerrainBasins { Terrain = tin.Result, UpAxis = TerrainUpAxis.Z };
+        var basins = new TerrainBasins { Terrain = tin, UpAxis = TerrainUpAxis.Z };
         basins.Compute();
         if (basins.Status != TerrainBasinsStatus.Ok)
-            return new TerrainAnalysis(0, double.NaN, tin.Result.TriangleCount, false);
+            return new TerrainAnalysis(0, double.NaN, tin.TriangleCount, false);
 
         int count = 0;
         double topSpill = double.NegativeInfinity;
@@ -688,6 +706,31 @@ public sealed class SiegeTerrain
                     topSpill = node.SpillLevel;
             }
         }
-        return new TerrainAnalysis(count, double.IsFinite(topSpill) ? topSpill : ReservoirWaterZ, tin.Result.TriangleCount, true);
+        return new TerrainAnalysis(count, double.IsFinite(topSpill) ? topSpill : ReservoirWaterZ, tin.TriangleCount, true);
     }
+
+    /// <summary>Extracts topographic iso-elevation contour lines from an immutable height snapshot via TerrainContours.</summary>
+    public static IReadOnlyList<TerrainContourLine> ComputeContoursFromSnapshot(
+        TerrainHeightSnapshot snapshot,
+        double interval = 4.0,
+        IReadOnlyList<double>? explicitLevels = null,
+        double tinEpsilon = 0.85)
+    {
+        var tin = BuildTinFromHeights(snapshot.CopyFlatHeights(), tinEpsilon);
+        if (tin == null) return Array.Empty<TerrainContourLine>();
+
+        var contours = new TerrainContours(tin)
+        {
+            Interval = interval,
+            Levels = explicitLevels,
+            UpAxis = TerrainUpAxis.Z
+        };
+        return contours.Compute() && contours.Status == TerrainContoursStatus.Ok
+            ? contours.Lines
+            : Array.Empty<TerrainContourLine>();
+    }
+
+    /// <summary>Extracts topographic iso-elevation contour lines via geometry3Sharp's TerrainContours.</summary>
+    public IReadOnlyList<TerrainContourLine> ComputeContours(double interval = 4.0, IReadOnlyList<double>? explicitLevels = null, double tinEpsilon = 0.85) =>
+        ComputeContoursFromSnapshot(SnapshotHeights(), interval, explicitLevels, tinEpsilon);
 }
