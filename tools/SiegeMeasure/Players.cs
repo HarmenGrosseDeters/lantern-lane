@@ -12,8 +12,8 @@ public sealed class Player
     private readonly Game g;
     private double nextMove;
     private readonly List<(Vector2d Pos, double Time)> patched = new();
-    private readonly Dictionary<int, double> towerShot = new();
-    private readonly Dictionary<int, int> towerNotches = new();
+    private readonly Dictionary<(int, int), double> towerShot = new();
+    private readonly Dictionary<(int, int), int> towerNotches = new();
 
     public Player(string name, Game game)
     {
@@ -47,6 +47,9 @@ public sealed class Player
         };
         if (moved) nextMove = g.Time + g.Set.Think;
     }
+
+    // A tower keeps its place but gets a new block number with every cut.
+    private static (int, int) Spot(WallBlock b) => ((int)Math.Round(b.Bounds.Center.x / 8), (int)Math.Round(b.Bounds.Center.y / 8));
 
     private Vector3d Ground(Vector2d p) => new(p.x, p.y, g.Sim.Terrain.SampleHeight(p.x, p.y));
 
@@ -126,7 +129,7 @@ public sealed class Player
             var c = b.Bounds.Center.xy;
             var land = c + c.Normalized * g.Set.TowerReach;
             int count = seen.Count(s => s.Pos.DistanceSquared(land) < g.Set.TowerRadius * g.Set.TowerRadius);
-            if (towerShot.TryGetValue(b.Id, out var t) && g.Time - t < 2.0) continue;
+            if (towerShot.TryGetValue(Spot(b), out var t) && g.Time - t < 2.0) continue;
             if (count > bestCount) { bestCount = count; best = b; }
         }
         if (best == null) return false;
@@ -137,11 +140,11 @@ public sealed class Player
         if (g.Set.NotchRadius > 0)
         {
             // Two notches at the outer corners, as in the test Tower_notched_at_base_topples_toward_enemy.
-            int n = towerNotches[best.Id] = towerNotches.GetValueOrDefault(best.Id) + 1;
+            int n = towerNotches[Spot(best)] = towerNotches.GetValueOrDefault(Spot(best)) + 1;
             aim = centre + outward * 2.8 + new Vector2d(-outward.y, outward.x) * (n % 2 == 1 ? 3.2 : -3.2);
             radius = g.Set.NotchRadius;
         }
-        towerShot[best.Id] = g.Time;
+        towerShot[Spot(best)] = g.Time;
         g.Shoot(new Vector3d(aim.x, aim.y, best.Bounds.Min.z + (g.Set.NotchRadius > 0 ? 2.2 : 3.0)), true, SiegeMeasure.Act.Topple, radius);
         return true;
     }
