@@ -157,10 +157,12 @@ public sealed partial class SiegeUnitRenderer : Node3D
             }
             if (ri >= MaxInfantry) continue;
             var gp = SiegeMeshBuilder.ToGodot(e.Pos);
-            float bob = e.Launched ? 0f : (float)Math.Abs(Math.Sin(e.WalkPhase)) * 0.65f;
+            float toyScale = sim.Mode == SiegeMode.Toybox ? 1.28f : 1.0f;
+            float bob = e.Launched ? 0f : (float)Math.Abs(Math.Sin(e.WalkPhase)) * 0.65f * toyScale;
             var basis = Basis.Identity.Rotated(Vector3.Up, (float)-e.FacingYaw);
             if (e.Launched) basis = basis.Rotated(Vector3.Right, (float)(e.LaunchTime * 9.0));
-            Vector3 bodyPos = gp + new Vector3(0, 2.0f + bob, 0);
+            basis = basis.Scaled(new Vector3(toyScale, toyScale, toyScale));
+            Vector3 bodyPos = gp + new Vector3(0, 2.0f * toyScale + bob, 0);
             raiderBodies.Multimesh.SetInstanceTransform(ri, new Transform3D(basis, bodyPos));
 
             Color bodyCol = e.Kind switch
@@ -172,7 +174,7 @@ public sealed partial class SiegeUnitRenderer : Node3D
                 _ => e.WarlordBuffed ? new Color(1.0f, 0.42f, 0.14f) : new Color(0.86f, 0.22f, 0.16f)
             };
             raiderBodies.Multimesh.SetInstanceColor(ri, bodyCol);
-            raiderHelms.Multimesh.SetInstanceTransform(ri, new Transform3D(basis, gp + new Vector3(0, 4.1f + bob, 0)));
+            raiderHelms.Multimesh.SetInstanceTransform(ri, new Transform3D(basis, gp + new Vector3(0, 4.1f * toyScale + bob, 0)));
             ri++;
 
             if (e.Kind == EnemyKind.Sapper && pickIdx < MaxSpecial)

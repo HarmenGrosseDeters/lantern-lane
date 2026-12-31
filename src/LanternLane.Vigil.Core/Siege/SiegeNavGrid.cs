@@ -14,12 +14,14 @@ public sealed class SiegeNavGrid
     public const double KeepEntranceY = 0.0;
 
     public readonly bool[,] WallBlocked = new bool[Cells, Cells];
+    public readonly bool[,] RubbleRamp = new bool[Cells, Cells];
     public readonly double[,] DistanceToKeep = new double[Cells, Cells];
     public readonly Vector2d[,] FlowDir = new Vector2d[Cells, Cells];
     public readonly double[,] ApproachDistance = new double[Cells, Cells];
     public readonly Vector2d[,] ApproachFlowDir = new Vector2d[Cells, Cells];
 
     private const double WallPenaltyCost = 450.0;
+    private const double RampClimbCost = 28.0;
 
     private static readonly (int dx, int dy, double dist)[] Neighbors =
     {
@@ -37,6 +39,7 @@ public sealed class SiegeNavGrid
     public void RebuildWallMask(SiegeWall wall, SiegeTerrain terrain)
     {
         Array.Clear(WallBlocked, 0, WallBlocked.Length);
+        Array.Clear(RubbleRamp, 0, RubbleRamp.Length);
         const double halfPad = SiegeTerrain.CellSize * 0.28;
 
         Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
@@ -52,7 +55,7 @@ public sealed class SiegeNavGrid
             int bw = maxX - minX + 1;
             int bh = maxY - minY + 1;
             var crossCounts = new int[bw * bh];
-            double sampleGround = SiegeTerrain.TierBaseZ(block.Tier);
+            double sampleGround = terrain.TierZ(block.Tier);
 
             for (int sliceIdx = 0; sliceIdx < 2; sliceIdx++)
             {
@@ -119,6 +122,30 @@ public sealed class SiegeNavGrid
                 }
             }
         }
+        // Thick rubble mounds piled against a wall turn into climbable rubble ramps
+        for (int cy = 0; cy < Cells; cy++)
+        {
+            for (int cx = 0; cx < Cells; cx++)
+            {
+                if (!WallBlocked[cx, cy]) continue;
+                bool hasRamp = false;
+                for (int dy = -1; dy <= 1 && !hasRamp; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        if (dx == 0 && dy == 0) continue;
+                        int nx = cx + dx, ny = cy + dy;
+                        if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
+                        if (terrain.CellRubble(nx, ny) >= 1.9)
+                        {
+                            hasRamp = true;
+                            break;
+                        }
+                    }
+                }
+                if (hasRamp) RubbleRamp[cx, cy] = true;
+            }
+        }
     }
 
     private static bool TrySliceTriangleAtZ(in Vector3d a, in Vector3d b, in Vector3d c, double z, out Vector2d p0, out Vector2d p1)
@@ -167,7 +194,7 @@ public sealed class SiegeNavGrid
 
         if (!WorldToCell(KeepEntranceX, KeepEntranceY, out int gx, out int gy)) return;
 
-        // Pass 1: Strictly unblocked Dijkstra (exact breach reachability)
+        // Pass 1: Strictly unblocked Dijkstra (exact breach & rubble-ramp reachability)
         var pq = new PriorityQueue<(int cx, int cy), double>();
         DistanceToKeep[gx, gy] = 0.0;
         pq.Enqueue((gx, gy), 0.0);
@@ -182,8 +209,9 @@ public sealed class SiegeNavGrid
                 var (dx, dy, stepLen) = Neighbors[i];
                 int nx = cur.cx + dx, ny = cur.cy + dy;
                 if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
-                if (WallBlocked[nx, ny]) continue;
-                if (dx != 0 && dy != 0 && (WallBlocked[cur.cx + dx, cur.cy] || WallBlocked[cur.cx, cur.cy + dy]))
+                bool blocked = WallBlocked[nx, ny] && !RubbleRamp[nx, ny];
+                if (blocked) continue;
+                if (dx != 0 && dy != 0 && ((WallBlocked[cur.cx + dx, cur.cy] && !RubbleRamp[cur.cx + dx, cur.cy]) || (WallBlocked[cur.cx, cur.cy + dy] && !RubbleRamp[cur.cx, cur.cy + dy])))
                     continue;
 
                 double nextH = terrain.CellBed(nx, ny);
@@ -193,7 +221,10 @@ public sealed class SiegeNavGrid
 
                 double waterDepth = water.Depth[nx, ny];
                 double waterPenalty = waterDepth > 0.35 ? waterDepth * 6.0 : 0.0;
-                double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65);
+                double rubH = terrain.CellRubble(nx, ny);
+                double rubblePenalty = rubH > 0.45 ? rubH * 4.5 : 0.0;
+                double rampCost = RubbleRamp[nx, ny] ? RampClimbCost : 0.0;
+                double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + rubblePenalty + rampCost;
                 if (cand < DistanceToKeep[nx, ny])
                 {
                     DistanceToKeep[nx, ny] = cand;
@@ -225,7 +256,7 @@ public sealed class SiegeNavGrid
             }
         }
 
-        // Pass 2: Wall-penalty Dijkstra so units route around intact walls toward breaches,
+        // Pass 2: Wall-penalty Dijkstra so units route around intact walls toward breaches/ramps,
         // or straight up to the nearest dry wall face when no breach exists yet.
         var pq2 = new PriorityQueue<(int cx, int cy), double>();
         ApproachDistance[gx, gy] = 0.0;
@@ -242,8 +273,8 @@ public sealed class SiegeNavGrid
                 int nx = cur.cx + dx, ny = cur.cy + dy;
                 if (nx < 0 || ny < 0 || nx >= Cells || ny >= Cells) continue;
 
-                bool blocked = WallBlocked[nx, ny];
-                if (!blocked && dx != 0 && dy != 0 && (WallBlocked[cur.cx + dx, cur.cy] || WallBlocked[cur.cx, cur.cy + dy]))
+                bool blocked = WallBlocked[nx, ny] && !RubbleRamp[nx, ny];
+                if (!blocked && dx != 0 && dy != 0 && ((WallBlocked[cur.cx + dx, cur.cy] && !RubbleRamp[cur.cx + dx, cur.cy]) || (WallBlocked[cur.cx, cur.cy + dy] && !RubbleRamp[cur.cx, cur.cy + dy])))
                     continue;
 
                 double nextH = terrain.CellBed(nx, ny);
@@ -253,8 +284,11 @@ public sealed class SiegeNavGrid
 
                 double waterDepth = water.Depth[nx, ny];
                 double waterPenalty = waterDepth > 0.35 ? waterDepth * 6.0 : 0.0;
+                double rubH = terrain.CellRubble(nx, ny);
+                double rubblePenalty = rubH > 0.45 ? rubH * 4.5 : 0.0;
+                double rampCost = RubbleRamp[nx, ny] ? RampClimbCost : 0.0;
                 double wallPenalty = blocked ? WallPenaltyCost : 0.0;
-                double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + wallPenalty;
+                double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + rubblePenalty + rampCost + wallPenalty;
                 if (cand < ApproachDistance[nx, ny])
                 {
                     ApproachDistance[nx, ny] = cand;
@@ -286,8 +320,8 @@ public sealed class SiegeNavGrid
                         bestAny = nd;
                         anyDx = dx; anyDy = dy;
                     }
-                    bool blocked = WallBlocked[nx, ny];
-                    if (!blocked && dx != 0 && dy != 0 && (WallBlocked[cx + dx, cy] || WallBlocked[cx, cy + dy]))
+                    bool blocked = WallBlocked[nx, ny] && !RubbleRamp[nx, ny];
+                    if (!blocked && dx != 0 && dy != 0 && ((WallBlocked[cx + dx, cy] && !RubbleRamp[cx + dx, cy]) || (WallBlocked[cx, cy + dy] && !RubbleRamp[cx, cy + dy])))
                         continue;
                     if (!blocked && nd < bestOpen)
                     {
@@ -304,9 +338,12 @@ public sealed class SiegeNavGrid
         }
     }
 
-    public bool HasBreachOnFlank(int tier, FlankDir flank)
+    public bool HasBreachOnFlank(int tier, FlankDir flank, SiegeTerrain? terrain = null)
     {
-        int sides = tier == 1 ? 16 : tier == 2 ? 12 : 8;
+        bool toybox = terrain?.Mode == SiegeMode.Toybox;
+        if (toybox && tier > 1) return true;
+
+        int sides = toybox ? 12 : (tier == 1 ? 16 : tier == 2 ? 12 : 8);
         double angleStep = Math.PI * 2.0 / sides;
         double baseAngle = flank switch
         {
@@ -316,7 +353,7 @@ public sealed class SiegeNavGrid
             _ => -Math.PI * 0.5
         };
         double step = Math.PI / 45.0; // 4 degrees
-        double tierR = SiegeTerrain.TierRadius(tier);
+        double tierR = toybox ? SiegeTerrain.ToyboxOuterRadius : SiegeTerrain.TierRadius(tier);
         for (double theta = baseAngle - Math.PI * 0.25 + 0.05; theta <= baseAngle + Math.PI * 0.25 - 0.05; theta += step)
         {
             double rel = ((theta % angleStep) + angleStep) % angleStep;
@@ -330,10 +367,11 @@ public sealed class SiegeNavGrid
         return false;
     }
 
-    public bool HasBreachAcrossWall(int tier)
+    public bool HasBreachAcrossWall(int tier, SiegeTerrain? terrain = null)
     {
+        if (terrain?.Mode == SiegeMode.Toybox && tier > 1) return true;
         foreach (FlankDir f in Enum.GetValues<FlankDir>())
-            if (HasBreachOnFlank(tier, f)) return true;
+            if (HasBreachOnFlank(tier, f, terrain)) return true;
         return false;
     }
 
@@ -343,9 +381,9 @@ public sealed class SiegeNavGrid
     public double SampleApproachDistance(double x, double y) =>
         WorldToCell(x, y, out int cx, out int cy) ? ApproachDistance[cx, cy] : double.PositiveInfinity;
 
-    public bool HasBreachPathFromFlank(FlankDir flank)
+    public bool HasBreachPathFromFlank(FlankDir flank, SiegeTerrain? terrain = null)
     {
-        var camp = SiegeTerrain.FlankCampCenter(flank);
+        var camp = terrain != null ? terrain.ActiveFlankCampCenter(flank) : SiegeTerrain.FlankCampCenter(flank);
         if (!WorldToCell(camp.x, camp.y, out int cx, out int cy)) return false;
         return !double.IsInfinity(DistanceToKeep[cx, cy]);
     }
@@ -369,6 +407,6 @@ public sealed class SiegeNavGrid
     public bool IsBlockedAt(double x, double y)
     {
         if (!WorldToCell(x, y, out int cx, out int cy)) return false;
-        return WallBlocked[cx, cy];
+        return WallBlocked[cx, cy] && !RubbleRamp[cx, cy];
     }
 }

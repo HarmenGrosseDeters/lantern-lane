@@ -111,9 +111,22 @@ Belagerung (Versuch)
   Gegnertypen: Pulverläufer (sprengen Mauern & Kettenexplosionen — Flutwasser löscht die Lunte!), Schildträger
   (blocken 70% Pfeilschaden, ertrinken aber 1,6× schneller), Kletterer (Enterhaken über intakte Mauern),
   Bann-Schamanen (22-m-Heilaura & kürzen Boss-Verwundbarkeit), Belagerungstürme (senken Zugbrücke & laden Angreifer ab).
-  Angeschossene Türme kippen anhand ihres Schwerpunkts (Richtung Feind!) um, und Bruchstücke entstehen fugenlos
-  über SolidFracture. Flanken-Warnmarken und Bildschirmrand-Pfeile zeigen aktive Gefahren; das Radar unten rechts
-  hebt beschädigte Mauern & Breschen rot hervor (dunkles Wasser, helle Wächter). "N / Neu" fragt vor dem Neustart nach.
+  "Belagerung Klein.bat" (oder LanternLaneVigil.exe -- --siege --toybox, bzw. Taste [M] im Spiel):
+  eine kompakte 1-Ring-Variante ("Kleine Festung") auf einem Bildschirm mit größeren Figuren,
+  weniger/schwereren Gegnern (Rammbock, Pioniere, Belagerungsturm) und 4 physischen Werkzeugen
+  ohne Upgrade-Karten: [1] Kerben & Kippen, [2] Flut & Graben (Schleusen immer wieder schließbar!),
+  [3] Strebepfeiler (18 m³ Holz · Shift+Klick = 28 m³ Basalt), [V] Sichtlinie (Visibility2d).
+  Neue Kernmechaniken in beiden Modi:
+  - Architektur als Waffe: angeschlagene Türme zeigen einen Live-Kipppfeil ("Kippt -> Richtung!");
+    selbst ausgelöste Einstürze geben +40 m³ Stein & +90 XP Fallen-Bonus.
+  - Dauerhafte Trümmer: eingestürzte Türme bilden bekletterbare Rampen, bremsen Angreifer (0,55×)
+    und lassen sich mit dem Graben-Werkzeug zu Stein (+35 %) räumen.
+  - Mauern als Dämme: intakte Mauern stauen Wasser; eine Bresche löst eine Druckwelle (Spillway) aus.
+  - Echte Sichtlinien (Visibility2d): Schützen treffen durch Breschen 1,35× stärker, feindliche
+    Katapulte können durch offene Lücken direkt auf die Hochburg schießen ([V] zeigt das Sichtfeld).
+  - Vernarbte Festung: gesetzte Strebepfeiler werden per Boolean passgenau in die Lücke eingepasst
+    (Holz-Kreuzstreben oder dunkler Basalt mit Bronzemörtel).
+  "N / Neu" fragt vor dem Neustart nach.
 
 Windows warnt vor einem unbekannten Programm?
   Das Programm ist nicht signiert, deshalb erscheint "Der Computer wurde durch Windows geschützt".
