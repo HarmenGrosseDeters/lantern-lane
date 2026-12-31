@@ -105,11 +105,15 @@ public sealed class SiegeWall
     /// </summary>
     public bool FractureVisualRubble { get; set; } = true;
 
+    internal const double OverhangCollapseVolumeFraction = 0.62;
+
     /// <summary>
-    /// When true (default in 3D gameplay and tests), boolean cuts track face provenance and transfer
-    /// vertex UVs onto surviving masonry. Headless runners may set false to skip decorative UV transfer.
+    /// When true (default in 3D gameplay and tests), damaged wall blocks always compute detailed
+    /// <see cref="WallStructuralInfo"/> metrics. Headless runners that never read StructuralInfo
+    /// may set false to skip analysis above <see cref="OverhangCollapseVolumeFraction"/> (leaving
+    /// <see cref="WallBlock.StructuralInfo"/> null instead of storing fabricated zeros).
     /// </summary>
-    public bool TransferVisualAttributes { get; set; } = true;
+    public bool ComputeDetailedStructuralMetrics { get; set; } = true;
 
     private static void EmitSyntheticRubble(List<RubblePiece> rubble, Vector3d centroid, double totalVolume, int pieces, bool isCollapse)
     {
@@ -573,20 +577,17 @@ public sealed class SiegeWall
             if (useProvenance)
             {
                 TagFreshGroups(diffMesh, diffOp.ResultProvenance, block.Mesh);
-                if (TransferVisualAttributes)
+                if (diffOp.ResultProvenance != null)
                 {
-                    if (diffOp.ResultProvenance != null)
+                    MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
                     {
-                        MeshAttributeTransfer.Transfer(diffOp, new AttributeTransferOptions
-                        {
-                            TransferUVs = true,
-                            TransferNormals = false,
-                            TransferColors = false
-                        });
-                    }
-                    if (!diffMesh.HasVertexUVs)
-                        SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
+                        TransferUVs = true,
+                        TransferNormals = false,
+                        TransferColors = false
+                    });
                 }
+                if (!diffMesh.HasVertexUVs)
+                    SiegeArchitecture.ApplyBoxProjectedUVs(diffMesh);
             }
             else if (!diffMesh.HasTriangleGroups)
             {
@@ -800,8 +801,10 @@ public sealed class SiegeWall
         foreach (var b in survivors)
         {
             if (b.IsTower || !b.IsDamaged || !newlyAddedIds.Contains(b.Id)) continue;
+            if (!ComputeDetailedStructuralMetrics && b.IntactVolume > 1e-3 && b.Volume >= b.IntactVolume * OverhangCollapseVolumeFraction)
+                continue;
             double groundZ = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
-            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree, skipAnalysisIfAboveVolumeCap: true);
+            var sInfo = EvaluateWallStructure(b.Mesh, b.Id, groundZ, b.IntactVolume, b.SpatialTree);
             b.StructuralInfo = sInfo;
             if (sInfo.ShouldCollapse)
             {
@@ -1408,8 +1411,7 @@ public sealed class SiegeWall
         int blockId,
         double groundZ,
         double intactVolume,
-        DMeshAABBTree3? spatialTree = null,
-        bool skipAnalysisIfAboveVolumeCap = false)
+        DMeshAABBTree3? spatialTree = null)
     {
         if (mesh.TriangleCount < 4)
             return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, Vector3d.AxisX);
@@ -1421,9 +1423,6 @@ public sealed class SiegeWall
             ? new Vector3d(center.x, center.y, 0.0).Normalized
             : new Vector3d(1.0, 0.0, 0.0);
 
-        const double OverhangCollapseVolumeFraction = 0.62;
-        if (skipAnalysisIfAboveVolumeCap && refVol > 1e-3 && curVol >= refVol * OverhangCollapseVolumeFraction)
-            return new WallStructuralInfo(blockId, 0.0, 0, 0.0, 0.0, false, collapseDir);
         double overhangFraction = 0.0;
         int unsupportedMinimaCount = 0;
         bool severeOverhang = false;

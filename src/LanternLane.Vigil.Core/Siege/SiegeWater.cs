@@ -87,13 +87,12 @@ public sealed class SiegeWater
         var prev = (bool[])wallBarrier.Clone();
         var blockList = wall.Blocks;
 
-        for (int cx = 0; cx < GridCells; cx++)
+        for (int cy = 0; cy < GridCells; cy++)
         {
-            double x = terrain.CellCenterCoordAt(cx);
-            int rowOff = cx * GridCells;
-            for (int cy = 0; cy < GridCells; cy++)
+            double y = terrain.CellCenterCoordAt(cy);
+            for (int cx = 0; cx < GridCells; cx++)
             {
-                int idx = rowOff + cy;
+                int idx = cx * GridCells + cy;
                 bool blocked = nav.WallBlocked[cx, cy] && !nav.RubbleRamp[cx, cy];
                 wallBarrier[idx] = blocked;
                 if (!blocked)
@@ -102,7 +101,7 @@ public sealed class SiegeWater
                     continue;
                 }
                 double crest = bed[idx] + 10.5;
-                double y = terrain.CellCenterCoordAt(cy);
+                double x = terrain.CellCenterCoordAt(cx);
                 for (int i = 0; i < blockList.Count; i++)
                 {
                     var bb = blockList[i].Bounds;
@@ -114,12 +113,11 @@ public sealed class SiegeWater
         }
 
         // Conserve water: displace trapped depth from newly placed barrier cells onto open neighbors
-        for (int cx = 0; cx < GridCells; cx++)
+        for (int cy = 0; cy < GridCells; cy++)
         {
-            int rowOff = cx * GridCells;
-            for (int cy = 0; cy < GridCells; cy++)
+            for (int cx = 0; cx < GridCells; cx++)
             {
-                int idx = rowOff + cy;
+                int idx = cx * GridCells + cy;
                 if (!wallBarrier[idx] || prev[idx] || Depth[cx, cy] <= 0.01) continue;
                 int openCount = 0;
                 if (cx > 0 && !wallBarrier[idx - GridCells]) openCount++;

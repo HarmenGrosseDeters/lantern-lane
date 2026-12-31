@@ -276,8 +276,10 @@ public sealed class SiegeWaveDirector
     private LooseQuadtree2d? enemyQuadtree;
     private List<int> enemyQuadtreeMap = new();
     private bool enemyQuadtreeDirty = true;
+    private SiegeWall? lastSyncedWall;
     private int lastSyncedWallVersion = -1;
-    private int lastSyncedOutpostMask = -1;
+    private int lastSyncedArcherCount = -1;
+    private ulong lastSyncedOutpostHash;
     private readonly List<int> queryScratch = new();
 
     internal void RebuildEnemySpatialIndex()
@@ -328,7 +330,7 @@ public sealed class SiegeWaveDirector
 
     internal List<SiegeEnemy> QueryEnemiesInRadius(Vector2d center, double radius)
     {
-        if (enemyHashGrid == null) RebuildEnemySpatialIndex();
+        if (enemyHashGrid == null || (enemyQuadtree == null && Enemies.Count > 0)) RebuildEnemySpatialIndex();
         EnsureEnemyQuadtree();
         var result = new List<SiegeEnemy>();
         if (enemyQuadtree == null) return result;
@@ -480,8 +482,10 @@ public sealed class SiegeWaveDirector
     public void InitArchers(SiegeWall wall)
     {
         Archers.Clear();
+        lastSyncedWall = null;
         lastSyncedWallVersion = -1;
-        lastSyncedOutpostMask = -1;
+        lastSyncedArcherCount = -1;
+        lastSyncedOutpostHash = 0;
         if (Mode == SiegeMode.Toybox)
         {
             // 6 Watchtower archers atop the single outer ring + 2 Keep archers firing through breaches!
@@ -545,17 +549,26 @@ public sealed class SiegeWaveDirector
     public void SyncArchers(SiegeWall wall)
     {
         int wallVersion = wall.Version;
-        int outpostMask = 0;
+        int archerCount = Archers.Count;
+        ulong outpostHash = 14695981039346656037UL;
         for (int i = 0; i < Districts.Count; i++)
         {
             var d = Districts[i];
-            if (d.IsOutpost && d.Owner == DistrictOwner.Enemy)
-                outpostMask |= 1 << (d.Id & 31);
+            if (!d.IsOutpost) continue;
+            outpostHash ^= (uint)d.Id;
+            outpostHash *= 1099511628211UL;
+            outpostHash ^= (uint)d.Owner;
+            outpostHash *= 1099511628211UL;
         }
-        if (wallVersion == lastSyncedWallVersion && outpostMask == lastSyncedOutpostMask)
+        if (ReferenceEquals(wall, lastSyncedWall)
+            && wallVersion == lastSyncedWallVersion
+            && archerCount == lastSyncedArcherCount
+            && outpostHash == lastSyncedOutpostHash)
             return;
+        lastSyncedWall = wall;
         lastSyncedWallVersion = wallVersion;
-        lastSyncedOutpostMask = outpostMask;
+        lastSyncedArcherCount = archerCount;
+        lastSyncedOutpostHash = outpostHash;
 
         var blocks = wall.Blocks;
         var liveIds = new HashSet<int>(blocks.Count);
@@ -628,6 +641,8 @@ public sealed class SiegeWaveDirector
             WalkPhase = rng.NextDouble() * Math.PI * 2.0
         };
         Enemies.Add(e);
+        enemyQuadtreeDirty = true;
+        enemyHashGrid = null;
         return e;
     }
 
