@@ -73,32 +73,34 @@ public static class SiegeMeshBuilder
                 Color c = grassLow.Lerp(grassHigh, (float)Math.Clamp((h - 2.0) / 22.0, 0.0, 1.0));
                 c = c.Lerp(moss, macro * 0.25f);
 
-                // Cobble/stone terrace shading for all 3 concentric rings
-                if (r < SiegeTerrain.OuterRadius + 4.0 && !terrain.InReservoir(x, y))
+                // Cobble/stone terrace shading for concentric rings
+                if (r < terrain.ActiveOuterRadius + 4.0 && !terrain.InReservoir(x, y))
                     c = c.Lerp(plateauCol, 0.52f);
 
                 // 4 cardinal dirt approach roads radiating from the siege camps to the gates
                 double nearAxis = Math.Min(Math.Abs(x), Math.Abs(y));
-                if (nearAxis < 11.5 && r < 210.0 && !terrain.InReservoir(x, y))
+                if (nearAxis < (terrain.Mode == SiegeMode.Toybox ? 7.5 : 11.5) && r < (terrain.Mode == SiegeMode.Toybox ? 105.0 : 210.0) && !terrain.InReservoir(x, y))
                 {
-                    float rw = (float)Math.Clamp(1.0 - nearAxis / 11.5, 0.0, 1.0);
+                    double roadW = terrain.Mode == SiegeMode.Toybox ? 7.5 : 11.5;
+                    float rw = (float)Math.Clamp(1.0 - nearAxis / roadW, 0.0, 1.0);
                     c = c.Lerp(road, rw * rw * 0.78f);
                 }
 
                 // Sandy/pebbly circular moat rim
-                if (r > SiegeTerrain.MoatInnerR - 6.0 && r < SiegeTerrain.MoatOuterR + 8.0 && !terrain.InReservoir(x, y))
+                double moatMid = 0.5 * (terrain.ActiveMoatInnerR + terrain.ActiveMoatOuterR);
+                if (r > terrain.ActiveMoatInnerR - 6.0 && r < terrain.ActiveMoatOuterR + 8.0 && !terrain.InReservoir(x, y))
                 {
-                    float sw = (float)Math.Clamp(1.0 - Math.Abs(r - 131.0) / 14.0, 0.0, 1.0);
+                    float sw = (float)Math.Clamp(1.0 - Math.Abs(r - moatMid) / 14.0, 0.0, 1.0);
                     c = c.Lerp(sand, sw * 0.55f);
                 }
 
                 if (slope > 0.14)
                     c = c.Lerp(rock, (float)Math.Clamp((slope - 0.14) / 0.30, 0.0, 0.92));
-                if (h > 25.0 && r > 170.0)
+                if (h > 25.0 && r > (terrain.Mode == SiegeMode.Toybox ? 110.0 : 170.0))
                     c = c.Lerp(snow, (float)Math.Clamp((h - 25.0) / 14.0, 0.0, 0.85));
                 if (dug > 0.25)
                     c = c.Lerp(dirt, (float)Math.Clamp(dug / 2.2, 0.0, 0.92));
-                if (depth > 0.05 || (h < 1.8 && r > SiegeTerrain.MoatInnerR - 4.0 && !terrain.InReservoir(x, y)))
+                if (depth > 0.05 || (h < 1.8 && r > terrain.ActiveMoatInnerR - 4.0 && !terrain.InReservoir(x, y)))
                     c = c.Lerp(mud, Math.Max(wet * 0.76f, (float)Math.Clamp((1.9 - h) / 1.5, 0.0, 0.72)));
                 if (rub > 0.06)
                     c = c.Lerp(rubbleCol, (float)Math.Clamp(rub / 0.55, 0.0, 0.95));
@@ -252,6 +254,8 @@ public static class SiegeMeshBuilder
 
         Color oldWall = isTower ? new Color(0.42f, 0.39f, 0.35f) : new Color(0.48f, 0.45f, 0.39f);
         Color freshBreak = new Color(0.86f, 0.77f, 0.60f);
+        Color timberPatch = new Color(0.38f, 0.26f, 0.16f);
+        Color basaltPatch = new Color(0.18f, 0.20f, 0.26f);
 
         int k = 0;
         Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
@@ -262,9 +266,14 @@ public static class SiegeMeshBuilder
             if (n.Length < 1e-12) continue;
             n.Normalize();
             var gn = new Vector3((float)n.x, (float)n.z, (float)-n.y);
-            bool fresh = solid.HasTriangleGroups && solid.GetTriangleGroup(t) == WallBlock.GroupFreshBreak;
-            Color col = fresh ? freshBreak : oldWall;
-            col.A = fresh ? 1.0f : 0.0f;
+            int grp = solid.HasTriangleGroups ? solid.GetTriangleGroup(t) : WallBlock.GroupOldStone;
+            Color col = grp switch
+            {
+                WallBlock.GroupFreshBreak => new Color(freshBreak, 1.00f),
+                WallBlock.GroupRepairBasalt => new Color(basaltPatch, 0.65f),
+                WallBlock.GroupRepairTimber => new Color(timberPatch, 0.35f),
+                _ => new Color(oldWall, 0.00f)
+            };
 
             // Godot CW winding: (a, c, b) for Z-up CCW outward normal
             verts[k] = ToGodot(a); norms[k] = gn; cols[k] = col; k++;

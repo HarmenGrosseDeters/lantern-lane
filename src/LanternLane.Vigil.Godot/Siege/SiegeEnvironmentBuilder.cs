@@ -150,8 +150,9 @@ public sealed class SiegeEnvironmentBuilder
 
     public static KeepRig BuildCastleKeep(SiegeTerrain terrain)
     {
-        var keepOrigin = SiegeMeshBuilder.ToGodot(new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z));
-        var root = new Node3D { Name = "HighKeep", Position = keepOrigin };
+        var keepOrigin = SiegeMeshBuilder.ToGodot(new Vector3d(0.0, 0.0, terrain.KeepBaseZ));
+        float s = terrain.Mode == SiegeMode.Toybox ? 0.72f : 1.0f;
+        var root = new Node3D { Name = "HighKeep", Position = keepOrigin, Scale = new Vector3(s, s, s) };
 
         var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.53f, 0.48f), Roughness = 0.88f };
         var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.38f, 0.36f, 0.33f), Roughness = 0.85f };
@@ -306,6 +307,7 @@ public sealed class SiegeEnvironmentBuilder
     public static Node3D BuildDistrictLandmarks(SiegeTerrain terrain)
     {
         var root = new Node3D { Name = "DistrictLandmarks" };
+        if (terrain.Mode == SiegeMode.Toybox) return root;
         var woodMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.27f, 0.14f), Roughness = 0.90f };
         var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.54f, 0.50f), Roughness = 0.88f };
         var darkIron = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.23f, 0.26f), Metallic = 0.72f, Roughness = 0.42f };
@@ -361,32 +363,51 @@ public sealed class SiegeEnvironmentBuilder
         var houses = new List<(Vector3 Pos, float Yaw, Vector3 Scale, bool Terracotta)>();
         var rng = new Random(unchecked((int)(terrain.Seed * 7919u + 41)));
 
-        // Outer ring half-timbered districts (R in [80, 102], avoiding the 4 cardinal road lanes!)
-        for (int i = 0; i < 64; i++)
+        if (terrain.Mode == SiegeMode.Toybox)
         {
-            double ang = (i + 0.35 + rng.NextDouble() * 0.3) * (Math.PI * 2.0 / 64.0);
-            double x = Math.Cos(ang) * (82.0 + rng.NextDouble() * 19.0);
-            double y = Math.Sin(ang) * (82.0 + rng.NextDouble() * 19.0);
-            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 15.0) continue; // keep cardinal roads clear
-            double z = terrain.SampleHeight(x, y);
-            houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
-                (float)(-ang + Math.PI * 0.5),
-                new Vector3(1.1f + (float)rng.NextDouble() * 0.5f, 0.95f + (float)rng.NextDouble() * 0.7f, 1.0f + (float)rng.NextDouble() * 0.4f),
-                rng.NextDouble() < 0.74));
+            // Cozy courtyard cottages tucked cleanly between Keep mound and single outer ring (R in [26, 36])
+            for (int i = 0; i < 12; i++)
+            {
+                double ang = (i + 0.35 + rng.NextDouble() * 0.25) * (Math.PI * 2.0 / 12.0);
+                double x = Math.Cos(ang) * (27.5 + rng.NextDouble() * 7.5);
+                double y = Math.Sin(ang) * (27.5 + rng.NextDouble() * 7.5);
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 10.0) continue;
+                double z = terrain.SampleHeight(x, y);
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(-ang + Math.PI * 0.5),
+                    new Vector3(0.95f + (float)rng.NextDouble() * 0.25f, 0.85f + (float)rng.NextDouble() * 0.35f, 0.90f + (float)rng.NextDouble() * 0.25f),
+                    rng.NextDouble() < 0.72));
+            }
         }
-
-        // Middle terraced ring town (R in [43, 57])
-        for (int i = 0; i < 28; i++)
+        else
         {
-            double ang = (i + 0.25 + rng.NextDouble() * 0.4) * (Math.PI * 2.0 / 28.0);
-            double x = Math.Cos(ang) * (44.0 + rng.NextDouble() * 12.0);
-            double y = Math.Sin(ang) * (44.0 + rng.NextDouble() * 12.0);
-            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 13.0) continue;
-            double z = terrain.SampleHeight(x, y);
-            houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
-                (float)(-ang + Math.PI * 0.5),
-                new Vector3(1.2f + (float)rng.NextDouble() * 0.4f, 1.15f + (float)rng.NextDouble() * 0.7f, 1.1f + (float)rng.NextDouble() * 0.4f),
-                rng.NextDouble() < 0.52));
+            // Outer ring half-timbered districts (R in [80, 102], avoiding the 4 cardinal road lanes!)
+            for (int i = 0; i < 64; i++)
+            {
+                double ang = (i + 0.35 + rng.NextDouble() * 0.3) * (Math.PI * 2.0 / 64.0);
+                double x = Math.Cos(ang) * (82.0 + rng.NextDouble() * 19.0);
+                double y = Math.Sin(ang) * (82.0 + rng.NextDouble() * 19.0);
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 15.0) continue; // keep cardinal roads clear
+                double z = terrain.SampleHeight(x, y);
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(-ang + Math.PI * 0.5),
+                    new Vector3(1.1f + (float)rng.NextDouble() * 0.5f, 0.95f + (float)rng.NextDouble() * 0.7f, 1.0f + (float)rng.NextDouble() * 0.4f),
+                    rng.NextDouble() < 0.74));
+            }
+
+            // Middle terraced ring town (R in [43, 57])
+            for (int i = 0; i < 28; i++)
+            {
+                double ang = (i + 0.25 + rng.NextDouble() * 0.4) * (Math.PI * 2.0 / 28.0);
+                double x = Math.Cos(ang) * (44.0 + rng.NextDouble() * 12.0);
+                double y = Math.Sin(ang) * (44.0 + rng.NextDouble() * 12.0);
+                if (Math.Min(Math.Abs(x), Math.Abs(y)) < 13.0) continue;
+                double z = terrain.SampleHeight(x, y);
+                houses.Add((SiegeMeshBuilder.ToGodot(new Vector3d(x, y, z)),
+                    (float)(-ang + Math.PI * 0.5),
+                    new Vector3(1.2f + (float)rng.NextDouble() * 0.4f, 1.15f + (float)rng.NextDouble() * 0.7f, 1.1f + (float)rng.NextDouble() * 0.4f),
+                    rng.NextDouble() < 0.52));
+            }
         }
 
         var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.75f, 0.66f), Roughness = 0.90f };
@@ -498,6 +519,32 @@ public sealed class SiegeEnvironmentBuilder
         return root;
     }
 
+    /// <summary>Diagonal timber/iron cross-brace frame attached to repaired buttress patches so scars read immediately from above.</summary>
+    public static Node3D BuildRepairCrossBrace(WallBlock block)
+    {
+        var c = block.Bounds.Center;
+        double r = c.xy.Length;
+        var radial = r > 0.5 ? c.xy / r : new Vector2d(0, 1);
+        var outward = SiegeMeshBuilder.ToGodot(new Vector3d(radial.x, radial.y, 0.0)).Normalized();
+        var root = new Node3D
+        {
+            Position = SiegeMeshBuilder.ToGodot(new Vector3d(c.x + radial.x * 4.05, c.y + radial.y * 4.05, c.z))
+        };
+        float yaw = Mathf.Atan2(outward.X, outward.Z);
+        root.Rotation = new Vector3(0, yaw, 0);
+
+        var beamMat = block.IsBasalt
+            ? new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.44f, 0.22f), Metallic = 0.55f, Roughness = 0.40f }
+            : new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.17f, 0.09f), Roughness = 0.88f };
+        var ironMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.17f, 0.20f), Metallic = 0.72f, Roughness = 0.42f };
+
+        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.55f, 9.2f, 0.50f) }, MaterialOverride = beamMat, RotationDegrees = new Vector3(0, 0, 36) });
+        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(0.55f, 9.2f, 0.50f) }, MaterialOverride = beamMat, RotationDegrees = new Vector3(0, 0, -36) });
+        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.2f, 0.55f, 0.56f) }, MaterialOverride = ironMat, Position = new Vector3(0, 2.2f, 0.05f) });
+        root.AddChild(new MeshInstance3D { Mesh = new BoxMesh { Size = new Vector3(8.2f, 0.55f, 0.56f) }, MaterialOverride = ironMat, Position = new Vector3(0, -2.2f, 0.05f) });
+        return root;
+    }
+
     public static ScenerySet BuildScenery(SiegeTerrain terrain, SiegeWater water)
     {
         var root = new Node3D { Name = "AlpineForest" };
@@ -509,32 +556,38 @@ public sealed class SiegeEnvironmentBuilder
         {
             if (terrain.InReservoir(x, y)) return false;
             double r = Math.Sqrt(x * x + y * y);
-            if (r >= SiegeTerrain.MoatInnerR - pad && r <= SiegeTerrain.MoatOuterR + pad) return false;
+            if (r >= terrain.ActiveMoatInnerR - pad && r <= terrain.ActiveMoatOuterR + pad) return false;
             return water.SampleDepth(x, y) < 0.08;
         }
 
-        for (int tries = 0; tries < 1800 && trees.Count < 280; tries++)
+        double maxCoord = terrain.Mode == SiegeMode.Toybox ? 148.0 : 238.0;
+        double minTreeR = terrain.Mode == SiegeMode.Toybox ? 72.0 : 146.0;
+        double roadGap = terrain.Mode == SiegeMode.Toybox ? 16.0 : 26.0;
+        int targetTrees = terrain.Mode == SiegeMode.Toybox ? 130 : 280;
+        int targetRocks = terrain.Mode == SiegeMode.Toybox ? 70 : 160;
+
+        for (int tries = 0; tries < 1800 && trees.Count < targetTrees; tries++)
         {
-            double x = (rng.NextDouble() * 2.0 - 1.0) * 238.0;
-            double y = (rng.NextDouble() * 2.0 - 1.0) * 238.0;
+            double x = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
+            double y = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double r = Math.Sqrt(x * x + y * y);
-            if (r < 146.0) continue; // keep concentric fortress interior clear!
-            if (Math.Min(Math.Abs(x), Math.Abs(y)) < 26.0 && r < 225.0) continue; // keep 4 siege roads open!
-            if (!ClearOfWater(x, y, 8.0)) continue;
+            if (r < minTreeR) continue;
+            if (Math.Min(Math.Abs(x), Math.Abs(y)) < roadGap && r < maxCoord - 10.0) continue;
+            if (!ClearOfWater(x, y, 6.0)) continue;
             double z = terrain.SampleHeight(x, y);
             if (z < 1.8) continue;
             trees.Add((new Vector2d(x, y), z, 2.4 + rng.NextDouble() * 1.4, rng.NextDouble() * Math.PI * 2.0));
         }
 
-        for (int tries = 0; tries < 900 && rocks.Count < 160; tries++)
+        for (int tries = 0; tries < 900 && rocks.Count < targetRocks; tries++)
         {
-            double x = (rng.NextDouble() * 2.0 - 1.0) * 236.0;
-            double y = (rng.NextDouble() * 2.0 - 1.0) * 236.0;
+            double x = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
+            double y = (rng.NextDouble() * 2.0 - 1.0) * maxCoord;
             double r = Math.Sqrt(x * x + y * y);
-            if (r < 144.0) continue;
-            if (!ClearOfWater(x, y, 5.0)) continue;
+            if (r < minTreeR - 2.0) continue;
+            if (!ClearOfWater(x, y, 4.0)) continue;
             double z = terrain.SampleHeight(x, y);
-            rocks.Add((new Vector2d(x, y), z, 2.6 + rng.NextDouble() * 3.0, rng.NextDouble() * Math.PI * 2.0));
+            rocks.Add((new Vector2d(x, y), z, 2.2 + rng.NextDouble() * 2.4, rng.NextDouble() * Math.PI * 2.0));
         }
 
         var trunkMat = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.19f, 0.12f), Roughness = 0.94f };

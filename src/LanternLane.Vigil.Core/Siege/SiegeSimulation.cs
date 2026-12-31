@@ -11,12 +11,13 @@ public sealed record ShotPlan(
     double CraterRadius,
     int Seed,
     bool HitsWall,
-    bool IsEnemy = false);
+    bool IsEnemy = false,
+    bool IsDirectKeepShot = false);
 
 /// <summary>
-/// Pure-C# simulation coordinator for the 512x512 m 360-degree Concentric Citadel Siege.
-/// Connects SiegeTerrain, SiegeWater, 3-ring SiegeWall, SiegeNavGrid, Tactical SiegeWaveDirector
-/// (with 3 Boss archetypes), 4 corner Citadel Trebuchets, and dual NW/SE high waterfall dams.
+/// Pure-C# simulation coordinator for both siege modes:
+///   - Citadel: 512x512 m 360-degree 3-ring fortress with districts, bosses, upgrades, and dual dams.
+///   - Toybox:  tight 1-ring "Kleine Festung" focused on 4 physical verbs and fewer, heavier threats.
 /// </summary>
 public sealed class SiegeSimulation
 {
@@ -24,19 +25,24 @@ public sealed class SiegeSimulation
     public const double BlockStoneCost = 20.0;
     public const double TrebuchetReloadSeconds = 5.0;
     public const double TowerFallDuration = 1.45;
+    public const double ToyboxTimberCost = 18.0;
+    public const double ToyboxBasaltCost = 28.0;
 
     public readonly record struct PendingTowerFall(
         Vector3d Origin,
         Vector3d ToppleDir,
         double TowerHeight,
         Vector3d LandingPoint,
-        double RemainingSeconds);
+        double RemainingSeconds,
+        bool IsPlayerTriggered = false);
 
     public readonly uint Seed;
+    public readonly SiegeMode Mode;
     public readonly SiegeTerrain Terrain;
     public readonly SiegeWater Water;
     public readonly SiegeWall Wall;
     public readonly SiegeNavGrid Nav;
+    public readonly SiegeVisibility Visibility;
     public readonly SiegeWaveDirector Waves;
     public readonly Vector3d CatapultOrigin;
     public readonly Vector3d KeepPos;
@@ -67,27 +73,31 @@ public sealed class SiegeSimulation
         return true;
     }
 
-    public SiegeSimulation(uint seed = 7)
+    public SiegeSimulation(uint seed = 7, SiegeMode mode = SiegeMode.Citadel)
     {
         Seed = seed;
-        Terrain = new SiegeTerrain(seed);
+        Mode = mode;
+        Terrain = new SiegeTerrain(seed, mode);
         Water = new SiegeWater(Terrain);
-        Wall = new SiegeWall(SiegeTerrain.Tier1Z);
+        Wall = new SiegeWall(SiegeTerrain.Tier1Z, mode);
         Nav = new SiegeNavGrid();
-        Waves = new SiegeWaveDirector(seed);
+        Visibility = new SiegeVisibility();
+        Waves = new SiegeWaveDirector(seed, mode);
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
 
         double catZ = Terrain.SampleHeight(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y);
         CatapultOrigin = new Vector3d(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y, catZ + 6.0);
 
-        KeepPos = new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z);
+        KeepPos = new Vector3d(0.0, 0.0, Terrain.KeepBaseZ);
+        double trebR = mode == SiegeMode.Toybox ? 11.5 : 18.0;
+        double trebZ = mode == SiegeMode.Toybox ? Terrain.KeepBaseZ + 14.5 : SiegeTerrain.Tier3Z + 22.0;
         TrebuchetOrigins = new[]
         {
-            new Vector3d(0.0, 18.0, SiegeTerrain.Tier3Z + 22.0),  // North bastion
-            new Vector3d(18.0, 0.0, SiegeTerrain.Tier3Z + 22.0),  // East bastion
-            new Vector3d(0.0, -18.0, SiegeTerrain.Tier3Z + 22.0), // South bastion
-            new Vector3d(-18.0, 0.0, SiegeTerrain.Tier3Z + 22.0)  // West bastion
+            new Vector3d(0.0, trebR, trebZ),   // North bastion
+            new Vector3d(trebR, 0.0, trebZ),   // East bastion
+            new Vector3d(0.0, -trebR, trebZ),  // South bastion
+            new Vector3d(-trebR, 0.0, trebZ)   // West bastion
         };
 
         RebuildNavigation();
@@ -131,6 +141,8 @@ public sealed class SiegeSimulation
     {
         Nav.RebuildWallMask(Wall, Terrain);
         Nav.RebuildFlowField(Terrain, Water);
+        Water.SyncWallBarriers(Wall, Nav);
+        Visibility.Rebuild(Wall, Terrain, Nav);
         Waves.SyncArchers(Wall);
         navRefreshTimer = 0.0;
     }
@@ -138,13 +150,13 @@ public sealed class SiegeSimulation
     public ShotPlan PlanShot(Vector3d target, bool hitsWall, double radius = DefaultCraterRadius) =>
         PlanShotFrom(NextTrebuchetOrigin(target), target, hitsWall, isEnemy: false, radius);
 
-    public ShotPlan PlanShotFrom(Vector3d origin, Vector3d target, bool hitsWall, bool isEnemy, double radius = DefaultCraterRadius)
+    public ShotPlan PlanShotFrom(Vector3d origin, Vector3d target, bool hitsWall, bool isEnemy, double radius = DefaultCraterRadius, bool isDirectKeepShot = false)
     {
         int id = ++shotSeq;
         double dist = origin.Distance(target);
         double flight = Math.Clamp(0.85 + dist * 0.0085, 0.90, 2.15);
         double arc = Math.Clamp(16.0 + dist * 0.14, 18.0, 44.0);
-        return new ShotPlan(id, origin, target, flight, arc, radius, unchecked((int)(Seed * 97 + id * 31)), hitsWall, isEnemy);
+        return new ShotPlan(id, origin, target, flight, arc, radius, unchecked((int)(Seed * 97 + id * 31)), hitsWall, isEnemy, isDirectKeepShot);
     }
 
     public static Vector3d SampleArc(in ShotPlan shot, double u)
@@ -164,6 +176,21 @@ public sealed class SiegeSimulation
 
         var topplePieces = result.Rubble.Where(p => p.IsTopple).ToList();
 
+        // Feature 2: Deposit permanent battlefield rubble mounds (barricades, ramps, moat dams) immediately
+        // and queue toppling towers so their crush damage applies when they land at full tower-height reach!
+        foreach (var piece in topplePieces)
+        {
+            double reach = piece.TowerHeight > 1.0 ? piece.TowerHeight : 18.0;
+            var dir = piece.ToppleDir.LengthSquared > 1e-6 ? piece.ToppleDir.Normalized : new Vector3d(1.0, 0.0, 0.0);
+            var landingXY = piece.Centroid.xy + dir.xy * reach;
+            var landing = new Vector3d(landingXY.x, landingXY.y, Terrain.SampleHeight(landingXY.x, landingXY.y));
+            Terrain.AddRubbleMound(landing.xy, radius: 9.0, volume: piece.Volume * 0.30);
+            pendingTowerFalls.Add(new PendingTowerFall(piece.Centroid, dir, reach, landing, TowerFallDuration, piece.IsPlayerTriggered));
+        }
+
+        if (result.CollapsedCount > topplePieces.Count)
+            Terrain.AddRubbleMound(result.HitPoint.xy, radius: 6.5, volume: Math.Min(result.BreachedVolume * 0.14, 120.0));
+
         // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath non-topple collapsing masonry!
         if (result.CollapsedCount > topplePieces.Count || (topplePieces.Count == 0 && result.BreachedVolume > 120.0))
         {
@@ -172,23 +199,32 @@ public sealed class SiegeSimulation
                 events?.CrushImpacts.Add(result.HitPoint);
         }
 
-        // Toppling towers deal their crush damage when they land, as far out as the tower is tall!
-        foreach (var piece in topplePieces)
+        // Update nav mask first so DetectAndTriggerSpillwaySurge sees exact newly opened cells!
+        Nav.RebuildWallMask(Wall, Terrain);
+        if (result.RemovedBlockIds.Count > 0 || result.BreachedVolume > 5.0)
         {
-            double reach = piece.TowerHeight > 1.0 ? piece.TowerHeight : 18.0;
-            var dir = piece.ToppleDir.LengthSquared > 1e-6 ? piece.ToppleDir.Normalized : new Vector3d(1.0, 0.0, 0.0);
-            var landingXY = piece.Centroid.xy + dir.xy * reach;
-            var landing = new Vector3d(landingXY.x, landingXY.y, Terrain.SampleHeight(landingXY.x, landingXY.y));
-            pendingTowerFalls.Add(new PendingTowerFall(piece.Centroid, dir, reach, landing, TowerFallDuration));
+            var (triggered, surgeDir, headDiff) = Water.DetectAndTriggerSpillwaySurge(result.HitPoint.xy, Wall, Nav);
+            if (triggered)
+            {
+                events?.SpillwaySurges.Add((result.HitPoint, surgeDir));
+                Waves.ApplySpillwaySurge(result.HitPoint.xy, surgeDir, headDiff, events);
+            }
+        }
+        else
+        {
+            Water.SyncWallBarriers(Wall, Nav);
         }
 
-        RebuildNavigation();
+        Nav.RebuildFlowField(Terrain, Water);
+        Visibility.Rebuild(Wall, Terrain, Nav);
+        Waves.SyncArchers(Wall);
+        navRefreshTimer = 0.0;
     }
 
     public void RecordRubbleSettled(double volume)
     {
         if (volume <= 0.0) return;
-        if (!Waves.HasDistrictPerk(DistrictPerk.Quarry) && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
+        if (Mode == SiegeMode.Citadel && !Waves.HasDistrictPerk(DistrictPerk.Quarry) && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
             return;
         double salvaged = Math.Min(5.0, volume * 0.15);
         Waves.StoneBudget += salvaged;
@@ -206,36 +242,40 @@ public sealed class SiegeSimulation
     public int ApplyBoulderSplash(Vector3d center, double radius, double damage, SiegeStepEvents? events = null) =>
         Waves.ApplySplash(center, radius, damage, events);
 
-    /// <summary>Breaches the Northwest High Mountain Reservoir dam rim so water cascades straight into the N/W circular moat!</summary>
+    /// <summary>Breaches the Northwest High Mountain Reservoir dam rim so water cascades straight into the circular moat!</summary>
     public void BreachDam()
     {
-        var start = new Vector2d(-144.0, 138.0);
-        var end = new Vector2d(-92.0, 92.0);
+        var start = Mode == SiegeMode.Toybox ? new Vector2d(-68.0, 66.0) : new Vector2d(-144.0, 138.0);
+        var end = Mode == SiegeMode.Toybox ? new Vector2d(-48.0, 48.0) : new Vector2d(-92.0, 92.0);
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 8.0 : 10.5;
         for (int i = 0; i <= 9; i++)
         {
             double t = i / 9.0;
             var pt = Vector2d.Lerp(start, end, t);
-            double targetZ = 10.5 * (1.0 - t) + 0.3 * t;
+            double targetZ = startZ * (1.0 - t) + 0.3 * t;
             double curZ = Terrain.SampleHeight(pt.x, pt.y);
             if (curZ > targetZ)
-                Terrain.Dig(pt, 24.0, curZ - targetZ + 2.5);
+                Terrain.Dig(pt, brush, curZ - targetZ + 2.5);
         }
         NwDamBreached = true;
     }
 
-    /// <summary>Breaches the Southeast High Mountain Reservoir dam rim so water cascades straight into the S/E circular moat!</summary>
+    /// <summary>Breaches the Southeast High Mountain Reservoir dam rim so water cascades straight into the circular moat!</summary>
     public void BreachMiddleDam()
     {
-        var start = new Vector2d(144.0, -138.0);
-        var end = new Vector2d(92.0, -92.0);
+        var start = Mode == SiegeMode.Toybox ? new Vector2d(68.0, -66.0) : new Vector2d(144.0, -138.0);
+        var end = Mode == SiegeMode.Toybox ? new Vector2d(48.0, -48.0) : new Vector2d(92.0, -92.0);
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 7.5 : 10.0;
         for (int i = 0; i <= 9; i++)
         {
             double t = i / 9.0;
             var pt = Vector2d.Lerp(start, end, t);
-            double targetZ = 10.0 * (1.0 - t) + 0.3 * t;
+            double targetZ = startZ * (1.0 - t) + 0.3 * t;
             double curZ = Terrain.SampleHeight(pt.x, pt.y);
             if (curZ > targetZ)
-                Terrain.Dig(pt, 24.0, curZ - targetZ + 2.5);
+                Terrain.Dig(pt, brush, curZ - targetZ + 2.5);
         }
         SeDamBreached = true;
     }
@@ -248,7 +288,8 @@ public sealed class SiegeSimulation
             events?.Toasts.Add("Nordwest-Damm gesprengt — Flutwelle im Ringgraben!");
             return true;
         }
-        if (!Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks)))
+        bool canReseal = Mode == SiegeMode.Toybox || Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks));
+        if (!canReseal)
         {
             events?.Toasts.Add("Damm bereits gesprengt! (II Ost-Bezirk / Eisenschleusen nötig)");
             return false;
@@ -256,7 +297,7 @@ public sealed class SiegeSimulation
         if (Terrain.RestoreDamRim(isNorthwest: true))
         {
             NwDamBreached = false;
-            events?.Toasts.Add("NW-Schleuse geschlossen — Wasserwerk staut wieder!");
+            events?.Toasts.Add("NW-Schleuse geschlossen — Wasser staut wieder!");
             return true;
         }
         return false;
@@ -270,7 +311,8 @@ public sealed class SiegeSimulation
             events?.Toasts.Add("Südost-Damm gesprengt — Flutwelle von Süden!");
             return true;
         }
-        if (!Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks)))
+        bool canReseal = Mode == SiegeMode.Toybox || Waves.Progression.CanResealDams(Waves.HasDistrictPerk(DistrictPerk.Waterworks));
+        if (!canReseal)
         {
             events?.Toasts.Add("Damm bereits gesprengt! (II Ost-Bezirk / Eisenschleusen nötig)");
             return false;
@@ -278,7 +320,7 @@ public sealed class SiegeSimulation
         if (Terrain.RestoreDamRim(isNorthwest: false))
         {
             SeDamBreached = false;
-            events?.Toasts.Add("SO-Schleuse geschlossen — Wasserwerk staut wieder!");
+            events?.Toasts.Add("SO-Schleuse geschlossen — Wasser staut wieder!");
             return true;
         }
         return false;
@@ -308,17 +350,17 @@ public sealed class SiegeSimulation
         return true;
     }
 
-    public WallBlock PlaceBlock(Vector3d center)
+    public WallBlock PlaceBlock(Vector3d center, bool forceBasalt = false)
     {
         BlocksPlaced++;
-        bool isBasalt = Waves.Progression.Has(SiegeUpgradeId.BasaltMasonry);
+        bool isBasalt = forceBasalt || Waves.Progression.Has(SiegeUpgradeId.BasaltMasonry);
         var block = Wall.AddBlock(center, Terrain, isBasalt);
         RebuildNavigation();
         return block;
     }
 
     public void StepWater(double dt) =>
-        Water.Step(dt, Waves.Progression.SpringRefillMultiplier(Waves.HasDistrictPerk(DistrictPerk.Waterworks)));
+        Water.Step(dt, Mode == SiegeMode.Toybox ? 1.5 : Waves.Progression.SpringRefillMultiplier(Waves.HasDistrictPerk(DistrictPerk.Waterworks)));
 
     public SiegeStepEvents StepBattle(double dt)
     {
@@ -330,7 +372,7 @@ public sealed class SiegeSimulation
             Nav.RebuildFlowField(Terrain, Water);
             navRefreshTimer = 0.0;
         }
-        var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos);
+        var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos, Visibility);
         for (int i = pendingTowerFalls.Count - 1; i >= 0; i--)
         {
             var fall = pendingTowerFalls[i];
@@ -338,7 +380,7 @@ public sealed class SiegeSimulation
             if (left <= 0.0)
             {
                 pendingTowerFalls.RemoveAt(i);
-                Waves.ApplyTowerToppleCrush(fall.LandingPoint, 15.0, events);
+                Waves.ApplyTowerToppleCrush(fall.LandingPoint, 15.0, events, fall.IsPlayerTriggered);
                 events.CrushImpacts.Add(fall.LandingPoint);
             }
             else

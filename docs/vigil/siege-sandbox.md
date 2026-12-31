@@ -14,15 +14,26 @@ Run `Belagerung.bat` from the Windows release folder (or pass `-- --siege` to `L
 | `3` + left click | Place an oriented masonry block (`20 m³` stone; `14 m³` with `Basaltmauer`) |
 | `4` + left click | Deploy/rally Staff Defenders (`50 m³`, up to `24`; finite HP, no free respawn) |
 | `5` | Launch Counter-Attack (`150 m³` stone, reduced by `Sturmbanner`, **free 1×/wave** with `Kriegshorn`) |
-| `B` / `G` | Breach NW / SE High Dam (or **re-seal** sluice when `II Ost` Waterworks or `Eisenschleusen` is active) |
-| `U` | Open **Rat der Zitadelle** 3-card upgrade draft (`1`/`2`/`3` or click) when a level-up or wave-clear draft is queued |
-| `F1`–`F5` | Camera presets: Full 512 m Overview / North / East / South / West wards |
+| `B` / `G` | Breach NW / SE High Dam (or **re-seal** sluice when `II Ost` Waterworks, `Eisenschleusen`, or **Toybox** mode is active) |
+| `V` | Toggle exact `Visibility2d` courtyard/breach sightline polygon overlay (world + minimap) |
+| `M` | Toggle between **512 m Citadel** and **Kleine Festung (Toybox)** mode |
+| `U` | Open **Rat der Zitadelle** 3-card upgrade draft (`1`/`2`/`3` or click) when a level-up or wave-clear draft is queued (Citadel only) |
+| `F1`–`F5` | Camera presets: Overview / North / East / South / West wards |
 | `Space` | Start next wave (Build) / fire Trebuchet (Active) |
-| `F` / `N` / `R` | Free Sandbox toggle / new seeded valley / reset |
+| `F` / `N` / `R` | Free Sandbox toggle (Citadel) / new seeded valley / reset |
 | `WASD` / Arrows, right-drag or `Q`/`E`, wheel | Pan, rotate, zoom (`42..420 m`) |
 | `H` / `Esc` / `F11` | Toggle HUD bar / help & pause (with `Weiter`, `Neustart`, `Beenden`) / fullscreen |
 
-CLI flags: `--siege`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
+CLI flags: `--siege`, `--toybox` / `--small`, `--seed=N`, `--demo`, `--at=N[,M,...]`, `--shot=file.png`, `--smoke=file.txt`.
+
+## Section 2: Original Geometry-Powered Mechanics & Toybox Mode
+
+- **Architecture as Ammunition (`EvaluateTowerStability`):** Notched watchtowers expose live tipping-direction arrows (`"Kippt → {dir}!"` / `"1 Treffer → {dir}!"`) in world space and on hover. Player-triggered topples award a `+40 m³` stone and `+90 XP` trap bonus.
+- **Permanent Battlefield Rubble (`CellRubble` / `RubbleRamp`):** Topples and collapses deposit persistent mounds that turn adjacent wall cells into climbable ramps, slow non-Grappler attackers to `0.55×`, and can be cleared with `[2]` Dig for `0.35×` stone salvage.
+- **Walls as Dams (`SiegeWater`):** Intact walls physically block virtual-pipe water flow; placing a buttress displaces trapped water; breaching a wall adjacent to pooled water fires a pressurized **spillway surge** knocking back nearby attackers; Sappers drain flooded outer wards.
+- **Real Sightlines (`SiegeVisibility` via `Visibility2d` + `Clipper2`):** Exact 2D visibility polygon over `Offset(0.35) → Difference → Simplify(0.15) → ConstrainedDelaunayMesh2`. Intact walls block sightlines completely while breaches open `1.35×` archer murder-holes and direct-Keep enemy catapult shots (`IsDirectKeepShot`).
+- **Scarred, Asymmetric Fortresses:** Repair blocks (`[3]`) are tapered timber/basalt buttress plugs boolean-fitted via `ExactMeshBoolean.Difference` against up to 4 neighboring blocks, rendered with 4-regime `siege_stone.gdshader` (`weathered`, `timber-braced`, `basalt+bronze`, `fresh break`) and 3D diagonal oak cross-brace frames.
+- **Kleine Festung (`SiegeMode.Toybox` / `Belagerung Klein.bat`):** A tight single-ring valley (`R=44 m`, Keep mound `z=8.5 m`, perched NW/SE lakes, moat `R=51..65 m`) with fewer, heavier threats (5–7 units/wave, no micro-swarms, no upgrade drafts), resealable sluices by default, and 4 deep physical verbs (`[1] Kerben & Kippen`, `[2] Flut & Graben`, `[3] Strebepfeiler (18/28)`, `[V] Sichtlinie`).
 
 ## Progression & Reward Systems
 
