@@ -1022,7 +1022,10 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.True(fall.TowerHeight > 15.0);
         Assert.True(fall.ToppleDir.xy.Normalized.Dot(outward) > 0.3, $"Expected outward topple dir, got dot={fall.ToppleDir.xy.Normalized.Dot(outward):F2}");
         Assert.True(fall.LandingPoint.xy.Distance(center.xy) > towerH - 3.5);
-        // Right after the toppling shot, the tower is STILL falling so the enemy at reach is NOT damaged yet!
+        // Place the target enemy at the actual full tower-height landing point right after the toppling shot
+        // (the tower is still falling so it must not be damaged yet).
+        sim.Waves.Enemies.Clear();
+        enemy = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, fall.LandingPoint, tower.Flank);
         double hpBeforeFall = enemy.Hp;
         Assert.True(enemy.Alive, "Falling tower must not deal crush damage until it lands");
 
@@ -1419,6 +1422,270 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void All_tier1_towers_in_both_modes_stand_after_1_hit_and_fall_by_3_at_1_5_3_5_and_6m()
+    {
+        double[] aimHeights = { 1.5, 3.5, 6.0 };
+        var failures = new List<string>();
+        double maxAngleDeg = 0.0;
+        double maxCitadelAngleDeg = 0.0;
+        double maxToyboxAngleDeg = 0.0;
+        int totalCases = 0;
+
+        foreach (var mode in new[] { SiegeMode.Citadel, SiegeMode.Toybox })
+        {
+            var baseSim = new SiegeSimulation(7, mode);
+            int towerCount = baseSim.Wall.Blocks.Count(b => b.IsTower && b.Tier == 1);
+            Assert.Equal(mode == SiegeMode.Citadel ? 8 : 6, towerCount);
+
+            for (int ti = 0; ti < towerCount; ti++)
+            {
+                foreach (double hAbove in aimHeights)
+                {
+                    totalCases++;
+                    var sim = new SiegeSimulation(7, mode);
+                    var tower = sim.Wall.Blocks.Where(b => b.IsTower && b.Tier == 1).ElementAt(ti);
+                    var center = tower.Bounds.Center;
+                    var outward = center.xy.Normalized;
+                    var tangent = new Vector2d(-outward.y, outward.x);
+                    double aimZ = SiegeTerrain.Tier1Z + hAbove;
+
+                    var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, aimZ);
+                    var fallbackOffsets = new[] { 0.0, 2.0, -2.0 };
+
+                    bool toppled = false;
+                    int shotsFired = 0;
+                    Vector2d prevArrowDir = default;
+                    bool hadArrowBeforeLast = false;
+                    RubblePiece? topplePiece = null;
+
+                    for (int s = 0; s < 3 && !toppled; s++)
+                    {
+                        (Vector3d Point, int BlockId)? hit = null;
+                        foreach (double off in fallbackOffsets)
+                        {
+                            var dir = (new Vector3d(center.x + tangent.x * off, center.y + tangent.y * off, aimZ) - camPos).Normalized;
+                            hit = sim.Wall.Raycast(camPos, dir, 120.0);
+                            if (hit != null) break;
+                        }
+                        if (hit == null)
+                        {
+                            failures.Add($"{mode} T{ti} h={hAbove:0.0} shot {s + 1}: Raycast missed");
+                            break;
+                        }
+
+                        // Snapshot arrow direction stored before this shot
+                        var standing = sim.Wall.Blocks.FirstOrDefault(b => b.IsTower && b.IsDamaged && b.Bounds.Center.xy.Distance(center.xy) < 6.0);
+                        if (standing?.Stability is { StressFraction: >= 0.22 } pre)
+                        {
+                            prevArrowDir = pre.TipDirection.Normalized;
+                            hadArrowBeforeLast = true;
+                        }
+
+                        shotsFired++;
+                        var res = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 3000 + ti * 31 + s * 7 + (int)(hAbove * 10), sim.Terrain, isPlayerShot: true);
+                        sim.RecordImpact(res);
+                        topplePiece = res.Rubble.FirstOrDefault(p => p.IsTopple);
+                        toppled = topplePiece != null;
+
+                        if (s == 0)
+                        {
+                            if (toppled)
+                            {
+                                failures.Add($"{mode} T{ti} h={hAbove:0.0}: fell on hit 1 (expected standing)");
+                            }
+                            else
+                            {
+                                var stressed = sim.Wall.GetStressedTowers(0.22)
+                                    .FirstOrDefault(x => x.Block.Bounds.Center.xy.Distance(center.xy) < 6.0);
+                                if (stressed.Block == null)
+                                    failures.Add($"{mode} T{ti} h={hAbove:0.0}: no tipping arrow (stress >= 0.22) after hit 1");
+                            }
+                        }
+                    }
+
+                    if (!toppled || topplePiece == null)
+                    {
+                        failures.Add($"{mode} T{ti} h={hAbove:0.0}: still standing after {shotsFired} shots");
+                        continue;
+                    }
+
+                    var fallDir = topplePiece.ToppleDir.xy.Normalized;
+                    if (hadArrowBeforeLast)
+                    {
+                        double dot = Math.Clamp(prevArrowDir.Dot(fallDir), -1.0, 1.0);
+                        double angleDeg = Math.Acos(dot) * (180.0 / Math.PI);
+                        maxAngleDeg = Math.Max(maxAngleDeg, angleDeg);
+                        if (mode == SiegeMode.Citadel) maxCitadelAngleDeg = Math.Max(maxCitadelAngleDeg, angleDeg);
+                        else maxToyboxAngleDeg = Math.Max(maxToyboxAngleDeg, angleDeg);
+                    }
+
+                    var pending = sim.PendingTowerFalls.FirstOrDefault();
+                    var landingDir = (pending.LandingPoint.xy - pending.Origin.xy).Normalized;
+                    double landDot = fallDir.Dot(landingDir);
+                    if (landDot < 0.999)
+                        failures.Add($"{mode} T{ti} h={hAbove:0.0}: landingDir mismatch dot={landDot:F4}");
+                }
+            }
+        }
+
+        output.WriteLine($"Tested {totalCases} tower cases (14 towers x 3 heights). maxAngleDeg={maxAngleDeg:F1} (Citadel={maxCitadelAngleDeg:F1}, Toybox={maxToyboxAngleDeg:F1}), failures={failures.Count}");
+        foreach (var f in failures.Take(20)) output.WriteLine("  FAIL: " + f);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public void Intact_towers_are_stable_with_near_zero_stress()
+    {
+        foreach (var mode in new[] { SiegeMode.Citadel, SiegeMode.Toybox })
+        {
+            var sim = new SiegeSimulation(7, mode);
+            var towers = sim.Wall.Blocks.Where(b => b.IsTower && b.Tier == 1).ToList();
+            Assert.NotEmpty(towers);
+            foreach (var t in towers)
+            {
+                var info = SiegeWall.EvaluateTowerStability(t.Mesh, t.Id, t.IntactCrossSectionArea);
+                Assert.False(info.IsUnstable, $"{mode} intact tower {t.Id} should be stable");
+                Assert.True(info.StressFraction <= 0.01, $"{mode} intact tower {t.Id} stress={info.StressFraction:F4} > 0.01");
+            }
+        }
+    }
+
+    [Fact]
+    public void Hand_cut_side_notch_makes_tower_fall_toward_notched_side()
+    {
+        // Build an 8.4 x 8.4 x 18.5 m box (intact cross-section = 70.56 m^2), leaving foot z in [0, 3] completely whole.
+        var towerMesh = SiegeWall.CreateOrientedBox(new Vector2d(0, 0), new Vector2d(1, 0), new Vector2d(0, 1), 4.2, 4.2, 0.0, 18.5);
+        var deepNotchX = SiegeWall.CreateOrientedBox(new Vector2d(1.6, 0), new Vector2d(1, 0), new Vector2d(0, 1), 3.6, 5.0, 3.0, 8.0);
+        var diffX = new ExactMeshBoolean(towerMesh, deepNotchX, ExactMeshBoolean.Operations.Difference);
+        Assert.True(diffX.Compute() && diffX.Status == ExactMeshBoolean.BooleanStatus.Success);
+
+        var deepInfo = SiegeWall.EvaluateTowerStability(diffX.Result, 1, 70.56);
+        output.WriteLine($"Deep +X notch: unstable={deepInfo.IsUnstable}, stress={deepInfo.StressFraction:F3}, tip=({deepInfo.TipDirection.x:F3},{deepInfo.TipDirection.y:F3}), margin={deepInfo.MarginToEdge:F3}");
+        Assert.True(deepInfo.IsUnstable, "Deep notch above intact foot leaving <35% cross-section must topple the tower");
+        Assert.True(deepInfo.TipDirection.Dot(new Vector2d(1.0, 0.0)) > 0.8,
+            $"Tower notched on +X side must fall toward +X (dot={deepInfo.TipDirection.Dot(new Vector2d(1.0, 0.0)):F3})");
+
+        // Shallower +Y notch leaving ~55% cross-section: standing with arrow >= 0.22 pointing toward +Y.
+        var shallowNotchY = SiegeWall.CreateOrientedBox(new Vector2d(0, 2.5), new Vector2d(1, 0), new Vector2d(0, 1), 5.0, 2.2, 3.0, 8.0);
+        var diffY = new ExactMeshBoolean(towerMesh, shallowNotchY, ExactMeshBoolean.Operations.Difference);
+        Assert.True(diffY.Compute() && diffY.Status == ExactMeshBoolean.BooleanStatus.Success);
+
+        var shallowInfo = SiegeWall.EvaluateTowerStability(diffY.Result, 2, 70.56);
+        output.WriteLine($"Shallow +Y notch: unstable={shallowInfo.IsUnstable}, stress={shallowInfo.StressFraction:F3}, tip=({shallowInfo.TipDirection.x:F3},{shallowInfo.TipDirection.y:F3}), margin={shallowInfo.MarginToEdge:F3}");
+        Assert.False(shallowInfo.IsUnstable, "Shallow ~45% notch should leave tower standing");
+        Assert.True(shallowInfo.StressFraction >= 0.22, $"Expected arrow stress >= 0.22 after shallow notch, got {shallowInfo.StressFraction:F3}");
+        Assert.True(shallowInfo.TipDirection.Dot(new Vector2d(0.0, 1.0)) > 0.8,
+            $"Tower notched on +Y side must lean toward +Y (dot={shallowInfo.TipDirection.Dot(new Vector2d(0.0, 1.0)):F3})");
+    }
+
+    [Fact]
+    public void Arrow_direction_before_last_hit_matches_weakest_cut_and_reports_max_angle_to_fall()
+    {
+        foreach (var mode in new[] { SiegeMode.Citadel, SiegeMode.Toybox })
+        {
+            var sim = new SiegeSimulation(7, mode);
+            var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+            var center = tower.Bounds.Center;
+            var outward = center.xy.Normalized;
+            var tangent = new Vector2d(-outward.y, outward.x);
+            double aimZ = SiegeTerrain.Tier1Z + 3.5;
+            var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, aimZ);
+
+            var hit1 = sim.Wall.Raycast(camPos, (new Vector3d(center.x, center.y, aimZ) - camPos).Normalized, 120.0);
+            Assert.NotNull(hit1);
+            var r1 = sim.Wall.ApplyImpact(hit1.Value.Point, SiegeSimulation.DefaultCraterRadius, 4101, sim.Terrain, isPlayerShot: true);
+            sim.RecordImpact(r1);
+            Assert.DoesNotContain(r1.Rubble, p => p.IsTopple);
+
+            var stressed = sim.Wall.GetStressedTowers(0.22);
+            Assert.Single(stressed);
+            var (damaged, arrowInfo) = stressed[0];
+            Assert.True(arrowInfo.TipDirection.Length > 0.99);
+
+            // Recompute stability directly on the damaged mesh and confirm exact match with the arrow direction.
+            var recomputed = SiegeWall.EvaluateTowerStability(damaged.Mesh, damaged.Id, damaged.IntactCrossSectionArea);
+            Assert.True(arrowInfo.TipDirection.Dot(recomputed.TipDirection) > 0.999999);
+
+            Vector2d lastArrowDir = arrowInfo.TipDirection.Normalized;
+            RubblePiece? topple = null;
+            double[] fallbackOffsets = { 0.0, 2.0, -2.0 };
+            for (int i = 0; i < 2 && topple == null; i++)
+            {
+                var curTower = sim.Wall.Blocks.FirstOrDefault(b => b.IsTower && b.IsDamaged);
+                if (curTower?.Stability is { StressFraction: >= 0.22 } pre)
+                    lastArrowDir = pre.TipDirection.Normalized;
+
+                (Vector3d Point, int BlockId)? hit = null;
+                foreach (double off in fallbackOffsets)
+                {
+                    hit = sim.Wall.Raycast(camPos, (new Vector3d(center.x + tangent.x * off, center.y + tangent.y * off, aimZ) - camPos).Normalized, 120.0);
+                    if (hit != null) break;
+                }
+                Assert.NotNull(hit);
+                var r = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 4102 + i, sim.Terrain, isPlayerShot: true);
+                sim.RecordImpact(r);
+                topple = r.Rubble.FirstOrDefault(p => p.IsTopple);
+            }
+
+            Assert.NotNull(topple);
+            var fallDir = topple.ToppleDir.xy.Normalized;
+            double angleDeg = Math.Acos(Math.Clamp(lastArrowDir.Dot(fallDir), -1.0, 1.0)) * (180.0 / Math.PI);
+            var fall = Assert.Single(sim.PendingTowerFalls);
+            var landingDir = (fall.LandingPoint.xy - fall.Origin.xy).Normalized;
+            Assert.True(fallDir.Dot(landingDir) > 0.999);
+            Assert.True(fall.ToppleDir.xy.Normalized.Dot(fallDir) > 0.999);
+            output.WriteLine($"{mode}: pre-last arrow=({lastArrowDir.x:F3},{lastArrowDir.y:F3}), fall=({fallDir.x:F3},{fallDir.y:F3}), angle={angleDeg:F1} deg");
+        }
+    }
+
+    [Fact]
+    public void Repeated_tower_shots_are_deterministic()
+    {
+        static (List<double> Breached, List<int> Collapsed, TowerStabilityInfo? AfterFirst, Vector3d ToppleDir) RunSequence()
+        {
+            var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+            var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+            var center = tower.Bounds.Center;
+            var outward = center.xy.Normalized;
+            var tangent = new Vector2d(-outward.y, outward.x);
+            double aimZ = SiegeTerrain.Tier1Z + 3.5;
+            var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, aimZ);
+
+            var breached = new List<double>();
+            var collapsed = new List<int>();
+            TowerStabilityInfo? afterFirst = null;
+            Vector3d toppleDir = default;
+
+            double[] fallbackOffsets = { 0.0, 2.0, -2.0 };
+            for (int i = 0; i < 3; i++)
+            {
+                (Vector3d Point, int BlockId)? hit = null;
+                foreach (double off in fallbackOffsets)
+                {
+                    hit = sim.Wall.Raycast(camPos, (new Vector3d(center.x + tangent.x * off, center.y + tangent.y * off, aimZ) - camPos).Normalized, 120.0);
+                    if (hit != null) break;
+                }
+                if (hit == null) break;
+                var res = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 5200 + i, sim.Terrain, isPlayerShot: true);
+                sim.RecordImpact(res);
+                breached.Add(res.BreachedVolume);
+                collapsed.Add(res.CollapsedCount);
+                if (i == 0) afterFirst = sim.Wall.Blocks.FirstOrDefault(b => b.IsTower && b.IsDamaged)?.Stability;
+                var t = res.Rubble.FirstOrDefault(p => p.IsTopple);
+                if (t != null) { toppleDir = t.ToppleDir; break; }
+            }
+            return (breached, collapsed, afterFirst, toppleDir);
+        }
+
+        var a = RunSequence();
+        var b = RunSequence();
+        Assert.Equal(a.Breached, b.Breached);
+        Assert.Equal(a.Collapsed, b.Collapsed);
+        Assert.Equal(a.AfterFirst, b.AfterFirst);
+        Assert.Equal(a.ToppleDir, b.ToppleDir);
+    }
+
+    [Fact]
     public void Background_sightlines_and_enemy_paths_equal_direct_calculation_cell_by_cell_after_10_hits()
     {
         var direct = new SiegeSimulation(7, SiegeMode.Citadel, useBackgroundNavigation: false);
@@ -1622,4 +1889,3 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.Equal(snapshotBefore, snapshotAfter);
     }
 }
-

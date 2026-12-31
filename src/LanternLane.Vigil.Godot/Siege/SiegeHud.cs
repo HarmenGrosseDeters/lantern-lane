@@ -481,8 +481,9 @@ public sealed partial class SiegeHud : Control
         foreach (var (block, info) in stressed)
         {
             double reach = info.TowerHeight > 1.0 ? info.TowerHeight : 18.0;
-            var baseWorld = new Vector3d(block.Bounds.Center.x, block.Bounds.Center.y, block.Bounds.Max.z + 2.0);
-            var endXY = block.Bounds.Center.xy + info.TipDirection * reach;
+            var originXY = info.CenterOfMass.xy.LengthSquared > 1e-6 ? info.CenterOfMass.xy : block.Bounds.Center.xy;
+            var baseWorld = new Vector3d(originXY.x, originXY.y, block.Bounds.Max.z + 2.0);
+            var endXY = originXY + info.TipDirection * reach;
             var tipWorld = new Vector3d(
                 endXY.x,
                 endXY.y,
@@ -498,7 +499,7 @@ public sealed partial class SiegeHud : Control
             var nd = dir2.Normalized();
             var perp = new Vector2(-nd.Y, nd.X);
 
-            bool critical = info.MarginToEdge < 1.8;
+            bool critical = info.MarginToEdge < 1.8 || info.StressFraction >= 0.65;
             Color col = critical ? new Color(1.0f, 0.22f, 0.14f, pulse) : new Color(0.98f, 0.68f, 0.16f, pulse);
 
             // Bold directional tipping arrow spanning full landing reach

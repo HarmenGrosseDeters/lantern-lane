@@ -20,6 +20,14 @@ public sealed partial class SiegeRubble : Node3D
         public required double Radius;
         public double StillTime;
         public double Age;
+        public bool IsTopple;
+        public Vector3 TopplePivotGodot;
+        public Vector3 ToppleOffsetFromPivotGodot;
+        public Vector3 ToppleAxisGodot;
+        public Vector3 ToppleDirGodot;
+        public double ToppleHalfThickness;
+        public double ToppleReach;
+        public bool ToppleSettled;
     }
 
     private readonly List<Chunk> live = new();
@@ -41,6 +49,22 @@ public sealed partial class SiegeRubble : Node3D
         live.Clear();
         foreach (var m in settledMeshes) m.QueueFree();
         settledMeshes.Clear();
+    }
+
+    public string DebugSummary()
+    {
+        var parts = new List<string>();
+        foreach (var c in live.OrderByDescending(x => x.Volume).Take(3))
+        {
+            var p = SiegeMeshBuilder.ToCore(c.Body.GlobalPosition);
+            parts.Add($"live(vol={c.Volume:F0},pos=({p.x:F1},{p.y:F1},{p.z:F1}),age={c.Age:F1})");
+        }
+        foreach (var m in settledMeshes.TakeLast(3))
+        {
+            var p = SiegeMeshBuilder.ToCore(m.GlobalPosition);
+            parts.Add($"settled(pos=({p.x:F1},{p.y:F1},{p.z:F1}))");
+        }
+        return $"live={live.Count} settled={settledMeshes.Count} " + string.Join(" ", parts);
     }
 
     public void Spawn(IEnumerable<RubblePiece> pieces, Vector3d blastOrigin)
@@ -68,20 +92,52 @@ public sealed partial class SiegeRubble : Node3D
             };
             body.AddChild(meshInst);
 
-            var shapePts = piece.HullVertices.Select(SiegeMeshBuilder.ToGodot).ToArray();
-            var shape = new ConvexPolygonShape3D { Points = shapePts };
-            body.AddChild(new CollisionShape3D { Shape = shape });
+            if (piece.IsTopple)
+            {
+                // Disable inter-rubble collisions and drive a clean gravity-accelerated hinge fall
+                // around the tower base so overlapping crater shards never launch the tower away from the arrow.
+                body.CollisionLayer = 0;
+                body.CollisionMask = 0;
+                body.Freeze = true;
+            }
+            else
+            {
+                var shapePts = piece.HullVertices.Select(SiegeMeshBuilder.ToGodot).ToArray();
+                var shape = new ConvexPolygonShape3D { Points = shapePts };
+                body.AddChild(new CollisionShape3D { Shape = shape });
+            }
 
             AddChild(body);
 
+            double radius = Math.Clamp(Math.Cbrt(piece.Volume) * 0.95, 0.45, piece.IsTopple ? 3.2 : 1.35);
             if (piece.IsTopple)
             {
                 var tip = piece.ToppleDir.LengthSquared > 1e-6 ? piece.ToppleDir.Normalized : new Vector3d(1, 0, 0);
                 var tipGodot = SiegeMeshBuilder.ToGodot(tip).Normalized();
                 var axis = Vector3.Up.Cross(tipGodot);
                 if (axis.LengthSquared() < 1e-6f) axis = Vector3.Right;
-                body.ApplyCentralImpulse(tipGodot * body.Mass * 3.8f);
-                body.AngularVelocity = axis.Normalized() * 1.85f;
+                axis = axis.Normalized();
+
+                var meshBounds = piece.Mesh.CachedBounds;
+                double baseZ = sim.Terrain.SampleHeight(piece.Centroid.x, piece.Centroid.y);
+                var pivotCore = new Vector3d(piece.Centroid.x, piece.Centroid.y, baseZ);
+                var pivotGodot = SiegeMeshBuilder.ToGodot(pivotCore);
+                var offsetGodot = SiegeMeshBuilder.ToGodot(piece.Centroid - pivotCore);
+                double halfThick = Math.Clamp(Math.Min(meshBounds.Width, meshBounds.Depth) * 0.45, 1.5, 3.8);
+
+                live.Add(new Chunk
+                {
+                    Body = body,
+                    Volume = piece.Volume,
+                    Radius = radius,
+                    IsTopple = true,
+                    TopplePivotGodot = pivotGodot,
+                    ToppleOffsetFromPivotGodot = offsetGodot,
+                    ToppleAxisGodot = axis,
+                    ToppleDirGodot = tipGodot,
+                    ToppleHalfThickness = halfThick,
+                    ToppleReach = piece.TowerHeight > 1.0 ? piece.TowerHeight : Math.Max(8.0, meshBounds.Height)
+                });
             }
             else
             {
@@ -93,10 +149,8 @@ public sealed partial class SiegeRubble : Node3D
                 var push = SiegeMeshBuilder.ToGodot(away * impulse + new Vector3d((rng.NextDouble() - 0.5) * 1.1, piece.IsCollapse ? 1.2 : 1.4, lift));
                 body.ApplyCentralImpulse(push * body.Mass * 0.42f);
                 body.AngularVelocity = new Vector3((float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f, (float)(rng.NextDouble() - 0.5) * 3.5f);
+                live.Add(new Chunk { Body = body, Volume = piece.Volume, Radius = radius });
             }
-
-            double radius = Math.Clamp(Math.Cbrt(piece.Volume) * 0.95, 0.45, piece.IsTopple ? 3.2 : 1.35);
-            live.Add(new Chunk { Body = body, Volume = piece.Volume, Radius = radius });
         }
     }
 
@@ -107,6 +161,29 @@ public sealed partial class SiegeRubble : Node3D
         {
             var c = live[i];
             c.Age += delta;
+
+            if (c.IsTopple)
+            {
+                double u = Math.Clamp(c.Age / SiegeSimulation.TowerFallDuration, 0.0, 1.0);
+                // Gravity-like acceleration into a clean ~88-degree topple along the exact arrow direction.
+                float angle = (float)(u * u * (Math.PI * 0.49));
+                var rot = new Basis(c.ToppleAxisGodot, angle);
+                var pos = c.TopplePivotGodot + rot * c.ToppleOffsetFromPivotGodot;
+                var corePosTopple = SiegeMeshBuilder.ToCore(pos);
+                double groundAtCenter = sim.Terrain.SampleHeight(corePosTopple.x, corePosTopple.y);
+                double minY = groundAtCenter + c.ToppleHalfThickness * (1.0 - 0.05 * u);
+                if (u >= 1.0 || pos.Y < minY)
+                {
+                    if (pos.Y < minY) pos.Y = (float)minY;
+                }
+                c.Body.GlobalTransform = new Transform3D(rot, pos);
+                if (u >= 1.0 && !c.ToppleSettled)
+                {
+                    c.ToppleSettled = true;
+                    SettleAt(i);
+                }
+                continue;
+            }
 
             var corePos = SiegeMeshBuilder.ToCore(c.Body.GlobalPosition);
             var (depth, vel, surfZ) = sim.Water.FlowAt(corePos.xy);

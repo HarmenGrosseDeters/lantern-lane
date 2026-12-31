@@ -97,7 +97,12 @@ public sealed partial class SiegeRoom : Node3D
 
     private bool demo;
     private bool benchHits;
-    private string? shotPath, smokePath;
+    private string? shotPath, smokePath, towerShotPrefix;
+    private int towerShotFrame, towerShotsFired;
+    private bool towerShotToppled;
+    private int towerToppleFrame = -1;
+    private Vector3d towerShotCenter, towerShotCamPos;
+    private Vector2d towerShotOutward, towerShotTangent;
     private int[] stops = { 210 };
     private int stopIdx, steps, waitFrames;
     private double accumulator;
@@ -135,6 +140,7 @@ public sealed partial class SiegeRoom : Node3D
             if (a == "--bench-hits") benchHits = true;
             if (a is "--toybox" or "--small") mode = SiegeMode.Toybox;
             if (a.StartsWith("--shot=")) shotPath = a[7..];
+            if (a.StartsWith("--tower-shot=")) towerShotPrefix = a[13..];
             if (a.StartsWith("--at=")) stops = a[5..].Split(',').Select(int.Parse).ToArray();
             if (a.StartsWith("--smoke=")) (smokePath, demo) = (a[8..], true);
             if (a.StartsWith("--without=")) without.UnionWith(a[10..].Split(','));
@@ -148,7 +154,27 @@ public sealed partial class SiegeRoom : Node3D
         SetupHud();
         BuildWorld(seed);
         // pictures from the command line are taken with everything on, on any machine
-        ApplyPicture(Picture.Choose(shotPath != null ? PictureLevel.High : null));
+        ApplyPicture(Picture.Choose(shotPath != null || towerShotPrefix != null ? PictureLevel.High : null));
+
+        if (towerShotPrefix != null)
+        {
+            var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+            towerShotCenter = tower.Bounds.Center;
+            towerShotOutward = towerShotCenter.xy.Normalized;
+            towerShotTangent = new Vector2d(-towerShotOutward.y, towerShotOutward.x);
+            double aimZ = SiegeTerrain.Tier1Z + 3.5;
+            towerShotCamPos = new Vector3d(towerShotCenter.x + towerShotOutward.x * 40.0, towerShotCenter.y + towerShotOutward.y * 40.0, aimZ);
+
+            // Place camera high and unobstructed above the trees looking at both the notched tower and full landing zone.
+            var lookTarget = new Vector3d(towerShotCenter.x + towerShotOutward.x * 12.0, towerShotCenter.y + towerShotOutward.y * 12.0, SiegeTerrain.Tier1Z + 4.0);
+            camTarget = SiegeMeshBuilder.ToGodot(lookTarget);
+            double sideAng = Math.Atan2(towerShotOutward.x, -towerShotOutward.y) - 1.35;
+            camYaw = sideAng;
+            camPitch = 0.78;
+            camDist = 66.0;
+            hud.ActiveTool = SiegeTool.Catapult;
+            UpdateCamera();
+        }
 
         if (demo && smokePath == null)
         {
@@ -464,7 +490,7 @@ public sealed partial class SiegeRoom : Node3D
         sightlineWallVersion = -1;
         sightlineNode.Visible = showSightlines;
 
-        sim = new SiegeSimulation(seed, mode, useBackgroundNavigation: shotPath == null && smokePath == null);
+        sim = new SiegeSimulation(seed, mode, useBackgroundNavigation: shotPath == null && smokePath == null && towerShotPrefix == null);
         hoverTarget = new Vector3d(0, sim.Terrain.ActiveOuterRadius, SiegeTerrain.Tier1Z + 4.0);
         hoverBlockId = -1;
         var analysis = sim.Terrain.AnalyzeBasins();
@@ -1421,6 +1447,67 @@ public sealed partial class SiegeRoom : Node3D
             GD.Print($"siege: mode={mode} step {steps}, lvl={sim.Waves.Progression.Level}, xp={sim.Waves.Progression.Xp}, moat={sim.Water.MoatVolume():0.0} m3, breached={sim.TotalBreachedVolume:0.0} m3, collapsed={sim.TotalCollapsedCount}, enemies={sim.Waves.AliveEnemyCount}, defenders={sim.Waves.AliveDefenderCount}, drowned={sim.Waves.EnemiesDrowned}, ffHits={sim.Waves.FriendlyFireHitsCount}, ffKills={sim.Waves.FriendlyFireKills}, keepHp={sim.Waves.KeepHp:0}, blocks={sim.Wall.Blocks.Count}, visExact={sim.Visibility.UsedExactVisibility2d}, visMs={sim.Visibility.LastRebuildMs:0.0}, boolMs={sim.LastBooleanMs:0}");
             if (++stopIdx == stops.Length) GetTree().Quit();
             return;
+        }
+
+        if (towerShotPrefix != null)
+        {
+            towerShotFrame++;
+            double aimZ = SiegeTerrain.Tier1Z + 3.5;
+            void FireTowerShot()
+            {
+                double[] fallbackOffsets = { 0.0, 2.0, -2.0 };
+                (Vector3d Point, int BlockId)? hit = null;
+                foreach (double off in fallbackOffsets)
+                {
+                    var dir = (new Vector3d(towerShotCenter.x + towerShotTangent.x * off, towerShotCenter.y + towerShotTangent.y * off, aimZ) - towerShotCamPos).Normalized;
+                    hit = sim.Wall.Raycast(towerShotCamPos, dir, 120.0);
+                    if (hit != null) break;
+                }
+                if (hit == null)
+                {
+                    GD.Print($"TOWER_SHOT miss at frame {towerShotFrame}");
+                    return;
+                }
+                towerShotsFired++;
+                var res = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 7100 + towerShotsFired, sim.Terrain, isPlayerShot: true);
+                FinalizeWallImpact(res);
+                var topple = res.Rubble.FirstOrDefault(p => p.IsTopple);
+                if (topple != null)
+                {
+                    towerShotToppled = true;
+                    towerToppleFrame = towerShotFrame;
+                    var ld = sim.PendingTowerFalls.FirstOrDefault();
+                    GD.Print($"TOWER_SHOT hit {towerShotsFired} TOPPLED dir=({topple.ToppleDir.x:F3},{topple.ToppleDir.y:F3}) landing=({ld.LandingPoint.x:F1},{ld.LandingPoint.y:F1})");
+                }
+                else
+                {
+                    var st = sim.Wall.GetStressedTowers(0.22).FirstOrDefault().Info;
+                    GD.Print($"TOWER_SHOT hit {towerShotsFired} STANDING stress={st.StressFraction:F2} tip=({st.TipDirection.x:F3},{st.TipDirection.y:F3}) margin={st.MarginToEdge:F2}");
+                }
+            }
+
+            if (towerShotFrame == 5) FireTowerShot();
+            if (towerShotFrame == 15)
+            {
+                GetViewport().GetTexture().GetImage().SavePng($"{towerShotPrefix}_before.png");
+                GD.Print($"TOWER_SHOT saved {towerShotPrefix}_before.png");
+            }
+            if (towerShotFrame == 20 && !towerShotToppled) FireTowerShot();
+            if (towerShotFrame == 26 && !towerShotToppled) FireTowerShot();
+            if (towerShotToppled && towerShotFrame >= towerToppleFrame + 55)
+            {
+                GetViewport().GetTexture().GetImage().SavePng($"{towerShotPrefix}_after.png");
+                GD.Print($"TOWER_SHOT saved {towerShotPrefix}_after.png (shots={towerShotsFired}) {rubble.DebugSummary()}");
+                GetTree().Quit(0);
+                return;
+            }
+            if (towerShotFrame > 220)
+            {
+                GetViewport().GetTexture().GetImage().SavePng($"{towerShotPrefix}_after.png");
+                GD.Print($"TOWER_SHOT timeout saved {towerShotPrefix}_after.png (toppled={towerShotToppled}, shots={towerShotsFired}) {rubble.DebugSummary()}");
+                GetTree().Quit(towerShotToppled ? 0 : 1);
+                return;
+            }
         }
 
         if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew)

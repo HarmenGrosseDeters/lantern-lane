@@ -36,6 +36,7 @@ public sealed class WallBlock
     public bool IsBasalt { get; init; }
     public bool IsRepairPatch { get; init; }
     public bool IsDamaged { get; set; }
+    public double IntactCrossSectionArea { get; set; }
     public TowerStabilityInfo? Stability { get; set; }
     internal DMeshAABBTree3? SpatialTree { get; set; }
 }
@@ -70,6 +71,10 @@ public sealed record WallImpactResult(
 /// </summary>
 public sealed class SiegeWall
 {
+    public const double TowerMinCrossSectionFraction = 0.35;
+    public const double TowerSliceStep = 0.75;
+    public const double TowerMinVolumeAboveSlice = 20.0;
+
     public static double DefaultFractureRoughness = 0.0;
 
     private readonly List<WallBlock> blocks = new();
@@ -198,18 +203,18 @@ public sealed class SiegeWall
             var tangent = new Vector2d(-radial.y, radial.x);
             var pos = radial * (radius + 0.8);
             var flank = SiegeTerrain.ClassifyFlank(pos.x, pos.y);
-            AddInternal(CreateOrientedBox(pos, tangent, radial, towerHalf, towerHalf, baseZ - 1.2, baseZ + totalH + towerExtraH), true, 2, tier, flank);
+            AddInternal(CreateOrientedBox(pos, tangent, radial, towerHalf, towerHalf, baseZ - 1.2, baseZ + totalH + towerExtraH), true, 2, tier, flank, intactCrossSectionArea: 4.0 * towerHalf * towerHalf);
         }
     }
 
-    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false)
+    private WallBlock AddInternal(DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0)
     {
-        var block = MakeBlock(nextId++, mesh, isTower, course, tier, flank, isBasalt, isRepairPatch);
+        var block = MakeBlock(nextId++, mesh, isTower, course, tier, flank, isBasalt, isRepairPatch, intactCrossSectionArea);
         blocks.Add(block);
         return block;
     }
 
-    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false)
+    private static WallBlock MakeBlock(int id, DMesh3 mesh, bool isTower, int course, int tier, FlankDir flank, bool isBasalt = false, bool isRepairPatch = false, double intactCrossSectionArea = 0.0)
     {
         if (!mesh.HasTriangleGroups) mesh.EnableTriangleGroups(WallBlock.GroupOldStone);
         mesh.CompactInPlace();
@@ -225,7 +230,8 @@ public sealed class SiegeWall
             Tier = tier,
             Flank = flank,
             IsBasalt = isBasalt,
-            IsRepairPatch = isRepairPatch
+            IsRepairPatch = isRepairPatch,
+            IntactCrossSectionArea = intactCrossSectionArea
         };
     }
 
@@ -364,6 +370,7 @@ public sealed class SiegeWall
                 IsBasalt = b.IsBasalt,
                 IsRepairPatch = b.IsRepairPatch,
                 IsDamaged = b.IsDamaged,
+                IntactCrossSectionArea = b.IntactCrossSectionArea,
                 Stability = b.Stability
             }).ToList();
             localNextId = nextId;
@@ -375,6 +382,7 @@ public sealed class SiegeWall
         var survivors = new List<WallBlock>();
         var rubble = new List<RubblePiece>();
         double breachedVol = 0.0;
+        int collapsedCount = 0;
 
         foreach (var block in snapshot)
         {
@@ -463,20 +471,89 @@ public sealed class SiegeWall
             if (diffMesh.TriangleCount > 0)
             {
                 var parts = SplitComponents(diffMesh);
-                foreach (var part in parts)
+                var severedTopples = new List<(DMesh3 Mesh, double Vol)>();
+                var keptParts = new List<(DMesh3 Mesh, bool IsSeveredStump)>();
+                bool hasSeveredUpper = false;
+
+                if (block.IsTower && parts.Count >= 1)
                 {
-                    double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
-                    if (partVol < 0.08)
+                    foreach (var part in parts)
                     {
-                        var piece = BuildRubblePiece(part, false);
-                        if (piece != null) rubble.Add(piece);
-                        continue;
+                        double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
+                        if (partVol < 0.08)
+                        {
+                            var piece = BuildRubblePiece(part, false);
+                            if (piece != null) rubble.Add(piece);
+                            continue;
+                        }
+                        bool severedUpper = part.CachedBounds.Min.z > block.Bounds.Min.z + TowerSliceStep
+                                         && partVol >= TowerMinVolumeAboveSlice;
+                        if (severedUpper)
+                        {
+                            hasSeveredUpper = true;
+                            severedTopples.Add((part, partVol));
+                        }
+                        else
+                        {
+                            keptParts.Add((part, false));
+                        }
                     }
-                    var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch);
-                    newBlock.IsDamaged = true;
-                    newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
-                    addedBlocks.Add(newBlock);
-                    survivors.Add(newBlock);
+
+                    foreach (var (part, partVol) in severedTopples)
+                    {
+                        collapsedCount++;
+                        breachedVol += partVol;
+                        MeshMeasurements.MassProperties(part.Triangles(), part.GetVertex, out _, out Vector3d partCom, out _, bodyCoords: true);
+                        Vector2d tipDir;
+                        if (block.Stability is { TipDirection.LengthSquared: > 1e-6 } prevSt)
+                        {
+                            tipDir = prevSt.TipDirection.Normalized;
+                        }
+                        else
+                        {
+                            var towardCut = hitPoint.xy - partCom.xy;
+                            tipDir = towardCut.LengthSquared > 1e-6
+                                ? towardCut.Normalized
+                                : (partCom.xy.LengthSquared > 1e-6 ? partCom.xy.Normalized : new Vector2d(1.0, 0.0));
+                        }
+                        double towerH = Math.Max(0.0, block.Bounds.Max.z - block.Bounds.Min.z);
+                        var topplePiece = BuildRubblePiece(
+                            part,
+                            isCollapse: true,
+                            toppleDir: new Vector3d(tipDir.x, tipDir.y, 0.0),
+                            isTopple: true,
+                            towerHeight: towerH,
+                            isPlayerTriggered: isPlayerShot);
+                        if (topplePiece != null) rubble.Add(topplePiece);
+                    }
+
+                    foreach (var (part, _) in keptParts)
+                    {
+                        bool stayTower = !hasSeveredUpper;
+                        var newBlock = MakeBlock(localNextId++, part, stayTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, stayTower ? block.IntactCrossSectionArea : 0.0);
+                        newBlock.IsDamaged = true;
+                        newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
+                        addedBlocks.Add(newBlock);
+                        survivors.Add(newBlock);
+                    }
+                }
+                else
+                {
+                    foreach (var part in parts)
+                    {
+                        double partVol = Math.Max(0.0, MeshMeasurements.VolumeArea(part, part.TriangleIndices(), part.GetVertex).x);
+                        if (partVol < 0.08)
+                        {
+                            var piece = BuildRubblePiece(part, false);
+                            if (piece != null) rubble.Add(piece);
+                            continue;
+                        }
+                        var newBlock = MakeBlock(localNextId++, part, block.IsTower, block.Course, block.Tier, block.Flank, block.IsBasalt, block.IsRepairPatch, block.IntactCrossSectionArea);
+                        newBlock.IsDamaged = true;
+                        newBlock.SpatialTree = new DMeshAABBTree3(newBlock.Mesh, autoBuild: true);
+                        addedBlocks.Add(newBlock);
+                        survivors.Add(newBlock);
+                    }
                 }
             }
 
@@ -488,14 +565,13 @@ public sealed class SiegeWall
             }
         }
 
-        // 5b. Towers that topple: check exact volume & CoM against the base support polygon,
+        // 5b. Towers that topple: sweep horizontal cross-sections + foot check,
         //     and store live tipping stability on surviving damaged towers!
-        int collapsedCount = 0;
         var toppledTowers = new List<WallBlock>();
         foreach (var b in survivors)
         {
             if (!b.IsTower || !b.IsDamaged) continue;
-            var info = EvaluateTowerStability(b.Mesh, b.Id);
+            var info = EvaluateTowerStability(b.Mesh, b.Id, b.IntactCrossSectionArea);
             b.Stability = info;
             if (info.IsUnstable)
             {
@@ -773,12 +849,15 @@ public sealed class SiegeWall
     }
 
     /// <summary>
-    /// Computes exact volume, center of mass, weak-edge tipping direction, stress fraction (0..1),
-    /// and tower height over the 2D convex hull of the bottom support vertices.
+    /// Computes tower stability by sweeping horizontal cross-sections from Min.z + 0.75 m to Max.z - 1.0 m
+    /// in 0.75 m steps (skipping heights with less than 20 m^3 above) alongside the original buried-foot check.
+    /// A tower falls if at any height the center of mass above lies outside the cut's 2D convex hull, or if the
+    /// cut area drops below <see cref="TowerMinCrossSectionFraction"/> (35%) of the intact cross-section.
     /// </summary>
-    public static TowerStabilityInfo EvaluateTowerStability(DMesh3 mesh, int blockId)
+    public static TowerStabilityInfo EvaluateTowerStability(DMesh3 mesh, int blockId, double intactCrossSectionArea = 0.0)
     {
-        double height = Math.Max(0.0, mesh.CachedBounds.Max.z - mesh.CachedBounds.Min.z);
+        var bounds = mesh.CachedBounds;
+        double height = Math.Max(0.0, bounds.Max.z - bounds.Min.z);
         if (mesh.TriangleCount < 4)
             return new TowerStabilityInfo(blockId, Vector3d.Zero, Vector2d.Zero, new Vector2d(1.0, 0.0), -1.0, 1.0, true, height);
 
@@ -786,7 +865,8 @@ public sealed class SiegeWall
         if (volume <= 0.05 || !double.IsFinite(volume) || !double.IsFinite(centerOfMass.x) || !double.IsFinite(centerOfMass.y))
             return new TowerStabilityInfo(blockId, centerOfMass, Vector2d.Zero, new Vector2d(1.0, 0.0), -1.0, 1.0, true, height);
 
-        double baseCutZ = mesh.CachedBounds.Min.z + 0.70;
+        // Keep the original foot check (lowest 0.70 m).
+        double baseCutZ = bounds.Min.z + 0.70;
         var supportPts = new List<Vector2d>();
         foreach (int vid in mesh.VertexIndices())
         {
@@ -795,53 +875,292 @@ public sealed class SiegeWall
                 supportPts.Add(new Vector2d(v.x, v.y));
         }
 
-        var hull = ConvexHull2D(supportPts);
-        Vector2d supportCenter = hull.Count > 0
-            ? hull.Aggregate(Vector2d.Zero, (a, p) => a + p) / hull.Count
-            : (supportPts.Count > 0 ? supportPts.Aggregate(Vector2d.Zero, (a, p) => a + p) / supportPts.Count : Vector2d.Zero);
+        var footHull = ConvexHull2D(supportPts);
+        Vector2d footCentroid = ComputePolygonCentroid(footHull, supportPts);
+        ComputeHullMargin(footHull, centerOfMass.xy, out double footMargin, out Vector2d footWeakOutward);
+        bool footUnstable = footHull.Count < 3 || footMargin < -0.05;
+        Vector2d footLean = centerOfMass.xy - footCentroid;
+        double footStress = footUnstable
+            ? 1.0
+            : (footMargin > 1e-6 ? Math.Clamp(footLean.Length / (footLean.Length + footMargin), 0.0, 0.99) : 1.0);
 
-        if (hull.Count < 3)
+        // Pre-extract triangles once for fast repeated slicing.
+        var tris = new (Vector3d V0, Vector3d V1, Vector3d V2, double MinZ, double MaxZ)[mesh.TriangleCount];
+        int ti = 0;
+        Vector3d a = Vector3d.Zero, b = Vector3d.Zero, c = Vector3d.Zero;
+        foreach (int tid in mesh.TriangleIndices())
         {
-            var tip = centerOfMass.xy - supportCenter;
-            var dir = tip.LengthSquared > 1e-6
-                ? tip.Normalized
-                : (centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0));
-            return new TowerStabilityInfo(blockId, centerOfMass, supportCenter, dir, -1.0, 1.0, true, height);
+            mesh.GetTriVertices(tid, ref a, ref b, ref c);
+            double minZ = Math.Min(a.z, Math.Min(b.z, c.z));
+            double maxZ = Math.Max(a.z, Math.Max(b.z, c.z));
+            tris[ti++] = (a, b, c, minZ, maxZ);
         }
 
-        // Find the closest hull edge and its outward normal (weak edge where the tower tips first)
-        double minMargin = double.PositiveInfinity;
-        Vector2d weakOutward = Vector2d.Zero;
-        double maxRadius = 0.0;
-        for (int i = 0; i < hull.Count; i++)
+        double ox = bounds.Center.x;
+        double oy = bounds.Center.y;
+        double maxObservedCutArea = 0.0;
+        var slices = new List<(double H, double CutArea, Vector2d CutCentroid, Vector3d ComAbove, double Margin, Vector2d WeakOutward, int HullCount)>();
+        var cutPts = new List<Vector2d>(64);
+
+        double startH = bounds.Min.z + TowerSliceStep;
+        double endH = bounds.Max.z - 1.0 + 1e-9;
+
+        for (double h = startH; h <= endH; h += TowerSliceStep)
         {
-            var a = hull[i];
-            var b = hull[(i + 1) % hull.Count];
-            maxRadius = Math.Max(maxRadius, a.Distance(supportCenter));
-            var e = b - a;
-            double len = e.Length;
-            if (len < 1e-9) continue;
-            // Signed distance inside CCW edge (positive = inside)
-            double side = (e.x * (centerOfMass.y - a.y) - e.y * (centerOfMass.x - a.x)) / len;
-            if (side < minMargin)
+            var p0 = new Vector3d(ox, oy, h);
+            double vol6 = 0.0;
+            double mx24 = 0.0, my24 = 0.0, mz24 = 0.0;
+            double cutArea2 = 0.0, cutMx = 0.0, cutMy = 0.0;
+            cutPts.Clear();
+
+            void AddTet(in Vector3d va, in Vector3d vb, in Vector3d vc)
             {
-                minMargin = side;
-                // Outward normal of CCW edge (a -> b) is (e.y, -e.x) / len
-                weakOutward = new Vector2d(e.y / len, -e.x / len);
+                double rax = va.x - ox, ray = va.y - oy, raz = va.z - h;
+                double rbx = vb.x - ox, rby = vb.y - oy, rbz = vb.z - h;
+                double rcx = vc.x - ox, rcy = vc.y - oy, rcz = vc.z - h;
+                double cx = rby * rcz - rbz * rcy;
+                double cy = rbz * rcx - rbx * rcz;
+                double cz = rbx * rcy - rby * rcx;
+                double v6 = rax * cx + ray * cy + raz * cz;
+                vol6 += v6;
+                mx24 += v6 * (rax + rbx + rcx);
+                my24 += v6 * (ray + rby + rcy);
+                mz24 += v6 * (raz + rbz + rcz);
+            }
+
+            void AddCutSeg(in Vector3d sA, in Vector3d sB)
+            {
+                double qax = sA.x - ox, qay = sA.y - oy;
+                double qbx = sB.x - ox, qby = sB.y - oy;
+                double cr = qax * qby - qay * qbx;
+                cutArea2 += cr;
+                cutMx += cr * (qax + qbx);
+                cutMy += cr * (qay + qby);
+                double dx = qbx - qax, dy = qby - qay;
+                if (dx * dx + dy * dy > 1e-12)
+                {
+                    cutPts.Add(new Vector2d(sA.x, sA.y));
+                    cutPts.Add(new Vector2d(sB.x, sB.y));
+                }
+            }
+
+            for (int i = 0; i < ti; i++)
+            {
+                ref readonly var tri = ref tris[i];
+                if (tri.MaxZ <= h) continue;
+                if (tri.MinZ >= h)
+                {
+                    AddTet(tri.V0, tri.V1, tri.V2);
+                    continue;
+                }
+
+                double d0 = tri.V0.z - h;
+                double d1 = tri.V1.z - h;
+                double d2 = tri.V2.z - h;
+                bool ab0 = d0 > 0.0, ab1 = d1 > 0.0, ab2 = d2 > 0.0;
+                int aboveCount = (ab0 ? 1 : 0) + (ab1 ? 1 : 0) + (ab2 ? 1 : 0);
+                if (aboveCount == 0) continue;
+
+                // Cyclically rotate so above vertex(es) come first while preserving outward winding.
+                Vector3d v0, v1, v2;
+                double z0, z1, z2;
+                if (aboveCount == 1)
+                {
+                    if (ab0) { v0 = tri.V0; v1 = tri.V1; v2 = tri.V2; z0 = d0; z1 = d1; z2 = d2; }
+                    else if (ab1) { v0 = tri.V1; v1 = tri.V2; v2 = tri.V0; z0 = d1; z1 = d2; z2 = d0; }
+                    else { v0 = tri.V2; v1 = tri.V0; v2 = tri.V1; z0 = d2; z1 = d0; z2 = d1; }
+
+                    double t01 = z0 / (z0 - z1);
+                    double t02 = z0 / (z0 - z2);
+                    var p01 = new Vector3d(v0.x + (v1.x - v0.x) * t01, v0.y + (v1.y - v0.y) * t01, h);
+                    var p02 = new Vector3d(v0.x + (v2.x - v0.x) * t02, v0.y + (v2.y - v0.y) * t02, h);
+                    AddTet(v0, p01, p02);
+                    AddCutSeg(p01, p02);
+                }
+                else // aboveCount == 2
+                {
+                    if (!ab2) { v0 = tri.V0; v1 = tri.V1; v2 = tri.V2; z0 = d0; z1 = d1; z2 = d2; }
+                    else if (!ab0) { v0 = tri.V1; v1 = tri.V2; v2 = tri.V0; z0 = d1; z1 = d2; z2 = d0; }
+                    else { v0 = tri.V2; v1 = tri.V0; v2 = tri.V1; z0 = d2; z1 = d0; z2 = d1; }
+
+                    double t12 = z1 / (z1 - z2);
+                    double t02 = z0 / (z0 - z2);
+                    var p12 = new Vector3d(v1.x + (v2.x - v1.x) * t12, v1.y + (v2.y - v1.y) * t12, h);
+                    var p02 = new Vector3d(v0.x + (v2.x - v0.x) * t02, v0.y + (v2.y - v0.y) * t02, h);
+                    AddTet(v0, v1, p12);
+                    AddTet(v0, p12, p02);
+                    AddCutSeg(p12, p02);
+                }
+            }
+
+            double volAbove = vol6 / 6.0;
+            if (volAbove < TowerMinVolumeAboveSlice || !double.IsFinite(volAbove))
+                continue;
+
+            double inv24V = 1.0 / (4.0 * vol6);
+            var comAbove = new Vector3d(p0.x + mx24 * inv24V, p0.y + my24 * inv24V, p0.z + mz24 * inv24V);
+            double cutArea = 0.5 * cutArea2;
+            var cutCentroid = cutArea > 1e-6
+                ? new Vector2d(ox + cutMx / (6.0 * cutArea), oy + cutMy / (6.0 * cutArea))
+                : new Vector2d(ox, oy);
+
+            var hull = ConvexHull2D(cutPts);
+            double sliceMargin;
+            Vector2d sliceWeakOutward;
+            if (hull.Count < 3 || cutArea <= 1e-6)
+            {
+                sliceMargin = -1.0;
+                sliceWeakOutward = Vector2d.Zero;
+            }
+            else
+            {
+                ComputeHullMargin(hull, comAbove.xy, out sliceMargin, out sliceWeakOutward);
+            }
+
+            if (cutArea > maxObservedCutArea) maxObservedCutArea = cutArea;
+            slices.Add((h, cutArea, cutCentroid, comAbove, sliceMargin, sliceWeakOutward, hull.Count));
+        }
+
+        double refArea = intactCrossSectionArea > 1e-6 ? intactCrossSectionArea : maxObservedCutArea;
+        bool hasWeakest = false;
+        bool weakestUnstable = false;
+        double weakestCutArea = double.PositiveInfinity;
+        double weakestMargin = double.PositiveInfinity;
+        double weakestLostFraction = 0.0;
+        double weakestStress = 0.0;
+        double weakestH = 0.0;
+        Vector2d weakestCentroid = Vector2d.Zero;
+        Vector3d weakestCom = centerOfMass;
+        Vector2d weakestOutward = Vector2d.Zero;
+
+        foreach (var s in slices)
+        {
+            bool comOutside = s.HullCount < 3 || s.Margin < -0.01;
+            bool areaTooSmall = refArea > 1e-6 && s.CutArea < refArea * TowerMinCrossSectionFraction;
+            bool sliceUnstable = comOutside || areaTooSmall;
+            double lostFraction = refArea > 1e-6 ? Math.Clamp(1.0 - s.CutArea / refArea, 0.0, 1.0) : 0.0;
+            double areaStress = Math.Clamp(lostFraction / (1.0 - TowerMinCrossSectionFraction), 0.0, 1.0);
+            Vector2d lean = s.ComAbove.xy - s.CutCentroid;
+            double marginStress = comOutside
+                ? 1.0
+                : (s.Margin > 1e-6 ? Math.Clamp(lean.Length / (lean.Length + s.Margin), 0.0, 0.99) : 1.0);
+            double sliceStress = sliceUnstable ? 1.0 : Math.Clamp(Math.Max(areaStress, marginStress), 0.0, 0.99);
+
+            bool better;
+            if (!hasWeakest)
+            {
+                better = true;
+            }
+            else if (sliceUnstable != weakestUnstable)
+            {
+                better = sliceUnstable;
+            }
+            else if (Math.Abs(s.CutArea - weakestCutArea) > 0.05)
+            {
+                better = s.CutArea < weakestCutArea;
+            }
+            else if (Math.Abs(s.Margin - weakestMargin) > 1e-4)
+            {
+                better = s.Margin < weakestMargin;
+            }
+            else
+            {
+                better = s.H < weakestH;
+            }
+
+            if (better)
+            {
+                hasWeakest = true;
+                weakestUnstable = sliceUnstable;
+                weakestCutArea = s.CutArea;
+                weakestMargin = s.Margin;
+                weakestLostFraction = lostFraction;
+                weakestStress = sliceStress;
+                weakestH = s.H;
+                weakestCentroid = s.CutCentroid;
+                weakestCom = s.ComAbove;
+                weakestOutward = s.WeakOutward;
             }
         }
 
-        var comOffset = centerOfMass.xy - supportCenter;
-        Vector2d tipDirection = weakOutward.LengthSquared > 1e-6 && comOffset.Length > 0.15
-            ? (comOffset.Normalized * 0.4 + weakOutward * 0.6).Normalized
-            : (comOffset.LengthSquared > 1e-6 ? comOffset.Normalized : weakOutward);
-        if (tipDirection.LengthSquared < 1e-6)
-            tipDirection = centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0);
+        bool unstable = (hasWeakest && weakestUnstable) || footUnstable;
+        bool useSlice = hasWeakest
+            && (weakestUnstable || !footUnstable)
+            && !(!weakestUnstable && weakestLostFraction < 0.01 && footStress > weakestStress);
 
-        bool unstable = minMargin < -0.05;
-        double halfSpan = Math.Max(1.0, maxRadius * 0.85);
-        double stress = unstable ? 1.0 : Math.Clamp(1.0 - minMargin / halfSpan, 0.0, 0.99);
-        return new TowerStabilityInfo(blockId, centerOfMass, supportCenter, tipDirection, minMargin, stress, unstable, height);
+        if (useSlice)
+        {
+            var lean = weakestCom.xy - weakestCentroid;
+            Vector2d tipDirection = lean.LengthSquared > 1e-8
+                ? lean.Normalized
+                : (weakestOutward.LengthSquared > 1e-6
+                    ? weakestOutward
+                    : (weakestCom.xy.LengthSquared > 1e-6 ? weakestCom.xy.Normalized : new Vector2d(1.0, 0.0)));
+            double stress = unstable ? 1.0 : Math.Clamp(Math.Max(weakestStress, footStress), 0.0, 0.99);
+            double margin = Math.Min(weakestMargin, footMargin);
+            return new TowerStabilityInfo(blockId, weakestCom, weakestCentroid, tipDirection, margin, stress, unstable, height);
+        }
+        else
+        {
+            Vector2d tipDirection = footLean.LengthSquared > 1e-8
+                ? footLean.Normalized
+                : (footWeakOutward.LengthSquared > 1e-6
+                    ? footWeakOutward
+                    : (centerOfMass.xy.LengthSquared > 1e-6 ? centerOfMass.xy.Normalized : new Vector2d(1.0, 0.0)));
+            double stress = unstable ? 1.0 : footStress;
+            return new TowerStabilityInfo(blockId, centerOfMass, footCentroid, tipDirection, footMargin, stress, unstable, height);
+        }
+    }
+
+    private static Vector2d ComputePolygonCentroid(List<Vector2d> hull, List<Vector2d> fallbackPts)
+    {
+        if (hull.Count >= 3)
+        {
+            double a2 = 0.0, cx = 0.0, cy = 0.0;
+            for (int i = 0; i < hull.Count; i++)
+            {
+                var p0 = hull[i];
+                var p1 = hull[(i + 1) % hull.Count];
+                double cr = p0.x * p1.y - p0.y * p1.x;
+                a2 += cr;
+                cx += cr * (p0.x + p1.x);
+                cy += cr * (p0.y + p1.y);
+            }
+            if (Math.Abs(a2) > 1e-9)
+                return new Vector2d(cx / (3.0 * a2), cy / (3.0 * a2));
+        }
+        if (hull.Count > 0)
+            return hull.Aggregate(Vector2d.Zero, (acc, p) => acc + p) / hull.Count;
+        return fallbackPts.Count > 0
+            ? fallbackPts.Aggregate(Vector2d.Zero, (acc, p) => acc + p) / fallbackPts.Count
+            : Vector2d.Zero;
+    }
+
+    private static void ComputeHullMargin(List<Vector2d> hull, Vector2d pt, out double minMargin, out Vector2d weakOutward)
+    {
+        minMargin = double.PositiveInfinity;
+        weakOutward = Vector2d.Zero;
+        if (hull.Count < 3)
+        {
+            minMargin = -1.0;
+            return;
+        }
+        for (int i = 0; i < hull.Count; i++)
+        {
+            var p0 = hull[i];
+            var p1 = hull[(i + 1) % hull.Count];
+            var e = p1 - p0;
+            double len = e.Length;
+            if (len < 1e-9) continue;
+            // Signed distance inside CCW edge (positive = inside)
+            double side = (e.x * (pt.y - p0.y) - e.y * (pt.x - p0.x)) / len;
+            if (side < minMargin)
+            {
+                minMargin = side;
+                // Outward normal of CCW edge (p0 -> p1) is (e.y, -e.x) / len
+                weakOutward = new Vector2d(e.y / len, -e.x / len);
+            }
+        }
     }
 
     public static bool CheckTowerStability(DMesh3 mesh, out double volume, out Vector3d centerOfMass, out Vector2d toppleDir)
