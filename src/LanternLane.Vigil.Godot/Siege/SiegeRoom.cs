@@ -1,6 +1,7 @@
 using System.Threading.Tasks;
 using Godot;
 using g3;
+using gs;
 using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Siege;
 using LanternLane.Vigil.Godot.Room3D;
@@ -75,6 +76,7 @@ public sealed partial class SiegeRoom : Node3D
     private readonly List<(MeshInstance3D Node, double Age, double Life, StandardMaterial3D Mat)> hitFlashes = new();
     private readonly List<(int BlockId, double Age, double Life, StandardMaterial3D OverlayMat)> blockFlashes = new();
     private readonly SiegeAsyncCoordinator asyncCoord = new();
+    private readonly LatestAsyncRunner<TerrainHeightSnapshot, IReadOnlyList<TerrainContourLine>> contourRunner = new(snap => SiegeTerrain.ComputeContoursFromSnapshot(snap, interval: 4.0));
 
     // Closer low-haze overview showing all 3 concentric rings, breaches, and danger flanks clearly
     private Vector3 camTarget = new(0.0f, 14.0f, 0.0f);
@@ -83,9 +85,10 @@ public sealed partial class SiegeRoom : Node3D
     private double animClock;
     private bool orbiting;
     private bool digging;
-    private double terrainTimer, waterMeshTimer, sceneryTimer;
+    private double terrainTimer, waterMeshTimer, sceneryTimer, contourCooldown;
     private bool terrainDirty = true;
     private bool sceneryDirty;
+    private bool contoursDirty;
     private uint seed = 7;
     private SiegeMode mode = SiegeMode.Citadel;
     private bool showSightlines;
@@ -463,6 +466,7 @@ public sealed partial class SiegeRoom : Node3D
     {
         seed = newSeed;
         asyncCoord.Reset();
+        contourRunner.CancelAll();
         sim?.CancelBackgroundWork();
         foreach (var s in shots) s.Boulder.QueueFree();
         shots.Clear();
@@ -531,7 +535,10 @@ public sealed partial class SiegeRoom : Node3D
 
         SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
         SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
-        hud.TerrainContours = sim.Terrain.ComputeContours(interval: 4.0);
+        hud.TerrainContours = Array.Empty<TerrainContourLine>();
+        contourRunner.Request(sim.Terrain.SnapshotHeights());
+        contoursDirty = false;
+        contourCooldown = 0.0;
         hud.FloodContourLevel = SiegeTerrain.ValleyZ;
         terrainDirty = false;
         sceneryDirty = false;
@@ -753,28 +760,6 @@ public sealed partial class SiegeRoom : Node3D
     private void FireShotFrom(Vector3d origin, Vector3d target, bool hitsWall, bool isEnemy, double radius = SiegeSimulation.DefaultCraterRadius, bool isDirectKeepShot = false)
     {
         var plan = sim.PlanShotFrom(origin, target, hitsWall && !isDirectKeepShot, isEnemy, radius, isDirectKeepShot);
-        if (!isEnemy && !isDirectKeepShot && hitsWall && shotPath == null && smokePath == null)
-        {
-            double bRad = 1.15 * sim.Waves.Progression.TrebuchetBoulderScale;
-            bool clipped = false;
-            double[] stops = { 0.60, 0.74, 0.88, 1.00 };
-            for (int k = 0; k < stops.Length - 1; k++)
-            {
-                var p0 = SiegeSimulation.SampleArc(plan, stops[k]);
-                var p1 = SiegeSimulation.SampleArc(plan, stops[k + 1]);
-                var sweepHit = sim.Wall.SweepSphereAgainstWalls(p0, p1, bRad);
-                if (sweepHit is { } sh)
-                {
-                    plan = plan with { Target = sh.ImpactPoint, HitsWall = true };
-                    clipped = true;
-                    break;
-                }
-            }
-            if (!clipped && sim.Wall.SweepSphereAgainstWalls(target - new Vector3d(0, 0, 0.5), target + new Vector3d(0, 0, 0.5), bRad * 1.4) == null)
-            {
-                // Shot passed through open notch / air; leave original target intact
-            }
-        }
         float bScale = isEnemy ? 1.0f : (float)sim.Waves.Progression.TrebuchetBoulderScale;
         var boulder = new MeshInstance3D
         {
@@ -1409,6 +1394,9 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _Process(double delta)
     {
+        if (contourRunner.TryTakeCompleted(out var readyContours))
+            hud.TerrainContours = readyContours;
+
         long procStartTick = 0;
         double wallFrameMs = 0.0;
         if (benchHits)
@@ -1469,6 +1457,8 @@ public sealed partial class SiegeRoom : Node3D
                 SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
                 SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain);
                 RefreshSightlineMesh();
+                if (hud.TerrainContours.Count == 0 && contourRunner.IsBusy)
+                    contourRunner.WaitForIdle(c => hud.TerrainContours = c);
             }
             unitRenderer.Sync(sim, cam, districtFlags, 0.0);
             SyncHud();
@@ -1555,7 +1545,14 @@ public sealed partial class SiegeRoom : Node3D
             terrainDirty = false;
             terrainTimer = 0.0;
             SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
-            hud.TerrainContours = sim.Terrain.ComputeContours(interval: 4.0);
+            contoursDirty = true;
+        }
+        contourCooldown += delta;
+        if (contoursDirty && contourCooldown >= 1.0)
+        {
+            contoursDirty = false;
+            contourCooldown = 0.0;
+            contourRunner.Request(sim.Terrain.SnapshotHeights());
         }
         sceneryTimer += delta;
         if (sceneryDirty && sceneryTimer >= 0.18) { sceneryDirty = false; sceneryTimer = 0.0; SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain); }

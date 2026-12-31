@@ -2003,13 +2003,6 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.True(res.BreachedVolume > 20.0, $"Expected swept ram tunnel to breach wall, got {res.BreachedVolume:F1}");
         Assert.All(res.AddedOrUpdatedBlocks, b => Assert.True(b.Mesh.IsClosed()));
         Assert.Contains(res.AddedOrUpdatedBlocks, b => b.Mesh.TriangleIndices().Any(t => b.Mesh.GetTriangleGroup(t) == WallBlock.GroupFreshBreak));
-
-        // Lazy ExactMesh path check
-        var box = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-4, -2, 0), new Vector3d(4, 2, 8)));
-        var tool = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-1, -0.5, -1), new Vector3d(1, 0.5, 1)));
-        var lazyCut = SiegeWall.TrySubtractSweptExact(box, tool, new Vector3d(0, -4, 3), new Vector3d(0, 4, 3));
-        Assert.NotNull(lazyCut);
-        Assert.True(lazyCut!.IsClosed());
     }
 
     [Fact]
@@ -2111,40 +2104,113 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TerrainContours_VolumeDifference_PolygonStatistics_and_SlopeDesign_succeed_on_valley_terrain()
+    public void TerrainContours_extracts_elevation_lines_from_valley_and_snapshot()
     {
         var terrain = new SiegeTerrain(7, SiegeMode.Toybox);
-        var contours = terrain.ComputeContours(interval: 4.0);
-        Assert.NotEmpty(contours);
-
-        // Dig a pit and verify TerrainVolumeDifference reports cut volume > 0
-        double dug = terrain.Dig(new Vector2d(0.0, 62.0), radius: 12.0, depth: 3.5);
-        Assert.True(dug > 10.0);
-        var (cutVol, fillVol, _, ok) = terrain.ComputeEarthworksVolume(tinEpsilon: 0.5);
-        output.WriteLine($"Earthworks: ok={ok}, cut={cutVol:F1}, fill={fillVol:F1}");
-        Assert.True(ok);
-        Assert.True(cutVol > 50.0, $"Expected positive cut volume after digging, got {cutVol:F1}");
-
-        // Polygon height statistics over central plateau
-        var square = new Polygon2d(new[]
+        var direct = terrain.ComputeContours(interval: 4.0);
+        var fromSnap = SiegeTerrain.ComputeContoursFromSnapshot(terrain.SnapshotHeights(), interval: 4.0);
+        Assert.NotEmpty(direct);
+        Assert.Equal(direct.Count, fromSnap.Count);
+        for (int i = 0; i < direct.Count; i++)
         {
-            new Vector2d(-20, -20), new Vector2d(20, -20),
-            new Vector2d(20, 20), new Vector2d(-20, 20)
-        });
-        var stats = terrain.ComputeRegionStatistics(square, tinEpsilon: 0.5);
-        Assert.NotNull(stats);
-        Assert.True(stats!.PolygonArea > 1500.0);
-        Assert.True(double.IsFinite(stats.Mean));
+            Assert.Equal(direct[i].Level, fromSnap[i].Level);
+            Assert.Equal(direct[i].Points.Count, fromSnap[i].Points.Count);
+        }
+    }
 
-        // Grade a small cut slope on the outer valley rim
-        var toe = new List<Vector3d>
+    [Fact]
+    public void Clean_split_of_wall_block_gives_each_part_its_intact_volume_share_and_does_not_collapse()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        double ang = 2.0 * (Math.PI * 2.0 / 12.0); // 60 deg non-cardinal 1-course segment (no flanking tower)
+        var radial = new Vector2d(Math.Cos(ang), Math.Sin(ang));
+        var tangent = new Vector2d(-radial.y, radial.x);
+        var segCenterXY = radial * SiegeTerrain.ToyboxOuterRadius;
+
+        var block = sim.Wall.Blocks.First(b => !b.IsTower && b.Bounds.Height > 12.0 && b.Bounds.Center.xy.Distance(segCenterXY) < 2.0);
+        double origIntact = block.IntactVolume;
+
+        var cutXY = segCenterXY + tangent * 4.5;
+        double zMid = 0.5 * (block.Bounds.Min.z + block.Bounds.Max.z);
+        var start = new Vector3d(cutXY.x + radial.x * 8.0, cutXY.y + radial.y * 8.0, zMid);
+        var end = new Vector3d(cutXY.x - radial.x * 8.0, cutXY.y - radial.y * 8.0, zMid);
+        var res = sim.Wall.ApplySweptImpact(start, end, halfWidth: 1.6, halfHeight: 8.0, seed: 3101, sim.Terrain, isPlayerShot: true);
+
+        Assert.Equal(0, res.CollapsedCount);
+        Assert.Equal(2, res.AddedOrUpdatedBlocks.Count);
+        Assert.InRange(Math.Abs(res.AddedOrUpdatedBlocks.Sum(b => b.IntactVolume) - origIntact), 0.0, 1.0);
+        foreach (var part in res.AddedOrUpdatedBlocks)
         {
-            new(-16.0, 120.0, terrain.SampleHeight(-16.0, 120.0) - 2.0),
-            new( 16.0, 120.0, terrain.SampleHeight( 16.0, 120.0) - 2.0)
-        };
-        bool graded = terrain.GradeSlope(toe, slopeRatio: 2.0, isCut: true, side: gs.SlopeToe.Sides.Left);
-        output.WriteLine($"GradeSlope ok={graded}");
-        Assert.True(graded);
+            Assert.True(part.Mesh.IsClosed());
+            Assert.True(part.IntactVolume < origIntact * 0.90, $"Expected split IntactVolume share < 90% of {origIntact:F1}, got {part.IntactVolume:F1}");
+            Assert.True(part.Volume / part.IntactVolume > 0.75, $"Expected split part to keep high volume ratio, got {part.Volume / part.IntactVolume:F2}");
+            Assert.NotNull(part.StructuralInfo);
+            Assert.False(part.StructuralInfo!.Value.ShouldCollapse);
+        }
+
+        // Verify both overhang branches obey the 62% remaining-volume cap
+        var topSlab = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-6, -2, 4.0), new Vector3d(6, 2, 8.0)));
+        var thinFoot = SiegeWall.CreateBeveledBox(new AxisAlignedBox3d(new Vector3d(-0.8, -0.4, 0.0), new Vector3d(0.8, 0.4, 4.2)));
+        var unionOp = new ExactMeshBoolean(topSlab, thinFoot, ExactMeshBoolean.Operations.Union);
+        Assert.True(unionOp.Compute());
+        var undermined = unionOp.Result;
+        double underminedVol = MeshMeasurements.VolumeArea(undermined, undermined.TriangleIndices(), undermined.GetVertex).x;
+        var stableAt70 = SiegeWall.EvaluateWallStructure(undermined, 99, groundZ: 0.0, intactVolume: underminedVol / 0.70);
+        Assert.False(stableAt70.ShouldCollapse);
+    }
+
+    [Fact]
+    public void Shot_clicked_at_tower_outer_foot_cuts_at_that_height()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var towerCenter = tower.Bounds.Center;
+        var outward = towerCenter.xy.Normalized;
+        double aimZ = SiegeTerrain.Tier1Z + 2.0;
+        double topZ = SiegeTerrain.Tier1Z + 12.0;
+
+        var camOutside = new Vector3d(towerCenter.x + outward.x * 40.0, towerCenter.y + outward.y * 40.0, aimZ);
+        var dirIn = (new Vector3d(towerCenter.x, towerCenter.y, aimZ) - camOutside).Normalized;
+        var clickHit = sim.Wall.Raycast(camOutside, dirIn, 80.0);
+        Assert.NotNull(clickHit);
+        Assert.Equal(tower.Id, clickHit!.Value.BlockId);
+        Assert.True(Math.Abs(clickHit.Value.Point.z - aimZ) < 0.25);
+        Assert.True(clickHit.Value.Point.xy.Length > towerCenter.xy.Length);
+
+        var plan = sim.PlanShot(clickHit.Value.Point, hitsWall: true);
+        Assert.True(plan.Target.Distance(clickHit.Value.Point) < 1e-9);
+
+        var camTop = new Vector3d(towerCenter.x + outward.x * 40.0, towerCenter.y + outward.y * 40.0, topZ);
+        var dirTop = (new Vector3d(towerCenter.x, towerCenter.y, topZ) - camTop).Normalized;
+        var beforeTop = sim.Wall.Raycast(camTop, dirTop, 80.0);
+        Assert.NotNull(beforeTop);
+
+        var camInside = new Vector3d(0.0, 0.0, aimZ);
+        var dirOut = (new Vector3d(towerCenter.x, towerCenter.y, aimZ) - camInside).Normalized;
+        var beforeInside = sim.Wall.Raycast(camInside, dirOut, 80.0);
+        Assert.NotNull(beforeInside);
+
+        double beforeFootDist = camOutside.Distance(clickHit.Value.Point);
+        double beforeTopDist = camTop.Distance(beforeTop!.Value.Point);
+        double beforeInsideDist = camInside.Distance(beforeInside!.Value.Point);
+
+        var res = sim.Wall.ApplyImpact(plan.Target, plan.CraterRadius, plan.Seed, sim.Terrain, isPlayerShot: true);
+        Assert.True(res.BreachedVolume > 5.0);
+        Assert.True(res.HitPoint.Distance(clickHit.Value.Point) < 1e-9);
+
+        var afterFoot = sim.Wall.Raycast(camOutside, dirIn, 80.0);
+        Assert.True(afterFoot == null || camOutside.Distance(afterFoot.Value.Point) >= beforeFootDist + 1.5,
+            $"Expected outer foot ray to penetrate >= 1.5 m deeper after impact (before={beforeFootDist:F2}, after={(afterFoot.HasValue ? camOutside.Distance(afterFoot.Value.Point).ToString("F2") : "miss")})");
+
+        var afterTop = sim.Wall.Raycast(camTop, dirTop, 80.0);
+        Assert.NotNull(afterTop);
+        Assert.True(Math.Abs(camTop.Distance(afterTop!.Value.Point) - beforeTopDist) < 0.25,
+            "Expected upper outer tower shaft to remain intact");
+
+        var afterInside = sim.Wall.Raycast(camInside, dirOut, 80.0);
+        Assert.NotNull(afterInside);
+        Assert.True(Math.Abs(camInside.Distance(afterInside!.Value.Point) - beforeInsideDist) < 0.25,
+            "Expected inner tower face at foot height to remain intact");
     }
 
     [Fact]

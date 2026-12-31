@@ -32,6 +32,15 @@ public sealed class TerrainHeightSnapshot
         double hx1 = h01 + (h11 - h01) * tx;
         return hx0 + (hx1 - hx0) * ty;
     }
+
+    internal double[] CopyFlatHeights()
+    {
+        var flat = new double[SiegeTerrain.Nodes * SiegeTerrain.Nodes];
+        for (int iy = 0; iy < SiegeTerrain.Nodes; iy++)
+            for (int ix = 0; ix < SiegeTerrain.Nodes; ix++)
+                flat[ix + SiegeTerrain.Nodes * iy] = heights[ix, iy];
+        return flat;
+    }
 }
 
 /// <summary>
@@ -655,24 +664,28 @@ public sealed class SiegeTerrain
         return changed;
     }
 
-    /// <summary>Builds a simplified Z-up TIN DMesh3 from Ground+Rubble (or BaseGround) via HeightGrid + TerrainGridTin.</summary>
-    public DMesh3? BuildTin(bool useBaseGround = false, double epsilon = 0.75)
+    private static DMesh3? BuildTinFromHeights(double[] heights, double epsilon)
     {
-        var heights = new double[Nodes * Nodes];
-        for (int iy = 0; iy < Nodes; iy++)
-            for (int ix = 0; ix < Nodes; ix++)
-                heights[ix + Nodes * iy] = useBaseGround ? BaseGround[ix, iy] : Effective(ix, iy);
-
         var grid = new HeightGrid(heights, Nodes, Nodes, -HalfExtent, -HalfExtent, CellSize);
         var tin = new TerrainGridTin { Grid = grid, Epsilon = epsilon };
         tin.Compute();
         return tin.Result != null && tin.Result.TriangleCount > 0 ? tin.Result : null;
     }
 
+    /// <summary>Builds a simplified Z-up TIN DMesh3 from Ground+Rubble via HeightGrid + TerrainGridTin.</summary>
+    public DMesh3? BuildTin(double epsilon = 0.75)
+    {
+        var heights = new double[Nodes * Nodes];
+        for (int iy = 0; iy < Nodes; iy++)
+            for (int ix = 0; ix < Nodes; ix++)
+                heights[ix + Nodes * iy] = Effective(ix, iy);
+        return BuildTinFromHeights(heights, epsilon);
+    }
+
     /// <summary>Runs geometry3Sharp's TerrainGridTin and TerrainBasins on the current effective terrain.</summary>
     public TerrainAnalysis AnalyzeBasins(double epsilon = 0.75)
     {
-        var tin = BuildTin(useBaseGround: false, epsilon: epsilon);
+        var tin = BuildTin(epsilon: epsilon);
         if (tin == null)
             return new TerrainAnalysis(0, double.NaN, 0, false);
 
@@ -696,10 +709,14 @@ public sealed class SiegeTerrain
         return new TerrainAnalysis(count, double.IsFinite(topSpill) ? topSpill : ReservoirWaterZ, tin.TriangleCount, true);
     }
 
-    /// <summary>Extracts topographic iso-elevation contour lines via geometry3Sharp's TerrainContours.</summary>
-    public IReadOnlyList<TerrainContourLine> ComputeContours(double interval = 4.0, IReadOnlyList<double>? explicitLevels = null, double tinEpsilon = 0.85)
+    /// <summary>Extracts topographic iso-elevation contour lines from an immutable height snapshot via TerrainContours.</summary>
+    public static IReadOnlyList<TerrainContourLine> ComputeContoursFromSnapshot(
+        TerrainHeightSnapshot snapshot,
+        double interval = 4.0,
+        IReadOnlyList<double>? explicitLevels = null,
+        double tinEpsilon = 0.85)
     {
-        var tin = BuildTin(useBaseGround: false, epsilon: tinEpsilon);
+        var tin = BuildTinFromHeights(snapshot.CopyFlatHeights(), tinEpsilon);
         if (tin == null) return Array.Empty<TerrainContourLine>();
 
         var contours = new TerrainContours(tin)
@@ -713,96 +730,7 @@ public sealed class SiegeTerrain
             : Array.Empty<TerrainContourLine>();
     }
 
-    /// <summary>Computes exact earthworks cut/fill/net volume between BaseGround and current effective terrain.</summary>
-    public (double CutVolume, double FillVolume, double NetVolume, bool Ok) ComputeEarthworksVolume(double tinEpsilon = 0.85)
-    {
-        var before = BuildTin(useBaseGround: true, epsilon: tinEpsilon);
-        var after = BuildTin(useBaseGround: false, epsilon: tinEpsilon);
-        if (before == null || after == null)
-            return (0.0, 0.0, 0.0, false);
-
-        var diff = new TerrainVolumeDifference(before, after) { UpAxis = TerrainUpAxis.Z };
-        bool ok = diff.Compute();
-        return (diff.CutVolume, diff.FillVolume, diff.NetVolume, ok);
-    }
-
-    /// <summary>Computes elevation statistics over a 2D polygon region via TerrainPolygonStatistics.</summary>
-    public PolygonHeightStatistics? ComputeRegionStatistics(Polygon2d region, double tinEpsilon = 0.85)
-    {
-        var tin = BuildTin(useBaseGround: false, epsilon: tinEpsilon);
-        if (tin == null || region.VertexCount < 3) return null;
-
-        var outer = new Polygon2d(region);
-        if (outer.IsClockwise) outer.Reverse();
-        var stats = new TerrainPolygonStatistics(tin, new[] { new GeneralPolygon2d(outer) })
-        {
-            UpAxis = TerrainUpAxis.Z
-        };
-        return stats.Compute() && stats.Results.Count > 0 ? stats.Results[0] : null;
-    }
-
-    /// <summary>
-    /// Grades an engineered cut or fill slope along a toe polyline using TerrainSlopeDesign,
-    /// rasterizing the resulting composite TIN back onto Ground[,].
-    /// </summary>
-    public bool GradeSlope(IReadOnlyList<Vector3d> toeLine, double slopeRatio, bool isCut, SlopeToe.Sides side = SlopeToe.Sides.Outside)
-    {
-        if (toeLine.Count < 2 || slopeRatio <= 0.0 || !double.IsFinite(slopeRatio))
-            return false;
-
-        var tin = BuildTin(useBaseGround: false, epsilon: 0.85);
-        if (tin == null) return false;
-
-        var toe = SlopeToe.Constant(new List<Vector3d>(toeLine), closed: false, side, SlopeSpec.Ratio(slopeRatio));
-        var design = new TerrainSlopeDesign
-        {
-            Toes = new List<SlopeToe> { toe },
-            Terrain = tin,
-            BuildComposite = true,
-            CompositeKind = TerrainSlopeDesign.CompositeKinds.Full,
-            Direction = isCut ? TerrainSlopeDesign.Directions.Cut : TerrainSlopeDesign.Directions.Fill,
-            Tolerance = 0.4,
-            MaxFanDirections = 64
-        };
-
-        bool ok = design.Compute();
-        if (!ok || design.Composite == null || design.Composite.TriangleCount == 0)
-            return false;
-
-        var modBox = design.SlopeSurface != null && design.SlopeSurface.TriangleCount > 0
-            ? design.SlopeSurface.CachedBounds
-            : design.Composite.CachedBounds;
-        var tree = new DMeshAABBTree3(design.Composite, autoBuild: true);
-
-        int minX = Math.Max(0, (int)Math.Floor((modBox.Min.x - CellSize + HalfExtent) / CellSize));
-        int maxX = Math.Min(Nodes - 1, (int)Math.Ceiling((modBox.Max.x + CellSize + HalfExtent) / CellSize));
-        int minY = Math.Max(0, (int)Math.Floor((modBox.Min.y - CellSize + HalfExtent) / CellSize));
-        int maxY = Math.Min(Nodes - 1, (int)Math.Ceiling((modBox.Max.y + CellSize + HalfExtent) / CellSize));
-
-        bool changed = false;
-        for (int iy = minY; iy <= maxY; iy++)
-        {
-            double y = NodeCoord(iy);
-            for (int ix = minX; ix <= maxX; ix++)
-            {
-                double x = NodeCoord(ix);
-                var ray = new Ray3d(new Vector3d(x, y, 500.0), new Vector3d(0.0, 0.0, -1.0));
-                int tid = tree.FindNearestHitTriangle(ray);
-                if (tid == DMesh3.InvalidID) continue;
-                var hit = MeshQueries.TriangleIntersection(design.Composite, tid, ray);
-                if (hit == null) continue;
-                double newZ = 500.0 - hit.RayParameter;
-                if (!double.IsFinite(newZ)) continue;
-                if (Math.Abs(newZ - Ground[ix, iy]) > 1e-3)
-                {
-                    if (newZ < Ground[ix, iy]) TotalDugVolume += (Ground[ix, iy] - newZ) * CellArea;
-                    else TotalRaisedVolume += (newZ - Ground[ix, iy]) * CellArea;
-                    Ground[ix, iy] = newZ;
-                    changed = true;
-                }
-            }
-        }
-        if (changed) Version++;
-        return true;
-    }
+    /// <summary>Extracts topographic iso-elevation contour lines via geometry3Sharp's TerrainContours.</summary>
+    public IReadOnlyList<TerrainContourLine> ComputeContours(double interval = 4.0, IReadOnlyList<double>? explicitLevels = null, double tinEpsilon = 0.85) =>
+        ComputeContoursFromSnapshot(SnapshotHeights(), interval, explicitLevels, tinEpsilon);
 }

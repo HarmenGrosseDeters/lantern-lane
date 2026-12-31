@@ -277,24 +277,17 @@ public static class SiegeArchitecture
 
         DMesh3 target = clean;
         bool hasUvs = false;
-        try
+        var uvGen = new UVAtlasGenerator(clean)
         {
-            var uvGen = new UVAtlasGenerator(clean)
-            {
-                Padding = 0.02,
-                Pack = true
-            };
-            if (uvGen.Compute() && uvGen.AtlasMesh != null && uvGen.AtlasMesh.HasVertexUVs)
-            {
-                target = uvGen.AtlasMesh;
-                target.CompactInPlace();
-                MeshNormals.QuickCompute(target);
-                hasUvs = true;
-            }
-        }
-        catch
+            Padding = 0.02,
+            Pack = true
+        };
+        if (uvGen.Compute() && uvGen.AtlasMesh != null && uvGen.AtlasMesh.HasVertexUVs)
         {
-            hasUvs = false;
+            target = uvGen.AtlasMesh;
+            target.CompactInPlace();
+            MeshNormals.QuickCompute(target);
+            hasUvs = true;
         }
 
         if (!hasUvs)
@@ -306,61 +299,47 @@ public static class SiegeArchitecture
         bool hasTangents = false;
         if (hasUvs)
         {
-            try
-            {
-                var tangents = new MeshTangents(target) { UvOrigin = UvOrigin.TopLeft };
-                hasTangents = tangents.Compute();
-            }
-            catch
-            {
-                hasTangents = false;
-            }
+            var tangents = new MeshTangents(target) { UvOrigin = UvOrigin.TopLeft };
+            hasTangents = tangents.Compute();
         }
 
         byte[] aoBytes;
         bool bakeOk = false;
-        try
+        var baker = new MeshAttributeBaker(clean, target)
         {
-            var baker = new MeshAttributeBaker(clean, target)
+            Width = resolution,
+            Height = resolution,
+            SuperSampling = 1,
+            AoSampleCount = aoSamples,
+            DilationPixels = 4,
+            Channels = BakeChannels.AmbientOcclusion | BakeChannels.Curvature,
+            UvOrigin = UvOrigin.TopLeft,
+            Parallel = true
+        };
+        if (baker.Compute() && baker.Status == MeshAttributeBakerStatus.Success)
+        {
+            aoBytes = baker.EncodeAoRgba8();
+            // Blend subtle curvature crease shading into AO texture so roof hips and eaves pop cleanly
+            if (baker.Curvature.Length == resolution * resolution)
             {
-                Width = resolution,
-                Height = resolution,
-                SuperSampling = 1,
-                AoSampleCount = aoSamples,
-                DilationPixels = 4,
-                Channels = BakeChannels.AmbientOcclusion | BakeChannels.Curvature,
-                UvOrigin = UvOrigin.TopLeft,
-                Parallel = true
-            };
-            if (baker.Compute() && baker.Status == MeshAttributeBakerStatus.Success)
-            {
-                aoBytes = baker.EncodeAoRgba8();
-                // Blend subtle curvature crease shading into AO texture so roof hips and eaves pop cleanly
-                if (baker.Curvature.Length == resolution * resolution)
+                for (int i = 0; i < resolution * resolution; i++)
                 {
-                    for (int i = 0; i < resolution * resolution; i++)
-                    {
-                        float ao = baker.AmbientOcclusion[i];
-                        if (!float.IsFinite(ao)) ao = 1.0f;
-                        float curv = baker.Curvature[i];
-                        if (!float.IsFinite(curv)) curv = 0.0f;
-                        float combined = Math.Clamp(ao * (1.0f - Math.Clamp(curv * 0.12f, -0.10f, 0.18f)), 0.25f, 1.0f);
-                        byte b = (byte)Math.Round(combined * 255.0f);
-                        int p = i * 4;
-                        aoBytes[p] = b;
-                        aoBytes[p + 1] = b;
-                        aoBytes[p + 2] = b;
-                        aoBytes[p + 3] = 255;
-                    }
+                    float ao = baker.AmbientOcclusion[i];
+                    if (!float.IsFinite(ao)) ao = 1.0f;
+                    float curv = baker.Curvature[i];
+                    if (!float.IsFinite(curv)) curv = 0.0f;
+                    float combined = Math.Clamp(ao * (1.0f - Math.Clamp(curv * 0.12f, -0.10f, 0.18f)), 0.25f, 1.0f);
+                    byte b = (byte)Math.Round(combined * 255.0f);
+                    int p = i * 4;
+                    aoBytes[p] = b;
+                    aoBytes[p + 1] = b;
+                    aoBytes[p + 2] = b;
+                    aoBytes[p + 3] = 255;
                 }
-                bakeOk = true;
             }
-            else
-            {
-                aoBytes = MakeWhiteRgba8(resolution, resolution);
-            }
+            bakeOk = true;
         }
-        catch
+        else
         {
             aoBytes = MakeWhiteRgba8(resolution, resolution);
         }
