@@ -68,3 +68,14 @@ Same seed and player give the same game, step for step (hash of every step). A d
 git submodule update --init
 dotnet run -c Release --project tools/SiegeMeasure -- --players idle,gunner --seeds 1-10 --out results.csv
 ```
+
+## Results
+
+`results/today-seeds1-30.csv` is the game as at f56a488. `results/check-seeds101-130.csv` compares it (`base`) with the
+proposed values on other valleys:
+
+```
+--set '{"Name":"C","Reload":5,"GuardCost":50,"CounterCost":150,"Batter":3}'
+```
+
+The report with the reading of these numbers: https://claude.ai/artifact/M7GhoknVrvB9hLN4EadHWs
