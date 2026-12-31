@@ -33,9 +33,9 @@ void fragment() {
     float r2 = noise2(uv2);
     float ripple = r1 * 0.6 + r2 * 0.4;
 
-    // Shallow turquoise -> deep cobalt-teal
-    vec3 shallow = vec3(0.14, 0.50, 0.58);
-    vec3 deep = vec3(0.04, 0.20, 0.38);
+    // Shallow grey-green -> deep slate blue
+    vec3 shallow = vec3(0.15, 0.33, 0.34);
+    vec3 deep = vec3(0.04, 0.12, 0.19);
     vec3 col = mix(shallow, deep, smoothstep(0.0, 0.85, depth_norm));
 
     // Lacy foam streaks on fast flow (dam breach surge & moat filling) and thin edges
@@ -43,7 +43,7 @@ void fragment() {
     float foam_edge = (1.0 - smoothstep(0.02, 0.12, depth_norm)) * smoothstep(0.42, 0.80, ripple);
     float foam = clamp(foam_flow * 0.65 + foam_edge * 0.35, 0.0, 0.68);
 
-    ALBEDO = mix(col, vec3(0.84, 0.91, 0.95), foam);
+    ALBEDO = mix(col, vec3(0.66, 0.70, 0.70), foam);
     ALPHA = clamp(mix(0.68, 0.90, depth_norm) + foam * 0.15, 0.52, 0.94);
     ROUGHNESS = mix(0.14, 0.55, foam);
     SPECULAR = 0.55;

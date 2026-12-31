@@ -82,10 +82,10 @@ public sealed class SiegeEnvironmentBuilder
             return edgeH * (1.0 - blend) + mountainH * blend - 0.5;
         }
 
-        Color grassLow = new(0.17f, 0.28f, 0.13f);
-        Color pineSlope = new(0.14f, 0.23f, 0.13f);
+        Color grassLow = new(0.19f, 0.23f, 0.14f);
+        Color pineSlope = new(0.14f, 0.19f, 0.14f);
         Color alpineRock = new(0.32f, 0.31f, 0.32f);
-        Color snow = new(0.84f, 0.88f, 0.94f);
+        Color snow = new(0.72f, 0.74f, 0.80f);
 
         var gridIdx = new int[res + 1, res + 1];
         for (int iy = 0; iy <= res; iy++)
@@ -153,11 +153,11 @@ public sealed class SiegeEnvironmentBuilder
         var keepOrigin = SiegeMeshBuilder.ToGodot(new Vector3d(0.0, 0.0, SiegeTerrain.Tier3Z));
         var root = new Node3D { Name = "HighKeep", Position = keepOrigin };
 
-        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.53f, 0.48f), Roughness = 0.88f };
+        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.50f, 0.47f, 0.42f), Roughness = 0.88f };
         var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.38f, 0.36f, 0.33f), Roughness = 0.85f };
-        var roofMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.30f, 0.56f), Roughness = 0.72f };
-        var goldMat = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.74f, 0.24f), Metallic = 0.55f, Roughness = 0.35f };
-        var bannerMat = new StandardMaterial3D { AlbedoColor = new Color(0.16f, 0.42f, 0.84f), Roughness = 0.70f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
+        var roofMat = new StandardMaterial3D { AlbedoColor = new Color(0.20f, 0.24f, 0.32f), Roughness = 0.72f };
+        var goldMat = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.55f, 0.28f), Metallic = 0.55f, Roughness = 0.35f };
+        var bannerMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.30f, 0.52f), Roughness = 0.70f, CullMode = BaseMaterial3D.CullModeEnum.Disabled };
         var winMat = new StandardMaterial3D { AlbedoColor = new Color(0.12f, 0.14f, 0.18f), Roughness = 0.90f };
 
         // Grand central stone plinth + keep body rising ~34 m above the Tier 3 plateau
@@ -307,9 +307,9 @@ public sealed class SiegeEnvironmentBuilder
     {
         var root = new Node3D { Name = "DistrictLandmarks" };
         var woodMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.27f, 0.14f), Roughness = 0.90f };
-        var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.56f, 0.54f, 0.50f), Roughness = 0.88f };
+        var stoneMat = new StandardMaterial3D { AlbedoColor = new Color(0.48f, 0.46f, 0.42f), Roughness = 0.88f };
         var darkIron = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.23f, 0.26f), Metallic = 0.72f, Roughness = 0.42f };
-        var waterMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.56f, 0.84f), Roughness = 0.25f };
+        var waterMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.28f, 0.34f), Roughness = 0.25f };
         var coalGlow = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.46f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.06f), EmissionEnergyMultiplier = 2.8f };
         var anvilSteel = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.38f, 0.42f), Metallic = 0.85f, Roughness = 0.32f };
 
@@ -389,9 +389,9 @@ public sealed class SiegeEnvironmentBuilder
                 rng.NextDouble() < 0.52));
         }
 
-        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.80f, 0.75f, 0.66f), Roughness = 0.90f };
-        var roofTerra = new StandardMaterial3D { AlbedoColor = new Color(0.64f, 0.26f, 0.16f), Roughness = 0.80f };
-        var roofSlate = new StandardMaterial3D { AlbedoColor = new Color(0.24f, 0.30f, 0.39f), Roughness = 0.76f };
+        var wallMat = new StandardMaterial3D { AlbedoColor = new Color(0.60f, 0.54f, 0.45f), Roughness = 0.90f };
+        var roofTerra = new StandardMaterial3D { AlbedoColor = new Color(0.43f, 0.23f, 0.17f), Roughness = 0.80f };
+        var roofSlate = new StandardMaterial3D { AlbedoColor = new Color(0.23f, 0.24f, 0.28f), Roughness = 0.76f };
 
         var bodyMm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = new BoxMesh { Size = new Vector3(5.6f, 5.2f, 5.0f) }, InstanceCount = houses.Count };
         var terraList = houses.Where(h => h.Terracotta).ToList();
@@ -481,7 +481,7 @@ public sealed class SiegeEnvironmentBuilder
     {
         var root = new Node3D { Position = topWorldPos };
         var roofMat = new StandardMaterial3D { AlbedoColor = roofColor, Roughness = 0.72f };
-        var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.92f, 0.76f, 0.28f), Metallic = 0.5f, Roughness = 0.35f };
+        var trimMat = new StandardMaterial3D { AlbedoColor = new Color(0.68f, 0.55f, 0.28f), Metallic = 0.5f, Roughness = 0.35f };
         root.AddChild(new MeshInstance3D
         {
             Mesh = new CylinderMesh { TopRadius = 0.25f, BottomRadius = 6.2f, Height = 9.0f, RadialSegments = 4 },
@@ -538,9 +538,9 @@ public sealed class SiegeEnvironmentBuilder
         }
 
         var trunkMat = new StandardMaterial3D { AlbedoColor = new Color(0.28f, 0.19f, 0.12f), Roughness = 0.94f };
-        var pineLowMat = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.24f, 0.11f), Roughness = 0.88f };
-        var pineMidMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.29f, 0.13f), Roughness = 0.86f };
-        var pineTopMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.34f, 0.16f), Roughness = 0.84f };
+        var pineLowMat = new StandardMaterial3D { AlbedoColor = new Color(0.11f, 0.18f, 0.11f), Roughness = 0.88f };
+        var pineMidMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.21f, 0.13f), Roughness = 0.86f };
+        var pineTopMat = new StandardMaterial3D { AlbedoColor = new Color(0.18f, 0.25f, 0.15f), Roughness = 0.84f };
         var rockMat = new StandardMaterial3D { AlbedoColor = new Color(0.42f, 0.41f, 0.39f), Roughness = 0.94f };
 
         MultiMeshInstance3D MakeMm(Mesh m, Material mat, int count)

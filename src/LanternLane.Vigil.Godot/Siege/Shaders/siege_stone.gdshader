@@ -32,20 +32,29 @@ void fragment() {
     float fresh = COLOR.a;
     float g1 = noise3(world_pos * 2.1);
     float g2 = noise3(world_pos * 6.5);
-    float grain = mix(0.84 + 0.28 * g1, 0.90 + 0.24 * g2, fresh);
+    // fine noise fades where it would be smaller than a pixel and flicker
+    float footprint = length(fwidth(world_pos));
+    g2 = mix(g2, 0.5, smoothstep(0.08, 0.20, footprint));
 
     // Subtle ashlar stone course lines on old outer faces only
     float mortar = 1.0;
     if (fresh < 0.5 && abs(world_norm.y) < 0.7) {
-        float row = fract(world_pos.y * 1.95);
-        float course_shift = floor(world_pos.y * 1.95) * 0.5;
-        float col = fract(world_pos.x * 0.85 + world_pos.z * 0.85 + course_shift);
-        float seam_h = smoothstep(0.0, 0.06, row) * smoothstep(1.0, 0.94, row);
-        float seam_v = smoothstep(0.0, 0.04, col) * smoothstep(1.0, 0.96, col);
-        mortar = mix(0.70, 1.0, seam_h * seam_v);
+        float up = world_pos.y * 1.95;
+        float along = (world_pos.x + world_pos.z) * 0.85 + floor(up) * 0.5;
+        // seams never thinner than a pixel; far away they fade to their mean darkness
+        float wu = max(fwidth(up), 0.001), wa = max(fwidth((world_pos.x + world_pos.z) * 0.85), 0.001);
+        float seam_h = smoothstep(0.03 - wu, 0.03 + wu, 0.5 - abs(fract(up) - 0.5));
+        float seam_v = smoothstep(0.02 - wa, 0.02 + wa, 0.5 - abs(fract(along) - 0.5));
+        mortar = mix(0.68, 1.0, seam_h * seam_v);
+        mortar = mix(mortar, 0.94, smoothstep(0.25, 0.60, max(wu, wa)));
     }
 
-    ALBEDO = COLOR.rgb * grain * mortar * mix(0.88, 0.82, fresh);
-    ROUGHNESS = mix(0.86, 0.96, fresh);
-    SPECULAR = mix(0.24, 0.12, fresh);
+    // a broken face shows the rough core: rubble stones in darker mortar, with dark hollows
+    float lump = noise3(world_pos * 1.7 + vec3(g1 * 0.8));
+    float core = mix(0.80, 1.08, smoothstep(0.30, 0.70, lump)) * (0.78 + 0.44 * g2);
+    float grain = mix(0.84 + 0.28 * g1, core, fresh);
+
+    ALBEDO = COLOR.rgb * grain * mortar * mix(0.88, 1.0, fresh);
+    ROUGHNESS = mix(0.86, 0.97, fresh);
+    SPECULAR = mix(0.24, 0.08, fresh);
 }

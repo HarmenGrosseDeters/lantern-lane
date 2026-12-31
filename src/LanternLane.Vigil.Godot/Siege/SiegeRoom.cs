@@ -1,7 +1,9 @@
 using System.Threading.Tasks;
 using Godot;
 using g3;
+using LanternLane.Vigil.Core.Duel;
 using LanternLane.Vigil.Core.Siege;
+using LanternLane.Vigil.Godot.Room3D;
 
 namespace LanternLane.Vigil.Godot.Siege;
 
@@ -25,6 +27,8 @@ public sealed partial class SiegeRoom : Node3D
     private SiegeEnvironmentBuilder.ScenerySet scenery = null!;
     private MeshInstance3D outerMountains = null!;
     private Camera3D cam = null!;
+    private global::Godot.Environment environment = null!;
+    private readonly HashSet<string> without = new();
     private Node3D wallRoot = null!;
     private readonly Node3D[] trebRoots = new Node3D[4];
     private readonly Node3D[] trebArms = new Node3D[4];
@@ -101,12 +105,15 @@ public sealed partial class SiegeRoom : Node3D
             if (a.StartsWith("--shot=")) shotPath = a[7..];
             if (a.StartsWith("--at=")) stops = a[5..].Split(',').Select(int.Parse).ToArray();
             if (a.StartsWith("--smoke=")) (smokePath, demo) = (a[8..], true);
+            if (a.StartsWith("--without=")) without.UnionWith(a[10..].Split(','));
         }
 
         SetupEnvironment();
         SetupMaterials();
         SetupHud();
         BuildWorld(seed);
+        // pictures from the command line are taken with everything on, on any machine
+        ApplyPicture(Picture.Choose(shotPath != null ? PictureLevel.High : null));
 
         if (demo && smokePath == null)
         {
@@ -142,45 +149,72 @@ public sealed partial class SiegeRoom : Node3D
             RunSmoke();
     }
 
+    /// <summary>Evening: a low warm sun against blue shade, so that walls get depth and every breach stands out.</summary>
     private void SetupEnvironment()
     {
         var sun = new DirectionalLight3D
         {
-            LightColor = new Color(1.0f, 0.90f, 0.72f),
-            LightEnergy = 1.15f,
+            LightColor = new Color(1.0f, 0.80f, 0.60f),
+            LightEnergy = 1.55f,
             ShadowEnabled = true,
             DirectionalShadowMaxDistance = 420f,
-            RotationDegrees = new Vector3(-36, 132, 0)
+            DirectionalShadowBlendSplits = true,
+            ShadowNormalBias = 1.5f,
+            RotationDegrees = new Vector3(-23, 128, 0)
         };
         AddChild(sun);
 
         var skyMat = new ProceduralSkyMaterial
         {
-            SkyTopColor = new Color(0.18f, 0.39f, 0.72f),
-            SkyHorizonColor = new Color(0.75f, 0.82f, 0.90f),
-            GroundBottomColor = new Color(0.18f, 0.22f, 0.15f),
-            GroundHorizonColor = new Color(0.54f, 0.62f, 0.58f),
+            SkyTopColor = new Color(0.14f, 0.21f, 0.38f),
+            SkyHorizonColor = new Color(0.78f, 0.60f, 0.48f),
+            GroundBottomColor = new Color(0.10f, 0.11f, 0.13f),
+            GroundHorizonColor = new Color(0.46f, 0.40f, 0.38f),
             SunAngleMax = 22f
         };
-        var env = new global::Godot.Environment
+        environment = new global::Godot.Environment
         {
             BackgroundMode = global::Godot.Environment.BGMode.Sky,
             Sky = new Sky { SkyMaterial = skyMat },
-            AmbientLightSource = global::Godot.Environment.AmbientSource.Sky,
-            AmbientLightEnergy = 0.26f,
+            // the shade gets its own cool colour, not the sky's, which is warm at the horizon
+            AmbientLightSource = global::Godot.Environment.AmbientSource.Color,
+            AmbientLightColor = new Color(0.48f, 0.60f, 0.84f),
+            AmbientLightEnergy = 0.66f,
             TonemapMode = global::Godot.Environment.ToneMapper.Filmic,
+            // contact shadows: houses, stones and walls stand on the ground (radius in metres)
+            SsaoRadius = 3.0f,
+            SsaoIntensity = 4.0f,
+            SsaoPower = 1.5f,
+            SsaoLightAffect = 0.4f,
+            // only what is brighter than a lit wall shines: fire, embers, hits
+            GlowIntensity = 0.7f,
+            GlowBloom = 0.0f,
+            GlowHdrThreshold = 1.1f,
+            GlowBlendMode = global::Godot.Environment.GlowBlendModeEnum.Additive,
             FogEnabled = true,
-            FogLightColor = new Color(0.72f, 0.81f, 0.90f),
-            FogDensity = 0.00014f,
+            FogLightColor = new Color(0.50f, 0.52f, 0.60f),
+            FogDensity = 0.00022f,
             FogSkyAffect = 0.08f
         };
-        AddChild(new WorldEnvironment { Environment = env });
+        AddChild(new WorldEnvironment { Environment = environment });
         AddChild(cam = new Camera3D { Fov = 52, Near = 0.8f, Far = 1450 });
         cam.MakeCurrent();
         UpdateCamera();
 
         audio = new SiegeAudio();
         AddChild(audio);
+    }
+
+    /// <summary>
+    /// The three graphics settings of the villa (--picture=low|medium|high, else by graphics card; F6 changes them in the game).
+    /// Low has neither contact shadows nor glow; --without=corners,glow switches one of them off alone.
+    /// </summary>
+    private void ApplyPicture(PictureLevel level)
+    {
+        Picture.Apply(this, level);
+        bool more = level > PictureLevel.Low;
+        environment.SsaoEnabled = more && StrongLight.Runs && !without.Contains("corners");
+        environment.GlowEnabled = more && !without.Contains("glow");
     }
 
     private void SetupMaterials()
@@ -370,7 +404,7 @@ public sealed partial class SiegeRoom : Node3D
         if (block.IsTower && block.Course >= 2)
         {
             var top = SiegeMeshBuilder.ToGodot(new Vector3d(block.Bounds.Center.x, block.Bounds.Center.y, block.Bounds.Max.z));
-            Color capCol = block.Tier switch { 1 => new Color(0.16f, 0.36f, 0.66f), 2 => new Color(0.20f, 0.42f, 0.62f), _ => new Color(0.56f, 0.18f, 0.18f) };
+            Color capCol = block.Tier switch { 1 => new Color(0.21f, 0.26f, 0.34f), 2 => new Color(0.24f, 0.30f, 0.34f), _ => new Color(0.40f, 0.18f, 0.16f) };
             var cap = SiegeEnvironmentBuilder.BuildTowerRoofCap(top, capCol);
             wallRoot.AddChild(cap);
             towerCaps[block.Id] = cap;
@@ -541,9 +575,10 @@ public sealed partial class SiegeRoom : Node3D
         }
     }
 
-    private void SpawnPuffs(Vector3 at, int count, Color color, float spread, bool gravity, float maxRadius = 2.0f, float alpha = 0.68f)
+    private void SpawnPuffs(Vector3 at, int count, Color color, float spread, bool gravity, float maxRadius = 2.0f, float alpha = 0.68f, bool fire = false)
     {
         var mat = new StandardMaterial3D { AlbedoColor = new Color(color, alpha), Transparency = BaseMaterial3D.TransparencyEnum.Alpha, Roughness = 1.0f };
+        if (fire) (mat.EmissionEnabled, mat.Emission, mat.EmissionEnergyMultiplier) = (true, color, 2.2f);
         for (int i = 0; i < count; i++)
         {
             float r = Math.Max(0.4f, maxRadius * (0.5f + (float)rng.NextDouble() * 0.5f));
@@ -657,6 +692,11 @@ public sealed partial class SiegeRoom : Node3D
                 case Key.F3: SetCameraPreset(3); break;
                 case Key.F4: SetCameraPreset(4); break;
                 case Key.F5: SetCameraPreset(5); break;
+                case Key.F6:
+                    var level = (PictureLevel)(((int)Picture.Level + 1) % Enum.GetValues<PictureLevel>().Length);
+                    ApplyPicture(level);
+                    hud.Toast($"Bild: {Picture.Name(level)}");
+                    break;
                 case Key.Space:
                     if (sim.Waves.Phase == SiegePhase.Build && !sim.Waves.SandboxMode) StartWave();
                     else FirePlayerVolley(hoverTarget, hoverHitsWall);
@@ -772,7 +812,7 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var cp in ev.CrushImpacts)
             SpawnPuffs(SiegeMeshBuilder.ToGodot(cp), 20, new Color(1.0f, 0.72f, 0.22f), 14.0f, gravity: false, maxRadius: 3.0f);
         foreach (var t in ev.Toasts) hud.Toast(t);
-        SpawnPuffs(SiegeMeshBuilder.ToGodot(res.HitPoint), 16, new Color(0.84f, 0.78f, 0.66f), 10.0f, gravity: false, maxRadius: 2.8f);
+        SpawnPuffs(SiegeMeshBuilder.ToGodot(res.HitPoint), 16, new Color(0.55f, 0.48f, 0.39f), 10.0f, gravity: false, maxRadius: 2.8f);
     }
 
     private void StepDemoScript()
@@ -843,13 +883,13 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var sl in battleEv.BossSlams)
         {
             shakeIntensity = Math.Max(shakeIntensity, 2.2);
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(sl.Pos), 18, new Color(1.0f, 0.42f, 0.14f), 16.0f, gravity: false, maxRadius: 3.2f);
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(sl.Pos), 18, new Color(1.0f, 0.42f, 0.14f), 16.0f, gravity: false, maxRadius: 3.2f, fire: true);
         }
         foreach (var px in battleEv.PowderExplosions)
         {
             shakeIntensity = Math.Max(shakeIntensity, 1.5);
             audio.PlayWallImpact();
-            SpawnPuffs(SiegeMeshBuilder.ToGodot(px.Pos), 24, new Color(1.0f, 0.58f, 0.12f), 15.0f, gravity: false, maxRadius: 3.4f);
+            SpawnPuffs(SiegeMeshBuilder.ToGodot(px.Pos), 24, new Color(1.0f, 0.58f, 0.12f), 15.0f, gravity: false, maxRadius: 3.4f, fire: true);
         }
         foreach (var es in battleEv.EnemyShots)
         {
@@ -885,7 +925,7 @@ public sealed partial class SiegeRoom : Node3D
             if (s.TrailTimer >= 0.08 && u < 0.96)
             {
                 s.TrailTimer = 0.0;
-                SpawnPuffs(pos, 1, new Color(0.84f, 0.80f, 0.72f), 1.4f, gravity: false, maxRadius: 1.0f, alpha: 0.34f);
+                SpawnPuffs(pos, 1, new Color(0.62f, 0.58f, 0.52f), 1.4f, gravity: false, maxRadius: 1.0f, alpha: 0.34f);
             }
             if (u >= 1.0)
             {
