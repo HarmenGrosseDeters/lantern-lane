@@ -78,4 +78,8 @@ proposed values on other valleys:
 --set '{"Name":"C","Reload":5,"GuardCost":50,"CounterCost":150,"Batter":3}'
 ```
 
+`today-seeds1-30.csv` was made while the tool grew: the players up to commit 0c6d3ba, `guard` and `full` with the guard
+player's commit. A later change (a tower is remembered by its place) can shift `topple`, `mixed` and `full` slightly.
+The check file is reproduced by the code as it is.
+
 The report with the reading of these numbers: https://claude.ai/artifact/M7GhoknVrvB9hLN4EadHWs

@@ -261,14 +261,16 @@ public sealed class Game
         return true;
     }
 
+    public double CounterPrice => Set.CounterCost ?? W.Progression.CounterAttackCost;
+
     public bool Counter()
     {
         double before = W.StoneBudget;
         bool free = W.Progression.Relics.StolenWarhorn && W.Progression.FreeCounterAttackReady;
-        if (!free && before < Set.CounterCost) return false;
+        if (!free && before < CounterPrice) return false;
         var (_, ok) = Sim.LaunchCounterAttack(new SiegeStepEvents());
         if (!ok) return false;
-        if (!free) W.StoneBudget = before - Set.CounterCost;
+        if (!free && Set.CounterCost is { } price) W.StoneBudget = before - price;
         StoneSpent += Math.Max(0, before - W.StoneBudget);
         Record(Act.Counter).Mattered = true;
         return true;
