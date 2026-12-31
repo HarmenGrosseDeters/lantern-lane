@@ -103,6 +103,47 @@ Rüstung (Versuch)
   Wie es um dich steht, zeigen der Ring um die Laterne und dein Mantel.
   Er merkt sich, was du immer wieder tust. Leuchten seine Augen gelb, dann mach etwas anderes.
 
+Belagerung (Versuch)
+  "Belagerung.bat" (oder LanternLaneVigil.exe -- --siege): eine 512x512-m-Ringfestung im
+  360-Grad-Stil (Wall Maria -> Wall Rose -> Wall Sina -> Hochburg) mit Angriffen aus allen
+  4 Himmelsrichtungen, 5 Bezirken (erober- und rückeroberbar), taktischer KI und 3 Bossgegnern
+  (Ramm-Koloss, Belagerungs-Kriegsherr, Titan-Erschütterer).
+  WASD oder Pfeile bewegen die Kamera, Q/E oder rechte Maustaste drehen, das Mausrad zoomt.
+  F1 zeigt die Gesamtübersicht, F2-F5 springen zu Nord-, Ost-, Süd- und West-Bezirk.
+    1 / Linksklick         4-Ecken-Tribock feuern (wählt automatisch die Bastion zur Zielflanke)
+    2 / ziehen             graben oder Damm öffnen (Shift + ziehen schüttet Erde auf)
+    3 / Linksklick         Steinblock setzen (20 m³ · Basalt nach Upgrade: 14 m³ & -40% Kratergröße)
+    4 / Linksklick         Stabwächter rufen oder sammeln (50 m³, sterblich ohne Gratis-Respawn)
+    5                      Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)
+    B / G                  NW- / SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)
+    U                      Rat der Zitadelle: 3-Karten-Upgrade-Wahl (1/2/3 oder Klick) bei Aufstieg & Welle
+    Leertaste              nächste Welle starten (Bauphase) · im Angriff: Tribock feuern
+    F                      Freies Spiel an/aus · N: neues Tal · R: Reset · H: Leiste · Esc: Hilfe
+  Bezirks-Spezialisierungen: I Nord = Steinbruch (+Stein & Schrottbergung), II Ost = Wasserwerk (3× Quelle & Schleusen),
+  III Süd = Waffenkammer (4 Ladungen, schneller, stärkere Schützen), IV West = Gießerei (+35% Tribock & größerer Splash).
+  Physik-Kombos (Einsturz-Treffer, Flutwelle-Serie, Domino-Serie ×3/×6) liefern Stein & XP für Stufenaufstiege.
+  Verwundbare Bosse (goldener Ring) erleiden ×2,5 Schaden; besiegte Bosse schalten dauerhafte Relikte auf der Hochburg
+  frei (Gegengewicht, Kriegshorn, Titanenherz). Nach Welle 5 startet auf Wunsch der Endlosmodus (Welle 6+).
+  Gegnertypen: Pulverläufer (sprengen Mauern & Kettenexplosionen — Flutwasser löscht die Lunte!), Schildträger
+  (blocken 70% Pfeilschaden, ertrinken aber 1,6× schneller), Kletterer (Enterhaken über intakte Mauern),
+  Bann-Schamanen (22-m-Heilaura & kürzen Boss-Verwundbarkeit), Belagerungstürme (senken Zugbrücke & laden Angreifer ab).
+  "Belagerung Klein.bat" (oder LanternLaneVigil.exe -- --siege --toybox, bzw. Taste [M] im Spiel):
+  eine kompakte 1-Ring-Variante ("Kleine Festung") auf einem Bildschirm mit größeren Figuren,
+  weniger/schwereren Gegnern (Rammbock, Pioniere, Belagerungsturm) und 4 physischen Werkzeugen
+  ohne Upgrade-Karten: [1] Kerben & Kippen, [2] Flut & Graben (Schleusen immer wieder schließbar!),
+  [3] Strebepfeiler (18 m³ Holz · Shift+Klick = 28 m³ Basalt), [V] Sichtlinie (Visibility2d).
+  Neue Kernmechaniken in beiden Modi:
+  - Architektur als Waffe: angeschlagene Türme zeigen einen Live-Kipppfeil ("Kippt -> Richtung!");
+    selbst ausgelöste Einstürze geben +40 m³ Stein & +90 XP Fallen-Bonus.
+  - Dauerhafte Trümmer: eingestürzte Türme bilden bekletterbare Rampen, bremsen Angreifer (0,55×)
+    und lassen sich mit dem Graben-Werkzeug zu Stein (+35 %) räumen.
+  - Mauern als Dämme: intakte Mauern stauen Wasser; eine Bresche löst eine Druckwelle (Spillway) aus.
+  - Echte Sichtlinien (Visibility2d): Schützen treffen durch Breschen 1,35× stärker, feindliche
+    Katapulte können durch offene Lücken direkt auf die Hochburg schießen ([V] zeigt das Sichtfeld).
+  - Vernarbte Festung: gesetzte Strebepfeiler werden per Boolean passgenau in die Lücke eingepasst
+    (Holz-Kreuzstreben oder dunkler Basalt mit Bronzemörtel).
+  "N / Neu" fragt vor dem Neustart nach.
+
 Schwerttanz (Versuch)
   "Schwerttanz.bat" (oder LanternLaneVigil.exe -- --dance): ein schnellerer 3D-Zweikampf in der Halle mit exakten
   Klingentreffern — ohne Rüstungsteile abzutrennen. Die Kamera bleibt standardmäßig auf dem Wächter.

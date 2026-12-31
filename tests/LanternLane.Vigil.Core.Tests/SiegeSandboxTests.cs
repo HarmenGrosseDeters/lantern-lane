@@ -1,0 +1,1420 @@
+using g3;
+using LanternLane.Vigil.Core.Siege;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace LanternLane.Vigil.Core.Tests;
+
+public sealed class SiegeSandboxTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void Valley_512m_seed_is_deterministic_and_TerrainBasins_succeeds()
+    {
+        var a = new SiegeTerrain(7);
+        var b = new SiegeTerrain(7);
+        var c = new SiegeTerrain(42);
+
+        Assert.Equal(512.0, SiegeTerrain.Extent);
+        for (int iy = 0; iy < SiegeTerrain.Nodes; iy += 8)
+            for (int ix = 0; ix < SiegeTerrain.Nodes; ix += 8)
+                Assert.Equal(a.Effective(ix, iy), b.Effective(ix, iy));
+
+        Assert.NotEqual(a.DamSaddle.x, c.DamSaddle.x);
+
+        var analysis = a.AnalyzeBasins();
+        output.WriteLine($"TerrainBasins: ok={analysis.Ok}, basins={analysis.BasinCount}, tinTris={analysis.TinTriangles}");
+        Assert.True(analysis.Ok, "TerrainGridTin + TerrainBasins must succeed on 129x129 512m valley");
+        Assert.True(analysis.BasinCount >= 2, "Must find NW/SE reservoirs and/or circular moat");
+    }
+
+    [Fact]
+    public void Circular_moat_starts_dry_and_floods_after_dam_breach()
+    {
+        var sim = new SiegeSimulation(7);
+        double moatInitial = sim.Water.MoatVolume();
+        output.WriteLine($"Initial: total={sim.Water.TotalVolume():F1} m3, moat={moatInitial:F1} m3");
+        Assert.True(moatInitial < 10.0, $"Circular moat should start dry, got {moatInitial:F1} m3");
+
+        for (int i = 0; i < 45; i++) sim.StepWater(1.0 / 30.0);
+        Assert.True(sim.Water.MoatVolume() < 20.0, "Sealed NW/SE dams must hold water back before breach");
+
+        sim.BreachDam();
+        sim.BreachMiddleDam();
+        for (int i = 0; i < 360; i++) sim.StepWater(1.0 / 30.0);
+
+        double moatAfter = sim.Water.MoatVolume();
+        output.WriteLine($"Post-breach: moat={moatAfter:F1} m3");
+        Assert.True(moatAfter > 200.0, $"Moat must flood massively after dual dam breach, got {moatAfter:F1} m3");
+
+        for (int cy = 0; cy < SiegeWater.Cells; cy++)
+            for (int cx = 0; cx < SiegeWater.Cells; cx++)
+                Assert.True(double.IsFinite(sim.Water.Depth[cx, cy]) && sim.Water.Depth[cx, cy] >= 0.0);
+    }
+
+    [Fact]
+    public void Boolean_impact_cuts_360_ring_wall_with_volume_conservation_and_convex_rubble()
+    {
+        var sim = new SiegeSimulation(7);
+        double beforeVol = sim.Wall.Blocks.Sum(b => b.Volume);
+
+        // Hit the East cardinal face of Wall Maria!
+        var hit = new Vector3d(SiegeTerrain.OuterRadius, 0.0, SiegeTerrain.Tier1Z + 4.0);
+        var result = sim.Wall.ApplyImpact(hit, radius: 5.5, seed: 101, sim.Terrain);
+        sim.RecordImpact(result);
+
+        double afterVol = sim.Wall.Blocks.Sum(b => b.Volume);
+        double rubbleVol = result.Rubble.Sum(r => r.Volume);
+        double diff = Math.Abs(beforeVol - (afterVol + rubbleVol));
+        output.WriteLine($"East Wall Maria hit: breached={result.BreachedVolume:F2}, diff={diff:F3} m3, pieces={result.Rubble.Count}, ms={result.ElapsedMs:F1}");
+
+        Assert.True(result.BreachedVolume > 50.0, "Crater must remove solid masonry volume");
+        Assert.NotEmpty(result.Rubble);
+        Assert.True(diff < 1.5, $"Volume conservation violated: diff={diff:F3} m3");
+        Assert.All(sim.Wall.Blocks, b => Assert.True(b.Mesh.IsClosed(), $"Block {b.Id} must remain closed manifold"));
+    }
+
+    [Fact]
+    public void Punching_lower_cardinal_wall_collapses_unsupported_upper_course()
+    {
+        var sim = new SiegeSimulation(7);
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.0), 7.5, 201, sim.Terrain);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.5), 8.2, 202, sim.Terrain);
+        int collapsed = r1.CollapsedCount + r2.CollapsedCount;
+        output.WriteLine($"Lower punch: collapsed={collapsed}, breached={r1.BreachedVolume + r2.BreachedVolume:F1} m3");
+        Assert.True(r1.BreachedVolume + r2.BreachedVolume > 150.0);
+        Assert.All(sim.Wall.Blocks, b => Assert.True(b.Mesh.IsClosed()));
+    }
+
+    [Fact]
+    public void East_flank_breach_opens_360_walkable_path_and_breach_detection()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.False(sim.Nav.HasBreachOnFlank(1, FlankDir.East), "Intact East Wall Maria must block traversal");
+
+        var r = sim.Wall.ApplyImpact(new Vector3d(SiegeTerrain.OuterRadius, 0.0, SiegeTerrain.Tier1Z + 2.5), 6.5, 301, sim.Terrain);
+        sim.RecordImpact(r);
+        Assert.True(sim.Nav.HasBreachOnFlank(1, FlankDir.East), "Boolean crater must open East flank breach");
+    }
+
+    [Fact]
+    public void Tactical_AI_pivots_away_from_flooded_or_heavily_defended_flank_and_exploits_breaches()
+    {
+        var sim = new SiegeSimulation(7);
+        // Crowd 12 Staff Defenders on the North flank
+        foreach (var d in sim.Waves.Defenders)
+            d.Pos = new Vector3d(0.0, 95.0, SiegeTerrain.Tier1Z);
+
+        // Open a real boolean breach on the unguarded South flank!
+        var r = sim.Wall.ApplyImpact(new Vector3d(0.0, -SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 2.5), 6.5, 401, sim.Terrain);
+        sim.RecordImpact(r);
+        sim.Waves.EvaluateTacticalFlanks(sim.Terrain, sim.Water, sim.Nav);
+
+        output.WriteLine($"Tactical scores: N={sim.Waves.FlankScore[0]:F1}, E={sim.Waves.FlankScore[1]:F1}, S={sim.Waves.FlankScore[2]:F1}, W={sim.Waves.FlankScore[3]:F1}, primary={sim.Waves.PrimaryFlank}");
+        Assert.Equal(FlankDir.South, sim.Waves.PrimaryFlank);
+    }
+
+    [Fact]
+    public void Boss_archetypes_spawn_with_massive_HP_warlord_aura_and_titan_breaches()
+    {
+        var sim = new SiegeSimulation(7);
+        var titan = sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(SiegeTerrain.OuterRadius + 8.0, 0.0, SiegeTerrain.Tier1Z), FlankDir.East);
+        var warlord = sim.Waves.SpawnEnemy(EnemyKind.BossWarlord, new Vector3d(0.0, -160.0, SiegeTerrain.ValleyZ), FlankDir.South);
+        var escort = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(5.0, -162.0, SiegeTerrain.ValleyZ), FlankDir.South);
+        var breaker = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(0.0, 155.0, SiegeTerrain.ValleyZ), FlankDir.North);
+
+        Assert.True(titan.IsBoss && titan.MaxHp >= 2500);
+        Assert.True(warlord.IsBoss && breaker.IsBoss);
+        Assert.NotNull(sim.Waves.ActiveBoss);
+
+        // Warlord speed aura buffs nearby raiders
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(escort.WarlordBuffed, "Raider near BossWarlord must receive command aura buff");
+
+        // Titan punches huge real boolean hole when adjacent to intact ring wall
+        titan.ActionTimer = 0.01;
+        var ev = sim.StepBattle(1.0 / 30.0);
+        Assert.NotEmpty(ev.RamHits);
+        Assert.True(ev.RamHits[0].FromBoss && ev.RamHits[0].Radius >= 6.5);
+    }
+
+    [Fact]
+    public void District_can_be_captured_by_enemies_and_recaptured_by_counterattack()
+    {
+        var sim = new SiegeSimulation(7);
+        var east = sim.Waves.Districts.First(d => d.Id == 2);
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Archers.Clear();
+        for (int i = 0; i < 6; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, east.Center + new Vector3d(i - 2.5, 0, 0), FlankDir.East);
+
+        for (int i = 0; i < 320; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.Equal(DistrictOwner.Enemy, east.Owner);
+
+        // Clear raiders and launch Staff Defender counter-attack!
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StoneBudget = SiegeWaveDirector.CounterAttackCost;
+        var (_, ok) = sim.LaunchCounterAttack();
+        Assert.True(ok);
+        foreach (var d in sim.Waves.Defenders) d.Pos = east.Center;
+        for (int i = 0; i < 250; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.Equal(DistrictOwner.Defender, east.Owner);
+        Assert.True(sim.Waves.DistrictsRecaptured >= 1);
+    }
+
+    [Fact]
+    public void Staff_defenders_parry_and_launch_raiders_into_friendly_fire()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+
+        var defPos = new Vector3d(0.0, 92.0, SiegeTerrain.Tier1Z);
+        sim.Waves.SpawnOrRallyDefender(defPos, sim.Terrain);
+        sim.Waves.SpawnEnemy(EnemyKind.Raider, defPos + new Vector3d(0, 3.0, 0), FlankDir.North);
+        for (int i = 0; i < 5; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, defPos + new Vector3d((i - 2) * 2.0, 14.0 + i * 2.0, 0), FlankDir.North);
+
+        for (int i = 0; i < 180; i++) sim.StepBattle(1.0 / 30.0);
+        output.WriteLine($"Staff FF: parries={sim.Waves.StaffParriesCount}, launches={sim.Waves.StaffLaunchesCount}, ffHits={sim.Waves.FriendlyFireHitsCount}");
+        Assert.True(sim.Waves.StaffLaunchesCount >= 1);
+        Assert.True(sim.Waves.FriendlyFireHitsCount >= 1);
+    }
+
+    [Fact]
+    public void Five_wave_escalation_attacks_all_four_sides_and_spawns_bosses()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.Equal(5, SiegeWaveDirector.MaxWaves);
+
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.True(sim.Waves.AliveEnemyCount >= 18);
+
+        // Wave 2 spawns Ramm-Koloss Boss
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossBreaker);
+
+        // Wave 5 attacks all 4 flanks with Titan Boss!
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall); // W3
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall); // W4
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall); // W5
+        Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossTitan);
+        Assert.Equal(4, sim.Waves.Enemies.Select(e => e.Flank).Distinct().Count());
+    }
+
+    [Fact]
+    public void District_specializations_grant_quarry_income_armory_buff_and_waterworks_dam_reseal()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Quarry));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Waterworks));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Armory));
+        Assert.True(sim.Waves.HasDistrictPerk(DistrictPerk.Foundry));
+
+        // 1. Quarry generates +12 m3 stone every 15s during active waves
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        double stoneBefore = sim.Waves.StoneBudget;
+        for (int i = 0; i < 470; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 12.0, $"Expected Quarry income >= +12 m3, got {sim.Waves.StoneBudget - stoneBefore:F1}");
+
+        // 2. Waterworks lets player re-seal a breached NW dam (and blocks resealing if lost without IronFloodgates)
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.True(sim.NwDamBreached);
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.NwDamBreached);
+
+        var east = sim.Waves.Districts.First(d => d.Perk == DistrictPerk.Waterworks);
+        east.Owner = DistrictOwner.Enemy;
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.ToggleNorthwestDam());
+        Assert.True(sim.NwDamBreached);
+
+        // 3. Armory raises defender max charge to 4
+        sim.Waves.Archers.Clear();
+        var def = sim.Waves.Defenders.First(d => d.Alive);
+        def.Charge = 3;
+        sim.Waves.Enemies.Clear();
+        var r = sim.Waves.SpawnEnemy(EnemyKind.Raider, def.Pos + new Vector3d(2.0, 0.0, 0.0), FlankDir.North);
+        foreach (var d in sim.Waves.Defenders) d.AttackCooldown = 99.0;
+        def.ParryCooldown = 0.0;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.Equal(4, def.Charge);
+        Assert.True(r.Alive);
+    }
+
+    [Fact]
+    public void Xp_level_up_and_citadel_council_draft_apply_upgrades_and_bonuses()
+    {
+        var sim = new SiegeSimulation(7);
+        var prog = sim.Waves.Progression;
+        double startStone = sim.Waves.StoneBudget;
+        Assert.Equal(1, prog.Level);
+
+        int levels = prog.AddXp(250, sim.Waves);
+        Assert.Equal(1, levels);
+        Assert.Equal(2, prog.Level);
+        Assert.Equal(1, prog.PendingDrafts);
+        Assert.Equal(3, prog.CurrentChoices.Count);
+        Assert.Equal(3, prog.CurrentChoices.Select(c => c.Id).Distinct().Count());
+        Assert.Equal(startStone + 15.0, sim.Waves.StoneBudget, 1e-6);
+
+        var pick = prog.CurrentChoices[0].Id;
+        Assert.True(prog.ChooseUpgrade(pick, sim.Waves));
+        Assert.Equal(1, prog.Rank(pick));
+        Assert.Equal(0, prog.PendingDrafts);
+
+        // Second draft explicitly testing MasterMasons instant stone + keep HP bonus
+        prog.QueueWaveDraft();
+        prog.CurrentChoices.Clear();
+        prog.CurrentChoices.Add(new SiegeUpgradeCard(SiegeUpgradeId.MasterMasons, "Meistermaurer", "test", "Festung"));
+        sim.Waves.KeepHp = 70.0;
+        double beforeMason = sim.Waves.StoneBudget;
+        Assert.True(prog.ChooseUpgrade(SiegeUpgradeId.MasterMasons, sim.Waves));
+        Assert.Equal(beforeMason + 35.0, sim.Waves.StoneBudget, 1e-6);
+        Assert.Equal(85.0, sim.Waves.KeepHp, 1e-6);
+    }
+
+    [Fact]
+    public void Boss_stagger_window_deals_bonus_damage_and_grants_permanent_relics()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        var breaker = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(0, 150, 4), FlankDir.North);
+        var warlord = sim.Waves.SpawnEnemy(EnemyKind.BossWarlord, new Vector3d(0, -150, 4), FlankDir.South);
+        var titan = sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(150, 0, 4), FlankDir.East);
+
+        double hpBefore = breaker.Hp;
+        sim.Waves.ExposeBoss(breaker, 5.0);
+        Assert.True(breaker.ExposedTimer >= 4.9);
+        Assert.True(breaker.ExposeCooldown > 5.0);
+        sim.Waves.ApplyDamageToEnemy(breaker, 100.0, isFf: false, isDrown: false);
+        Assert.Equal(hpBefore - 250.0, breaker.Hp, 1e-6);
+
+        // Kill all 3 bosses and verify all 3 permanent relics unlock!
+        sim.Waves.ApplyDamageToEnemy(breaker, 2000.0, false, false);
+        sim.Waves.ApplyDamageToEnemy(warlord, 2000.0, false, false);
+        sim.Waves.ApplyDamageToEnemy(titan, 4000.0, false, false);
+
+        var rel = sim.Waves.Progression.Relics;
+        Assert.True(rel.ColossusCounterweight);
+        Assert.True(rel.StolenWarhorn);
+        Assert.True(rel.TitanHeart);
+
+        // Warhorn grants 1 free counter-attack!
+        double stoneBefore = sim.Waves.StoneBudget;
+        var (target, ok) = sim.LaunchCounterAttack();
+        Assert.True(ok && target != null);
+        Assert.Equal(stoneBefore, sim.Waves.StoneBudget, 1e-6);
+    }
+
+    [Fact]
+    public void Wall_collapse_crush_damages_enemies_and_awards_stone_and_xp_bounty()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        var hit = new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.0);
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var boss = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(4.0, SiegeTerrain.OuterRadius + 7.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        double bossHpBefore = boss.Hp;
+        double stoneBefore = sim.Waves.StoneBudget;
+        int xpBefore = sim.Waves.Progression.TotalXp;
+
+        var res = sim.Wall.ApplyImpact(hit, 7.5, 505, sim.Terrain);
+        Assert.True(res.BreachedVolume > 120.0);
+        var ev = new SiegeStepEvents();
+        sim.RecordImpact(res, ev);
+
+        Assert.False(raider.Alive);
+        Assert.True(boss.Hp <= bossHpBefore - 420.0);
+        Assert.True(boss.ExposedTimer > 0.0);
+        Assert.True(sim.Waves.TotalCrushKills >= 1);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 15.0);
+        Assert.True(sim.Waves.Progression.TotalXp >= xpBefore + 45);
+        Assert.NotEmpty(ev.CrushImpacts);
+    }
+
+    [Fact]
+    public void Endless_wave_six_plus_and_basalt_masonry_reduce_crater_volume()
+    {
+        var sim = new SiegeSimulation(7);
+
+        // Compare identical impact on regular stone vs Basalt block
+        var regular = sim.Wall.AddBlock(new Vector3d(200.0, 200.0, sim.Terrain.SampleHeight(200.0, 200.0) + 3.8), sim.Terrain, isBasalt: false);
+        var basalt = sim.Wall.AddBlock(new Vector3d(-200.0, 200.0, sim.Terrain.SampleHeight(-200.0, 200.0) + 3.8), sim.Terrain, isBasalt: true);
+        Assert.True(basalt.IsBasalt && !regular.IsBasalt);
+
+        var rReg = sim.Wall.ApplyImpact(regular.Bounds.Center, 4.5, 77, sim.Terrain);
+        var rBas = sim.Wall.ApplyImpact(basalt.Bounds.Center, 4.5, 77, sim.Terrain);
+        output.WriteLine($"Crater vol: regular={rReg.BreachedVolume:F2} m3, basalt={rBas.BreachedVolume:F2} m3");
+        Assert.True(rBas.BreachedVolume < rReg.BreachedVolume * 0.50, "Basalt crater (-40% radius) must remove far less volume");
+
+        // Reach Wave 5 victory and transition into Endless Wave 6+
+        for (int w = 1; w <= 5; w++)
+        {
+            sim.Waves.Enemies.Clear();
+            sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        }
+        Assert.Equal(5, sim.Waves.WaveNumber);
+        sim.Waves.Enemies.Clear();
+        // Fast-forward wave timer past both reinforcement pulses
+        for (int i = 0; i < 650; i++)
+        {
+            sim.StepBattle(0.05);
+            sim.Waves.Enemies.Clear();
+            if (sim.Waves.Phase == SiegePhase.Victory) break;
+        }
+        Assert.Equal(SiegePhase.Victory, sim.Waves.Phase);
+
+        sim.Waves.ContinueEndless(sim.Terrain, sim.Wall);
+        Assert.True(sim.Waves.EndlessMode);
+        Assert.Equal(SiegePhase.Build, sim.Waves.Phase);
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.Equal(6, sim.Waves.WaveNumber);
+        Assert.Contains(sim.Waves.Enemies, e => e.Kind == EnemyKind.BossTitan);
+    }
+
+    [Fact]
+    public void Powder_runner_blasts_wall_chains_on_ff_and_extinguishes_in_floodwater()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // 1. Dry PowderRunner chain-explodes adjacent runner and raider on FF kill!
+        var r1 = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, 155, 4), FlankDir.North);
+        var r2 = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(6, 155, 4), FlankDir.North);
+        var bystander = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(12, 155, 4), FlankDir.North);
+        var ev = new SiegeStepEvents();
+        sim.Waves.ApplyDamageToEnemy(r1, 100.0, isFf: false, isDrown: false, ev);
+        Assert.True(r1.Detonated && r2.Detonated);
+        Assert.False(bystander.Alive);
+        Assert.True(ev.PowderExplosions.Count >= 2);
+        Assert.True(sim.Waves.PowderChainExplosions >= 2);
+
+        // 2. Dry PowderRunner reaching intact wall emits wall-breach crater request
+        sim.Waves.Enemies.Clear();
+        var wallRunner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var evWall = sim.StepBattle(1.0 / 30.0);
+        Assert.True(wallRunner.Detonated);
+        Assert.NotEmpty(evWall.RamHits);
+
+        // 3. Water extinguishes PowderRunner fuse so it does NOT detonate!
+        sim.Waves.Enemies.Clear();
+        var wetRunner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, new Vector3d(0, 155, 4), FlankDir.North);
+        int cx = (int)((0.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        int cy = (int)((155.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        sim.Water.Depth[cx, cy] = 0.7;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(wetRunner.FuseWet);
+        var evWet = new SiegeStepEvents();
+        sim.Waves.ApplyDamageToEnemy(wetRunner, 100.0, isFf: false, isDrown: false, evWet);
+        Assert.False(wetRunner.Detonated);
+        Assert.Empty(evWet.PowderExplosions);
+    }
+
+    [Fact]
+    public void Shield_bearer_blocks_arrows_resists_low_charge_launch_and_sinks_faster()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Defenders.Clear();
+        var slot = sim.Waves.Archers.First();
+        slot.Cooldown = 0.0;
+        foreach (var a in sim.Waves.Archers.Where(x => x != slot)) a.Active = false;
+
+        var shield = sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, slot.Pos + new Vector3d(12, 0, -14), slot.Flank);
+        double hpStart = shield.Hp;
+        sim.StepBattle(1.0 / 30.0);
+        double arrowDmg = hpStart - shield.Hp;
+        Assert.True(arrowDmg > 0 && arrowDmg <= 6.0, $"ShieldBearer must block 70% of arrow dmg, took {arrowDmg:F2}");
+
+        // Resists launch at Charge 2, launches at Charge 3!
+        var def = new SiegeStaffDefender { Id = 999, Pos = shield.Pos + new Vector3d(2, 0, 0), HomePos = shield.Pos, Charge = 2, ParryCooldown = 99.0, AttackCooldown = 0.0 };
+        sim.Waves.Defenders.Add(def);
+        sim.StepBattle(1.0 / 30.0);
+        Assert.False(shield.Launched);
+
+        def.Charge = 3;
+        def.AttackCooldown = 0.0;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(shield.Launched);
+
+        // Sinks faster (1.6x drown DPS) than a Raider in the same deep water
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        int cx = (int)((0.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        int cy = (int)((131.0 + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize);
+        sim.Water.Depth[cx, cy] = 1.6;
+        var sWater = sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, new Vector3d(0, 131, 0), FlankDir.North);
+        var rWater = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0, 131, 0), FlankDir.North);
+        double sHp0 = sWater.Hp, rHp0 = rWater.Hp;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True((sHp0 - sWater.Hp) > (rHp0 - rWater.Hp) * 1.45);
+    }
+
+    [Fact]
+    public void Grappler_scales_over_intact_ring_wall_without_breach()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        Assert.False(sim.Nav.HasBreachOnFlank(1, FlankDir.West));
+        var g = sim.Waves.SpawnEnemy(EnemyKind.Grappler, new Vector3d(-SiegeTerrain.OuterRadius - 6.0, 0.0, SiegeTerrain.Tier1Z), FlankDir.West);
+        sim.StepBattle(1.0 / 30.0);
+        Assert.True(g.Scaling, "Grappler should hook onto intact Wall Maria");
+
+        double maxZ = g.Pos.z;
+        for (int i = 0; i < 120; i++)
+        {
+            sim.StepBattle(1.0 / 30.0);
+            if (g.Pos.z > maxZ) maxZ = g.Pos.z;
+        }
+        Assert.True(maxZ > SiegeTerrain.Tier1Z + 12.0, $"Grappler must climb up over wall crest, maxZ={maxZ:F1}");
+        Assert.False(g.Scaling);
+        Assert.True(g.Pos.xy.Length < SiegeTerrain.OuterRadius, "Grappler must land inside intact Wall Maria");
+        Assert.False(sim.Nav.HasBreachOnFlank(1, FlankDir.West));
+    }
+
+    [Fact]
+    public void Siege_tower_deploys_raiders_inside_wall_and_war_shaman_heals_allies()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Waves.SpawnEnemy(EnemyKind.SiegeTower, new Vector3d(-SiegeTerrain.OuterRadius - 6.0, 0.0, SiegeTerrain.Tier1Z), FlankDir.West);
+        tower.SpecialTimer = 0.05;
+        sim.StepBattle(0.04);
+        sim.StepBattle(0.04);
+        Assert.True(tower.BridgeDeployed);
+        int droppedInside = sim.Waves.Enemies.Count(e => e.Kind == EnemyKind.Raider && e.Pos.xy.Length < SiegeTerrain.OuterRadius);
+        Assert.True(droppedInside >= 3, $"SiegeTower should drop 3 raiders inside Wall Maria, got {droppedInside}");
+
+        // WarShaman heals injured nearby ally & reduces ExposedTimer
+        var shaman = sim.Waves.SpawnEnemy(EnemyKind.WarShaman, new Vector3d(0, 155, 4), FlankDir.North);
+        var boss = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(10, 155, 4), FlankDir.North);
+        boss.Hp = 900.0;
+        boss.ExposedTimer = 4.0;
+        for (int i = 0; i < 30; i++) sim.StepBattle(1.0 / 30.0);
+        Assert.True(boss.Hp > 910.0, $"WarShaman should heal nearby Boss, got {boss.Hp:F1}");
+        Assert.True(boss.ExposedTimer < 2.2, $"WarShaman should cleanse ExposedTimer faster, got {boss.ExposedTimer:F2}");
+        Assert.True(shaman.Alive);
+    }
+
+    [Fact]
+    public void Intact_walls_report_no_breaches_on_all_three_rings_including_inner_wall()
+    {
+        var sim = new SiegeSimulation(7);
+
+        for (int tier = 1; tier <= 3; tier++)
+        {
+            Assert.False(sim.Nav.HasBreachAcrossWall(tier), $"Intact Tier {tier} wall must not report a breach");
+            foreach (FlankDir flank in Enum.GetValues<FlankDir>())
+                Assert.False(sim.Nav.HasBreachOnFlank(tier, flank), $"Intact Tier {tier} {flank} must not report a breach");
+        }
+
+        foreach (FlankDir flank in Enum.GetValues<FlankDir>())
+        {
+            Assert.False(sim.Nav.HasBreachPathFromFlank(flank), $"Intact citadel must block camp path from {flank}");
+            var outside = SiegeTerrain.FlankUnit(flank) * (SiegeTerrain.InnerRadius + 14.0);
+            Assert.False(sim.Nav.HasOpenPathToKeep(outside.x, outside.y), $"Outside Wall Sina on {flank} must not have an open path to Keep");
+        }
+    }
+
+    [Fact]
+    public void Enemies_cannot_pass_intact_walls_and_follow_flow_field_through_open_breaches_to_damage_keep()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Archers.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // 1. Intact walls stop Raiders completely outside Wall Maria
+        for (int i = 0; i < 6; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(135.0, (i - 2.5) * 6.0, SiegeTerrain.ValleyZ), FlankDir.East);
+        for (int i = 0; i < 360; i++) sim.StepBattle(1.0 / 30.0);
+
+        Assert.All(sim.Waves.Enemies, e => Assert.True(e.Pos.xy.Length >= SiegeTerrain.OuterRadius - 2.0, $"Raider clipped through intact Wall Maria to r={e.Pos.xy.Length:F1}"));
+        Assert.Equal(sim.Waves.KeepMaxHp, sim.Waves.KeepHp);
+
+        // 2. Open East breaches across all 3 rings and verify off-axis Raiders follow the flow field straight to the Keep
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(SiegeTerrain.OuterRadius, 0.0, SiegeTerrain.Tier1Z + 3.0), 6.5, 901, sim.Terrain);
+        sim.RecordImpact(r1);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(SiegeTerrain.MidRadius, 0.0, SiegeTerrain.Tier2Z + 3.0), 6.5, 902, sim.Terrain);
+        sim.RecordImpact(r2);
+        var r3 = sim.Wall.ApplyImpact(new Vector3d(SiegeTerrain.InnerRadius, 0.0, SiegeTerrain.Tier3Z + 3.0), 6.5, 903, sim.Terrain);
+        sim.RecordImpact(r3);
+
+        Assert.True(sim.Nav.HasBreachOnFlank(1, FlankDir.East));
+        Assert.True(sim.Nav.HasBreachOnFlank(2, FlankDir.East));
+        Assert.True(sim.Nav.HasBreachOnFlank(3, FlankDir.East));
+        Assert.True(sim.Nav.HasBreachPathFromFlank(FlankDir.East));
+
+        sim.Waves.Enemies.Clear();
+        for (int i = 0; i < 8; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(135.0, 25.0 + (i - 3.5) * 3.0, SiegeTerrain.ValleyZ), FlankDir.East);
+        for (int i = 0; i < 1200; i++)
+        {
+            sim.StepBattle(0.05);
+            if (sim.Waves.KeepHp < sim.Waves.KeepMaxHp - 20.0) break;
+        }
+        output.WriteLine($"Open breach test: keepHp={sim.Waves.KeepHp:F1}");
+        Assert.True(sim.Waves.KeepHp < sim.Waves.KeepMaxHp - 20.0, $"Expected raiders to traverse East breaches and damage Keep, keepHp={sim.Waves.KeepHp:F1}");
+    }
+
+    [Fact]
+    public async Task Concurrent_and_rapid_wall_impacts_never_duplicate_blocks_or_corrupt_wall_data()
+    {
+        var sim = new SiegeSimulation(7);
+
+        // 1. Stale snapshot must be rejected by TryCommitImpact
+        var stale = sim.Wall.ComputeImpact(new Vector3d(0.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.0), 5.0, 701, sim.Terrain);
+        sim.Wall.AddBlock(new Vector3d(200.0, 200.0, SiegeTerrain.ValleyZ + 3.8), sim.Terrain);
+        Assert.False(sim.Wall.TryCommitImpact(stale), "TryCommitImpact must reject stale wall snapshot after version bump");
+
+        // 2. Four concurrent ApplyImpact calls on the same wall section must serialize cleanly with unique IDs and closed meshes
+        var hits = new[]
+        {
+            new Vector3d(-4.0, SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.5),
+            new Vector3d(0.0,  SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.5),
+            new Vector3d(4.0,  SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 3.5),
+            new Vector3d(0.0,  SiegeTerrain.OuterRadius, SiegeTerrain.Tier1Z + 6.5)
+        };
+        var tasks = hits.Select((pt, idx) => Task.Run(() => sim.Wall.ApplyImpact(pt, 5.2, 800 + idx, sim.Terrain))).ToArray();
+        var results = await Task.WhenAll(tasks);
+
+        var blocks = sim.Wall.Blocks;
+        Assert.Equal(blocks.Count, blocks.Select(b => b.Id).Distinct().Count());
+        Assert.All(blocks, b => Assert.True(b.Mesh.IsClosed(), $"Block {b.Id} must remain closed manifold after concurrent impacts"));
+        Assert.True(results.Sum(r => r.BreachedVolume) > 50.0);
+    }
+
+    [Fact]
+    public void Idle_player_who_only_starts_waves_loses_the_siege()
+    {
+        var sim = new SiegeSimulation(7);
+        const double dt = 0.05;
+        double simTime = 0.0;
+
+        while (simTime < 600.0 && sim.Waves.Phase != SiegePhase.Defeat)
+        {
+            if (sim.Waves.Phase == SiegePhase.Build)
+                sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+
+            sim.StepWater(dt);
+            var ev = sim.StepBattle(dt);
+
+            foreach (var rh in ev.RamHits)
+            {
+                var res = sim.Wall.ApplyImpact(rh.Target, rh.Radius, (int)(simTime * 30) + 17, sim.Terrain);
+                sim.RecordImpact(res, ev);
+            }
+            foreach (var es in ev.EnemyShots)
+            {
+                var res = sim.Wall.ApplyImpact(es.Target, es.Radius, (int)(simTime * 30) + 53, sim.Terrain);
+                sim.RecordImpact(res, ev);
+            }
+
+            simTime += dt;
+        }
+
+        output.WriteLine($"Idle siege: time={simTime:F1}s, phase={sim.Waves.Phase}, wave={sim.Waves.WaveNumber}, keepHp={sim.Waves.KeepHp:F1}, stone={sim.Waves.StoneBudget:F1}, aliveDefs={sim.Waves.AliveDefenderCount}, aliveEnemies={sim.Waves.AliveEnemyCount}, breaches=({sim.Nav.HasBreachAcrossWall(1)},{sim.Nav.HasBreachAcrossWall(2)},{sim.Nav.HasBreachAcrossWall(3)})");
+        Assert.Equal(SiegePhase.Defeat, sim.Waves.Phase);
+        Assert.True(sim.Waves.KeepHp <= 0.0);
+        Assert.True(sim.Waves.StoneBudget < 600.0, $"Expected scarce stone < 600 m3, got {sim.Waves.StoneBudget:F1}");
+    }
+
+    [Fact]
+    public void Staff_defenders_take_melee_damage_cannot_cross_walls_and_do_not_free_respawn()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // 1. Defender killed by raiders stays dead (no free infinite respawn)
+        var defPos = new Vector3d(0.0, 92.0, SiegeTerrain.Tier1Z);
+        var def = new SiegeStaffDefender { Id = 1, Pos = defPos, HomePos = defPos, Charge = 0, ParryCooldown = 99.0, AttackCooldown = 99.0 };
+        sim.Waves.Defenders.Add(def);
+        for (int i = 0; i < 6; i++)
+            sim.Waves.SpawnEnemy(EnemyKind.Raider, defPos + new Vector3d((i - 2.5) * 0.8, 2.0, 0.0), FlankDir.North);
+
+        for (int i = 0; i < 90; i++) sim.StepBattle(0.05);
+        Assert.False(def.Alive, "Outnumbered defender must die to melee damage");
+        for (int i = 0; i < 120; i++) sim.StepBattle(0.05);
+        Assert.False(def.Alive, "Dead defender must not respawn for free");
+
+        // 2. Defender inside intact Wall Maria cannot clip outside chasing an enemy
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        var insideDef = new SiegeStaffDefender { Id = 2, Pos = new Vector3d(0.0, 102.0, SiegeTerrain.Tier1Z), HomePos = new Vector3d(0.0, 102.0, SiegeTerrain.Tier1Z) };
+        sim.Waves.Defenders.Add(insideDef);
+        sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, 120.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        for (int i = 0; i < 90; i++) sim.StepBattle(0.05);
+        Assert.True(insideDef.Pos.xy.Length <= SiegeTerrain.OuterRadius, $"Defender clipped through intact Wall Maria to r={insideDef.Pos.xy.Length:F1}");
+    }
+
+    [Fact]
+    public void Tower_notched_at_base_topples_toward_enemy_with_SolidFracture_rubble_and_measured_timing()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Archers.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var towerCenter = tower.Bounds.Center;
+        var outward = towerCenter.xy.Normalized;
+        double baseZ = tower.Bounds.Min.z;
+
+        // 0. Check intact tower stability & measure MassProperties cost
+        var swStab = System.Diagnostics.Stopwatch.StartNew();
+        bool intactStable = SiegeWall.CheckTowerStability(tower.Mesh, out double intactVol, out var intactCom, out _);
+        swStab.Stop();
+        Assert.True(intactStable, "Intact watchtower must be stable");
+
+        // 1. Cut an enemy-facing notch at the tower base to extract a realistic chunk for SolidFracture benchmarking
+        var notchCenter = new Vector3d(
+            towerCenter.x + outward.x * 4.4,
+            towerCenter.y + outward.y * 4.4,
+            baseZ + 2.4);
+        var crater = SiegeWall.CreateCraterSolid(notchCenter, radius: 5.4, seed: 4242);
+
+        var swBool = System.Diagnostics.Stopwatch.StartNew();
+        var interOp = new ExactMeshBoolean(tower.Mesh, crater, ExactMeshBoolean.Operations.Intersection) { TrackFaceProvenance = true };
+        Assert.True(interOp.Compute() && interOp.Status == ExactMeshBoolean.BooleanStatus.Success && interOp.Result.TriangleCount > 0);
+        swBool.Stop();
+        var chunk = interOp.Result;
+        double chunkVol = MeshMeasurements.VolumeArea(chunk, chunk.TriangleIndices(), chunk.GetVertex).x;
+        var seeds = SolidFracture.ImpactSeeds(chunk, notchCenter, 6.5, count: 5, randomSeed: 4242);
+        Assert.True(seeds.Count >= 2);
+
+        // 1a. Measure flat SolidFracture (Roughness = 0.0)
+        var swFlat = System.Diagnostics.Stopwatch.StartNew();
+        var fracFlat = new SolidFracture(chunk, seeds) { InteriorGroupID = WallBlock.GroupFreshBreak, MinPieceFraction = 0.02, Roughness = 0.0, RoughnessSize = 0.22, RoughnessSeed = 4242 };
+        bool okFlat = fracFlat.Compute();
+        swFlat.Stop();
+        Assert.True(okFlat && fracFlat.Status == SolidFractureStatus.Success, $"Flat SolidFracture failed: {fracFlat.Status} ({fracFlat.Error})");
+        double flatVolSum = fracFlat.Pieces.Sum(p => p.Volume);
+        Assert.True(Math.Abs(flatVolSum - chunkVol) < 0.5, $"Flat SolidFracture volume mismatch: {Math.Abs(flatVolSum - chunkVol):F4}");
+        Assert.All(fracFlat.Pieces, p => Assert.True(p.Mesh.IsClosed()));
+        Assert.NotEmpty(fracFlat.Contacts);
+
+        // 1b. Measure rough SolidFracture (Roughness = 0.025)
+        var swRough = System.Diagnostics.Stopwatch.StartNew();
+        var fracRough = new SolidFracture(chunk, seeds) { InteriorGroupID = WallBlock.GroupFreshBreak, MinPieceFraction = 0.02, Roughness = 0.025, RoughnessSize = 0.22, RoughnessSeed = 4242 };
+        bool okRough = fracRough.Compute();
+        swRough.Stop();
+        Assert.True(okRough && fracRough.Status == SolidFractureStatus.Success, $"Rough SolidFracture failed: {fracRough.Status} ({fracRough.Error})");
+        double roughVolSum = fracRough.Pieces.Sum(p => p.Volume);
+        Assert.All(fracRough.Pieces, p => Assert.True(p.Mesh.IsClosed()));
+
+        // Print SolidFracture timings first so they are always visible
+        output.WriteLine($"1-Tower Trial: intactVol={intactVol:F1}m3, intactComZ={intactCom.z:F2}, stabMs={swStab.Elapsed.TotalMilliseconds:F2}ms, chunkBoolMs={swBool.Elapsed.TotalMilliseconds:F1}ms, chunkVol={chunkVol:F1}m3");
+        output.WriteLine($"SolidFracture flat  (r=0.000): {swFlat.Elapsed.TotalMilliseconds:F1}ms, pieces={fracFlat.Pieces.Count}, contacts={fracFlat.Contacts.Count}, volDiff={Math.Abs(flatVolSum - chunkVol):F4}m3");
+        output.WriteLine($"SolidFracture rough (r=0.025): {swRough.Elapsed.TotalMilliseconds:F1}ms, pieces={fracRough.Pieces.Count}, contacts={fracRough.Contacts.Count}, volDiff={Math.Abs(roughVolSum - chunkVol):F4}m3");
+
+        // 2. Hit the enemy-facing outer base of the 11x11m tower (2 Trebuchet shots across the outer corners) -> tower must topple outward toward enemies!
+        var tangent = new Vector2d(-outward.y, outward.x);
+        var enemyAtBase = sim.Waves.SpawnEnemy(
+            EnemyKind.Raider,
+            new Vector3d(towerCenter.x + outward.x * 12.0, towerCenter.y + outward.y * 12.0, SiegeTerrain.Tier1Z),
+            tower.Flank);
+
+        var notchLeft = new Vector3d(towerCenter.x + outward.x * 2.8 + tangent.x * 3.2, towerCenter.y + outward.y * 2.8 + tangent.y * 3.2, baseZ + 2.2);
+        var notchRight = new Vector3d(towerCenter.x + outward.x * 2.8 - tangent.x * 3.2, towerCenter.y + outward.y * 2.8 - tangent.y * 3.2, baseZ + 2.2);
+
+        var swFull = System.Diagnostics.Stopwatch.StartNew();
+        var res1 = sim.Wall.ApplyImpact(notchLeft, radius: 6.2, seed: 4242, sim.Terrain);
+        var res2 = res1.Rubble.Any(r => r.IsTopple) ? res1 : sim.Wall.ApplyImpact(notchRight, radius: 6.2, seed: 4243, sim.Terrain);
+        swFull.Stop();
+
+        var toppleRes = res1.Rubble.Any(r => r.IsTopple) ? res1 : res2;
+        var topple = toppleRes.Rubble.FirstOrDefault(r => r.IsTopple);
+        if (topple == null)
+        {
+            var rem = sim.Wall.Blocks.FirstOrDefault(b => b.Id == tower.Id || (b.IsTower && b.IsDamaged));
+            if (rem != null)
+            {
+                bool st = SiegeWall.CheckTowerStability(rem.Mesh, out double rv, out var rcom, out var rdir);
+                var baseVerts = rem.Mesh.Vertices().Where(v => v.z <= rem.Mesh.CachedBounds.Min.z + 0.70).ToList();
+                double minRad = baseVerts.Min(v => (v.xy - towerCenter.xy).Dot(outward));
+                double maxRad = baseVerts.Max(v => (v.xy - towerCenter.xy).Dot(outward));
+                double comRad = (rcom.xy - towerCenter.xy).Dot(outward);
+                output.WriteLine($"After notch: id={rem.Id}, vol={rv:F1}, stable={st}, comRad={comRad:F2}, baseRad=[{minRad:F2}..{maxRad:F2}], baseVerts={baseVerts.Count}, minZ={rem.Mesh.CachedBounds.Min.z:F2}, dir=({rdir.x:F2},{rdir.y:F2})");
+                output.WriteLine($"res1: rem={res1.RemovedBlockIds.Count} add={res1.AddedOrUpdatedBlocks.Count} vol={res1.BreachedVolume:F1} | res2: rem={res2.RemovedBlockIds.Count} add={res2.AddedOrUpdatedBlocks.Count} vol={res2.BreachedVolume:F1}");
+            }
+        }
+        Assert.NotNull(topple);
+        double dotOut = new Vector2d(topple.ToppleDir.x, topple.ToppleDir.y).Normalized.Dot(outward);
+
+        var ev = new SiegeStepEvents();
+        if (res1 != toppleRes) sim.RecordImpact(res1, ev);
+        sim.RecordImpact(toppleRes, ev);
+
+        Assert.NotEmpty(sim.PendingTowerFalls);
+        for (int i = 0; i < 40; i++) sim.StepBattle(0.05); // wait for landing (~2.0 s > 1.45 s)
+
+        output.WriteLine($"Full topple hit: totalMs={swFull.Elapsed.TotalMilliseconds:F1}ms, internalMs={toppleRes.ElapsedMs:F1}ms, dotOut={dotOut:F3}, toppleDir=({topple.ToppleDir.x:F2},{topple.ToppleDir.y:F2}), breachSites={sim.Wall.BreachSites.Count}, enemyAlive={enemyAtBase.Alive}");
+
+        Assert.True(dotOut > 0.3, $"Notched tower should topple outward toward enemy (dotOut={dotOut:F3})");
+        Assert.NotEmpty(sim.Wall.BreachSites);
+        Assert.False(enemyAtBase.Alive, "Toppling tower must crush enemy standing in its enemy-side landing zone");
+    }
+
+    [Fact]
+    public void Trebuchet_has_5s_reload_between_player_volleys()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.True(sim.CanFireTrebuchet);
+        Assert.Equal(0.0, sim.TrebuchetReloadRemaining);
+
+        Assert.True(sim.TryConsumeTrebuchetReload());
+        Assert.False(sim.CanFireTrebuchet);
+        Assert.Equal(SiegeSimulation.TrebuchetReloadSeconds, sim.TrebuchetReloadRemaining, 3);
+        Assert.False(sim.TryConsumeTrebuchetReload());
+
+        for (int i = 0; i < 90; i++) sim.StepBattle(0.05); // 4.5 s
+        Assert.False(sim.CanFireTrebuchet);
+        Assert.True(sim.TrebuchetReloadRemaining > 0.4);
+        Assert.False(sim.TryConsumeTrebuchetReload());
+
+        for (int i = 0; i < 12; i++) sim.StepBattle(0.05); // +0.6 s = 5.1 s total
+        Assert.True(sim.CanFireTrebuchet);
+        Assert.Equal(0.0, sim.TrebuchetReloadRemaining);
+        Assert.True(sim.TryConsumeTrebuchetReload());
+    }
+
+    [Fact]
+    public void Guard_costs_50_counter_attack_costs_150_and_warhorn_relic_stays_free()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.Equal(50.0, SiegeWaveDirector.StaffDefenderCost);
+        Assert.Equal(150.0, SiegeWaveDirector.CounterAttackCost);
+        Assert.Equal(150.0, sim.Waves.Progression.CounterAttackCost);
+
+        sim.Waves.StoneBudget = 49.0;
+        var (_, okGuardLow) = sim.DeployOrRallyStaffDefender(new Vector3d(0, 60, SiegeTerrain.Tier2Z));
+        Assert.False(okGuardLow);
+        Assert.Equal(49.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 50.0;
+        var (spawned, okGuard) = sim.DeployOrRallyStaffDefender(new Vector3d(0, 60, SiegeTerrain.Tier2Z));
+        Assert.True(spawned);
+        Assert.True(okGuard);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 149.0;
+        var (_, okCaLow) = sim.LaunchCounterAttack();
+        Assert.False(okCaLow);
+        Assert.Equal(149.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 150.0;
+        var (_, okCa) = sim.LaunchCounterAttack();
+        Assert.True(okCa);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.Progression.GrantRelicFor(EnemyKind.BossWarlord, sim.Waves);
+        sim.Waves.StoneBudget = 0.0;
+        var (_, okFree) = sim.LaunchCounterAttack();
+        Assert.True(okFree);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+        Assert.False(sim.Waves.Progression.FreeCounterAttackReady);
+    }
+
+    [Fact]
+    public void Stalled_enemy_in_front_of_intact_wall_hacks_3m_crater_every_8s()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, SiegeTerrain.OuterRadius + 6.0, SiegeTerrain.Tier1Z), FlankDir.North);
+        var hits = new List<WallImpactRequest>();
+
+        // First let the raider slide along Wall Maria until it comes to rest (StuckTimer advancing past 0.5 s)
+        for (int i = 0; i < 200 && raider.StuckTimer < 0.5; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            Assert.Empty(ev.RamHits);
+        }
+        Assert.True(raider.StuckTimer >= 0.5, $"Expected raider to stall against intact Wall Maria, stuck={raider.StuckTimer:F2}");
+        Assert.True(raider.Pos.xy.Length >= SiegeTerrain.OuterRadius + 1.0);
+
+        // Next 7.0 s (~7.5 s stationary) -> no hack yet
+        for (int i = 0; i < 140; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        Assert.Empty(hits);
+
+        // Next 1.0 s (~8.5 s stationary) -> first 3 m crater hack!
+        for (int i = 0; i < 20; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        output.WriteLine($"First hack: pos=({raider.Pos.x:F2},{raider.Pos.y:F2}), r={raider.Pos.xy.Length:F2}, count={hits.Count}");
+        Assert.Single(hits);
+        Assert.Equal(3.0, hits[0].Radius, 3);
+        Assert.True(hits[0].Target.xy.Length <= SiegeTerrain.OuterRadius + 14.0);
+
+        // Repeats every 8 s if wall is still intact
+        hits.Clear();
+        for (int i = 0; i < 170; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            hits.AddRange(ev.RamHits);
+        }
+        Assert.Single(hits);
+        Assert.Equal(3.0, hits[0].Radius, 3);
+
+        // Confirm applying emitted 3 m hacks breaches Wall Maria and lets the raider walk inside!
+        int seed = 300;
+        for (int i = 0; i < 1600 && raider.Pos.xy.Length >= SiegeTerrain.OuterRadius - 4.0; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            foreach (var rh in ev.RamHits)
+            {
+                Assert.Equal(3.0, rh.Radius, 3);
+                var res = sim.Wall.ApplyImpact(rh.Target, rh.Radius, seed++, sim.Terrain);
+                sim.RecordImpact(res, ev);
+            }
+        }
+        output.WriteLine($"After hack loop: r={raider.Pos.xy.Length:F2}, breachedVol={sim.TotalBreachedVolume:F1}, breachT1={sim.Nav.HasBreachAcrossWall(1)}, hacksApplied={seed - 300}");
+        Assert.True(sim.TotalBreachedVolume > 50.0, $"Expected 3 m wall-hack craters to breach masonry, got {sim.TotalBreachedVolume:F1}");
+        Assert.True(raider.Pos.xy.Length < SiegeTerrain.OuterRadius - 4.0, $"Expected stalled raider to tunnel through Wall Maria, still at r={raider.Pos.xy.Length:F2}");
+    }
+
+    [Fact]
+    public void Raycast_hits_notched_mesh_so_clickable_4_6m_shots_topple_tower()
+    {
+        var sim = new SiegeSimulation(7);
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        var tangent = new Vector2d(-outward.y, outward.x);
+        double baseZ = tower.Bounds.Min.z;
+
+        // Cast a camera ray at the lower outer face of the watchtower
+        var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, baseZ + 1.8);
+        var centerDir = (new Vector3d(center.x, center.y, baseZ + 1.8) - camPos).Normalized;
+        var leftDir = (new Vector3d(center.x + tangent.x * 2.6, center.y + tangent.y * 2.6, baseZ + 1.8) - camPos).Normalized;
+        var rightDir = (new Vector3d(center.x - tangent.x * 2.6, center.y - tangent.y * 2.6, baseZ + 1.8) - camPos).Normalized;
+
+        var hit1 = sim.Wall.Raycast(camPos, centerDir, 120.0);
+        Assert.NotNull(hit1);
+        Assert.Equal(tower.Id, hit1.Value.BlockId);
+        double dist1 = hit1.Value.Point.Distance(camPos);
+
+        var res1 = sim.Wall.ApplyImpact(hit1.Value.Point, SiegeSimulation.DefaultCraterRadius, 910, sim.Terrain);
+        sim.RecordImpact(res1);
+        bool toppled = res1.Rubble.Any(r => r.IsTopple);
+        output.WriteLine($"Shot 1 at dist={dist1:F2}m: breached={res1.BreachedVolume:F1}m3, toppled={toppled}");
+
+        if (!toppled)
+        {
+            // Re-casting the SAME ray must now travel INSIDE the carved notch (strictly deeper than the old AABB face!)
+            var deepenCheck = sim.Wall.Raycast(camPos, centerDir, 120.0);
+            Assert.NotNull(deepenCheck);
+            double distDeep = deepenCheck.Value.Point.Distance(camPos);
+            output.WriteLine($"Mesh raycast deepening: dist1={dist1:F2}m, distDeep={distDeep:F2}m, delta={distDeep - dist1:F2}m");
+            Assert.True(distDeep > dist1 + 1.5, $"Expected raycast after notch to penetrate deeper than old AABB face (dist1={dist1:F2}, distDeep={distDeep:F2})");
+        }
+
+        // Shots 2 and 3 strictly at clickable raycast points on the tower's lower outer face
+        var nextRays = new[] { leftDir, rightDir };
+        int shotsFired = 1;
+        foreach (var dir in nextRays)
+        {
+            if (toppled || shotsFired >= 3) break;
+            var hit = sim.Wall.Raycast(camPos, dir, 120.0);
+            Assert.NotNull(hit);
+            shotsFired++;
+            var res = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, 910 + shotsFired, sim.Terrain);
+            sim.RecordImpact(res);
+            toppled = res.Rubble.Any(r => r.IsTopple);
+            output.WriteLine($"Shot {shotsFired} at dist={hit.Value.Point.Distance(camPos):F2}m: breached={res.BreachedVolume:F1}m3, toppled={toppled}");
+        }
+
+        if (!toppled)
+        {
+            var rem = sim.Wall.Blocks.FirstOrDefault(b => b.IsTower && b.IsDamaged);
+            if (rem != null)
+            {
+                bool st = SiegeWall.CheckTowerStability(rem.Mesh, out double rv, out var rcom, out var rdir);
+                var baseVerts = rem.Mesh.Vertices().Where(v => v.z <= rem.Mesh.CachedBounds.Min.z + 0.70).ToList();
+                double minRad = baseVerts.Min(v => (v.xy - center.xy).Dot(outward));
+                double maxRad = baseVerts.Max(v => (v.xy - center.xy).Dot(outward));
+                double comRad = (rcom.xy - center.xy).Dot(outward);
+                output.WriteLine($"Still standing: vol={rv:F1}, stable={st}, comRad={comRad:F2}, baseRad=[{minRad:F2}..{maxRad:F2}], baseVerts={baseVerts.Count}");
+            }
+        }
+
+        Assert.True(toppled, $"Expected 2-3 clickable radius 4.6 m shots to topple the watchtower (shots={shotsFired})");
+    }
+
+    [Fact]
+    public void Falling_tower_deals_damage_on_landing_at_tower_height_reach_and_exposes_tip_direction()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        double towerH = tower.Bounds.Max.z - tower.Bounds.Min.z;
+        double baseZ = tower.Bounds.Min.z;
+
+        // Place a heavy BatteringRam right at full tower-height reach outward along the tipping path
+        var targetPos = new Vector3d(center.x + outward.x * towerH, center.y + outward.y * towerH, SiegeTerrain.Tier1Z);
+        var enemy = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, targetPos, tower.Flank);
+
+        // First notch must populate Stability with outward TipDirection & TowerHeight
+        var camPos = new Vector3d(center.x + outward.x * 40.0, center.y + outward.y * 40.0, baseZ + 1.8);
+        var centerDir = (new Vector3d(center.x, center.y, baseZ + 1.8) - camPos).Normalized;
+        var hit1 = sim.Wall.Raycast(camPos, centerDir, 120.0);
+        Assert.NotNull(hit1);
+        var r1 = sim.Wall.ApplyImpact(hit1.Value.Point, SiegeSimulation.DefaultCraterRadius, 920, sim.Terrain);
+        sim.RecordImpact(r1);
+        bool toppled = r1.Rubble.Any(p => p.IsTopple);
+
+        if (!toppled)
+        {
+            var damagedTower = sim.Wall.Blocks.First(b => b.IsTower && b.IsDamaged);
+            Assert.NotNull(damagedTower.Stability);
+            var st = damagedTower.Stability.Value;
+            output.WriteLine($"After shot 1: stress={st.StressFraction:F2}, minMargin={st.MinEdgeMargin:F2}, tipDotOut={st.TipDirection.Dot(outward):F2}, h={st.TowerHeight:F1}");
+            Assert.True(st.TowerHeight > 15.0);
+            Assert.True(st.TipDirection.Length > 0.99);
+
+            // Second & third clickable shots to finish toppling; place fresh enemy before the shot so earlier crater breach doesn't pre-kill it
+            var tangent = new Vector2d(-outward.y, outward.x);
+            foreach (double side in new[] { 2.6, -2.6 })
+            {
+                if (toppled) break;
+                sim.Waves.Enemies.Clear();
+                enemy = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, targetPos, tower.Flank);
+                var dir = (new Vector3d(center.x + tangent.x * side, center.y + tangent.y * side, baseZ + 1.8) - camPos).Normalized;
+                var hit = sim.Wall.Raycast(camPos, dir, 120.0);
+                Assert.NotNull(hit);
+                var r = sim.Wall.ApplyImpact(hit.Value.Point, SiegeSimulation.DefaultCraterRadius, side > 0 ? 921 : 922, sim.Terrain);
+                sim.RecordImpact(r);
+                toppled = r.Rubble.Any(p => p.IsTopple);
+            }
+        }
+
+        Assert.True(toppled);
+        Assert.Single(sim.PendingTowerFalls);
+        var fall = sim.PendingTowerFalls[0];
+        Assert.True(fall.TowerHeight > 15.0);
+        Assert.True(fall.ToppleDir.xy.Normalized.Dot(outward) > 0.3, $"Expected outward topple dir, got dot={fall.ToppleDir.xy.Normalized.Dot(outward):F2}");
+        Assert.True(fall.LandingPoint.xy.Distance(center.xy) > towerH - 3.5);
+        // Right after the toppling shot, the tower is STILL falling so the enemy at reach is NOT damaged yet!
+        double hpBeforeFall = enemy.Hp;
+        Assert.True(enemy.Alive, "Falling tower must not deal crush damage until it lands");
+
+        // After stepping 1.75 s (> TowerFallDuration), tower lands and crushes the enemy at tower-height reach!
+        var landingImpacts = new List<Vector3d>();
+        for (int i = 0; i < 35; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            landingImpacts.AddRange(ev.CrushImpacts);
+        }
+        output.WriteLine($"Landing: reach={fall.LandingPoint.xy.Distance(center.xy):F1}m (towerH={towerH:F1}m), enemyDist={enemy.Pos.xy.Distance(fall.LandingPoint.xy):F1}m, hp={enemy.Hp:F0}/{hpBeforeFall:F0}, alive={enemy.Alive}");
+        Assert.Empty(sim.PendingTowerFalls);
+        Assert.NotEmpty(landingImpacts);
+        Assert.True(enemy.Hp < hpBeforeFall - 200.0 || !enemy.Alive, $"Falling tower must crush enemies at tower-height reach on landing (hp={enemy.Hp:F0}/{hpBeforeFall:F0})");
+    }
+
+    [Fact]
+    public void Citadel_district_warns_immediately_when_enemies_enter_before_it_falls()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+
+        var citadel = sim.Waves.Districts.First(d => d.Id == 5);
+        Assert.False(sim.Waves.CitadelUnderThreat);
+
+        // Place one Raider inside Citadel district 5 -> alarm must fire on the VERY first step while control is still high!
+        var raider = sim.Waves.SpawnEnemy(EnemyKind.Raider, citadel.Center + new Vector3d(4.0, 0.0, 0.0), FlankDir.North);
+        var ev1 = sim.StepBattle(1.0 / 30.0);
+        Assert.True(sim.Waves.CitadelUnderThreat);
+        Assert.True(ev1.CitadelIntrusionAlarm);
+        Assert.Contains(ev1.Toasts, t => t.Contains("ALARM") && t.Contains("Zitadelle"));
+        Assert.True(citadel.Control > 0.95, $"Alarm must fire well before Citadel falls, got control={citadel.Control:F2}");
+        Assert.Equal(SiegePhase.WaveActive, sim.Waves.Phase);
+
+        // Alarm repeats periodically while occupied (~3.5 s)
+        int repeats = 0;
+        for (int i = 0; i < 80; i++) // 4.0 s
+        {
+            raider.Pos = citadel.Center + new Vector3d(4.0, 0.0, 0.0);
+            var ev = sim.StepBattle(0.05);
+            if (ev.CitadelIntrusionAlarm) repeats++;
+        }
+        Assert.True(repeats >= 1, $"Expected periodic Citadel alarm repeat while occupied, got {repeats}");
+
+        // Clears immediately when enemies leave / die
+        raider.Alive = false;
+        sim.StepBattle(1.0 / 30.0);
+        Assert.False(sim.Waves.CitadelUnderThreat);
+        Assert.Equal(0, sim.Waves.CitadelEnemiesInside);
+    }
+
+    [Fact]
+    public void Feature1_Notched_tower_exposes_live_tipping_preview_and_player_trap_bonus()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        double baseZ = tower.Bounds.Min.z;
+
+        // First player-triggered notch leaves tower standing with live tipping preview
+        var hitPt = new Vector3d(center.x + outward.x * 3.0, center.y + outward.y * 3.0, baseZ + 1.8);
+        var r1 = sim.Wall.ApplyImpact(hitPt, SiegeSimulation.DefaultCraterRadius, 1201, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(r1);
+        Assert.True(r1.IsPlayerTriggered);
+
+        bool toppled = r1.Rubble.Any(p => p.IsTopple);
+        if (!toppled)
+        {
+            var stressed = sim.Wall.GetStressedTowers(0.15);
+            Assert.NotEmpty(stressed);
+            var (_, info) = stressed.First();
+            Assert.True(info.StressFraction >= 0.15 && info.StressFraction < 1.0);
+            Assert.True(info.TipDirection.Length > 0.99);
+            Assert.True(info.TowerHeight > 15.0);
+
+            var tangent = new Vector2d(-outward.y, outward.x);
+            foreach (double side in new[] { 2.5, -2.5 })
+            {
+                if (toppled) break;
+                var p = new Vector3d(center.x + outward.x * 2.2 + tangent.x * side, center.y + outward.y * 2.2 + tangent.y * side, baseZ + 1.8);
+                var r = sim.Wall.ApplyImpact(p, SiegeSimulation.DefaultCraterRadius, side > 0 ? 1202 : 1203, sim.Terrain, isPlayerShot: true);
+                sim.RecordImpact(r);
+                toppled = r.Rubble.Any(x => x.IsTopple);
+            }
+        }
+
+        Assert.True(toppled);
+        Assert.Single(sim.PendingTowerFalls);
+        var fall = sim.PendingTowerFalls[0];
+        Assert.True(fall.IsPlayerTriggered);
+
+        // Place an enemy at the landing zone and step past fall duration
+        double stoneBefore = sim.Waves.StoneBudget;
+        sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, fall.LandingPoint, tower.Flank);
+        var toasts = new List<string>();
+        for (int i = 0; i < 35; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            toasts.AddRange(ev.Toasts);
+        }
+
+        Assert.Empty(sim.PendingTowerFalls);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 40.0, $"Expected +40 m3 player trap bonus, got {sim.Waves.StoneBudget - stoneBefore:F1}");
+        Assert.Contains(toasts, t => t.Contains("Falle ausgelöst"));
+    }
+
+    [Fact]
+    public void Feature2_Topple_rubble_forms_ramp_slows_enemies_and_is_dig_salvageable()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var moundPt = new Vector2d(0.0, 56.0);
+        double groundBefore = sim.Terrain.SampleHeight(moundPt.x, moundPt.y);
+        double rubbleBefore = sim.Terrain.SampleRubble(moundPt.x, moundPt.y);
+
+        sim.Terrain.AddRubbleMound(moundPt, radius: 9.0, volume: 220.0);
+
+        double rubbleAfter = sim.Terrain.SampleRubble(moundPt.x, moundPt.y);
+        double groundAfter = sim.Terrain.SampleHeight(moundPt.x, moundPt.y);
+        Assert.True(rubbleAfter > rubbleBefore + 0.5, $"Expected rubble mound depth > 0.5m, got {rubbleAfter:F2}");
+        Assert.True(groundAfter > groundBefore + 0.5);
+
+        // Enemies crossing a rubble mound move slower than on clear ground
+        var clearSim = new SiegeSimulation(7, SiegeMode.Toybox);
+        clearSim.Waves.Archers.Clear();
+        clearSim.Waves.Defenders.Clear();
+        clearSim.Waves.Enemies.Clear();
+
+        var eRubble = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(moundPt.x, moundPt.y + 4.0, groundAfter), FlankDir.North);
+        var eClear = clearSim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(moundPt.x, moundPt.y + 4.0, groundBefore), FlankDir.North);
+        double startYR = eRubble.Pos.y;
+        double startYC = eClear.Pos.y;
+
+        for (int i = 0; i < 20; i++)
+        {
+            sim.StepBattle(0.05);
+            clearSim.StepBattle(0.05);
+        }
+
+        double distRubble = startYR - eRubble.Pos.y;
+        double distClear = startYC - eClear.Pos.y;
+        output.WriteLine($"Rubble mound: h={rubbleAfter:F2}m, distRubble={distRubble:F2}m vs distClear={distClear:F2}m");
+        Assert.True(distRubble < distClear, $"Expected rubble to slow enemy ({distRubble:F2}m vs {distClear:F2}m)");
+
+        // Toybox rubble is dig-salvageable into StoneBudget
+        double stoneBefore = sim.Waves.StoneBudget;
+        sim.Waves.RecordRubbleSalvage(12.0);
+        sim.RecordRubbleSettled(20.0);
+        Assert.True(sim.Waves.TotalRubbleSalvaged >= 12.0);
+        Assert.True(sim.Waves.StoneBudget > stoneBefore);
+    }
+
+    [Fact]
+    public void Feature3_Intact_walls_dam_water_and_breach_triggers_spillway_surge()
+    {
+        static int ToCell(double w) =>
+            Math.Clamp((int)Math.Floor((w + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, SiegeWater.Cells - 1);
+
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // Pick a lower cardinal wall segment on the north flank
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var gatePos = northGate.Bounds.Center;
+        var outDir = new Vector2d(0.0, 1.0);
+
+        // Water barrier must exist on intact wall cells
+        bool hasBarrier = false;
+        for (int i = -2; i <= 2; i++)
+        {
+            int cx = ToCell(gatePos.x + i * 2.0);
+            int cy = ToCell(gatePos.y);
+            if (sim.Water.IsWallBarrier(cx, cy)) { hasBarrier = true; break; }
+        }
+        Assert.True(hasBarrier, "Expected intact wall cells to act as water barriers");
+
+        // Pond water on the outer side of the wall (inside DetectAndTriggerSpillwaySurge 15 m radius)
+        for (double ox = -12.0; ox <= 12.0; ox += 4.0)
+        {
+            for (double oy = 6.0; oy <= 12.0; oy += 2.0)
+            {
+                int cx = ToCell(gatePos.x + ox * outDir.y);
+                int cy = ToCell(gatePos.y + oy);
+                sim.Water.Depth[cx, cy] = 3.5;
+            }
+        }
+
+        // Put a PowderRunner on the dry inside side of the breach
+        var innerPos = new Vector3d(gatePos.x, gatePos.y - 8.0, sim.Terrain.SampleHeight(gatePos.x, gatePos.y - 8.0));
+        var runner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, innerPos, FlankDir.North);
+        double hpBefore = runner.Hp;
+
+        var ev = new SiegeStepEvents();
+        var impact = sim.Wall.ApplyImpact(new Vector3d(gatePos.x, gatePos.y, northGate.Bounds.Min.z + 2.5), 6.2, 1301, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact, ev);
+
+        output.WriteLine($"Spillway surges={ev.SpillwaySurges.Count}, runnerHp={runner.Hp:F0}/{hpBefore:F0}, wet={runner.FuseWet}");
+        Assert.NotEmpty(ev.SpillwaySurges);
+        Assert.True(runner.Hp < hpBefore || !runner.Alive || runner.FuseWet);
+    }
+
+    [Fact]
+    public void Feature4_Visibility2d_blocks_intact_walls_and_opens_breach_sightlines()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        Assert.True(sim.Visibility.UsedExactVisibility2d, "Expected geometry3Sharp Visibility2d to be active");
+        output.WriteLine($"Visibility2d initial rebuild: {sim.Visibility.LastRebuildMs:F2} ms");
+
+        var eye = new Vector2d(0.0, 0.0);
+        var outsideNorth = new Vector2d(0.0, 72.0);
+        Assert.False(sim.Visibility.HasLineOfSight(eye, outsideNorth), "Intact north wall must block Keep sightline");
+
+        // Breach the north gate
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var impact = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5), 6.2, 1401, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact);
+
+        output.WriteLine($"Visibility2d post-breach rebuild: {sim.Visibility.LastRebuildMs:F2} ms");
+        Assert.True(sim.Visibility.HasLineOfSight(eye, outsideNorth), "Open north breach must unlock Keep sightline");
+
+        // Enemy catapult with open LOS can fire directly at the Keep (IsDirectKeepShot = true)
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Catapults.Add(new EnemyCatapult
+        {
+            Id = 99,
+            Flank = FlankDir.North,
+            Pos = new Vector3d(0.0, 72.0, sim.Terrain.SampleHeight(0.0, 72.0)),
+            Cooldown = 0.05,
+            Hp = 200.0,
+            Alive = true
+        });
+        var stepEv = sim.StepBattle(0.1);
+        Assert.Contains(stepEv.EnemyShots, s => s.IsDirectKeepShot);
+
+        // Keep archer firing through the breach deals 1.35x damage (6.0 * 1.35 = 8.1 vs base 6.0)
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Enemies.Clear();
+        var target = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, new Vector3d(0.0, 62.0, sim.Terrain.SampleHeight(0.0, 62.0)), FlankDir.North);
+        double ramHp = target.Hp;
+        sim.Waves.Archers.Add(new ArcherSlot
+        {
+            BlockId = -1,
+            Tier = 3,
+            Flank = FlankDir.North,
+            Pos = new Vector3d(0.0, 4.0, sim.Terrain.KeepBaseZ + 12.0),
+            Cooldown = 0.01,
+            Active = true
+        });
+        for (int i = 0; i < 4; i++) sim.StepBattle(0.05);
+        double dmgDealt = ramHp - target.Hp;
+        output.WriteLine($"Breach-fire archer dmg={dmgDealt:F1}");
+        Assert.True(Math.Abs(dmgDealt - 8.1) < 0.05, $"Expected 1.35x breach-fire bonus (8.1 dmg), got {dmgDealt:F1}");
+    }
+
+    [Fact]
+    public void Feature5_AddBlock_fits_contrasting_buttress_plug_and_clears_breach_marker()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var breachPos = new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5);
+
+        var impact = sim.Wall.ApplyImpact(breachPos, 5.5, 1501, sim.Terrain, isPlayerShot: false);
+        sim.RecordImpact(impact);
+        Assert.Contains(sim.Wall.BreachSites, s => s.Pos.xy.Distance(breachPos.xy) < 6.0);
+
+        var timberPlug = sim.PlaceBlock(breachPos, forceBasalt: false);
+        Assert.True(timberPlug.IsRepairPatch);
+        Assert.True(timberPlug.Mesh.IsClosed());
+        Assert.Contains(timberPlug.Mesh.TriangleIndices(), t => timberPlug.Mesh.GetTriangleGroup(t) == WallBlock.GroupRepairTimber);
+        Assert.DoesNotContain(sim.Wall.BreachSites, s => s.Pos.xy.Distance(breachPos.xy) < 6.0);
+
+        // Basalt plug uses contrasting GroupRepairBasalt
+        var southGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.South);
+        var basaltPlug = sim.PlaceBlock(southGate.Bounds.Center, forceBasalt: true);
+        Assert.True(basaltPlug.IsRepairPatch);
+        Assert.True(basaltPlug.Mesh.IsClosed());
+        Assert.Contains(basaltPlug.Mesh.TriangleIndices(), t => basaltPlug.Mesh.GetTriangleGroup(t) == WallBlock.GroupRepairBasalt);
+    }
+
+    [Fact]
+    public void Toybox_has_single_ring_heavy_roster_no_drafts_and_resealable_sluices()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+
+        Assert.Equal(SiegeMode.Toybox, sim.Mode);
+        Assert.All(sim.Wall.Blocks, b => Assert.Equal(1, b.Tier));
+        Assert.Single(sim.Waves.Districts);
+        Assert.Equal(5, sim.Waves.Districts[0].Id);
+        Assert.True(sim.Waves.Progression.SuppressDrafts);
+        Assert.False(sim.Waves.Progression.CanResealDams(false));
+
+        // Start wave 1: compact heavy roster (no huge swarm of dots)
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.InRange(sim.Waves.AliveEnemyCount, 1, 14);
+        Assert.Contains(sim.Waves.Enemies, e => SiegeWaveDirector.IsHeavyUnit(e.Kind) || e.Kind == EnemyKind.Sapper);
+
+        // Dams can be breached AND resealed immediately in Toybox mode without district unlock
+        sim.ToggleNorthwestDam();
+        Assert.True(sim.NwDamBreached);
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.NwDamBreached);
+
+        sim.ToggleSoutheastDam();
+        Assert.True(sim.SeDamBreached);
+        Assert.True(sim.ToggleSoutheastDam());
+        Assert.False(sim.SeDamBreached);
+    }
+
+    [Fact]
+    public void Toybox_idle_player_loses_the_siege()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+
+        // Run up to 260 simulated seconds at 10 Hz with zero player actions
+        for (int i = 0; i < 2600 && sim.Waves.Phase != SiegePhase.Defeat; i++)
+        {
+            sim.StepWater(0.1);
+            var ev = sim.StepBattle(0.1);
+            foreach (var req in ev.RamHits)
+            {
+                var r = sim.Wall.ApplyImpact(req.Target, req.Radius, 2000 + i, sim.Terrain, isPlayerShot: false);
+                sim.RecordImpact(r, ev);
+            }
+            foreach (var shot in ev.EnemyShots)
+            {
+                if (shot.IsDirectKeepShot)
+                {
+                    sim.Waves.KeepHp = Math.Max(0.0, sim.Waves.KeepHp - 10.0);
+                    if (sim.Waves.KeepHp <= 0.0) break;
+                }
+                else
+                {
+                    var r = sim.Wall.ApplyImpact(shot.Target, shot.Radius, 3000 + i, sim.Terrain, isPlayerShot: false);
+                    sim.RecordImpact(r, ev);
+                }
+            }
+            if (sim.Waves.Phase == SiegePhase.Build)
+                sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        }
+
+        output.WriteLine($"Toybox idle end: phase={sim.Waves.Phase}, wave={sim.Waves.WaveNumber}, keepHp={sim.Waves.KeepHp:F1}");
+        Assert.True(sim.Waves.Phase == SiegePhase.Defeat || sim.Waves.KeepHp <= 0.0,
+            $"Expected idle Toybox player to lose, ended at phase={sim.Waves.Phase}, wave={sim.Waves.WaveNumber}, keepHp={sim.Waves.KeepHp:F1}");
+    }
+
+    [Fact]
+    public void Toybox_keep_archers_fire_through_open_breaches_with_Visibility2d()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        // Isolate inner Keep archers (BlockId < 0) so outer wall-top archers don't shoot outside the intact ring
+        sim.Waves.Archers.RemoveAll(a => a.BlockId >= 0);
+
+        Assert.NotEmpty(sim.Waves.Archers);
+        Assert.True(sim.Visibility.UsedExactVisibility2d);
+
+        // Enemy outside intact north wall cannot be hit by Keep archers
+        var outsidePos = new Vector3d(0.0, 62.0, sim.Terrain.SampleHeight(0.0, 62.0));
+        var ram = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, outsidePos, FlankDir.North);
+        double hpIntact = ram.Hp;
+        for (int i = 0; i < 80; i++) sim.StepBattle(0.05);
+        Assert.Equal(hpIntact, ram.Hp);
+
+        // Breach north gate -> Keep archers immediately spot and damage the enemy via Visibility2d!
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var impact = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5), 6.5, 1601, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact);
+
+        for (int i = 0; i < 80; i++) sim.StepBattle(0.05);
+        output.WriteLine($"Toybox archer LOS test: hpIntact={hpIntact:F0}, hpAfterBreach={ram.Hp:F0}");
+        Assert.True(ram.Hp < hpIntact, "Expected Toybox Keep archers to fire through open breach via Visibility2d");
+    }
+}

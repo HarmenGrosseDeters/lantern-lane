@@ -19,7 +19,7 @@ concurrency:
 jobs:
   export-and-start:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@v7
@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -257,6 +257,48 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The Schwerttanz picture is empty' }
           if (Select-String -Path "$place\dance.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Schwerttanz picture log' }
+
+      - name: Start Belagerung (Belagerung.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Belagerung.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Belagerung.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --siege') { throw 'Belagerung.bat does not pass --siege' }
+          $s = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-smoke.log", '--', '--siege', "--smoke=$place\siege-smoke.txt"
+          if (-not $s.WaitForExit(120000)) { $s.Kill(); Get-Content "$place\siege-smoke.log"; throw 'Siege smoke did not end within two minutes' }
+          Get-Content "$place\siege-smoke.log"
+          if ($s.ExitCode -ne 0) { throw "Siege smoke ended with $($s.ExitCode)" }
+          $said = Get-Content "$place\siege-smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK siege') { throw 'Siege smoke did not succeed' }
+          if (Select-String -Path "$place\siege-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege smoke log' }
+          $p = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\siege.log", '--', '--siege', '--demo', '--seed=7', '--at=210', "--shot=$place\siege.png"
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); Get-Content "$place\siege.log"; throw 'Siege did not end within three minutes' }
+          Get-Content "$place\siege.log"
+          if ($p.ExitCode -ne 0) { throw "Siege ended with $($p.ExitCode)" }
+          if (-not (Test-Path "$place\siege.png")) { throw 'No Siege picture' }
+          Add-Type -AssemblyName System.Drawing
+          $b = [System.Drawing.Bitmap]::new("$place\siege.png")
+          $colours = @{}
+          for ($x = 5; $x -lt $b.Width; $x += 40) { for ($y = 5; $y -lt $b.Height; $y += 40) { $colours[$b.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Siege $($b.Width) x $($b.Height), $($colours.Count) different colours"
+          $b.Dispose()
+          if ($colours.Count -lt 100) { throw 'The Siege picture is empty' }
+          if (Select-String -Path "$place\siege.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege log' }
+          $batSmall = [System.IO.File]::ReadAllText("$folder\Belagerung Klein.bat", [System.Text.Encoding]::ASCII)
+          if ($batSmall -notmatch "`r`n") { throw 'Belagerung Klein.bat does not have CRLF line endings' }
+          if ($batSmall -notmatch '-- --siege --toybox') { throw 'Belagerung Klein.bat does not pass --siege --toybox' }
+          $st = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-toybox-smoke.log", '--', '--siege', '--toybox', "--smoke=$place\siege-toybox-smoke.txt"
+          if (-not $st.WaitForExit(120000)) { $st.Kill(); Get-Content "$place\siege-toybox-smoke.log"; throw 'Siege Toybox smoke did not end within two minutes' }
+          Get-Content "$place\siege-toybox-smoke.log"
+          if ($st.ExitCode -ne 0) { throw "Siege Toybox smoke ended with $($st.ExitCode)" }
+          $saidSmall = Get-Content "$place\siege-toybox-smoke.txt" -Raw
+          Write-Host $saidSmall
+          if ($saidSmall -notmatch 'SMOKE_OK siege') { throw 'Siege Toybox smoke did not succeed' }
+          if (Select-String -Path "$place\siege-toybox-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Toybox smoke log' }
 
       - name: Play both rooms of the first version
         shell: pwsh
