@@ -2,7 +2,16 @@ using g3;
 
 namespace LanternLane.Vigil.Core.Siege;
 
-public sealed record CutSpec(Vector3d Target, double Radius, int Seed, bool IsPlayerShot);
+public sealed record CutSpec(
+    Vector3d Target,
+    double Radius,
+    int Seed,
+    bool IsPlayerShot,
+    bool IsSweptTunnel = false,
+    Vector3d SweepStart = default,
+    Vector3d SweepEnd = default,
+    double HalfWidth = 2.4,
+    double HalfHeight = 2.6);
 
 public sealed record InFlightCut(CutSpec Spec, int Generation, Task<WallImpactResult> Task);
 
@@ -147,6 +156,12 @@ public sealed class SiegeAsyncCoordinator
         pendingRetries.Enqueue(new CutSpec(target, radius, seed, isPlayerShot));
     }
 
+    public void EnqueueImmediateSweptCut(Vector3d start, Vector3d end, double halfWidth, double halfHeight, int seed, bool isPlayerShot)
+    {
+        var mid = 0.5 * (start + end);
+        pendingRetries.Enqueue(new CutSpec(mid, Math.Max(halfWidth, halfHeight), seed, isPlayerShot, IsSweptTunnel: true, SweepStart: start, SweepEnd: end, HalfWidth: halfWidth, HalfHeight: halfHeight));
+    }
+
     public List<WallImpactResult> PumpCuts(SiegeWall wall, SiegeTerrain terrain)
     {
         var committed = new List<WallImpactResult>();
@@ -201,7 +216,9 @@ public sealed class SiegeAsyncCoordinator
             var next = pendingRetries.Dequeue();
             var heights = terrain.SnapshotHeights();
             int gen = generation;
-            var task = Task.Run(() => wall.ComputeImpact(next.Target, next.Radius, next.Seed, heights, next.IsPlayerShot));
+            var task = Task.Run(() => next.IsSweptTunnel
+                ? wall.ComputeSweptImpact(next.SweepStart, next.SweepEnd, next.HalfWidth, next.HalfHeight, next.Seed, heights, next.IsPlayerShot)
+                : wall.ComputeImpact(next.Target, next.Radius, next.Seed, heights, next.IsPlayerShot));
             activeRetry = new InFlightCut(next, gen, task);
         }
 

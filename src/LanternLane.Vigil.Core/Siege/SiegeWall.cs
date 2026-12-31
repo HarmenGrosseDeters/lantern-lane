@@ -404,6 +404,66 @@ public sealed class SiegeWall
     {
         var clock = Stopwatch.StartNew();
         var crater = CreateCraterSolid(hitPoint, radius, seed);
+        return ComputeImpactWithSolid(crater, hitPoint, radius, seed, heights, isPlayerShot, clock);
+    }
+
+    public WallImpactResult ComputeSweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        SiegeTerrain terrain,
+        bool isPlayerShot = false) =>
+        ComputeSweptImpact(start, end, halfWidth, halfHeight, seed, terrain.SnapshotHeights(), isPlayerShot);
+
+    public WallImpactResult ComputeSweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        TerrainHeightSnapshot heights,
+        bool isPlayerShot = false)
+    {
+        var clock = Stopwatch.StartNew();
+        var mid = 0.5 * (start + end);
+        double equivRadius = Math.Max(halfWidth, halfHeight);
+        var swept = CreateSweptTunnelSolid(start, end, halfWidth, halfHeight)
+                    ?? CreateCraterSolid(mid, equivRadius, seed);
+        return ComputeImpactWithSolid(swept, mid, equivRadius, seed, heights, isPlayerShot, clock, sweptStart: start, sweptEnd: end, halfWidth: halfWidth, halfHeight: halfHeight);
+    }
+
+    public WallImpactResult ApplySweptImpact(
+        Vector3d start,
+        Vector3d end,
+        double halfWidth,
+        double halfHeight,
+        int seed,
+        SiegeTerrain terrain,
+        bool isPlayerShot = false)
+    {
+        lock (impactLock)
+        {
+            var result = ComputeSweptImpact(start, end, halfWidth, halfHeight, seed, terrain, isPlayerShot);
+            CommitImpact(result);
+            return result;
+        }
+    }
+
+    private WallImpactResult ComputeImpactWithSolid(
+        DMesh3 crater,
+        Vector3d hitPoint,
+        double radius,
+        int seed,
+        TerrainHeightSnapshot heights,
+        bool isPlayerShot,
+        Stopwatch clock,
+        Vector3d? sweptStart = null,
+        Vector3d? sweptEnd = null,
+        double halfWidth = 0.0,
+        double halfHeight = 0.0)
+    {
         var craterBounds = crater.CachedBounds;
         craterBounds.Expand(0.06);
         DMesh3? basaltCrater = null;
@@ -451,7 +511,10 @@ public sealed class SiegeWall
             {
                 if (basaltCrater == null)
                 {
-                    basaltCrater = CreateCraterSolid(hitPoint, radius * 0.60, seed);
+                    basaltCrater = sweptStart.HasValue && sweptEnd.HasValue
+                        ? (CreateSweptTunnelSolid(sweptStart.Value, sweptEnd.Value, halfWidth * 0.65, halfHeight * 0.65)
+                           ?? CreateCraterSolid(hitPoint, radius * 0.60, seed))
+                        : CreateCraterSolid(hitPoint, radius * 0.60, seed);
                     basaltBounds = basaltCrater.CachedBounds;
                     basaltBounds.Expand(0.06);
                 }
@@ -1521,5 +1584,76 @@ public sealed class SiegeWall
         foreach (int t in mesh.TriangleIndices())
             mesh.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
         return mesh;
+    }
+
+    /// <summary>
+    /// Builds a closed outward-oriented swept tunnel solid using ExactMeshSweptVolume,
+    /// tagged with GroupFreshBreak for clean interior masonry shading on ram/sapper breaches.
+    /// </summary>
+    public static DMesh3? CreateSweptTunnelSolid(Vector3d start, Vector3d end, double halfWidth, double halfHeight)
+    {
+        var delta = end - start;
+        if (delta.Length < 0.25 || !start.IsFinite || !end.IsFinite) return null;
+
+        var radial = new Vector2d(delta.x, delta.y);
+        if (radial.LengthSquared < 1e-6) radial = new Vector2d(1.0, 0.0);
+        else radial.Normalize();
+        var tangent = new Vector2d(-radial.y, radial.x);
+
+        var tool = CreateOrientedBox(Vector2d.Zero, tangent, radial, halfWidth, 0.6, -halfHeight, halfHeight);
+        tool.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+        foreach (int t in tool.TriangleIndices())
+            tool.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
+
+        try
+        {
+            var sweep = new ExactMeshSweptVolume(tool, new[] { start, end })
+            {
+                SafeRounding = true,
+                SimplifyFlatRegions = true
+            };
+            if (!sweep.Compute() || sweep.Status != SweepStatus.Success || sweep.Result == null || sweep.Result.TriangleCount < 4)
+                return null;
+            var res = sweep.Result;
+            res.EnableTriangleGroups(WallBlock.GroupFreshBreak);
+            foreach (int t in res.TriangleIndices())
+                res.SetTriangleGroup(t, WallBlock.GroupFreshBreak);
+            if (MeshMeasurements.VolumeArea(res, res.TriangleIndices(), res.GetVertex).x < 0)
+                res.ReverseOrientation();
+            return res;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Lazy exact CSG path composing ExactMeshSweptVolume.ToExactMesh() with ExactMesh.Difference().Round()
+    /// in a single arrangement with one final rounding step.
+    /// </summary>
+    public static DMesh3? TrySubtractSweptExact(DMesh3 blockMesh, DMesh3 tool, Vector3d start, Vector3d end)
+    {
+        if (blockMesh.TriangleCount < 4 || tool.TriangleCount < 4) return null;
+        if ((end - start).Length < 0.25) return null;
+        try
+        {
+            var sweep = new ExactMeshSweptVolume(tool, new[] { start, end })
+            {
+                SafeRounding = true,
+                SimplifyFlatRegions = true
+            };
+            var sweptExact = sweep.ToExactMesh(out var status, out _);
+            if (sweptExact == null || status != SweepStatus.Success) return null;
+            var result = ExactMesh.FromDMesh(blockMesh).Difference(sweptExact).Round(op =>
+            {
+                op.PreserveTriangleGroups = true;
+            });
+            return result != null && result.TriangleCount >= 4 && result.IsClosed() ? result : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

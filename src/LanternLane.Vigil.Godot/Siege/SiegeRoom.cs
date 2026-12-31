@@ -1248,8 +1248,16 @@ public sealed partial class SiegeRoom : Node3D
         foreach (var rh in battleEv.RamHits)
         {
             audio.PlayRamSlam();
-            if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain, isPlayerShot: false));
-            else asyncCoord.EnqueueImmediateCut(rh.Target, rh.Radius, steps * 17, false);
+            if (rh.IsSweptTunnel)
+            {
+                if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplySweptImpact(rh.SweepStart, rh.SweepEnd, rh.HalfWidth, rh.HalfHeight, steps * 17, sim.Terrain, isPlayerShot: false));
+                else asyncCoord.EnqueueImmediateSweptCut(rh.SweepStart, rh.SweepEnd, rh.HalfWidth, rh.HalfHeight, steps * 17, false);
+            }
+            else
+            {
+                if (shotPath != null) FinalizeWallImpact(sim.Wall.ApplyImpact(rh.Target, rh.Radius, steps * 17, sim.Terrain, isPlayerShot: false));
+                else asyncCoord.EnqueueImmediateCut(rh.Target, rh.Radius, steps * 17, false);
+            }
         }
 
         // Auto-open Citadel Council draft modal right when a wave is cleared (in interactive play)

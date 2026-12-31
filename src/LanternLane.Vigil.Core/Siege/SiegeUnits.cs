@@ -15,7 +15,16 @@ public sealed record ArrowShot(Vector3d From, Vector3d To, double Speed);
 public sealed record SapperDigEvent(Vector3d Pos);
 public sealed record SplashEvent(Vector3d Pos, double Strength);
 public sealed record EnemyShotRequest(Vector3d Origin, Vector3d Target, double Radius, bool IsDirectKeepShot = false);
-public sealed record WallImpactRequest(Vector3d Target, double Radius, bool FromBreaker = false, bool FromBoss = false);
+public sealed record WallImpactRequest(
+    Vector3d Target,
+    double Radius,
+    bool FromBreaker = false,
+    bool FromBoss = false,
+    bool IsSweptTunnel = false,
+    Vector3d SweepStart = default,
+    Vector3d SweepEnd = default,
+    double HalfWidth = 2.4,
+    double HalfHeight = 2.6);
 public sealed record StaffParryEvent(Vector3d Pos, int Charge);
 public sealed record StaffLaunchEvent(Vector3d From, Vector3d Velocity, int Charge);
 public sealed record FriendlyFireEvent(Vector3d Pos, int Combo);
@@ -1528,11 +1537,30 @@ public sealed class SiegeWaveDirector
                         double radShift = (e.WallHackCount % 3) switch { 0 => 0.0, 1 => -2.2, _ => 2.2 };
                         var hackPt = basePt + dirIn * radShift;
                         double hackBaseZ = SiegeTerrain.TierBaseZ(hackTier);
-                        events.RamHits.Add(new WallImpactRequest(
-                            new Vector3d(hackPt.x, hackPt.y, hackBaseZ + 3.5),
-                            3.0,
-                            FromBreaker: false,
-                            FromBoss: false));
+                        if (e.Kind == EnemyKind.Sapper)
+                        {
+                            double zFoot = hackBaseZ + 1.4;
+                            var sStart = new Vector3d(hackPt.x - dirIn.x * 4.5, hackPt.y - dirIn.y * 4.5, zFoot);
+                            var sEnd = new Vector3d(hackPt.x + dirIn.x * 4.5, hackPt.y + dirIn.y * 4.5, zFoot);
+                            events.RamHits.Add(new WallImpactRequest(
+                                new Vector3d(hackPt.x, hackPt.y, zFoot),
+                                3.0,
+                                FromBreaker: false,
+                                FromBoss: false,
+                                IsSweptTunnel: true,
+                                SweepStart: sStart,
+                                SweepEnd: sEnd,
+                                HalfWidth: 2.1,
+                                HalfHeight: 1.8));
+                        }
+                        else
+                        {
+                            events.RamHits.Add(new WallImpactRequest(
+                                new Vector3d(hackPt.x, hackPt.y, hackBaseZ + 3.5),
+                                3.0,
+                                FromBreaker: false,
+                                FromBoss: false));
+                        }
                         e.WallHackCount++;
                         e.Attacking = true;
                         e.WalkPhase += dt * 8.0;
@@ -1673,11 +1701,30 @@ public sealed class SiegeWaveDirector
                 {
                     e.ActionTimer = e.Kind == EnemyKind.BossTitan ? 5.8 : e.Kind == EnemyKind.BossBreaker ? 5.4 : 5.2;
                     double radius = e.Kind == EnemyKind.BossTitan ? 7.2 : e.Kind == EnemyKind.BossBreaker ? 5.8 : e.Kind == EnemyKind.Breaker ? 4.6 : 4.5;
-                    events.RamHits.Add(new WallImpactRequest(
-                        new Vector3d(hitPt.x, hitPt.y, wallBaseZ + (e.IsBoss ? 6.5 : 4.2)),
-                        radius,
-                        FromBreaker: e.Kind == EnemyKind.Breaker,
-                        FromBoss: e.IsBoss));
+                    if (e.Kind == EnemyKind.BatteringRam)
+                    {
+                        double zMid = wallBaseZ + 2.8;
+                        var sStart = new Vector3d(hitPt.x - dirIn.x * 4.5, hitPt.y - dirIn.y * 4.5, zMid);
+                        var sEnd = new Vector3d(hitPt.x + dirIn.x * 4.5, hitPt.y + dirIn.y * 4.5, zMid);
+                        events.RamHits.Add(new WallImpactRequest(
+                            new Vector3d(hitPt.x, hitPt.y, zMid),
+                            radius,
+                            FromBreaker: false,
+                            FromBoss: false,
+                            IsSweptTunnel: true,
+                            SweepStart: sStart,
+                            SweepEnd: sEnd,
+                            HalfWidth: 2.5,
+                            HalfHeight: 2.8));
+                    }
+                    else
+                    {
+                        events.RamHits.Add(new WallImpactRequest(
+                            new Vector3d(hitPt.x, hitPt.y, wallBaseZ + (e.IsBoss ? 6.5 : 4.2)),
+                            radius,
+                            FromBreaker: e.Kind == EnemyKind.Breaker,
+                            FromBoss: e.IsBoss));
+                    }
                     if (e.IsBoss)
                     {
                         events.BossSlams.Add(new BossSlamEvent(e.Pos, e.Kind == EnemyKind.BossTitan ? 24.0 : 16.0, e.Kind));
