@@ -2250,4 +2250,338 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         var actualNearest = sim.Waves.QueryNearestEnemyInRadius(center, radius);
         Assert.Equal(expectedNearest?.Id, actualNearest?.Id);
     }
+
+    [Fact]
+    public void Commander_valley_is_960m_with_24_towers_9_districts_and_closed_manifold_meshes()
+    {
+        var sim = new SiegeSimulation(42, SiegeMode.Commander);
+
+        Assert.Equal(193, sim.Terrain.GridNodes);
+        Assert.Equal(5.0, sim.Terrain.GridCellSize, 6);
+        Assert.Equal(480.0, sim.Terrain.WorldHalfExtent, 6);
+        Assert.Equal(192, sim.Water.GridCells);
+        Assert.Equal(192, sim.Nav.GridCells);
+        Assert.Equal(3, sim.Terrain.ActiveRingCount);
+        Assert.Equal(156.0, sim.Terrain.ActiveOuterRadius, 6);
+        Assert.Equal(98.0, sim.Terrain.ActiveMidRadius, 6);
+        Assert.Equal(46.0, sim.Terrain.ActiveInnerRadius, 6);
+
+        int towers = sim.Wall.Blocks.Count(b => b.IsTower);
+        int wallSegments = sim.Wall.Blocks.Count(b => !b.IsTower);
+        Assert.Equal(24, towers);
+        Assert.Equal(72, wallSegments);
+
+        foreach (var b in sim.Wall.Blocks)
+        {
+            Assert.True(b.Mesh.IsClosed(), $"Commander block {b.Id} (tower={b.IsTower}, tier={b.Tier}) must be closed");
+            Assert.True(b.Mesh.CheckValidity(bAllowNonManifoldVertices: false, eFailMode: FailMode.ReturnOnly), $"Block {b.Id} failed manifold validity");
+            Assert.True(b.Volume > 80.0 && double.IsFinite(b.Volume), $"Invalid block {b.Id} volume {b.Volume}");
+            Assert.True(b.Mesh.HasVertexUVs, $"Block {b.Id} must carry vertex UVs");
+        }
+
+        // All 3 concentric rings must block navigation across every flank on frame 0 (no polygon-corner seam gaps)
+        for (int tier = 1; tier <= 3; tier++)
+        {
+            Assert.False(sim.Nav.HasBreachAcrossWall(tier), $"Intact Commander ring {tier} reported a false breach");
+            foreach (FlankDir f in Enum.GetValues<FlankDir>())
+                Assert.False(sim.Nav.HasBreachOnFlank(tier, f, sim.Terrain), $"Intact ring {tier} flank {f} reported a false breach");
+        }
+
+        // 5 inner castle districts + 4 Foreland Outposts at R = 268 m
+        Assert.Equal(9, sim.Waves.Districts.Count);
+        var outposts = sim.Waves.Districts.Where(d => d.IsOutpost).ToList();
+        Assert.Equal(4, outposts.Count);
+        Assert.All(outposts, o => Assert.InRange(o.Center.xy.Length, 260.0, 276.0));
+        Assert.Contains(outposts, o => o.Perk == DistrictPerk.TimberMill);
+        Assert.Contains(outposts, o => o.Perk == DistrictPerk.RiverWeir);
+        Assert.Contains(outposts, o => o.Perk == DistrictPerk.WatchBeacon);
+        Assert.Contains(outposts, o => o.Perk == DistrictPerk.ForwardRedoubt);
+
+        // Physical NW sluice check: opening excavates dam saddle and floods moat; resealing restores dam rim height
+        Assert.True(sim.Water.ReservoirChargeFraction(isNorthwest: true) > 0.95);
+        Assert.True(sim.Water.ReservoirChargeFraction(isNorthwest: false) > 0.95);
+        double diagR = 182.0 / Math.Sqrt(2.0);
+        Assert.True(sim.Terrain.SampleHeight(diagR, diagR) < 1.0, "Great circular moat ditch should be excavated below 1.0 m off-causeway");
+        Assert.True(sim.Terrain.SampleHeight(0.0, 182.0) > 4.2, "Raised north stone causeway should stand above 4.2 m");
+
+        double damRimBefore = sim.Terrain.SampleHeight(sim.Terrain.DamSaddle.x, sim.Terrain.DamSaddle.y);
+        double moatVolBefore = sim.Water.MoatVolume();
+        double nwResBefore = sim.Water.ReservoirVolume(isNorthwest: true);
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.True(sim.NwDamBreached);
+        Assert.True(sim.Terrain.SampleHeight(sim.Terrain.DamSaddle.x, sim.Terrain.DamSaddle.y) < damRimBefore - 4.0);
+        for (int i = 0; i < 480; i++) sim.StepWater(0.05);
+        double moatVolAfter = sim.Water.MoatVolume();
+        double nwResAfter = sim.Water.ReservoirVolume(isNorthwest: true);
+        Assert.True(nwResBefore - nwResAfter > 5000.0, $"Expected >5000 m3 NW sluice discharge, got {nwResBefore - nwResAfter:F1}");
+        Assert.True(moatVolAfter > moatVolBefore + 50.0, $"Opening NW sluice must pour floodwater into moat (moat: {moatVolBefore:F1} -> {moatVolAfter:F1})");
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.NwDamBreached);
+        Assert.True(Math.Abs(sim.Terrain.SampleHeight(sim.Terrain.DamSaddle.x, sim.Terrain.DamSaddle.y) - damRimBefore) < 0.05);
+
+        Assert.True(sim.Visibility.UsedExactVisibility2d);
+        Assert.Equal(3, sim.Visibility.LastObstaclePolygons.Count);
+        Assert.False(sim.Visibility.HasLineOfSight(new Vector2d(0.0, 0.0), new Vector2d(0.0, 268.0)));
+        Assert.True(sim.Visibility.HasLineOfSight(new Vector2d(0.0, 240.0), new Vector2d(0.0, 420.0)));
+
+        var contours = SiegeTerrain.ComputeContoursFromSnapshot(sim.Terrain.SnapshotHeights(), interval: 8.0);
+        Assert.NotEmpty(contours);
+    }
+
+    [Fact]
+    public void Commander_smoke_sequence_reaches_moat_and_passes_thresholds()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Commander);
+        sim.Commander.StartWaveWithAutoPrep(sim);
+        double bossR = 226.0;
+        sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(bossR, 0.0, sim.Terrain.SampleHeight(bossR, 0.0)), FlankDir.East);
+        sim.BreachDam();
+        sim.BreachMiddleDam();
+        for (int i = 0; i < 240; i++) { sim.StepWater(1.0 / 30.0); sim.StepBattle(1.0 / 30.0); }
+        Assert.True(sim.Water.MoatVolume() <= 100.0, $"Expected old 240-step smoke sequence to leave moat <= 100 m3, got {sim.Water.MoatVolume():F1}");
+
+        for (int i = 0; i < 480; i++) sim.StepWater(0.05);
+
+        double outerR = sim.Terrain.ActiveOuterRadius;
+        double tier1Z = sim.Terrain.TierZ(1);
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(0.0, outerR, tier1Z + 3.5), 6.2, 11, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(r1);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(outerR, 0.0, tier1Z + 3.5), 6.5, 12, sim.Terrain, isPlayerShot: false);
+        sim.RecordImpact(r2);
+
+        Assert.True(sim.TotalBreachedVolume > 5.0, $"Expected breached volume > 5, got {sim.TotalBreachedVolume:F2}");
+        Assert.True(sim.Water.MoatVolume() > 100.0, $"Expected moat water > 100 m3 after extra steps, got {sim.Water.MoatVolume():F1}");
+        Assert.True(sim.Waves.Districts.Count >= 9, $"Expected >= 9 districts, got {sim.Waves.Districts.Count}");
+        Assert.True(sim.Waves.ActiveBoss != null || sim.Waves.BossesDefeated > 0, "Expected active or defeated boss");
+    }
+
+    [Fact]
+    public void Commander_rubble_salvage_is_capped_per_wave_and_resets_on_next_wave()
+    {
+        var sim = new SiegeSimulation(42, SiegeMode.Commander);
+        Assert.Equal(95.0, sim.Waves.StoneBudget, 6);
+        Assert.Equal(35.0, sim.Waves.Progression.WaveRubbleSalvageCap, 6);
+
+        // Losing Quarry without MasterMasons disables rubble salvage completely
+        var quarry = sim.Waves.Districts.First(d => d.Perk == DistrictPerk.Quarry);
+        quarry.Owner = DistrictOwner.Enemy;
+        sim.RecordRubbleSettled(100.0);
+        Assert.Equal(0.0, sim.Waves.WaveRubbleSalvaged, 6);
+        Assert.Equal(95.0, sim.Waves.StoneBudget, 6);
+        quarry.Owner = DistrictOwner.Defender;
+
+        // Feed 20 chunks of 100 m^3 (would grant 100 m^3 uncapped); Commander caps salvage at 35 m^3 per wave
+        for (int i = 0; i < 20; i++)
+            sim.RecordRubbleSettled(100.0);
+
+        Assert.Equal(35.0, sim.Waves.WaveRubbleSalvaged, 6);
+        Assert.Equal(130.0, sim.Waves.StoneBudget, 6);
+
+        // Starting the next wave resets the per-wave salvage accumulator
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.Equal(0.0, sim.Waves.WaveRubbleSalvaged, 6);
+
+        // Grant MasterMasons through the public upgrade draft flow and verify cap rises to 55 m^3 (even if Quarry is lost)
+        for (int guard = 0; guard < 40 && !sim.Waves.Progression.Has(SiegeUpgradeId.MasterMasons); guard++)
+        {
+            sim.Waves.Progression.QueueWaveDraft();
+            sim.Waves.Progression.RollChoices();
+            var pick = sim.Waves.Progression.CurrentChoices.FirstOrDefault(c => c.Id == SiegeUpgradeId.MasterMasons)
+                       ?? sim.Waves.Progression.CurrentChoices[0];
+            Assert.True(sim.Waves.Progression.ChooseUpgrade(pick.Id, sim.Waves));
+        }
+        Assert.True(sim.Waves.Progression.Has(SiegeUpgradeId.MasterMasons));
+        Assert.Equal(55.0, sim.Waves.Progression.WaveRubbleSalvageCap, 6);
+
+        quarry.Owner = DistrictOwner.Enemy;
+        double stoneBefore = sim.Waves.StoneBudget;
+        for (int i = 0; i < 20; i++)
+            sim.RecordRubbleSettled(100.0);
+
+        Assert.Equal(55.0, sim.Waves.WaveRubbleSalvaged, 6);
+        Assert.Equal(stoneBefore + 55.0, sim.Waves.StoneBudget, 6);
+    }
+
+    [Fact]
+    public void Commander_trebuchet_scaling_and_shaman_healing_are_bounded()
+    {
+        var sim = new SiegeSimulation(42, SiegeMode.Commander);
+
+        // Verify sub-cap increments at Level 1 (base 0.82x, +0.18 Foundry, +0.10 WatchBeacon; 14.5 m base splash, +3.0 Foundry, +1.5 WatchBeacon)
+        Assert.Equal(0.82, sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry: false, hasBeacon: false), 6);
+        Assert.Equal(0.92, sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry: false, hasBeacon: true), 6);
+        Assert.Equal(1.10, sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry: true, hasBeacon: true), 6);
+        Assert.Equal(14.5, sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry: false, hasBeacon: false), 6);
+        Assert.Equal(16.0, sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry: false, hasBeacon: true), 6);
+        Assert.Equal(19.0, sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry: true, hasBeacon: true), 6);
+
+        // Max out levels, ShrapnelBoulders rank 3, and ColossusCounterweight relic to pin exact upper caps (1.85x and 24.0 m)
+        sim.Waves.Progression.AddXp(50_000, sim.Waves);
+        for (int guard = 0; guard < 60 && sim.Waves.Progression.Rank(SiegeUpgradeId.ShrapnelBoulders) < SiegeProgression.MaxUpgradeRank; guard++)
+        {
+            sim.Waves.Progression.QueueWaveDraft();
+            sim.Waves.Progression.RollChoices();
+            var shrapnel = sim.Waves.Progression.CurrentChoices.FirstOrDefault(c => c.Id == SiegeUpgradeId.ShrapnelBoulders)
+                           ?? sim.Waves.Progression.CurrentChoices[0];
+            Assert.True(sim.Waves.Progression.ChooseUpgrade(shrapnel.Id, sim.Waves));
+        }
+        sim.Waves.Progression.GrantRelicFor(EnemyKind.BossBreaker, sim.Waves);
+
+        Assert.Equal(1.85, sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry: true, hasBeacon: true), 6);
+        Assert.Equal(24.0, sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry: true, hasBeacon: true), 6);
+
+        // Non-stacking WarShaman aura + passive Citadel Owner recovery + preferredTarget counter-sortie
+        sim.Commander.Enabled = false;
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var citadel = sim.Waves.Districts.First(d => d.Id == 5);
+        citadel.Control = 0.20;
+        citadel.Owner = DistrictOwner.Contested;
+
+        var center = new Vector3d(0.0, 310.0, sim.Terrain.SampleHeight(0.0, 310.0));
+        var injured = sim.Waves.SpawnEnemy(EnemyKind.Breaker, center, FlankDir.North);
+        injured.Hp = injured.MaxHp - 120.0;
+        double hpStart = injured.Hp;
+
+        sim.Waves.SpawnEnemy(EnemyKind.WarShaman, center + new Vector3d(5.0, 0.0, 0.0), FlankDir.North);
+        sim.Waves.SpawnEnemy(EnemyKind.WarShaman, center + new Vector3d(-5.0, 0.0, 0.0), FlankDir.North);
+        sim.Waves.SpawnEnemy(EnemyKind.WarShaman, center + new Vector3d(0.0, 5.0, 0.0), FlankDir.North);
+
+        for (int i = 0; i < 20; i++)
+            sim.StepBattle(0.05); // 1.0 s total
+
+        double healed = injured.Hp - hpStart;
+        Assert.InRange(healed, 7.5, 9.5);
+
+        // Step 6 more seconds with empty Citadel to confirm passive recovery flips Owner back to Defender
+        for (int i = 0; i < 120; i++)
+            sim.StepBattle(0.05);
+        Assert.True(citadel.Control >= 0.50);
+        Assert.Equal(DistrictOwner.Defender, citadel.Owner);
+
+        // Preferred counter-sortie target overrides default inner-ward ordering
+        var northWard = sim.Waves.Districts.First(d => d.Id == 1);
+        var eastOutpost = sim.Waves.Districts.First(d => d.IsOutpost && d.Flank == FlankDir.East);
+        northWard.Owner = DistrictOwner.Enemy;
+        eastOutpost.Owner = DistrictOwner.Enemy;
+        sim.Waves.StoneBudget = 200.0;
+        var (launchedTarget, okSortie) = sim.LaunchCounterAttack(preferredTarget: eastOutpost);
+        Assert.True(okSortie);
+        Assert.Same(eastOutpost, launchedTarget);
+    }
+
+    [Fact]
+    public void Commander_autonomous_engine_executes_traps_sluices_repairs_and_is_bit_deterministic()
+    {
+        // Part A: Pre-wave tower-trap arming keeps watchtower archers active, then mid-wave trap detonation, sluices, and StepMasons fire
+        var sim = new SiegeSimulation(101, SiegeMode.Commander);
+        sim.Commander.Doctrine = SiegeDoctrine.FloodAttrition;
+        Assert.Equal(28, sim.Waves.Archers.Count(a => a.Active));
+
+        Assert.True(sim.Commander.TryExecutePrepOrder(CommanderPrepOrder.ArmTowerTraps, sim));
+        var stressed = sim.Wall.GetStressedTowers(0.32);
+        Assert.NotEmpty(stressed);
+        Assert.Empty(sim.PendingTowerFalls);
+        Assert.Equal(28, sim.Waves.Archers.Count(a => a.Active)); // pre-notched standing watchtowers keep their archers!
+        Assert.All(sim.Wall.Blocks, b => Assert.True(b.Mesh.IsClosed()));
+
+        sim.Waves.StoneBudget = 180.0;
+        sim.Commander.StartWaveWithAutoPrep(sim);
+        Assert.Equal(0, sim.Commander.AutoBlocksPlaced); // walls still intact during pre-wave maintenance
+
+        // Place a heavy BossBreaker right in the pre-notched tower's landing zone and a ShieldBearer phalanx in the NW moat
+        var (trapBlock, trapInfo) = stressed[0];
+        var tipDir = trapInfo.TipDirection.LengthSquared > 1e-6 ? trapInfo.TipDirection.Normalized : trapBlock.Bounds.Center.xy.Normalized;
+        var landingXY = trapBlock.Bounds.Center.xy + tipDir * trapInfo.TowerHeight;
+        var bossInTrap = sim.Waves.SpawnEnemy(EnemyKind.BossBreaker, new Vector3d(landingXY.x, landingXY.y, sim.Terrain.SampleHeight(landingXY.x, landingXY.y)), trapBlock.Flank);
+
+        for (int k = 0; k < 4; k++)
+            sim.Waves.SpawnEnemy(EnemyKind.ShieldBearer, new Vector3d(k * 3.0 - 4.5, 182.0, sim.Terrain.SampleHeight(0.0, 182.0)), FlankDir.North);
+
+        static double OpenFloodVolume(SiegeSimulation s) =>
+            s.Water.TotalVolume() - s.Water.ReservoirVolume(true) - s.Water.ReservoirVolume(false);
+
+        double floodBefore = OpenFloodVolume(sim);
+        for (int step = 0; step < 150; step++)
+        {
+            bossInTrap.Pos = new Vector3d(landingXY.x, landingXY.y, sim.Terrain.SampleHeight(landingXY.x, landingXY.y));
+            if (step == 10)
+            {
+                // Open North breach mid-wave so only StepMasons (never pre-wave maintenance) can repair it
+                var northBreachPt = new Vector3d(0.0, sim.Terrain.ActiveOuterRadius, sim.Terrain.TierZ(1) + 3.0);
+                sim.RecordImpact(sim.Wall.ApplyImpact(northBreachPt, 7.2, 7701, sim.Terrain, isPlayerShot: false));
+                Assert.True(sim.Nav.HasBreachOnFlank(1, FlankDir.North, sim.Terrain));
+            }
+            sim.StepWater(0.05);
+            var ev = sim.StepBattle(0.05);
+            foreach (var cs in ev.CommanderShots)
+            {
+                if (cs.HitsWall)
+                    sim.RecordImpact(sim.Wall.ApplyImpact(cs.Target, cs.Radius, 8000 + step, sim.Terrain, isPlayerShot: true), ev);
+                else
+                    sim.ApplyBoulderSplash(cs.Target, 16.0, 140.0, ev);
+            }
+        }
+
+        double floodAfter = OpenFloodVolume(sim);
+        Assert.True(sim.Commander.TowerTrapShots >= 1, "Autonomous commander must detonate pre-notched tower trap onto heavy enemy");
+        Assert.True(sim.Commander.ArtilleryShots >= 2, "Autonomous commander must fire trebuchet volleys");
+        Assert.True(sim.Commander.SluiceCycles >= 1 && floodAfter > floodBefore + 2500.0, $"FloodAttrition commander must open NW sluice and release >2500 m3 floodwater (released={floodAfter - floodBefore:F1})");
+        Assert.True(sim.Commander.AutoBlocksPlaced >= 1, "Mid-wave StepMasons must place a closed buttress in the open North breach");
+        Assert.All(sim.Wall.Blocks, b => Assert.True(b.Mesh.IsClosed()));
+
+        // Part B: Bit-determinism across repeated seeded runs + background flow-field and Visibility2d rebuild equivalence
+        static SiegeSimulation RunDeterministicSlice(bool backgroundNav)
+        {
+            var s = new SiegeSimulation(107, SiegeMode.Commander, useBackgroundNavigation: backgroundNav);
+            s.Commander.Doctrine = SiegeDoctrine.Balanced;
+            s.Commander.FocusFlank = FlankDir.North;
+            s.Commander.StartWaveWithAutoPrep(s);
+            Assert.False(s.Visibility.HasLineOfSight(new Vector2d(0.0, 140.0), new Vector2d(0.0, 175.0)));
+
+            for (int step = 0; step < 40; step++)
+            {
+                s.PumpBackgroundWork();
+                s.StepWater(0.05);
+                var ev = s.StepBattle(0.05);
+                if (step == 35)
+                {
+                    var cut = s.Wall.ApplyImpact(new Vector3d(0.0, s.Terrain.ActiveOuterRadius, s.Terrain.TierZ(1) + 3.0), 7.2, 9101, s.Terrain, isPlayerShot: false);
+                    s.RecordImpact(cut, ev);
+                    if (backgroundNav) s.WaitForBackgroundWork();
+                }
+                foreach (var cs in ev.CommanderShots)
+                {
+                    if (!cs.HitsWall)
+                        s.ApplyBoulderSplash(cs.Target, 15.0, 130.0, ev);
+                }
+            }
+            if (backgroundNav) s.WaitForBackgroundWork();
+            return s;
+        }
+
+        var runA = RunDeterministicSlice(backgroundNav: false);
+        var runB = RunDeterministicSlice(backgroundNav: false);
+        Assert.Equal(runA.Waves.KeepHp, runB.Waves.KeepHp);
+        Assert.Equal(runA.Waves.StoneBudget, runB.Waves.StoneBudget);
+        Assert.Equal(runA.TrebuchetReloadRemaining, runB.TrebuchetReloadRemaining);
+        Assert.Equal(runA.Commander.ArtilleryShots, runB.Commander.ArtilleryShots);
+        Assert.Equal(runA.Waves.Enemies.Count, runB.Waves.Enemies.Count);
+        for (int i = 0; i < runA.Waves.Enemies.Count; i++)
+        {
+            Assert.Equal(runA.Waves.Enemies[i].Pos, runB.Waves.Enemies[i].Pos);
+            Assert.Equal(runA.Waves.Enemies[i].Hp, runB.Waves.Enemies[i].Hp);
+        }
+
+        // Verify background flow-field and Visibility2d actually ran and match synchronous evaluation across the new North breach
+        var runBg = RunDeterministicSlice(backgroundNav: true);
+        Assert.True(runA.Visibility.HasLineOfSight(new Vector2d(0.0, 140.0), new Vector2d(0.0, 175.0)));
+        Assert.True(runBg.Visibility.HasLineOfSight(new Vector2d(0.0, 140.0), new Vector2d(0.0, 175.0)));
+        Assert.Equal(runA.Visibility.WallVersion, runBg.Visibility.WallVersion);
+        Assert.Equal(runA.Nav.SampleApproachDistance(0.0, 175.0), runBg.Nav.SampleApproachDistance(0.0, 175.0), 6);
+        Assert.Equal(runA.Nav.SampleFlow(0.0, 175.0), runBg.Nav.SampleFlow(0.0, 175.0));
+    }
 }
+

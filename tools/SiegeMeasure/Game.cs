@@ -42,8 +42,8 @@ public sealed class Game
     public readonly Dictionary<string, double> StoneBy = new();
 
     private readonly List<(ShotPlan Plan, double At, Move? Move)> shots = new();
-    private readonly Queue<(Vector3d Target, double Radius, int Seed, Move? Move)> cuts = new();
-    private (WallImpactResult Result, Vector3d Target, double Radius, int Seed, Move? Move)? inFlight;
+    private readonly Queue<(WallImpactRequest Req, int Seed, Move? Move)> cuts = new();
+    private (WallImpactResult Result, WallImpactRequest Req, int Seed, Move? Move)? inFlight;
     private readonly List<(double At, Vector3d Pos, double Volume, double Radius)> rubble = new();
     private readonly List<(double At, Vector3d Pos)> falling = new();
     private readonly LinkedList<List<Seen>> history = new();
@@ -54,7 +54,9 @@ public sealed class Game
     public Game(uint valley, Settings set, int playerSeed)
     {
         Set = set;
-        Sim = new SiegeSimulation(valley);
+        Sim = new SiegeSimulation(valley, set.Mode);
+        if (set.Mode == SiegeMode.Commander)
+            Sim.Wall.FractureVisualRubble = false;
         Rng = new Random(playerSeed);
         if (set.StartStone is { } s) W.StoneBudget = s;
     }
@@ -72,31 +74,77 @@ public sealed class Game
     public void StartWaveIfClear()
     {
         if (W.Phase != SiegePhase.Build) return;
+        double stoneBefore = W.StoneBudget;
         var ev = new SiegeStepEvents();
-        W.StartNextWave(Sim.Terrain, Sim.Wall, ev);
+        if (Sim.Mode == SiegeMode.Commander)
+        {
+            Sim.Commander.StartWaveWithAutoPrep(Sim, ev);
+            ApplyCommanderEvents(ev, stoneBefore);
+        }
+        else
+        {
+            W.StartNextWave(Sim.Terrain, Sim.Wall, ev);
+        }
         Waves.Add((Time, double.NaN));
         ScaleNewEnemies();
     }
+
+    private void ApplyCommanderEvents(SiegeStepEvents ev, double stoneBefore)
+    {
+        if (W.StoneBudget < stoneBefore)
+            StoneSpent += stoneBefore - W.StoneBudget;
+        foreach (var _ in ev.PlacedBlocks)
+        {
+            Patches++;
+            Record(Act.Patch).Mattered = true;
+        }
+        foreach (var res in ev.CommittedWallImpacts)
+        {
+            Cuts++;
+            if (res.Rubble.Any(p => p.IsTopple)) Topples++;
+        }
+        foreach (var t in ev.Toasts)
+        {
+            if (t.StartsWith("Falle ausgelöst!") || t.StartsWith("Turm stürzt")) ToppleHits++;
+            else if (t.Contains("Schleuse")) Record(Act.Dam).Mattered = true;
+            else if (t.StartsWith("Ausfall") || t.Contains("Gegenangriff")) Record(Act.Counter).Mattered = true;
+        }
+    }
+
+    public double WaterMs, BattleMs, CutMs;
 
     public void Step()
     {
         steps++;
         Time += Dt;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         Sim.StepWater(Dt);
+        WaterMs += sw.Elapsed.TotalMilliseconds;
+        sw.Restart();
         PumpCuts();
+        CutMs += sw.Elapsed.TotalMilliseconds;
 
         double stone = W.StoneBudget, keep = W.KeepHp;
         var phase = W.Phase;
         var citadel = W.Districts.First(d => d.Id == 5);
         double control = citadel.Control;
+        sw.Restart();
         var ev = Sim.StepBattle(Dt);
+        BattleMs += sw.Elapsed.TotalMilliseconds;
+        if (Sim.Mode == SiegeMode.Commander)
+            ApplyCommanderEvents(ev, stone);
         if (Set.CitadelCapture != 1.0 && W.Phase != SiegePhase.Defeat && citadel.Control < control)
             citadel.Control = control + (citadel.Control - control) * Set.CitadelCapture;
         if (phase == SiegePhase.WaveActive && W.Phase != SiegePhase.WaveActive && Waves.Count > 0)
             Waves[^1] = (Waves[^1].Start, Time);
-        foreach (var es in ev.EnemyShots) Fire(es.Origin, es.Target, true, true, es.Radius, null);
+        foreach (var es in ev.EnemyShots) Fire(es.Origin, es.Target, !es.IsDirectKeepShot, true, es.Radius, null, es.IsDirectKeepShot);
         foreach (var ab in ev.AutoTrebuchetShots) Fire(ab.Origin, ab.Target, false, false, ab.Radius, null);
-        foreach (var rh in ev.RamHits) cuts.Enqueue((rh.Target, rh.Radius, steps * 17, null));
+        foreach (var cs in ev.CommanderShots)
+        {
+            var m = Record(cs.IsTowerTrap ? Act.Topple : Act.Shoot);
+            Fire(cs.Origin, cs.Target, cs.HitsWall, false, cs.Radius, m);
+        }
+        foreach (var rh in ev.RamHits) cuts.Enqueue((rh, steps * 17, null));
         ScaleNewEnemies();
         if (W.Phase != SiegePhase.Defeat && W.KeepHp < keep)
             W.KeepHp = keep - (keep - W.KeepHp) * Set.KeepDamage;
@@ -108,7 +156,14 @@ public sealed class Game
             var (plan, at, move) = shots[i];
             if (Time < at) continue;
             shots.RemoveAt(i);
-            if (plan.HitsWall) cuts.Enqueue((plan.Target, plan.CraterRadius, plan.Seed, move));
+            if (plan.IsDirectKeepShot)
+            {
+                double kBefore = W.KeepHp;
+                W.ApplyDirectKeepDamage(Sim.Mode == SiegeMode.Commander ? 2.8 : 4.5, new SiegeStepEvents());
+                if (W.Phase != SiegePhase.Defeat && W.KeepHp < kBefore)
+                    W.KeepHp = kBefore - (kBefore - W.KeepHp) * Set.KeepDamage;
+            }
+            else if (plan.HitsWall) cuts.Enqueue((new WallImpactRequest(plan.Target, plan.CraterRadius), plan.Seed, move));
             else Land(plan, move);
         }
 
@@ -166,9 +221,10 @@ public sealed class Game
             double r = e.Pos.xy.Length;
             if (!still.TryGetValue(e.Id, out var s) || s.Pos.Distance(e.Pos.xy) > 2) { still[e.Id] = (e.Pos.xy, Time); continue; }
             if (r < 16 || Time - s.Since < 8) continue;
-            int tier = r > SiegeTerrain.MidRadius ? 1 : r > SiegeTerrain.InnerRadius ? 2 : 3;
-            var p = e.Pos.xy / r * SiegeTerrain.TierRadius(tier);
-            if (r < SiegeTerrain.TierRadius(tier) + 14) cuts.Enqueue((new Vector3d(p.x, p.y, SiegeTerrain.TierBaseZ(tier) + 3.5), Set.Batter, steps * 17 + e.Id, null));
+            int tier = r > Sim.Terrain.ActiveMidRadius ? 1 : r > Sim.Terrain.ActiveInnerRadius ? 2 : 3;
+            double ringR = Sim.Terrain.RingRadius(tier);
+            var p = e.Pos.xy / r * ringR;
+            if (r < ringR + 14) cuts.Enqueue((new WallImpactRequest(new Vector3d(p.x, p.y, Sim.Terrain.TierZ(tier) + 3.5), Set.Batter), steps * 17 + e.Id, null));
             still[e.Id] = (e.Pos.xy, Time);
         }
     }
@@ -301,9 +357,9 @@ public sealed class Game
         return m;
     }
 
-    private void Fire(Vector3d origin, Vector3d target, bool hitsWall, bool enemy, double radius, Move? move)
+    private void Fire(Vector3d origin, Vector3d target, bool hitsWall, bool enemy, double radius, Move? move, bool isDirectKeepShot = false)
     {
-        var plan = Sim.PlanShotFrom(origin, target, hitsWall, enemy, radius);
+        var plan = Sim.PlanShotFrom(origin, target, hitsWall && !isDirectKeepShot, enemy, radius, isDirectKeepShot);
         shots.Add((plan, Time + plan.FlightTime, move));
     }
 
@@ -312,8 +368,9 @@ public sealed class Game
         Sim.ImpactTerrain(plan.Target, 9.0, 4.0);
         if (plan.IsEnemy) return;
         bool foundry = W.HasDistrictPerk(DistrictPerk.Foundry);
+        bool beacon = W.HasDistrictPerk(DistrictPerk.WatchBeacon);
         double before = EnemyHealth();
-        Sim.ApplyBoulderSplash(plan.Target, W.Progression.TrebuchetSplashRadius(foundry) * Set.SplashRadius, 260.0 * Set.SplashDamage * W.Progression.TrebuchetDamageMultiplier(foundry));
+        Sim.ApplyBoulderSplash(plan.Target, W.Progression.TrebuchetSplashRadius(foundry, beacon) * Set.SplashRadius, 260.0 * Set.SplashDamage * W.Progression.TrebuchetDamageMultiplier(foundry, beacon));
         if (move != null && EnemyHealth() < before) move.Mattered = true;
     }
 
@@ -325,12 +382,16 @@ public sealed class Game
         {
             inFlight = null;
             if (Sim.Wall.TryCommitImpact(f.Result)) Commit(f.Result, f.Move);
-            else cuts.Enqueue((f.Target, f.Radius, f.Seed, f.Move));
+            else cuts.Enqueue((f.Req, f.Seed, f.Move));
         }
         if (cuts.Count > 0)
         {
             var c = cuts.Dequeue();
-            inFlight = (Sim.Wall.ComputeImpact(c.Target, c.Radius, c.Seed, Sim.Terrain), c.Target, c.Radius, c.Seed, c.Move);
+            bool isPlayer = Sim.Mode == SiegeMode.Commander && c.Move != null;
+            var res = c.Req.IsSweptTunnel
+                ? Sim.Wall.ComputeSweptImpact(c.Req.SweepStart, c.Req.SweepEnd, c.Req.HalfWidth, c.Req.HalfHeight, c.Seed, Sim.Terrain, isPlayerShot: false)
+                : Sim.Wall.ComputeImpact(c.Req.Target, c.Req.Radius, c.Seed, Sim.Terrain, isPlayerShot: isPlayer);
+            inFlight = (res, c.Req, c.Seed, c.Move);
         }
     }
 

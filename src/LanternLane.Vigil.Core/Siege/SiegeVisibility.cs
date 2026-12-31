@@ -6,7 +6,7 @@ namespace LanternLane.Vigil.Core.Siege;
 
 public sealed record VisibilityBlockInput(DMesh3 Mesh, AxisAlignedBox3d Bounds, double TierZ, bool IsDamaged);
 
-public sealed record VisibilityInput(int WallVersion, List<VisibilityBlockInput> Blocks);
+public sealed record VisibilityInput(int WallVersion, List<VisibilityBlockInput> Blocks, double OuterHalfExtent = 252.0);
 
 public sealed class VisibilityResult
 {
@@ -44,8 +44,10 @@ public sealed class SiegeVisibility
         public required AxisAlignedBox2d Bounds;
     }
 
+    private readonly record struct CachedEyeVisibility(Polygon2d? Polygon, AxisAlignedBox2d Bounds, bool FallbackGrid);
+
     private List<VisibilityRegion> regions = new();
-    private Dictionary<int, Polygon2d> eyeCache = new();
+    private Dictionary<int, CachedEyeVisibility> eyeCache = new();
     private List<Polygon2d> lastObstacles = new();
     private SiegeNavGrid? fallbackNav;
 
@@ -66,7 +68,7 @@ public sealed class SiegeVisibility
             if (block.Bounds.Max.z < tierZ + 3.0) continue;
             list.Add(new VisibilityBlockInput(block.Mesh, block.Bounds, tierZ, block.IsDamaged));
         }
-        return new VisibilityInput(wallVersion, list);
+        return new VisibilityInput(wallVersion, list, terrain.WorldHalfExtent - 4.0);
     }
 
     public static VisibilityResult Compute(VisibilityInput input)
@@ -97,12 +99,13 @@ public sealed class SiegeVisibility
             if (op.Outer != null && op.Outer.VertexCount >= 3)
                 nextObstacles.Add(new Polygon2d(op.Outer));
 
+        double ext = Math.Max(120.0, input.OuterHalfExtent);
         var outer = new Polygon2d(new[]
         {
-            new Vector2d(-252.0, -252.0),
-            new Vector2d( 252.0, -252.0),
-            new Vector2d( 252.0,  252.0),
-            new Vector2d(-252.0,  252.0)
+            new Vector2d(-ext, -ext),
+            new Vector2d( ext, -ext),
+            new Vector2d( ext,  ext),
+            new Vector2d(-ext,  ext)
         });
         var outerGp = new GeneralPolygon2d(outer);
 
@@ -146,7 +149,7 @@ public sealed class SiegeVisibility
         if (nav != null) fallbackNav = nav;
         regions = result.Regions;
         lastObstacles = result.Obstacles;
-        eyeCache = new Dictionary<int, Polygon2d>();
+        eyeCache = new Dictionary<int, CachedEyeVisibility>();
         UsedExactVisibility2d = regions.Count > 0;
         WallVersion = result.WallVersion;
         LastRebuildMs = result.ElapsedMs;
@@ -158,17 +161,25 @@ public sealed class SiegeVisibility
     public Polygon2d? ComputeVisibilityPolygon(Vector2d eye, int? cacheKey = null)
     {
         if (cacheKey is { } ck && eyeCache.TryGetValue(ck, out var cached))
-            return cached;
+            return cached.Polygon;
 
         if (!TryLocateSafeEye(eye, out var region, out var safeEye) || region == null)
+        {
+            if (cacheKey is { } missKey)
+                eyeCache[missKey] = new CachedEyeVisibility(null, AxisAlignedBox2d.Empty, FallbackGrid: true);
             return null;
+        }
 
         var res = region.Solver.Compute(safeEye);
         if (!res.Ok || res.Polygon == null || res.Polygon.VertexCount < 3)
+        {
+            if (cacheKey is { } failKey)
+                eyeCache[failKey] = new CachedEyeVisibility(null, AxisAlignedBox2d.Empty, FallbackGrid: false);
             return null;
+        }
 
         if (cacheKey is { } storeKey)
-            eyeCache[storeKey] = res.Polygon;
+            eyeCache[storeKey] = new CachedEyeVisibility(res.Polygon, res.Polygon.Bounds, FallbackGrid: false);
         return res.Polygon;
     }
 
@@ -193,14 +204,26 @@ public sealed class SiegeVisibility
         if (regions.Count == 0)
             return GridLineOfSight(eye, target);
 
+        if (cacheKey is { } ck)
+        {
+            if (!eyeCache.TryGetValue(ck, out var entry))
+            {
+                ComputeVisibilityPolygon(eye, ck);
+                entry = eyeCache[ck];
+            }
+            if (entry.FallbackGrid)
+                return GridLineOfSight(eye, target);
+            return entry.Polygon != null && entry.Bounds.Contains(target) && entry.Polygon.Contains(target);
+        }
+
         if (!TryLocateSafeEye(eye, out var eyeRegion, out var safeEye) || eyeRegion == null)
             return GridLineOfSight(eye, target);
 
         if (!TryLocateRegion(target, out var tgtRegion) || !ReferenceEquals(eyeRegion, tgtRegion))
             return false;
 
-        var poly = ComputeVisibilityPolygon(safeEye, cacheKey);
-        return poly != null && poly.Contains(target);
+        var poly = ComputeVisibilityPolygon(safeEye);
+        return poly != null && poly.Bounds.Contains(target) && poly.Contains(target);
     }
 
     public bool IsThroughBreachSightline(Vector2d eye, Vector2d target, SiegeTerrain terrain, int? cacheKey = null)
@@ -213,10 +236,12 @@ public sealed class SiegeVisibility
 
         if (rMin < terrain.ActiveOuterRadius && rMax > terrain.ActiveOuterRadius)
             return true;
-        if (terrain.Mode == SiegeMode.Citadel)
+        if (terrain.ActiveRingCount >= 3)
         {
-            if (rMin < SiegeTerrain.MidRadius && rMax > SiegeTerrain.MidRadius) return true;
-            if (rMin < SiegeTerrain.InnerRadius && rMax > SiegeTerrain.InnerRadius) return true;
+            double midR = terrain.RingRadius(2);
+            double inR = terrain.RingRadius(3);
+            if (rMin < midR && rMax > midR) return true;
+            if (rMin < inR && rMax > inR) return true;
         }
         return false;
     }

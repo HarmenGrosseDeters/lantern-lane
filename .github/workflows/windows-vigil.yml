@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat', 'Belagerung Auto.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -299,6 +299,17 @@ jobs:
           Write-Host $saidSmall
           if ($saidSmall -notmatch 'SMOKE_OK siege') { throw 'Siege Toybox smoke did not succeed' }
           if (Select-String -Path "$place\siege-toybox-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Toybox smoke log' }
+          $batAuto = [System.IO.File]::ReadAllText("$folder\Belagerung Auto.bat", [System.Text.Encoding]::ASCII)
+          if ($batAuto -notmatch "`r`n") { throw 'Belagerung Auto.bat does not have CRLF line endings' }
+          if ($batAuto -notmatch '-- --siege --auto') { throw 'Belagerung Auto.bat does not pass --siege --auto' }
+          $sa = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-auto-smoke.log", '--', '--siege', '--auto', "--smoke=$place\siege-auto-smoke.txt"
+          if (-not $sa.WaitForExit(180000)) { $sa.Kill(); Get-Content "$place\siege-auto-smoke.log"; throw 'Siege Auto smoke did not end within three minutes' }
+          Get-Content "$place\siege-auto-smoke.log"
+          if ($sa.ExitCode -ne 0) { throw "Siege Auto smoke ended with $($sa.ExitCode)" }
+          $saidAuto = Get-Content "$place\siege-auto-smoke.txt" -Raw
+          Write-Host $saidAuto
+          if ($saidAuto -notmatch 'SMOKE_OK siege' -or $saidAuto -notmatch 'mode=Commander') { throw 'Siege Auto smoke did not succeed' }
+          if (Select-String -Path "$place\siege-auto-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Auto smoke log' }
 
       - name: Play both rooms of the first version
         shell: pwsh

@@ -1,9 +1,12 @@
+using LanternLane.Vigil.Core.Siege;
+
 namespace SiegeMeasure;
 
 /// <summary>Balance settings tried from outside the game. All defaults leave the game as it is.</summary>
 public sealed record Settings
 {
     public string Name { get; init; } = "base";
+    public SiegeMode Mode { get; init; } = SiegeMode.Citadel;
     public double Reload { get; init; }              // seconds between trebuchet shots (game: none)
     public double? StartStone { get; init; }         // game: 80
     public double Income { get; init; } = 1.0;       // factor on every stone gain

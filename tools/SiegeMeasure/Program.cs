@@ -14,45 +14,97 @@ string Arg(string name, string fallback)
     return i >= 0 ? args[i + 1] : fallback;
 }
 
-var players = Arg("players", string.Join(",", Player.Names[..6])).Split(',');
-var range = Arg("seeds", "1-10").Split('-').Select(uint.Parse).ToArray();
 var settings = new Settings();
 if (Arg("set", "") is { Length: > 0 } json)
     settings = JsonSerializer.Deserialize<Settings>(json) ?? settings;
+if (Arg("mode", "") is { Length: > 0 } modeStr)
+    settings = settings with { Mode = Enum.Parse<SiegeMode>(modeStr, ignoreCase: true), Name = settings.Name == "base" ? modeStr.ToLowerInvariant() : settings.Name };
 if (args.Contains("--free-stone")) settings = settings with { Name = settings.Name + "+free-stone", FreeStone = true };
 if (args.Contains("--harmless")) settings = settings with { Name = settings.Name + "+harmless", Harmless = true };
+var defaultPlayers = settings.Mode == SiegeMode.Commander
+    ? "cmd-idle,cmd-random,cmd-balanced,cmd-bastion,cmd-flood,cmd-sortie,cmd-adaptive"
+    : string.Join(",", Player.Names[..6]);
+var players = Arg("players", defaultPlayers).Split(',');
+var range = Arg("seeds", "1-10").Split('-').Select(uint.Parse).ToArray();
 string outFile = Arg("out", "");
+string sumFile = Arg("summarize", "");
+var props = typeof(Row).GetProperties();
+var fileLock = new object();
 
-var jobs = (from p in players from s in Enumerable.Range((int)range[0], (int)(range[^1] - range[0] + 1)) select (p, seed: (uint)s)).ToList();
-var rows = new ConcurrentBag<Row>();
-var clock = Stopwatch.StartNew();
-Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = int.Parse(Arg("jobs", Environment.ProcessorCount.ToString())) }, job =>
+List<Row> sorted;
+if (sumFile.Length > 0)
 {
-    var row = Run(job.p, job.seed, settings);
-    rows.Add(row);
-    Console.Error.WriteLine($"{row.Set} {row.Player} seed {row.Seed}: wave {row.WaveReached} after {row.Seconds:0} s ({rows.Count}/{jobs.Count}, {clock.Elapsed.TotalSeconds:0} s)");
-});
+    var lines = File.ReadAllLines(sumFile);
+    var headerCols = lines[0].Split(',');
+    var parsed = new List<Row>(lines.Length - 1);
+    for (int li = 1; li < lines.Length; li++)
+    {
+        if (string.IsNullOrWhiteSpace(lines[li])) continue;
+        var cols = lines[li].Split(',');
+        object boxed = new Row();
+        for (int ci = 0; ci < Math.Min(headerCols.Length, cols.Length); ci++)
+        {
+            var prop = props.FirstOrDefault(p => p.Name == headerCols[ci]);
+            if (prop == null) continue;
+            object val = prop.PropertyType == typeof(string) ? (object)cols[ci]
+                : prop.PropertyType == typeof(uint) ? (object)uint.Parse(cols[ci], CultureInfo.InvariantCulture)
+                : prop.PropertyType == typeof(int) ? (object)int.Parse(cols[ci], CultureInfo.InvariantCulture)
+                : (object)double.Parse(cols[ci], CultureInfo.InvariantCulture);
+            prop.SetValue(boxed, val);
+        }
+        parsed.Add((Row)boxed);
+    }
+    sorted = parsed
+        .GroupBy(r => (r.Player, r.Seed))
+        .Select(g => g.Last())
+        .OrderBy(r => Array.IndexOf(Player.Names, r.Player))
+        .ThenBy(r => r.Seed)
+        .ToList();
+}
+else
+{
+    var jobs = (from p in players from s in Enumerable.Range((int)range[0], (int)(range[^1] - range[0] + 1)) select (p, seed: (uint)s)).ToList();
+    var rows = new ConcurrentBag<Row>();
+    var clock = Stopwatch.StartNew();
+    if (outFile.Length > 0 && !File.Exists(outFile))
+        File.WriteAllLines(outFile, new[] { string.Join(",", props.Select(p => p.Name)) });
 
-var sorted = rows.OrderBy(r => Array.IndexOf(Player.Names, r.Player)).ThenBy(r => r.Seed).ToList();
-if (outFile.Length > 0)
-{
-    var props = typeof(Row).GetProperties();
-    bool header = !File.Exists(outFile);
-    File.AppendAllLines(outFile,
-        (header ? new[] { string.Join(",", props.Select(p => p.Name)) } : Array.Empty<string>())
-        .Concat(sorted.Select(r => string.Join(",", props.Select(p => Convert.ToString(p.GetValue(r), CultureInfo.InvariantCulture))))));
+    Parallel.ForEach(jobs, new ParallelOptions { MaxDegreeOfParallelism = int.Parse(Arg("jobs", Environment.ProcessorCount.ToString())) }, job =>
+    {
+        var row = Run(job.p, job.seed, settings);
+        rows.Add(row);
+        if (outFile.Length > 0)
+        {
+            string csvLine = string.Join(",", props.Select(p => Convert.ToString(p.GetValue(row), CultureInfo.InvariantCulture)));
+            lock (fileLock)
+                File.AppendAllLines(outFile, new[] { csvLine });
+        }
+        string surv = row.Survivors.Length > 0 ? $" surv=[{row.Survivors}]" : "";
+        Console.Error.WriteLine($"{row.Set} {row.Player} seed {row.Seed}: {row.Outcome} wave {row.WaveReached} after {row.Seconds:0} s cuts={row.Cuts} ({row.Timing}){surv} ({rows.Count}/{jobs.Count}, {clock.Elapsed.TotalSeconds:0} s)");
+    });
+
+    sorted = rows.OrderBy(r => Array.IndexOf(Player.Names, r.Player)).ThenBy(r => r.Seed).ToList();
 }
 
-Console.WriteLine($"set={settings.Name}");
-Console.WriteLine("player          games  wave med [q1..q3]  wins  seconds  stalled  open-until  warn-s  lowest  topples/hit  blocks  stoneMax  dead-max  dead>10s  moves");
+Console.WriteLine($"set={settings.Name} mode={settings.Mode}");
+Console.WriteLine("player          games  wave med [q1..q3]  wins  seconds  stalled  open-until  warn-s  lowest  topples/hit  drown  blocks  stoneEnd/Max  moves");
 foreach (var grp in sorted.GroupBy(r => r.Player))
 {
     var l = grp.ToList();
     var lost = l.Where(r => r.Outcome == "Defeat").ToList();
     var all = l.SelectMany(r => r.Mix.Split(';', StringSplitOptions.RemoveEmptyEntries)).Select(x => x.Split(':')).GroupBy(x => x[0]).ToDictionary(x => x.Key, x => x.Sum(y => int.Parse(y[1])));
-    double total = all.Values.Sum();
-    Console.WriteLine($"{grp.Key,-15} {l.Count,5}  {Q(l, r => r.WaveReached, .5),4:0.0} [{Q(l, r => r.WaveReached, .25):0.0}..{Q(l, r => r.WaveReached, .75):0.0}]  {l.Count(r => r.Outcome == "Victory"),4}  {Q(l, r => r.Seconds, .5),7:0}  {l.Count(r => r.Outcome == "Stalled"),7}  {Q(l, r => r.OpenUntil, .5),10:0.00}  {(lost.Count > 0 ? Q(lost, r => r.WarningSeconds, .5).ToString("0") : "-"),6}  {Q(l, r => r.LowestKeep, .5),6:0}  {l.Sum(r => r.Topples),5}/{l.Sum(r => r.ToppleHits),-5}  {Q(l, r => r.Patches, .5),6:0}  {Q(l, r => r.StoneMax, .5),8:0}  {Q(l, r => r.DeadMax, .5),8:0.0}  {Q(l, r => r.DeadShare, .5),8:0.00}  "
+    double total = Math.Max(1.0, all.Values.Sum());
+    Console.WriteLine($"{grp.Key,-15} {l.Count,5}  {Q(l, r => r.WaveReached, .5),4:0.0} [{Q(l, r => r.WaveReached, .25):0.0}..{Q(l, r => r.WaveReached, .75):0.0}]  {l.Count(r => r.Outcome == "Victory"),4}  {Q(l, r => r.Seconds, .5),7:0}  {l.Count(r => r.Outcome == "Stalled"),7}  {Q(l, r => r.OpenUntil, .5),10:0.00}  {(lost.Count > 0 ? Q(lost, r => r.WarningSeconds, .5).ToString("0") : "-"),6}  {Q(l, r => r.LowestKeep, .5),6:0}  {l.Sum(r => r.Topples),5}/{l.Sum(r => r.ToppleHits),-5}  {Q(l, r => r.Drowned, .5),5:0}  {Q(l, r => r.Patches, .5),6:0}  {Q(l, r => r.StoneEnd, .5),6:0}/{Q(l, r => r.StoneMax, .5),-5:0}  "
         + string.Join(" ", all.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {100 * x.Value / total:0}%")));
+}
+if (settings.Mode == SiegeMode.Commander)
+{
+    Console.WriteLine("\ncommander attribution (median kills per game: treb / archer / melee / drown / crush | sluices | outposts held at end):");
+    foreach (var grp in sorted.GroupBy(r => r.Player))
+    {
+        var l = grp.ToList();
+        Console.WriteLine($"  {grp.Key,-15} treb={Q(l, r => r.TrebKills, .5),4:0}  archer={Q(l, r => r.ArcherKills, .5),4:0}  melee={Q(l, r => r.MeleeKills, .5),4:0}  drown={Q(l, r => r.Drowned, .5),4:0}  crush={Q(l, r => r.CrushKills, .5),3:0}  | sluices={Q(l, r => r.SluiceCycles, .5),3:0}  outposts={Q(l, r => r.OutpostsHeld, .5),3:0.0}/4");
+    }
 }
 return;
 
@@ -104,6 +156,13 @@ static Row Run(string playerName, uint seed, Settings set)
         LowestKeep = Math.Round(g.MinKeep, 1),
         Topples = g.Topples,
         ToppleHits = g.ToppleHits,
+        Drowned = g.W.EnemiesDrowned,
+        TrebKills = g.W.TrebuchetKills,
+        ArcherKills = g.W.ArcherKills,
+        MeleeKills = g.W.DefenderMeleeKills,
+        CrushKills = g.W.TotalCrushKills,
+        SluiceCycles = g.Sim.Commander.SluiceCycles,
+        OutpostsHeld = g.W.Districts.Count(d => d.IsOutpost && d.Owner == DistrictOwner.Defender),
         Cuts = g.Cuts,
         Patches = g.Patches,
         StoneEnd = Math.Round(g.W.StoneBudget),
@@ -115,6 +174,7 @@ static Row Run(string playerName, uint seed, Settings set)
         Mix = string.Join(";", g.Moves.GroupBy(m => m.Act).OrderBy(x => x.Key).Select(x => $"{x.Key}:{x.Count()}")),
         Mattered = g.Moves.Count(m => m.Mattered),
         Hash = g.Hash.ToString("x16"),
+        Timing = $"w={g.WaterMs:0}ms b={g.BattleMs:0}ms c={g.CutMs:0}ms",
         Survivors = won ? "" : g.Survivors
     };
 }
@@ -132,6 +192,13 @@ public sealed record Row
     public double LowestKeep { get; init; }
     public int Topples { get; init; }
     public int ToppleHits { get; init; }
+    public int Drowned { get; init; }
+    public int TrebKills { get; init; }
+    public int ArcherKills { get; init; }
+    public int MeleeKills { get; init; }
+    public int CrushKills { get; init; }
+    public int SluiceCycles { get; init; }
+    public int OutpostsHeld { get; init; }
     public int Cuts { get; init; }
     public int Patches { get; init; }
     public double StoneEnd { get; init; }
@@ -143,5 +210,6 @@ public sealed record Row
     public string Mix { get; init; } = "";
     public int Mattered { get; init; }
     public string Hash { get; init; } = "";
+    public string Timing { get; init; } = "";
     public string Survivors { get; init; } = "";
 }
