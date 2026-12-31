@@ -995,9 +995,10 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         {
             var damagedTower = sim.Wall.Blocks.First(b => b.IsTower && b.IsDamaged);
             Assert.NotNull(damagedTower.Stability);
-            output.WriteLine($"After shot 1: stress={damagedTower.Stability.StressFraction:F2}, minMargin={damagedTower.Stability.MinEdgeMargin:F2}, tipDotOut={damagedTower.Stability.TipDirection.Dot(outward):F2}, h={damagedTower.Stability.TowerHeight:F1}");
-            Assert.True(damagedTower.Stability.TowerHeight > 15.0);
-            Assert.True(damagedTower.Stability.TipDirection.Length > 0.99);
+            var st = damagedTower.Stability.Value;
+            output.WriteLine($"After shot 1: stress={st.StressFraction:F2}, minMargin={st.MinEdgeMargin:F2}, tipDotOut={st.TipDirection.Dot(outward):F2}, h={st.TowerHeight:F1}");
+            Assert.True(st.TowerHeight > 15.0);
+            Assert.True(st.TipDirection.Length > 0.99);
 
             // Second & third clickable shots to finish toppling; place fresh enemy before the shot so earlier crater breach doesn't pre-kill it
             var tangent = new Vector2d(-outward.y, outward.x);
@@ -1075,5 +1076,345 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         sim.StepBattle(1.0 / 30.0);
         Assert.False(sim.Waves.CitadelUnderThreat);
         Assert.Equal(0, sim.Waves.CitadelEnemiesInside);
+    }
+
+    [Fact]
+    public void Feature1_Notched_tower_exposes_live_tipping_preview_and_player_trap_bonus()
+    {
+        var sim = new SiegeSimulation(7);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var tower = sim.Wall.Blocks.First(b => b.IsTower && b.Tier == 1);
+        var center = tower.Bounds.Center;
+        var outward = center.xy.Normalized;
+        double baseZ = tower.Bounds.Min.z;
+
+        // First player-triggered notch leaves tower standing with live tipping preview
+        var hitPt = new Vector3d(center.x + outward.x * 3.0, center.y + outward.y * 3.0, baseZ + 1.8);
+        var r1 = sim.Wall.ApplyImpact(hitPt, SiegeSimulation.DefaultCraterRadius, 1201, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(r1);
+        Assert.True(r1.IsPlayerTriggered);
+
+        bool toppled = r1.Rubble.Any(p => p.IsTopple);
+        if (!toppled)
+        {
+            var stressed = sim.Wall.GetStressedTowers(0.15);
+            Assert.NotEmpty(stressed);
+            var (_, info) = stressed.First();
+            Assert.True(info.StressFraction >= 0.15 && info.StressFraction < 1.0);
+            Assert.True(info.TipDirection.Length > 0.99);
+            Assert.True(info.TowerHeight > 15.0);
+
+            var tangent = new Vector2d(-outward.y, outward.x);
+            foreach (double side in new[] { 2.5, -2.5 })
+            {
+                if (toppled) break;
+                var p = new Vector3d(center.x + outward.x * 2.2 + tangent.x * side, center.y + outward.y * 2.2 + tangent.y * side, baseZ + 1.8);
+                var r = sim.Wall.ApplyImpact(p, SiegeSimulation.DefaultCraterRadius, side > 0 ? 1202 : 1203, sim.Terrain, isPlayerShot: true);
+                sim.RecordImpact(r);
+                toppled = r.Rubble.Any(x => x.IsTopple);
+            }
+        }
+
+        Assert.True(toppled);
+        Assert.Single(sim.PendingTowerFalls);
+        var fall = sim.PendingTowerFalls[0];
+        Assert.True(fall.IsPlayerTriggered);
+
+        // Place an enemy at the landing zone and step past fall duration
+        double stoneBefore = sim.Waves.StoneBudget;
+        sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, fall.LandingPoint, tower.Flank);
+        var toasts = new List<string>();
+        for (int i = 0; i < 35; i++)
+        {
+            var ev = sim.StepBattle(0.05);
+            toasts.AddRange(ev.Toasts);
+        }
+
+        Assert.Empty(sim.PendingTowerFalls);
+        Assert.True(sim.Waves.StoneBudget >= stoneBefore + 40.0, $"Expected +40 m3 player trap bonus, got {sim.Waves.StoneBudget - stoneBefore:F1}");
+        Assert.Contains(toasts, t => t.Contains("Falle ausgelöst"));
+    }
+
+    [Fact]
+    public void Feature2_Topple_rubble_forms_ramp_slows_enemies_and_is_dig_salvageable()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        var moundPt = new Vector2d(0.0, 56.0);
+        double groundBefore = sim.Terrain.SampleHeight(moundPt.x, moundPt.y);
+        double rubbleBefore = sim.Terrain.SampleRubble(moundPt.x, moundPt.y);
+
+        sim.Terrain.AddRubbleMound(moundPt, radius: 9.0, volume: 220.0);
+
+        double rubbleAfter = sim.Terrain.SampleRubble(moundPt.x, moundPt.y);
+        double groundAfter = sim.Terrain.SampleHeight(moundPt.x, moundPt.y);
+        Assert.True(rubbleAfter > rubbleBefore + 0.5, $"Expected rubble mound depth > 0.5m, got {rubbleAfter:F2}");
+        Assert.True(groundAfter > groundBefore + 0.5);
+
+        // Enemies crossing a rubble mound move slower than on clear ground
+        var clearSim = new SiegeSimulation(7, SiegeMode.Toybox);
+        clearSim.Waves.Archers.Clear();
+        clearSim.Waves.Defenders.Clear();
+        clearSim.Waves.Enemies.Clear();
+
+        var eRubble = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(moundPt.x, moundPt.y + 4.0, groundAfter), FlankDir.North);
+        var eClear = clearSim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(moundPt.x, moundPt.y + 4.0, groundBefore), FlankDir.North);
+        double startYR = eRubble.Pos.y;
+        double startYC = eClear.Pos.y;
+
+        for (int i = 0; i < 20; i++)
+        {
+            sim.StepBattle(0.05);
+            clearSim.StepBattle(0.05);
+        }
+
+        double distRubble = startYR - eRubble.Pos.y;
+        double distClear = startYC - eClear.Pos.y;
+        output.WriteLine($"Rubble mound: h={rubbleAfter:F2}m, distRubble={distRubble:F2}m vs distClear={distClear:F2}m");
+        Assert.True(distRubble < distClear, $"Expected rubble to slow enemy ({distRubble:F2}m vs {distClear:F2}m)");
+
+        // Toybox rubble is dig-salvageable into StoneBudget
+        double stoneBefore = sim.Waves.StoneBudget;
+        sim.Waves.RecordRubbleSalvage(12.0);
+        sim.RecordRubbleSettled(20.0);
+        Assert.True(sim.Waves.TotalRubbleSalvaged >= 12.0);
+        Assert.True(sim.Waves.StoneBudget > stoneBefore);
+    }
+
+    [Fact]
+    public void Feature3_Intact_walls_dam_water_and_breach_triggers_spillway_surge()
+    {
+        static int ToCell(double w) =>
+            Math.Clamp((int)Math.Floor((w + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize), 0, SiegeWater.Cells - 1);
+
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        // Pick a lower cardinal wall segment on the north flank
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var gatePos = northGate.Bounds.Center;
+        var outDir = new Vector2d(0.0, 1.0);
+
+        // Water barrier must exist on intact wall cells
+        bool hasBarrier = false;
+        for (int i = -2; i <= 2; i++)
+        {
+            int cx = ToCell(gatePos.x + i * 2.0);
+            int cy = ToCell(gatePos.y);
+            if (sim.Water.IsWallBarrier(cx, cy)) { hasBarrier = true; break; }
+        }
+        Assert.True(hasBarrier, "Expected intact wall cells to act as water barriers");
+
+        // Pond water on the outer side of the wall (inside DetectAndTriggerSpillwaySurge 15 m radius)
+        for (double ox = -12.0; ox <= 12.0; ox += 4.0)
+        {
+            for (double oy = 6.0; oy <= 12.0; oy += 2.0)
+            {
+                int cx = ToCell(gatePos.x + ox * outDir.y);
+                int cy = ToCell(gatePos.y + oy);
+                sim.Water.Depth[cx, cy] = 3.5;
+            }
+        }
+
+        // Put a PowderRunner on the dry inside side of the breach
+        var innerPos = new Vector3d(gatePos.x, gatePos.y - 8.0, sim.Terrain.SampleHeight(gatePos.x, gatePos.y - 8.0));
+        var runner = sim.Waves.SpawnEnemy(EnemyKind.PowderRunner, innerPos, FlankDir.North);
+        double hpBefore = runner.Hp;
+
+        var ev = new SiegeStepEvents();
+        var impact = sim.Wall.ApplyImpact(new Vector3d(gatePos.x, gatePos.y, northGate.Bounds.Min.z + 2.5), 6.2, 1301, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact, ev);
+
+        output.WriteLine($"Spillway surges={ev.SpillwaySurges.Count}, runnerHp={runner.Hp:F0}/{hpBefore:F0}, wet={runner.FuseWet}");
+        Assert.NotEmpty(ev.SpillwaySurges);
+        Assert.True(runner.Hp < hpBefore || !runner.Alive || runner.FuseWet);
+    }
+
+    [Fact]
+    public void Feature4_Visibility2d_blocks_intact_walls_and_opens_breach_sightlines()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Archers.Clear();
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+
+        Assert.True(sim.Visibility.UsedExactVisibility2d, "Expected geometry3Sharp Visibility2d to be active");
+        output.WriteLine($"Visibility2d initial rebuild: {sim.Visibility.LastRebuildMs:F2} ms");
+
+        var eye = new Vector2d(0.0, 0.0);
+        var outsideNorth = new Vector2d(0.0, 72.0);
+        Assert.False(sim.Visibility.HasLineOfSight(eye, outsideNorth), "Intact north wall must block Keep sightline");
+
+        // Breach the north gate
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var impact = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5), 6.2, 1401, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact);
+
+        output.WriteLine($"Visibility2d post-breach rebuild: {sim.Visibility.LastRebuildMs:F2} ms");
+        Assert.True(sim.Visibility.HasLineOfSight(eye, outsideNorth), "Open north breach must unlock Keep sightline");
+
+        // Enemy catapult with open LOS can fire directly at the Keep (IsDirectKeepShot = true)
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        sim.Waves.Enemies.Clear();
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Catapults.Add(new EnemyCatapult
+        {
+            Id = 99,
+            Flank = FlankDir.North,
+            Pos = new Vector3d(0.0, 72.0, sim.Terrain.SampleHeight(0.0, 72.0)),
+            Cooldown = 0.05,
+            Hp = 200.0,
+            Alive = true
+        });
+        var stepEv = sim.StepBattle(0.1);
+        Assert.Contains(stepEv.EnemyShots, s => s.IsDirectKeepShot);
+
+        // Keep archer firing through the breach deals 1.35x damage (6.0 * 1.35 = 8.1 vs base 6.0)
+        sim.Waves.Catapults.Clear();
+        sim.Waves.Enemies.Clear();
+        var target = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, new Vector3d(0.0, 62.0, sim.Terrain.SampleHeight(0.0, 62.0)), FlankDir.North);
+        double ramHp = target.Hp;
+        sim.Waves.Archers.Add(new ArcherSlot
+        {
+            BlockId = -1,
+            Tier = 3,
+            Flank = FlankDir.North,
+            Pos = new Vector3d(0.0, 4.0, sim.Terrain.KeepBaseZ + 12.0),
+            Cooldown = 0.01,
+            Active = true
+        });
+        for (int i = 0; i < 4; i++) sim.StepBattle(0.05);
+        double dmgDealt = ramHp - target.Hp;
+        output.WriteLine($"Breach-fire archer dmg={dmgDealt:F1}");
+        Assert.True(Math.Abs(dmgDealt - 8.1) < 0.05, $"Expected 1.35x breach-fire bonus (8.1 dmg), got {dmgDealt:F1}");
+    }
+
+    [Fact]
+    public void Feature5_AddBlock_fits_contrasting_buttress_plug_and_clears_breach_marker()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var breachPos = new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5);
+
+        var impact = sim.Wall.ApplyImpact(breachPos, 5.5, 1501, sim.Terrain, isPlayerShot: false);
+        sim.RecordImpact(impact);
+        Assert.Contains(sim.Wall.BreachSites, s => s.Pos.xy.Distance(breachPos.xy) < 6.0);
+
+        var timberPlug = sim.PlaceBlock(breachPos, forceBasalt: false);
+        Assert.True(timberPlug.IsRepairPatch);
+        Assert.True(timberPlug.Mesh.IsClosed());
+        Assert.Contains(timberPlug.Mesh.TriangleIndices(), t => timberPlug.Mesh.GetTriangleGroup(t) == WallBlock.GroupRepairTimber);
+        Assert.DoesNotContain(sim.Wall.BreachSites, s => s.Pos.xy.Distance(breachPos.xy) < 6.0);
+
+        // Basalt plug uses contrasting GroupRepairBasalt
+        var southGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.South);
+        var basaltPlug = sim.PlaceBlock(southGate.Bounds.Center, forceBasalt: true);
+        Assert.True(basaltPlug.IsRepairPatch);
+        Assert.True(basaltPlug.Mesh.IsClosed());
+        Assert.Contains(basaltPlug.Mesh.TriangleIndices(), t => basaltPlug.Mesh.GetTriangleGroup(t) == WallBlock.GroupRepairBasalt);
+    }
+
+    [Fact]
+    public void Toybox_has_single_ring_heavy_roster_no_drafts_and_resealable_sluices()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+
+        Assert.Equal(SiegeMode.Toybox, sim.Mode);
+        Assert.All(sim.Wall.Blocks, b => Assert.Equal(1, b.Tier));
+        Assert.Single(sim.Waves.Districts);
+        Assert.Equal(5, sim.Waves.Districts[0].Id);
+        Assert.True(sim.Waves.Progression.SuppressDrafts);
+        Assert.False(sim.Waves.Progression.CanResealDams(false));
+
+        // Start wave 1: compact heavy roster (no huge swarm of dots)
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        Assert.InRange(sim.Waves.AliveEnemyCount, 1, 14);
+        Assert.Contains(sim.Waves.Enemies, e => SiegeWaveDirector.IsHeavyUnit(e.Kind) || e.Kind == EnemyKind.Sapper);
+
+        // Dams can be breached AND resealed immediately in Toybox mode without district unlock
+        sim.ToggleNorthwestDam();
+        Assert.True(sim.NwDamBreached);
+        Assert.True(sim.ToggleNorthwestDam());
+        Assert.False(sim.NwDamBreached);
+
+        sim.ToggleSoutheastDam();
+        Assert.True(sim.SeDamBreached);
+        Assert.True(sim.ToggleSoutheastDam());
+        Assert.False(sim.SeDamBreached);
+    }
+
+    [Fact]
+    public void Toybox_idle_player_loses_the_siege()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+
+        // Run up to 260 simulated seconds at 10 Hz with zero player actions
+        for (int i = 0; i < 2600 && sim.Waves.Phase != SiegePhase.Defeat; i++)
+        {
+            sim.StepWater(0.1);
+            var ev = sim.StepBattle(0.1);
+            foreach (var req in ev.RamHits)
+            {
+                var r = sim.Wall.ApplyImpact(req.Target, req.Radius, 2000 + i, sim.Terrain, isPlayerShot: false);
+                sim.RecordImpact(r, ev);
+            }
+            foreach (var shot in ev.EnemyShots)
+            {
+                if (shot.IsDirectKeepShot)
+                {
+                    sim.Waves.KeepHp = Math.Max(0.0, sim.Waves.KeepHp - 10.0);
+                    if (sim.Waves.KeepHp <= 0.0) break;
+                }
+                else
+                {
+                    var r = sim.Wall.ApplyImpact(shot.Target, shot.Radius, 3000 + i, sim.Terrain, isPlayerShot: false);
+                    sim.RecordImpact(r, ev);
+                }
+            }
+            if (sim.Waves.Phase == SiegePhase.Build)
+                sim.Waves.StartNextWave(sim.Terrain, sim.Wall);
+        }
+
+        output.WriteLine($"Toybox idle end: phase={sim.Waves.Phase}, wave={sim.Waves.WaveNumber}, keepHp={sim.Waves.KeepHp:F1}");
+        Assert.True(sim.Waves.Phase == SiegePhase.Defeat || sim.Waves.KeepHp <= 0.0,
+            $"Expected idle Toybox player to lose, ended at phase={sim.Waves.Phase}, wave={sim.Waves.WaveNumber}, keepHp={sim.Waves.KeepHp:F1}");
+    }
+
+    [Fact]
+    public void Toybox_keep_archers_fire_through_open_breaches_with_Visibility2d()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Toybox);
+        sim.Waves.Defenders.Clear();
+        sim.Waves.Enemies.Clear();
+        // Isolate inner Keep archers (BlockId < 0) so outer wall-top archers don't shoot outside the intact ring
+        sim.Waves.Archers.RemoveAll(a => a.BlockId >= 0);
+
+        Assert.NotEmpty(sim.Waves.Archers);
+        Assert.True(sim.Visibility.UsedExactVisibility2d);
+
+        // Enemy outside intact north wall cannot be hit by Keep archers
+        var outsidePos = new Vector3d(0.0, 62.0, sim.Terrain.SampleHeight(0.0, 62.0));
+        var ram = sim.Waves.SpawnEnemy(EnemyKind.BatteringRam, outsidePos, FlankDir.North);
+        double hpIntact = ram.Hp;
+        for (int i = 0; i < 80; i++) sim.StepBattle(0.05);
+        Assert.Equal(hpIntact, ram.Hp);
+
+        // Breach north gate -> Keep archers immediately spot and damage the enemy via Visibility2d!
+        var northGate = sim.Wall.Blocks.First(b => !b.IsTower && b.Course == 0 && b.Flank == FlankDir.North);
+        var impact = sim.Wall.ApplyImpact(new Vector3d(0.0, SiegeTerrain.ToyboxOuterRadius, northGate.Bounds.Min.z + 2.5), 6.5, 1601, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(impact);
+
+        for (int i = 0; i < 80; i++) sim.StepBattle(0.05);
+        output.WriteLine($"Toybox archer LOS test: hpIntact={hpIntact:F0}, hpAfterBreach={ram.Hp:F0}");
+        Assert.True(ram.Hp < hpIntact, "Expected Toybox Keep archers to fire through open breach via Visibility2d");
     }
 }

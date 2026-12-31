@@ -103,6 +103,7 @@ public sealed class SiegeProgression
 
     public bool CanResealDams(bool hasWaterworks) => hasWaterworks || Has(SiegeUpgradeId.IronFloodgates);
 
+    public bool SuppressDrafts { get; set; }
     public double DigBrushRadius => Has(SiegeUpgradeId.DeepExcavator) ? 19.0 : 9.5;
     public double DigBrushDepth => Has(SiegeUpgradeId.DeepExcavator) ? 4.4 : 2.2;
 
@@ -120,16 +121,20 @@ public sealed class SiegeProgression
             leveled++;
             waves.StoneBudget += 15.0;
             waves.KeepHp = Math.Min(waves.KeepMaxHp, waves.KeepHp + 8.0);
-            PendingDrafts++;
-            if (CurrentChoices.Count == 0)
-                RollChoices();
-            events?.Toasts.Add($"Stufe {Level}! +15 m³ Stein · [U] Upgrade wählen");
+            if (!SuppressDrafts)
+            {
+                PendingDrafts++;
+                if (CurrentChoices.Count == 0)
+                    RollChoices();
+                events?.Toasts.Add($"Stufe {Level}! +15 m³ Stein · [U] Upgrade wählen");
+            }
         }
         return leveled;
     }
 
     public void QueueWaveDraft()
     {
+        if (SuppressDrafts) return;
         PendingDrafts++;
         if (CurrentChoices.Count == 0)
             RollChoices();

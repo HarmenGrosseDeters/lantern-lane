@@ -19,6 +19,8 @@ public sealed class SiegeWater
     public readonly double[,] VelY = new double[Cells, Cells];
 
     private readonly double[,] bed = new double[Cells, Cells];
+    private readonly bool[,] wallBarrier = new bool[Cells, Cells];
+    private readonly double[,] wallCrestZ = new double[Cells, Cells];
     private readonly double[,] flowL = new double[Cells, Cells];
     private readonly double[,] flowR = new double[Cells, Cells];
     private readonly double[,] flowD = new double[Cells, Cells];
@@ -35,6 +37,7 @@ public sealed class SiegeWater
     }
 
     public double Bed(int cx, int cy) => bed[cx, cy];
+    public bool IsWallBarrier(int cx, int cy) => wallBarrier[cx, cy];
 
     public void SyncBed()
     {
@@ -45,8 +48,157 @@ public sealed class SiegeWater
         terrainVersion = terrain.Version;
     }
 
+    /// <summary>
+    /// Syncs closed-ring wall masks so intact walls physically hold back floodwater like dams.
+    /// Any water trapped inside a newly placed block is displaced cleanly to open 4-neighbors.
+    /// </summary>
+    public void SyncWallBarriers(SiegeWall wall, SiegeNavGrid nav)
+    {
+        SyncBed();
+        var prev = (bool[,])wallBarrier.Clone();
+        var blockList = wall.Blocks;
+
+        for (int cy = 0; cy < Cells; cy++)
+        {
+            double y = SiegeTerrain.CellCenterCoord(cy);
+            for (int cx = 0; cx < Cells; cx++)
+            {
+                bool blocked = nav.WallBlocked[cx, cy] && !nav.RubbleRamp[cx, cy];
+                wallBarrier[cx, cy] = blocked;
+                if (!blocked)
+                {
+                    wallCrestZ[cx, cy] = 0.0;
+                    continue;
+                }
+                double crest = bed[cx, cy] + 10.5;
+                double x = SiegeTerrain.CellCenterCoord(cx);
+                for (int i = 0; i < blockList.Count; i++)
+                {
+                    var bb = blockList[i].Bounds;
+                    if (x >= bb.Min.x - 1.0 && x <= bb.Max.x + 1.0 && y >= bb.Min.y - 1.0 && y <= bb.Max.y + 1.0)
+                        crest = Math.Max(crest, bb.Max.z);
+                }
+                wallCrestZ[cx, cy] = crest;
+            }
+        }
+
+        // Conserve water: displace trapped depth from newly placed barrier cells onto open neighbors
+        for (int cy = 0; cy < Cells; cy++)
+        {
+            for (int cx = 0; cx < Cells; cx++)
+            {
+                if (!wallBarrier[cx, cy] || prev[cx, cy] || Depth[cx, cy] <= 0.01) continue;
+                int openCount = 0;
+                if (cx > 0 && !wallBarrier[cx - 1, cy]) openCount++;
+                if (cx < Cells - 1 && !wallBarrier[cx + 1, cy]) openCount++;
+                if (cy > 0 && !wallBarrier[cx, cy - 1]) openCount++;
+                if (cy < Cells - 1 && !wallBarrier[cx, cy + 1]) openCount++;
+                if (openCount > 0)
+                {
+                    double share = Depth[cx, cy] / openCount;
+                    if (cx > 0 && !wallBarrier[cx - 1, cy]) Depth[cx - 1, cy] += share;
+                    if (cx < Cells - 1 && !wallBarrier[cx + 1, cy]) Depth[cx + 1, cy] += share;
+                    if (cy > 0 && !wallBarrier[cx, cy - 1]) Depth[cx, cy - 1] += share;
+                    if (cy < Cells - 1 && !wallBarrier[cx, cy + 1]) Depth[cx, cy + 1] += share;
+                    Depth[cx, cy] = 0.0;
+                }
+                flowL[cx, cy] = flowR[cx, cy] = flowD[cx, cy] = flowU[cx, cy] = 0.0;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Detects when a breach opens a wall holding back pooled water and fires a pressurized spillway surge.
+    /// </summary>
+    public (bool Triggered, Vector2d SurgeDir, double HeadDiff) DetectAndTriggerSpillwaySurge(
+        Vector2d breachPos, SiegeWall wall, SiegeNavGrid nav, double searchRadius = 15.0)
+    {
+        SyncBed();
+        int minX = Math.Max(0, (int)Math.Floor((breachPos.x - searchRadius + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+        int maxX = Math.Min(Cells - 1, (int)Math.Ceiling((breachPos.x + searchRadius + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+        int minY = Math.Max(0, (int)Math.Floor((breachPos.y - searchRadius + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+        int maxY = Math.Min(Cells - 1, (int)Math.Ceiling((breachPos.y + searchRadius + SiegeTerrain.HalfExtent) / SiegeTerrain.CellSize));
+
+        double r2 = searchRadius * searchRadius;
+        double maxWetH = double.NegativeInfinity;
+        double minLowH = double.PositiveInfinity;
+        Vector2d wetSum = Vector2d.Zero;
+        double wetWt = 0.0;
+        var prevBlocked = new List<(int cx, int cy)>();
+
+        for (int cy = minY; cy <= maxY; cy++)
+        {
+            double y = SiegeTerrain.CellCenterCoord(cy);
+            for (int cx = minX; cx <= maxX; cx++)
+            {
+                double x = SiegeTerrain.CellCenterCoord(cx);
+                double d2 = (x - breachPos.x) * (x - breachPos.x) + (y - breachPos.y) * (y - breachPos.y);
+                if (d2 > r2) continue;
+
+                if (wallBarrier[cx, cy])
+                    prevBlocked.Add((cx, cy));
+
+                double d = Depth[cx, cy];
+                double surf = bed[cx, cy] + d;
+                if (d >= 0.40)
+                {
+                    if (surf > maxWetH) maxWetH = surf;
+                    wetSum += new Vector2d(x, y) * d;
+                    wetWt += d;
+                }
+                else if (!wallBarrier[cx, cy])
+                {
+                    if (surf < minLowH) minLowH = surf;
+                }
+            }
+        }
+
+        SyncWallBarriers(wall, nav);
+
+        var opened = new List<(int cx, int cy)>();
+        foreach (var cell in prevBlocked)
+        {
+            if (!wallBarrier[cell.cx, cell.cy])
+                opened.Add(cell);
+        }
+
+        if (wetWt <= 1e-4 || double.IsInfinity(minLowH) || opened.Count == 0)
+            return (false, Vector2d.Zero, 0.0);
+
+        double headDiff = maxWetH - minLowH;
+        if (headDiff < 0.45)
+            return (false, Vector2d.Zero, headDiff);
+
+        var wetCenter = wetSum / wetWt;
+        var dir = breachPos - wetCenter;
+        if (dir.LengthSquared < 1e-4)
+            dir = breachPos.LengthSquared > 1e-4 ? breachPos : new Vector2d(1.0, 0.0);
+        dir.Normalize();
+
+        double speed = Math.Clamp(6.5 + headDiff * 4.5, 6.5, 14.0);
+        foreach (var (cx, cy) in opened)
+        {
+            Depth[cx, cy] = Math.Max(Depth[cx, cy], Math.Min(0.85, 0.45 + headDiff * 0.15));
+            VelX[cx, cy] = dir.x * speed;
+            VelY[cx, cy] = dir.y * speed;
+        }
+        for (int cy = minY; cy <= maxY; cy++)
+        {
+            for (int cx = minX; cx <= maxX; cx++)
+            {
+                if (wallBarrier[cx, cy] || Depth[cx, cy] < 0.25) continue;
+                VelX[cx, cy] = Math.Clamp(VelX[cx, cy] + dir.x * speed * 0.55, -14.0, 14.0);
+                VelY[cx, cy] = Math.Clamp(VelY[cx, cy] + dir.y * speed * 0.55, -14.0, 14.0);
+            }
+        }
+        return (true, dir, headDiff);
+    }
+
     private void SeedInitialWater()
     {
+        double nwWater = terrain.NwReservoirWaterZ;
+        double seWater = terrain.SeReservoirWaterZ;
+
         for (int cy = 0; cy < Cells; cy++)
         {
             double y = SiegeTerrain.CellCenterCoord(cy);
@@ -55,22 +207,22 @@ public sealed class SiegeWater
                 double x = SiegeTerrain.CellCenterCoord(cx);
                 double b = bed[cx, cy];
 
-                // 1. NW High Mountain Reservoir (z = 22.5 m)
-                if (terrain.InNorthwestReservoir(x, y) && b < SiegeTerrain.ReservoirWaterZ)
+                // 1. NW High Mountain Reservoir
+                if (terrain.InNorthwestReservoir(x, y) && b < nwWater)
                 {
-                    Depth[cx, cy] = SiegeTerrain.ReservoirWaterZ - b;
+                    Depth[cx, cy] = nwWater - b;
                     continue;
                 }
 
-                // 2. SE High Mountain Reservoir (z = 20.8 m)
-                if (terrain.InEastCistern(x, y) && b < SiegeTerrain.MidCisternWaterZ)
+                // 2. SE High Mountain Reservoir
+                if (terrain.InEastCistern(x, y) && b < seWater)
                 {
-                    Depth[cx, cy] = SiegeTerrain.MidCisternWaterZ - b;
+                    Depth[cx, cy] = seWater - b;
                     continue;
                 }
 
-                // 3. Shallow fordable northern stream east of the NW dam
-                if (x > -88.0 && x < 138.0 && y > 149.0 && y < 175.0)
+                // 3. Shallow fordable northern stream east of the NW dam (Citadel mode)
+                if (terrain.Mode == SiegeMode.Citadel && x > -88.0 && x < 138.0 && y > 149.0 && y < 175.0)
                 {
                     double distRiver = Math.Abs(y - terrain.RiverCenterY(x));
                     if (distRiver < 5.5)
@@ -84,6 +236,10 @@ public sealed class SiegeWater
         }
     }
 
+    private bool IsPipeBlocked(int ax, int ay, int bx, int by, double hA) =>
+        (wallBarrier[bx, by] && hA <= wallCrestZ[bx, by])
+        || (wallBarrier[ax, ay] && hA <= wallCrestZ[ax, ay]);
+
     public void Step(double dt, double springMultiplier = 1.0)
     {
         SyncBed();
@@ -94,33 +250,45 @@ public sealed class SiegeWater
         double subDt = clampedDt / substeps;
         double accel = PipeArea * Gravity * subDt / SiegeTerrain.CellSize;
         double area = SiegeTerrain.CellArea;
-        double springRate = 0.28 * Math.Max(0.1, springMultiplier);
+        double springRate = (terrain.Mode == SiegeMode.Toybox ? 0.42 : 0.28) * Math.Max(0.1, springMultiplier);
+        double nwWater = terrain.NwReservoirWaterZ;
+        double seWater = terrain.SeReservoirWaterZ;
+
+        int nwX0 = terrain.Mode == SiegeMode.Toybox ? 42 : 15;
+        int nwX1 = terrain.Mode == SiegeMode.Toybox ? 47 : 25;
+        int nwY0 = terrain.Mode == SiegeMode.Toybox ? 80 : 103;
+        int nwY1 = terrain.Mode == SiegeMode.Toybox ? 85 : 112;
+
+        int seX0 = terrain.Mode == SiegeMode.Toybox ? 81 : 103;
+        int seX1 = terrain.Mode == SiegeMode.Toybox ? 86 : 112;
+        int seY0 = terrain.Mode == SiegeMode.Toybox ? 42 : 15;
+        int seY1 = terrain.Mode == SiegeMode.Toybox ? 47 : 25;
 
         for (int s = 0; s < substeps; s++)
         {
-            // Headwater spring feeding NW high reservoir (x in [-196,-156], y in [156,192])
-            for (int cy = 103; cy <= 112; cy++)
+            // Headwater spring feeding NW high reservoir
+            for (int cy = nwY0; cy <= nwY1; cy++)
             {
-                for (int cx = 15; cy < Cells && cx <= 25; cx++)
+                for (int cx = nwX0; cx <= nwX1; cx++)
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < SiegeTerrain.ReservoirWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.ReservoirWaterZ - 0.6)
-                        Depth[cx, cy] += Math.Min(springRate * subDt, SiegeTerrain.ReservoirWaterZ + 0.15 - surf);
+                    if (surf < nwWater + 0.15 && bed[cx, cy] < nwWater - 0.6)
+                        Depth[cx, cy] += Math.Min(springRate * subDt, nwWater + 0.15 - surf);
                 }
             }
 
-            // Headwater spring feeding SE high reservoir (x in [156,196], y in [-192,-156])
-            for (int cy = 15; cy <= 25; cy++)
+            // Headwater spring feeding SE high reservoir
+            for (int cy = seY0; cy <= seY1; cy++)
             {
-                for (int cx = 103; cx <= 112; cx++)
+                for (int cx = seX0; cx <= seX1; cx++)
                 {
                     double surf = bed[cx, cy] + Depth[cx, cy];
-                    if (surf < SiegeTerrain.MidCisternWaterZ + 0.15 && bed[cx, cy] < SiegeTerrain.MidCisternWaterZ - 0.6)
-                        Depth[cx, cy] += Math.Min(springRate * subDt, SiegeTerrain.MidCisternWaterZ + 0.15 - surf);
+                    if (surf < seWater + 0.15 && bed[cx, cy] < seWater - 0.6)
+                        Depth[cx, cy] += Math.Min(springRate * subDt, seWater + 0.15 - surf);
                 }
             }
 
-            // 1. Update virtual pipe fluxes
+            // 1. Update virtual pipe fluxes (intact walls act as dams!)
             for (int cy = 0; cy < Cells; cy++)
             {
                 for (int cx = 0; cx < Cells; cx++)
@@ -128,10 +296,14 @@ public sealed class SiegeWater
                     double d = Depth[cx, cy];
                     double h = bed[cx, cy] + d;
 
-                    double fL = cx > 0 ? Math.Max(0.0, flowL[cx, cy] * Damping + accel * (h - (bed[cx - 1, cy] + Depth[cx - 1, cy]))) : 0.0;
-                    double fR = cx < Cells - 1 ? Math.Max(0.0, flowR[cx, cy] * Damping + accel * (h - (bed[cx + 1, cy] + Depth[cx + 1, cy]))) : 0.0;
-                    double fD = cy > 0 ? Math.Max(0.0, flowD[cx, cy] * Damping + accel * (h - (bed[cx, cy - 1] + Depth[cx, cy - 1]))) : 0.0;
-                    double fU = cy < Cells - 1 ? Math.Max(0.0, flowU[cx, cy] * Damping + accel * (h - (bed[cx, cy + 1] + Depth[cx, cy + 1]))) : 0.0;
+                    double fL = cx > 0 && !IsPipeBlocked(cx, cy, cx - 1, cy, h)
+                        ? Math.Max(0.0, flowL[cx, cy] * Damping + accel * (h - (bed[cx - 1, cy] + Depth[cx - 1, cy]))) : 0.0;
+                    double fR = cx < Cells - 1 && !IsPipeBlocked(cx, cy, cx + 1, cy, h)
+                        ? Math.Max(0.0, flowR[cx, cy] * Damping + accel * (h - (bed[cx + 1, cy] + Depth[cx + 1, cy]))) : 0.0;
+                    double fD = cy > 0 && !IsPipeBlocked(cx, cy, cx, cy - 1, h)
+                        ? Math.Max(0.0, flowD[cx, cy] * Damping + accel * (h - (bed[cx, cy - 1] + Depth[cx, cy - 1]))) : 0.0;
+                    double fU = cy < Cells - 1 && !IsPipeBlocked(cx, cy, cx, cy + 1, h)
+                        ? Math.Max(0.0, flowU[cx, cy] * Damping + accel * (h - (bed[cx, cy + 1] + Depth[cx, cy + 1]))) : 0.0;
 
                     double sumOut = fL + fR + fD + fU;
                     if (sumOut > 1e-12)

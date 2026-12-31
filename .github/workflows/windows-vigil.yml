@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Belagerung.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Belagerung.bat', 'Belagerung Klein.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -195,6 +195,17 @@ jobs:
           $b.Dispose()
           if ($colours.Count -lt 100) { throw 'The Siege picture is empty' }
           if (Select-String -Path "$place\siege.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege log' }
+          $batSmall = [System.IO.File]::ReadAllText("$folder\Belagerung Klein.bat", [System.Text.Encoding]::ASCII)
+          if ($batSmall -notmatch "`r`n") { throw 'Belagerung Klein.bat does not have CRLF line endings' }
+          if ($batSmall -notmatch '-- --siege --toybox') { throw 'Belagerung Klein.bat does not pass --siege --toybox' }
+          $st = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\siege-toybox-smoke.log", '--', '--siege', '--toybox', "--smoke=$place\siege-toybox-smoke.txt"
+          if (-not $st.WaitForExit(120000)) { $st.Kill(); Get-Content "$place\siege-toybox-smoke.log"; throw 'Siege Toybox smoke did not end within two minutes' }
+          Get-Content "$place\siege-toybox-smoke.log"
+          if ($st.ExitCode -ne 0) { throw "Siege Toybox smoke ended with $($st.ExitCode)" }
+          $saidSmall = Get-Content "$place\siege-toybox-smoke.txt" -Raw
+          Write-Host $saidSmall
+          if ($saidSmall -notmatch 'SMOKE_OK siege') { throw 'Siege Toybox smoke did not succeed' }
+          if (Select-String -Path "$place\siege-toybox-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Toybox smoke log' }
 
       - name: Play both rooms of the first version
         shell: pwsh

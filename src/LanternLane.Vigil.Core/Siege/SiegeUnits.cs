@@ -14,7 +14,7 @@ public enum DistrictOwner { Defender, Contested, Enemy }
 public sealed record ArrowShot(Vector3d From, Vector3d To, double Speed);
 public sealed record SapperDigEvent(Vector3d Pos);
 public sealed record SplashEvent(Vector3d Pos, double Strength);
-public sealed record EnemyShotRequest(Vector3d Origin, Vector3d Target, double Radius);
+public sealed record EnemyShotRequest(Vector3d Origin, Vector3d Target, double Radius, bool IsDirectKeepShot = false);
 public sealed record WallImpactRequest(Vector3d Target, double Radius, bool FromBreaker = false, bool FromBoss = false);
 public sealed record StaffParryEvent(Vector3d Pos, int Charge);
 public sealed record StaffLaunchEvent(Vector3d From, Vector3d Velocity, int Charge);
@@ -36,6 +36,7 @@ public sealed class SiegeStepEvents
     public readonly List<PowderExplosionEvent> PowderExplosions = new();
     public readonly List<EnemyShotRequest> AutoTrebuchetShots = new();
     public readonly List<Vector3d> CrushImpacts = new();
+    public readonly List<(Vector3d Pos, Vector2d Dir)> SpillwaySurges = new();
     public readonly List<string> Toasts = new();
     public bool KeepDamaged;
     public bool TerrainChanged;
@@ -236,16 +237,26 @@ public sealed class SiegeWaveDirector
     private int floodStreakCount;
     private double floodStreakTimer;
 
-    public SiegeWaveDirector(uint seed)
+    public SiegeMode Mode { get; }
+
+    public SiegeWaveDirector(uint seed, SiegeMode mode = SiegeMode.Citadel)
     {
-        Progression = new SiegeProgression(seed);
+        Mode = mode;
+        Progression = new SiegeProgression(seed) { SuppressDrafts = mode == SiegeMode.Toybox };
         rng = new Random(unchecked((int)(seed * 48611u + 97)));
+        if (mode == SiegeMode.Toybox)
+            StoneBudget = 90.0;
         InitDistricts();
     }
 
     private void InitDistricts()
     {
         Districts.Clear();
+        if (Mode == SiegeMode.Toybox)
+        {
+            Districts.Add(new SiegeDistrict { Id = 5, Name = "Zitadelle", Flank = FlankDir.North, Tier = 1, Perk = DistrictPerk.None, Center = new Vector3d(0.0, 0.0, SiegeTerrain.ToyboxKeepZ), CaptureRadius = 18.0 });
+            return;
+        }
         Districts.Add(new SiegeDistrict { Id = 1, Name = "I Nord-Bezirk", Flank = FlankDir.North, Tier = 1, Perk = DistrictPerk.Quarry, Center = new Vector3d(0.0, 90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
         Districts.Add(new SiegeDistrict { Id = 2, Name = "II Ost-Bezirk", Flank = FlankDir.East, Tier = 1, Perk = DistrictPerk.Waterworks, Center = new Vector3d(90.0, 0.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
         Districts.Add(new SiegeDistrict { Id = 3, Name = "III Süd-Bezirk", Flank = FlankDir.South, Tier = 1, Perk = DistrictPerk.Armory, Center = new Vector3d(0.0, -90.0, SiegeTerrain.Tier1Z), CaptureRadius = 22.0 });
@@ -256,6 +267,7 @@ public sealed class SiegeWaveDirector
     public void InitDefenders(SiegeTerrain terrain)
     {
         Defenders.Clear();
+        if (Mode == SiegeMode.Toybox) return;
         // 1 Staff Defender posted at each of the 4 cardinal outer wards = 4 starting defenders!
         foreach (FlankDir f in Enum.GetValues<FlankDir>())
         {
@@ -305,6 +317,23 @@ public sealed class SiegeWaveDirector
     public void InitArchers(SiegeWall wall)
     {
         Archers.Clear();
+        if (Mode == SiegeMode.Toybox)
+        {
+            // 6 Watchtower archers atop the single outer ring + 2 Keep archers firing through breaches!
+            foreach (var b in wall.Blocks.Where(b => b.IsTower).Take(6))
+            {
+                var c = b.Bounds.Center;
+                Archers.Add(new ArcherSlot
+                {
+                    BlockId = b.Id, Tier = 1, Flank = b.Flank,
+                    Pos = new Vector3d(c.x, c.y, b.Bounds.Max.z + 0.15),
+                    Cooldown = 0.4 + rng.NextDouble() * 1.4, Active = true
+                });
+            }
+            Archers.Add(new ArcherSlot { BlockId = -1, Tier = 3, Flank = FlankDir.North, Pos = new Vector3d(0.0, 9.0, SiegeTerrain.ToyboxKeepZ + 12.0), Cooldown = 0.6, Active = true });
+            Archers.Add(new ArcherSlot { BlockId = -1, Tier = 3, Flank = FlankDir.South, Pos = new Vector3d(0.0, -9.0, SiegeTerrain.ToyboxKeepZ + 12.0), Cooldown = 1.2, Active = true });
+            return;
+        }
         for (int tier = 1; tier <= 3; tier++)
         {
             var topBlocks = wall.Blocks.Where(b => b.Tier == tier && b.Course >= 2).ToList();
@@ -328,19 +357,21 @@ public sealed class SiegeWaveDirector
     public void SyncArchers(SiegeWall wall)
     {
         var liveIds = wall.Blocks.Select(b => b.Id).ToHashSet();
-        foreach (var a in Archers) a.Active = liveIds.Contains(a.BlockId);
+        foreach (var a in Archers)
+            a.Active = a.BlockId < 0 || liveIds.Contains(a.BlockId);
     }
 
     public SiegeEnemy SpawnEnemy(EnemyKind kind, Vector3d pos, FlankDir? flank = null)
     {
+        bool toy = Mode == SiegeMode.Toybox;
         double maxHp = kind switch
         {
-            EnemyKind.BossTitan => 2800.0,
-            EnemyKind.BossBreaker => 1600.0,
-            EnemyKind.BossWarlord => 1400.0,
-            EnemyKind.SiegeTower => 680.0,
+            EnemyKind.BossTitan => toy ? 1600.0 : 2800.0,
+            EnemyKind.BossBreaker => toy ? 1100.0 : 1600.0,
+            EnemyKind.BossWarlord => toy ? 950.0 : 1400.0,
+            EnemyKind.SiegeTower => toy ? 480.0 : 680.0,
             EnemyKind.Breaker => 540.0,
-            EnemyKind.BatteringRam => 340.0,
+            EnemyKind.BatteringRam => toy ? 280.0 : 340.0,
             EnemyKind.ShieldBearer => 220.0,
             EnemyKind.WarShaman => 150.0,
             EnemyKind.Sapper => 95.0,
@@ -389,7 +420,7 @@ public sealed class SiegeWaveDirector
         WaveNumber = EndlessMode ? WaveNumber + 1 : Math.Min(MaxWaves, WaveNumber + 1);
         Phase = SiegePhase.WaveActive;
         waveElapsed = 0.0;
-        pendingPulses = 2;
+        pendingPulses = Mode == SiegeMode.Toybox ? 0 : 2;
         quarryTimer = 15.0;
         autoBastionTimer = 5.5;
         Enemies.RemoveAll(e => !e.Alive);
@@ -442,8 +473,19 @@ public sealed class SiegeWaveDirector
         _ => new[] { FlankDir.North, FlankDir.East, FlankDir.South, FlankDir.West }
     };
 
-    private static WaveRoster GetWaveRoster(int wave)
+    private WaveRoster GetWaveRoster(int wave)
     {
+        if (Mode == SiegeMode.Toybox)
+        {
+            return wave switch
+            {
+                1 => new WaveRoster(2, 2, 0, 0, 0, 0, 0, 1, 0, 1, null),
+                2 => new WaveRoster(0, 2, 2, 0, 0, 0, 1, 0, 0, 1, null),
+                3 => new WaveRoster(0, 2, 0, 2, 0, 0, 1, 1, 0, 2, null),
+                4 => new WaveRoster(0, 2, 2, 0, 0, 0, 0, 0, 0, 2, EnemyKind.BossBreaker),
+                _ => new WaveRoster(0, 2, 2, 0, 0, 0, 1, 1, 0, 2, EnemyKind.BossTitan)
+            };
+        }
         if (wave > MaxWaves)
         {
             int extra = wave - MaxWaves;
@@ -472,12 +514,13 @@ public sealed class SiegeWaveDirector
 
     private void SpawnTacticalWave(SiegeTerrain terrain, FlankDir[] flanks, WaveRoster roster)
     {
+        double spreadScale = Mode == SiegeMode.Toybox ? 0.38 : 1.0;
         void SpawnBatch(EnemyKind kind, int count, double spreadSide, double spreadRadial)
         {
             for (int i = 0; i < count; i++)
             {
                 var f = flanks[i % flanks.Length];
-                var p = PickSpawnPoint(terrain, f, spreadSide, spreadRadial);
+                var p = PickSpawnPoint(terrain, f, spreadSide * spreadScale, spreadRadial * spreadScale);
                 SpawnEnemy(kind, p, f);
             }
         }
@@ -495,17 +538,19 @@ public sealed class SiegeWaveDirector
         if (roster.Boss.HasValue)
         {
             var bf = flanks[0];
-            var p = PickSpawnPoint(terrain, bf, spreadSide: 6.0, spreadRadial: 4.0);
+            var p = PickSpawnPoint(terrain, bf, spreadSide: 6.0 * spreadScale, spreadRadial: 4.0 * spreadScale);
             SpawnEnemy(roster.Boss.Value, p, bf);
         }
 
         // One siege catapult per active flank outside the moat
+        double catR = Mode == SiegeMode.Toybox ? 82.0 : 168.0;
+        double catSide = Mode == SiegeMode.Toybox ? 20.0 : 44.0;
         for (int i = 0; i < Math.Min(roster.Cats, 4); i++)
         {
             var f = flanks[i % flanks.Length];
             var u = SiegeTerrain.FlankUnit(f);
             var t = new Vector2d(-u.y, u.x);
-            var sp = u * 168.0 + t * (i % 2 == 0 ? 44.0 : -44.0);
+            var sp = u * catR + t * (i % 2 == 0 ? catSide : -catSide);
             if (Catapults.Any(c => c.Alive && c.Pos.xy.Distance(sp) < 20.0)) continue;
             SpawnCatapult(new Vector3d(sp.x, sp.y, terrain.SampleHeight(sp.x, sp.y)), f, 2.2 + i * 0.9);
         }
@@ -514,7 +559,7 @@ public sealed class SiegeWaveDirector
     private Vector3d PickSpawnPoint(SiegeTerrain terrain, FlankDir flank, double spreadSide, double spreadRadial)
     {
         // Forward-spawn reinforcements inside an Enemy-captured district on that flank!
-        var cap = Districts.FirstOrDefault(d => d.Flank == flank && d.Tier == 1 && d.Owner == DistrictOwner.Enemy);
+        var cap = Districts.FirstOrDefault(d => d.Flank == flank && d.Tier == 1 && d.Id != 5 && d.Owner == DistrictOwner.Enemy);
         if (cap != null)
         {
             double x = cap.Center.x + (rng.NextDouble() * 2.0 - 1.0) * 14.0;
@@ -524,8 +569,9 @@ public sealed class SiegeWaveDirector
 
         var u = SiegeTerrain.FlankUnit(flank);
         var t = new Vector2d(-u.y, u.x);
-        var p = u * (SiegeTerrain.CampRadius + (rng.NextDouble() - 0.5) * spreadRadial) + t * ((rng.NextDouble() * 2.0 - 1.0) * spreadSide);
-        if (terrain.InReservoir(p.x, p.y)) p = u * 176.0;
+        double campR = terrain.ActiveCampRadius;
+        var p = u * (campR + (rng.NextDouble() - 0.5) * spreadRadial) + t * ((rng.NextDouble() * 2.0 - 1.0) * spreadSide);
+        if (terrain.InReservoir(p.x, p.y)) p = u * (Mode == SiegeMode.Toybox ? 78.0 : 176.0);
         return new Vector3d(p.x, p.y, terrain.SampleHeight(p.x, p.y));
     }
 
@@ -661,7 +707,7 @@ public sealed class SiegeWaveDirector
         return hitCount;
     }
 
-    public int ApplyTowerToppleCrush(Vector3d landingPoint, double radius, SiegeStepEvents? events = null)
+    public int ApplyTowerToppleCrush(Vector3d landingPoint, double radius, SiegeStepEvents? events = null, bool isPlayerTriggered = false)
     {
         int hitCount = 0;
         double r2 = radius * radius;
@@ -679,11 +725,63 @@ public sealed class SiegeWaveDirector
         }
         if (hitCount > 0)
         {
-            StoneBudget += 25.0;
-            Progression.AddXp(60, this, events);
-            events?.Toasts.Add("Turm stürzt auf den Feind! +25 m³ Stein!");
+            double bonusStone = isPlayerTriggered ? 40.0 : 25.0;
+            int bonusXp = isPlayerTriggered ? 90 : 60;
+            StoneBudget += bonusStone;
+            Progression.AddXp(bonusXp, this, events);
+            if (isPlayerTriggered)
+                events?.Toasts.Add($"Falle ausgelöst! Turm begräbt {hitCount} Feind{(hitCount == 1 ? "" : "e")} (+40 m³ Stein)");
+            else
+                events?.Toasts.Add("Turm stürzt auf den Feind! +25 m³ Stein!");
         }
         return hitCount;
+    }
+
+    public int ApplySpillwaySurge(Vector2d breachPos, Vector2d surgeDir, double headDiff, SiegeStepEvents? events = null)
+    {
+        int hitCount = 0;
+        var dir = surgeDir.LengthSquared > 1e-6 ? surgeDir.Normalized : new Vector2d(1.0, 0.0);
+        double dmg = Math.Clamp(110.0 + headDiff * 35.0, 110.0, 240.0);
+        double pushDist = Math.Clamp(10.0 + headDiff * 3.0, 10.0, 18.0);
+        int count = Enemies.Count;
+        for (int i = 0; i < count; i++)
+        {
+            var e = Enemies[i];
+            if (!e.Alive) continue;
+            var rel = e.Pos.xy - breachPos;
+            double dist = rel.Length;
+            if (dist > 22.0) continue;
+            if (dist > 3.0 && rel.Dot(dir) < -2.0) continue;
+
+            hitCount++;
+            if (e.Kind == EnemyKind.PowderRunner)
+                e.FuseWet = true;
+
+            var pushed = e.Pos.xy + dir * (e.IsBoss ? pushDist * 0.45 : pushDist);
+            e.Pos = new Vector3d(
+                Math.Clamp(pushed.x, -SiegeTerrain.HalfExtent + 8.0, SiegeTerrain.HalfExtent - 8.0),
+                Math.Clamp(pushed.y, -SiegeTerrain.HalfExtent + 8.0, SiegeTerrain.HalfExtent - 8.0),
+                e.Pos.z);
+            ApplyDamageToEnemy(e, dmg, isFf: false, isDrown: true, events);
+        }
+        if (hitCount > 0)
+        {
+            StoneBudget += 12.0;
+            Progression.AddXp(35, this, events);
+            events?.Toasts.Add($"Durchbruch-Flut! Wasserdruck fegt {hitCount} Feind{(hitCount == 1 ? "" : "e")} weg!");
+        }
+        else
+        {
+            events?.Toasts.Add("Durchbruch-Flut! Druckwelle bricht durch die Mauer!");
+        }
+        return hitCount;
+    }
+
+    public void ApplyDirectKeepDamage(double amount, SiegeStepEvents? events = null)
+    {
+        if (amount <= 0.0 || SandboxMode) return;
+        KeepHp = Math.Max(0.0, KeepHp - amount);
+        if (events != null) events.KeepDamaged = true;
     }
 
     public int ApplySplash(Vector3d center, double radius, double damage, SiegeStepEvents? events = null)
@@ -723,17 +821,17 @@ public sealed class SiegeWaveDirector
             var u = SiegeTerrain.FlankUnit(f);
             double score = 0.0;
             // Prefer open breaches!
-            if (nav.HasBreachOnFlank(1, f)) score += 45.0;
-            if (nav.HasBreachOnFlank(2, f)) score += 30.0;
+            if (nav.HasBreachOnFlank(1, f, terrain)) score += 45.0;
+            if (terrain.Mode == SiegeMode.Citadel && nav.HasBreachOnFlank(2, f, terrain)) score += 30.0;
             // Avoid deeply flooded moat bridges!
-            var bridge = u * 131.0;
+            var bridge = u * (terrain.ActiveMoatInnerR + 10.0);
             double avgWater = water.SampleDepth(bridge.x, bridge.y);
             score -= avgWater * 32.0;
             // Avoid heavily defended flanks!
             int defsOnFlank = Defenders.Count(d => d.Alive && SiegeTerrain.ClassifyFlank(d.Pos.x, d.Pos.y) == f);
             score -= defsOnFlank * 7.5;
             // Bonus if outer district is already captured by enemies
-            var d1 = Districts.FirstOrDefault(d => d.Tier == 1 && d.Flank == f);
+            var d1 = Districts.FirstOrDefault(d => d.Tier == 1 && d.Id != 5 && d.Flank == f);
             if (d1 != null && d1.Owner == DistrictOwner.Enemy) score += 28.0;
 
             FlankScore[fi] = score;
@@ -748,7 +846,8 @@ public sealed class SiegeWaveDirector
         SiegeWater water,
         SiegeWall wall,
         SiegeNavGrid nav,
-        Vector3d keepPos)
+        Vector3d keepPos,
+        SiegeVisibility? visibility = null)
     {
         var events = new SiegeStepEvents();
         double clampedDt = Math.Clamp(dt, 0.0, 0.05);
@@ -829,8 +928,8 @@ public sealed class SiegeWaveDirector
         StepDistricts(clampedDt, terrain, events);
         StepDefenders(clampedDt, terrain, water, nav, events);
         StepEnemies(clampedDt, terrain, water, nav, keepPos, events);
-        StepEnemyCatapults(clampedDt, wall, nav, events);
-        StepArchers(clampedDt, events);
+        StepEnemyCatapults(clampedDt, terrain, wall, nav, keepPos, visibility, events);
+        StepArchers(clampedDt, terrain, visibility, events);
 
         if (events.FriendlyFireHits.Count > 0 && ffToastCooldown <= 0.0)
         {
@@ -1329,11 +1428,13 @@ public sealed class SiegeWaveDirector
             }
 
             double rNow = e.Pos.xy.Length;
-            int targetTier = rNow > SiegeTerrain.MidRadius + 10.0 ? 1 : rNow > SiegeTerrain.InnerRadius + 10.0 ? 2 : 3;
-            double ringR = SiegeTerrain.TierRadius(targetTier);
+            int targetTier = terrain.Mode == SiegeMode.Toybox
+                ? 1
+                : (rNow > SiegeTerrain.MidRadius + 10.0 ? 1 : rNow > SiegeTerrain.InnerRadius + 10.0 ? 2 : 3);
+            double ringR = terrain.RingRadius(targetTier);
             var dirIn = rNow > 0.01 ? (-e.Pos.xy).Normalized : new Vector2d(0, -1);
             var wallHitPt = (-dirIn) * ringR;
-            double wallBaseZ = SiegeTerrain.TierBaseZ(targetTier);
+            double wallBaseZ = terrain.TierZ(targetTier);
             Vector2d flowDir = nav.SampleFlow(e.Pos.x, e.Pos.y);
             Vector2d lookAhead = e.Pos.xy + flowDir * 6.5;
             bool wallAhead = nav.IsBlockedAt(lookAhead.x, lookAhead.y);
@@ -1486,8 +1587,8 @@ public sealed class SiegeWaveDirector
                 }
             }
 
-            // Sapper digs drainage channel at wet moat bank (capped so refilling moats never stall a wave forever)
-            if (e.Kind == EnemyKind.Sapper && e.SapperDigTime < 14.0 && TryFindWetMoatBank(e.Pos.xy, water, out var bankTarget))
+            // Sapper digs drainage channel at wet moat bank or flooded outer ward (capped so refilling moats never stall a wave forever)
+            if (e.Kind == EnemyKind.Sapper && e.SapperDigTime < 14.0 && TryFindWetMoatBank(e.Pos.xy, water, terrain, out var bankTarget))
             {
                 if (e.Pos.xy.Distance(bankTarget) < 10.0)
                 {
@@ -1534,7 +1635,8 @@ public sealed class SiegeWaveDirector
     {
         if (flowDir.LengthSquared < 1e-6) return;
         var dir = flowDir.Normalized;
-        double step = speed * dt;
+        double rubSlow = e.Kind != EnemyKind.Grappler && terrain.SampleRubble(e.Pos.x, e.Pos.y) > 0.45 ? 0.55 : 1.0;
+        double step = speed * rubSlow * dt;
         double nx = Math.Clamp(e.Pos.x + dir.x * step, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
         double ny = Math.Clamp(e.Pos.y + dir.y * step, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
 
@@ -1601,18 +1703,24 @@ public sealed class SiegeWaveDirector
         var delta = goal - e.Pos.xy;
         if (delta.LengthSquared < 0.25) return;
         var dir = delta.Normalized;
-        double nx = Math.Clamp(e.Pos.x + dir.x * speed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
-        double ny = Math.Clamp(e.Pos.y + dir.y * speed * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
+        double rubSlow = e.Kind != EnemyKind.Grappler && terrain.SampleRubble(e.Pos.x, e.Pos.y) > 0.45 ? 0.55 : 1.0;
+        double nx = Math.Clamp(e.Pos.x + dir.x * speed * rubSlow * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
+        double ny = Math.Clamp(e.Pos.y + dir.y * speed * rubSlow * dt, -SiegeTerrain.HalfExtent + 6.0, SiegeTerrain.HalfExtent - 6.0);
         if (nav.IsBlockedAt(nx, ny)) return;
         e.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
         e.FacingYaw = Math.Atan2(dir.x, dir.y);
         e.WalkPhase += dt * (e.IsBoss ? 4.2 : 8.5);
     }
 
-    private static bool TryFindWetMoatBank(Vector2d pos, SiegeWater water, out Vector2d target)
+    private static bool TryFindWetMoatBank(Vector2d pos, SiegeWater water, SiegeTerrain terrain, out Vector2d target)
     {
         target = Vector2d.Zero;
         double best = 180.0;
+        double outerR = terrain.ActiveOuterRadius;
+        double minR = Math.Max(18.0, outerR - 26.0);
+        double maxR = terrain.ActiveMoatOuterR + 4.0;
+        double drainR = terrain.ActiveMoatOuterR + 4.0;
+
         for (int cy = 4; cy < SiegeWater.Cells - 4; cy += 3)
         {
             for (int cx = 4; cx < SiegeWater.Cells - 4; cx += 3)
@@ -1620,15 +1728,21 @@ public sealed class SiegeWaveDirector
                 if (water.Depth[cx, cy] < 0.5) continue;
                 var pt = new Vector2d(SiegeTerrain.CellCenterCoord(cx), SiegeTerrain.CellCenterCoord(cy));
                 double r = pt.Length;
-                if (r < SiegeTerrain.MoatInnerR - 2 || r > SiegeTerrain.MoatOuterR + 4) continue;
+                bool inMoatOrFloodedWard = r >= minR && r <= maxR;
+                if (!inMoatOrFloodedWard) continue;
                 double d = pt.Distance(pos);
-                if (d < best) { best = d; target = pt.Normalized * (SiegeTerrain.MoatOuterR + 4.0); }
+                if (d < best)
+                {
+                    best = d;
+                    // For pooled floodwater inside an outer ward, dig right at its outer lip to drain it
+                    target = r < outerR + 2.0 ? pt.Normalized * (outerR + 3.0) : pt.Normalized * drainR;
+                }
             }
         }
         return best < 180.0;
     }
 
-    private void StepEnemyCatapults(double dt, SiegeWall wall, SiegeNavGrid nav, SiegeStepEvents events)
+    private void StepEnemyCatapults(double dt, SiegeTerrain terrain, SiegeWall wall, SiegeNavGrid nav, Vector3d keepPos, SiegeVisibility? visibility, SiegeStepEvents events)
     {
         foreach (var c in Catapults)
         {
@@ -1637,17 +1751,38 @@ public sealed class SiegeWaveDirector
             c.AimTimer = Math.Max(0.0, c.AimTimer - dt);
             if (c.Cooldown <= 0.0)
             {
-                c.Cooldown = 8.5 + rng.NextDouble() * 3.0;
+                c.Cooldown = (terrain.Mode == SiegeMode.Toybox ? 7.8 : 8.5) + rng.NextDouble() * 3.0;
                 c.AimTimer = 2.0;
-                int targetTier = !nav.HasBreachOnFlank(1, c.Flank) ? 1
-                    : !nav.HasBreachOnFlank(2, c.Flank) ? 2
-                    : 3;
+
+                // Double-edged sightline sword: if breaches open direct LOS straight to the High Keep, shell the Keep!
+                if (visibility != null && visibility.HasLineOfSight(c.Pos.xy, keepPos.xy, cacheKey: 10000 + c.Id))
+                {
+                    var keepTarget = keepPos + new Vector3d(0, 0, 8.0);
+                    c.CurrentTarget = keepTarget;
+                    events.EnemyShots.Add(new EnemyShotRequest(c.Pos + new Vector3d(0, 0, 6.0), keepTarget, 4.4, IsDirectKeepShot: true));
+                    events.Toasts.Add("Freie Sichtlinie! Feind-Katapult feuert durch die Bresche auf den Burgfried!");
+                    continue;
+                }
+
+                int targetTier = terrain.Mode == SiegeMode.Toybox
+                    ? 1
+                    : (!nav.HasBreachOnFlank(1, c.Flank, terrain) ? 1
+                        : !nav.HasBreachOnFlank(2, c.Flank, terrain) ? 2
+                        : 3);
                 var all = wall.Blocks;
                 var cand = all.Where(b => b.Flank == c.Flank && b.Tier == targetTier && b.Course == 0).ToList();
                 if (cand.Count == 0) cand = all.Where(b => b.Flank == c.Flank && b.Tier == targetTier).ToList();
                 if (cand.Count == 0) cand = all.Where(b => b.Flank == c.Flank).ToList();
                 if (cand.Count == 0) cand = all.ToList();
                 if (cand.Count == 0) continue;
+
+                // When outer wall is breached, prefer inner blocks visible through the breach!
+                if (visibility != null && targetTier > 1)
+                {
+                    var visibleCand = cand.Where(b => visibility.HasLineOfSight(c.Pos.xy, b.Bounds.Center.xy, cacheKey: 10000 + c.Id)).ToList();
+                    if (visibleCand.Count > 0) cand = visibleCand;
+                }
+
                 var pick = cand[rng.Next(cand.Count)];
                 var target = new Vector3d(pick.Bounds.Center.x, pick.Bounds.Center.y, pick.Bounds.Min.z + 4.0);
                 c.CurrentTarget = target;
@@ -1656,7 +1791,7 @@ public sealed class SiegeWaveDirector
         }
     }
 
-    private void StepArchers(double dt, SiegeStepEvents events)
+    private void StepArchers(double dt, SiegeTerrain terrain, SiegeVisibility? visibility, SiegeStepEvents events)
     {
         double baseDmg = HasDistrictPerk(DistrictPerk.Armory) ? 9.0 : 6.0;
         bool hasBallistas = Progression.Has(SiegeUpgradeId.SinaBallistas);
@@ -1667,19 +1802,36 @@ public sealed class SiegeWaveDirector
             if (!a.Active) continue;
             a.Cooldown -= dt;
             if (a.Cooldown > 0.0) continue;
+
+            // Compute exact eye point slightly outside Tier 1 outer wall or inside inner Keep/ring
+            Vector2d eye = a.BlockId < 0
+                ? a.Pos.xy
+                : a.Tier == 1
+                    ? a.Pos.xy.Normalized * (terrain.ActiveOuterRadius + 6.5)
+                    : a.Pos.xy.Normalized * Math.Max(8.0, terrain.RingRadius(a.Tier) - 6.0);
+
             SiegeEnemy? target = null;
-            double best = hasBallistas && a.Tier == 3 ? 105.0 : 64.0;
+            double best = hasBallistas && a.Tier == 3 ? 105.0 : (terrain.Mode == SiegeMode.Toybox ? 78.0 : 64.0);
             foreach (var e in Enemies)
             {
                 if (!e.Alive) continue;
                 double d = e.Pos.xy.Distance(a.Pos.xy);
-                if (d < best) { best = d; target = e; }
+                if (d >= best) continue;
+                if (visibility != null && !visibility.HasLineOfSight(eye, e.Pos.xy, cacheKey: a.BlockId < 0 ? 5000 + Math.Abs(a.BlockId) + (int)a.Flank : a.BlockId))
+                    continue;
+                best = d;
+                target = e;
             }
             if (target == null) continue;
-            a.Cooldown = 3.4 + rng.NextDouble() * 1.0;
+            a.Cooldown = (terrain.Mode == SiegeMode.Toybox ? 2.6 : 3.4) + rng.NextDouble() * 1.0;
             double dmg = baseDmg * lvlMul;
             if (hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker || target.Kind == EnemyKind.SiegeTower))
                 dmg *= 3.2;
+
+            // Breach-fire murder-hole bonus when firing straight across a ring through an open breach!
+            int eyeKey = a.BlockId < 0 ? 5000 + Math.Abs(a.BlockId) + (int)a.Flank : a.BlockId;
+            if (visibility != null && visibility.IsThroughBreachSightline(eye, target.Pos.xy, terrain, cacheKey: eyeKey))
+                dmg *= 1.35;
 
             if (target.Kind == EnemyKind.ShieldBearer)
                 dmg *= 0.30;
