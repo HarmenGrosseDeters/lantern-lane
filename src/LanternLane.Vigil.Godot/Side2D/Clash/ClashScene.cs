@@ -8,7 +8,8 @@ namespace LanternLane.Vigil.Godot.Side2D.Clash;
 /// <summary>
 /// The duel in the cellar (docs/vigil/clash-trial.md): keys, picture and sound. ClashFight decides everything.
 /// V takes the life out of the room again (docs/vigil/cellar-life-trial.md): dust, swinging chains, the light of blows and the computed sounds.
-/// Arguments: --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still --direct --level --times --lightmap (what BouncedLight found, instead of the picture)
+/// K changes the guard between the figure with depth and the painting on bones.
+/// Arguments: --painted --demo[=habit] --seed=n --practice --shot=file.png --at=step[,step...] --moves=hunter|guard:movement[:from:to] (or walk, away) --smoke=file.txt --flat --still --direct --level --times --lightmap (what BouncedLight found, instead of the picture)
 /// L switches the light that goes on from lit things (docs/vigil/bounced-light-trial.md), F3 shows how long the picture takes.
 /// G takes the depth inside the paintings away and back (docs/vigil/cellar-relief-depth-trial.md).
 /// T changes between the cellar in layers (DeepCellar) and the old one, which is one painting.
@@ -112,6 +113,7 @@ public sealed partial class ClashScene : Node2D
         // the light sees the fighters and nothing else of this picture; the way down to them must be open for it
         root.VisibilityLayer = BouncedLight.Usual | BouncedLight.Shines;
         foreach (var a in new[] { hunter, guard }) Shines(a.Group);
+        Fill(!OS.GetCmdlineUserArgs().Contains("--painted"));
         Bounce(!direct);
         deep.Inside(!level);
         Time(times);
@@ -157,6 +159,14 @@ public sealed partial class ClashScene : Node2D
         deep!.Visible = yes;
         foreach (var o in old) o.Visible = !yes;
         foreach (var a in new[] { hunter, guard }) a.Material.SetShaderParameter("relief", yes ? 1.0f : 0.0f);
+    }
+
+    /// <summary>The guard with depth, or the painting on bones.</summary>
+    private void Fill(bool yes)
+    {
+        ((GuardFigure)guard.Figure).Round = yes;
+        guard.Material.SetShaderParameter("solid_has", yes ? 1.0f : 0.0f);
+        guard.Material.SetShaderParameter("solid_ways", ((GuardFigure)guard.Figure).Solid.Normals);
     }
 
     private static void Shines(Node n)
@@ -325,6 +335,7 @@ public sealed partial class ClashScene : Node2D
                 hud.Note(flat ? "Tiefe in den Bildern gibt es nur im neuen Keller" : level ? "Flache Bilder" : "Tiefe in den Bildern", new Color(0.90f, 0.88f, 0.80f));
                 break;
             case Key.F3: Time(!times); break;
+            case Key.K: Fill(!((GuardFigure)guard.Figure).Round); hud.Note(((GuardFigure)guard.Figure).Round ? "Wächter mit Tiefe" : "Gemalter Wächter", new Color(0.90f, 0.88f, 0.80f)); break;
             case Key.H: hud.Bars = !hud.Bars; break;
             case Key.R: (practice, paused, hud.Paused, cellar.Paused) = (false, false, false, false); seed++; Restart(); break;
             case Key.Key0 or Key.Kp0: (practice, paused, hud.Paused, cellar.Paused) = (true, false, false, false); seed++; Restart(); break;
@@ -685,6 +696,14 @@ public sealed partial class ClashScene : Node2D
         a.Figure.Show(f, part);
         a.Figure.Scale = new Vector2(k * turn, k);
         a.Group.Position = new Vector2(x * PerMetre, Floor);
+        if (a.Figure is GuardFigure filled)
+        {
+            // where his picture of the ways lies; a negative width says that he looks to the left
+            var picture = filled.Solid.Picture;
+            var from_ = root.Position + (a.Group.Position + picture.Position * a.Figure.Scale) * root.Scale;
+            var wide = picture.Size * a.Figure.Scale * root.Scale;
+            a.Material.SetShaderParameter("solid_field", new Vector4(from_.X, from_.Y, wide.X, wide.Y));
+        }
         a.Flash = Mathf.MoveToward(a.Flash, 0, dt * 5);
         if (a == guard && fight.Won && f.Time > 1.3) a.Gone = Mathf.MoveToward(a.Gone, 1, dt * 0.42f);
 
