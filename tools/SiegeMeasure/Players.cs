@@ -6,7 +6,7 @@ namespace SiegeMeasure;
 public sealed class Player
 {
     public static readonly string[] Names =
-        { "idle", "random", "patch", "topple", "gunner", "mixed", "mixed-noshoot", "mixed-nopatch", "mixed-notopple" };
+        { "idle", "random", "patch", "topple", "gunner", "mixed", "mixed-noshoot", "mixed-nopatch", "mixed-notopple", "guard", "full" };
 
     private readonly string name;
     private readonly Game g;
@@ -37,6 +37,8 @@ public sealed class Player
             "patch" => Patch(double.PositiveInfinity),
             "topple" => Topple(),
             "gunner" => Gunner(),
+            "guard" => Guard(),
+            "full" => Patch(40) || Topple() || Guard() || Gunner(),
             "mixed" => Patch(40) || Topple() || Gunner(),
             "mixed-noshoot" => Patch(40) || Topple(),
             "mixed-nopatch" => Topple() || Gunner(),
@@ -142,6 +144,17 @@ public sealed class Player
         towerShot[best.Id] = g.Time;
         g.Shoot(new Vector3d(aim.x, aim.y, best.Bounds.Min.z + (g.Set.NotchRadius > 0 ? 2.2 : 3.0)), true, SiegeMeasure.Act.Topple, radius);
         return true;
+    }
+
+    /// <summary>Calls the free-standing guards: a counter-attack when a ward is lost, else a guard where the enemy nearest the keep is.</summary>
+    private bool Guard()
+    {
+        if (g.W.Phase != SiegePhase.WaveActive) return false;
+        if (g.W.Districts.Any(d => d.Owner != DistrictOwner.Defender) && g.W.StoneBudget >= g.W.Progression.CounterAttackCost && g.Counter()) return true;
+        if (g.W.StoneBudget < SiegeWaveDirector.StaffDefenderCost) return false;
+        var seen = g.SeenAgo(g.Set.React);
+        if (seen.Count == 0) return false;
+        return g.Guard(Ground(seen.MinBy(e => e.Pos.LengthSquared)!.Pos));
     }
 
     private bool Random()

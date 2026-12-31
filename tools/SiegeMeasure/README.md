@@ -30,6 +30,9 @@ picks one of the offered cards at random.
 The first four were asked for. `gunner` and `mixed` were added because a weak good player would make the game look
 unfair, and because "is there one best trick" needs the obvious candidate.
 
+Added **after** the first runs, because `random` did better than expected with a slow trebuchet: `guard` (only calls guards
+and counter-attacks, never shoots) and `full` (`mixed` that also calls guards).
+
 ## The four measures
 
 A game ends with victory (5 waves), defeat, or after 20 minutes of game time.
