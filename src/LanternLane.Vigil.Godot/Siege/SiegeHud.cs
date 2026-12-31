@@ -247,7 +247,7 @@ public sealed partial class SiegeHud : Control
         bool freeHorn = prog?.Relics.StolenWarhorn == true && prog.FreeCounterAttackReady;
         string nwLabel = Sim?.NwDamBreached == true && canReseal ? "[B] NW-Schleuse" : "[B] NW-Damm";
         string seLabel = Sim?.SeDamBreached == true && canReseal ? "[G] SO-Schleuse" : "[G] SO-Damm";
-        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 45:0})";
+        string caLabel = freeHorn ? "[5] Gegenangriff (FREI!)" : $"[5] Gegenangriff ({prog?.CounterAttackCost ?? 150:0})";
 
         bool reloading = Sim != null && !Sim.CanFireTrebuchet;
         float reloadLeft = reloading ? (float)Sim!.TrebuchetReloadRemaining : 0f;
@@ -389,8 +389,8 @@ public sealed partial class SiegeHud : Control
             "1 / Linksklick: 4-Ecken-Tribock (wählt automatisch die Bastion zur Zielflanke)",
             "2 / Ziehen: Graben oder Damm durchgraben · Shift + Ziehen: Erde aufschütten",
             "3 / Linksklick: Steinblock setzen (20 m³ · Basalt nach Upgrade: 14 m³ & -40% Kratergröße)",
-            "4 / Linksklick: Stabwächter rufen (25 m³, sterblich ohne Gratis-Respawn)",
-            "5: Gegenangriff! (45 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)",
+            "4 / Linksklick: Stabwächter rufen (50 m³, sterblich ohne Gratis-Respawn)",
+            "5: Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)",
             "B / G: NW- & SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)",
             "U: Rat der Zitadelle (3-Karten-Upgrade-Wahl bei Aufstieg & nach jeder Welle)",
             "Gegner: Pulverläufer (Kette/Wasser löscht!) · Schildträger (Pfeilschutz) · Kletterer · Schamane (Heilaura) · Belagerungsturm",

@@ -152,7 +152,9 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
 
         // Clear raiders and launch Staff Defender counter-attack!
         sim.Waves.Enemies.Clear();
-        sim.LaunchCounterAttack();
+        sim.Waves.StoneBudget = SiegeWaveDirector.CounterAttackCost;
+        var (_, ok) = sim.LaunchCounterAttack();
+        Assert.True(ok);
         foreach (var d in sim.Waves.Defenders) d.Pos = east.Center;
         for (int i = 0; i < 250; i++) sim.StepBattle(1.0 / 30.0);
         Assert.Equal(DistrictOwner.Defender, east.Owner);
@@ -786,5 +788,42 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
         Assert.True(sim.CanFireTrebuchet);
         Assert.Equal(0.0, sim.TrebuchetReloadRemaining);
         Assert.True(sim.TryConsumeTrebuchetReload());
+    }
+
+    [Fact]
+    public void Guard_costs_50_counter_attack_costs_150_and_warhorn_relic_stays_free()
+    {
+        var sim = new SiegeSimulation(7);
+        Assert.Equal(50.0, SiegeWaveDirector.StaffDefenderCost);
+        Assert.Equal(150.0, SiegeWaveDirector.CounterAttackCost);
+        Assert.Equal(150.0, sim.Waves.Progression.CounterAttackCost);
+
+        sim.Waves.StoneBudget = 49.0;
+        var (_, okGuardLow) = sim.DeployOrRallyStaffDefender(new Vector3d(0, 60, SiegeTerrain.Tier2Z));
+        Assert.False(okGuardLow);
+        Assert.Equal(49.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 50.0;
+        var (spawned, okGuard) = sim.DeployOrRallyStaffDefender(new Vector3d(0, 60, SiegeTerrain.Tier2Z));
+        Assert.True(spawned);
+        Assert.True(okGuard);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 149.0;
+        var (_, okCaLow) = sim.LaunchCounterAttack();
+        Assert.False(okCaLow);
+        Assert.Equal(149.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.StoneBudget = 150.0;
+        var (_, okCa) = sim.LaunchCounterAttack();
+        Assert.True(okCa);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+
+        sim.Waves.Progression.GrantRelicFor(EnemyKind.BossWarlord, sim.Waves);
+        sim.Waves.StoneBudget = 0.0;
+        var (_, okFree) = sim.LaunchCounterAttack();
+        Assert.True(okFree);
+        Assert.Equal(0.0, sim.Waves.StoneBudget, 3);
+        Assert.False(sim.Waves.Progression.FreeCounterAttackReady);
     }
 }

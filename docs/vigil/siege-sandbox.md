@@ -12,8 +12,8 @@ Run `Belagerung.bat` from the Windows release folder (or pass `-- --siege` to `L
 | `2` + drag | Dig terrain / open a dam rim or drainage channel |
 | `Shift` + `2` + drag | Raise earth to build or patch a dam |
 | `3` + left click | Place an oriented masonry block (`20 m³` stone; `14 m³` with `Basaltmauer`) |
-| `4` + left click | Deploy/rally Staff Defenders (`25 m³`, up to `24`; finite HP, no free respawn) |
-| `5` | Launch Counter-Attack (`45 m³` stone, reduced by `Sturmbanner`, **free 1×/wave** with `Kriegshorn`) |
+| `4` + left click | Deploy/rally Staff Defenders (`50 m³`, up to `24`; finite HP, no free respawn) |
+| `5` | Launch Counter-Attack (`150 m³` stone, reduced by `Sturmbanner`, **free 1×/wave** with `Kriegshorn`) |
 | `B` / `G` | Breach NW / SE High Dam (or **re-seal** sluice when `II Ost` Waterworks or `Eisenschleusen` is active) |
 | `U` | Open **Rat der Zitadelle** 3-card upgrade draft (`1`/`2`/`3` or click) when a level-up or wave-clear draft is queued |
 | `F1`–`F5` | Camera presets: Full 512 m Overview / North / East / South / West wards |

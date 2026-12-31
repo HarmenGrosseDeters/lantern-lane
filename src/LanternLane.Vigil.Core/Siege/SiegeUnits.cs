@@ -148,8 +148,8 @@ public sealed class SiegeWaveDirector
 {
     public const int MaxWaves = 5;
     public const int MaxStaffDefenders = 24;
-    public const double StaffDefenderCost = 25.0;
-    public const double CounterAttackCost = 45.0;
+    public const double StaffDefenderCost = 50.0;
+    public const double CounterAttackCost = 150.0;
 
     public static bool IsBoss(EnemyKind k) =>
         k == EnemyKind.BossBreaker || k == EnemyKind.BossWarlord || k == EnemyKind.BossTitan;

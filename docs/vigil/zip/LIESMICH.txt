@@ -97,8 +97,8 @@ Belagerung (Versuch)
     1 / Linksklick         4-Ecken-Tribock feuern (wählt automatisch die Bastion zur Zielflanke)
     2 / ziehen             graben oder Damm öffnen (Shift + ziehen schüttet Erde auf)
     3 / Linksklick         Steinblock setzen (20 m³ · Basalt nach Upgrade: 14 m³ & -40% Kratergröße)
-    4 / Linksklick         Stabwächter rufen oder sammeln (25 m³, sterblich ohne Gratis-Respawn)
-    5                      Gegenangriff! (45 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)
+    4 / Linksklick         Stabwächter rufen oder sammeln (50 m³, sterblich ohne Gratis-Respawn)
+    5                      Gegenangriff! (150 m³ · mit Kriegshorn-Relikt 1× pro Welle FREI!)
     B / G                  NW- / SO-Damm sprengen (mit II Ost-Bezirk / Eisenschleusen wieder schließbar!)
     U                      Rat der Zitadelle: 3-Karten-Upgrade-Wahl (1/2/3 oder Klick) bei Aufstieg & Welle
     Leertaste              nächste Welle starten (Bauphase) · im Angriff: Tribock feuern
