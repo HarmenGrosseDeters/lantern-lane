@@ -165,7 +165,12 @@ public sealed class SiegeCameraDirector
         {
             if (sim.Waves.ActiveBoss is { Alive: true } boss)
             {
-                EnqueueEvent(SiegeCameraEventKind.Boss, boss.Pos, dist: 215.0, pitch: 0.56);
+                var bp = SiegeMeshBuilder.ToGodot(boss.Pos);
+                goalTarget = new Vector3(bp.X * 0.72f, Math.Max(14f, bp.Y + 8f), bp.Z * 0.72f);
+                goalYaw = Math.Atan2(bp.X, bp.Z) + 0.42;
+                goalPitch = 0.56;
+                goalDist = 215.0;
+                cutCooldown = 4.0;
             }
             else
             {

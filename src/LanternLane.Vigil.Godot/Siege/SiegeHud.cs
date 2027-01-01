@@ -129,6 +129,47 @@ public sealed partial class SiegeHud : Control
                 DrawRect(new Rect2(tx, ty, tw, 28f), new Color(0.95f, 0.74f, 0.30f, 0.75f * alpha), false, 1.2f);
                 Text(toast, new Vector2(Size.X * 0.5f, ty + 19f), 14, new Color(0.96f, 0.94f, 0.90f, alpha), 0.5f);
             }
+            if (ShowConfirmNew)
+            {
+                buttons.Clear();
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.02f, 0.03f, 0.06f, 0.72f));
+                float cx = Size.X * 0.5f, cy = Size.Y * 0.5f - 60f;
+                var panel = new Rect2(cx - 220f, cy - 28f, 440f, 152f);
+                DrawRect(panel, new Color(0.08f, 0.09f, 0.13f, 0.96f));
+                DrawRect(panel, new Color(0.95f, 0.74f, 0.30f, 0.80f), false, 2.0f);
+                Text("Neues Schanzwerk starten?", new Vector2(cx, cy + 12f), 22, new Color(0.95f, 0.74f, 0.30f), 0.5f);
+                Text("Der aktuelle Fortschritt dieser Belagerung geht verloren.", new Vector2(cx, cy + 44f), 13, new Color(0.76f, 0.79f, 0.84f), 0.5f);
+                DrawModalButtonRow(new List<(string, Action)>
+                {
+                    ("Ja, neu starten", () => ConfirmNewClicked?.Invoke()),
+                    ("Abbrechen", () => CancelConfirmClicked?.Invoke())
+                }, cx, cy + 72f);
+            }
+            if (ShowHelp)
+            {
+                buttons.Clear();
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color(0f, 0f, 0.02f, 0.78f));
+                float hcx = Size.X * 0.5f, hcy = 104f;
+                Color paleCol = new(0.95f, 0.94f, 0.92f);
+                Color dimCol = new(0.76f, 0.79f, 0.84f);
+                Color goldCol = new(0.95f, 0.74f, 0.30f);
+                Text("Belagerung Schanzwerk — ohne Zeitlimit", new Vector2(hcx, hcy), 26, goldCol, 0.5f);
+                string[] lines =
+                {
+                    "Feindliche Annäherungsgräben graben sich physisch auf den Ringgraben zu — es gibt keine Uhr und keinen Countdown.",
+                    "Während der Schanzarbeiten: Gegenwerke nutzen (Fluten, Gegenmine, Ausfall), um Gräben und Boss-Maschinen zu stoppen.",
+                    "Bei einer Krise pausiert das Gefecht: Befehl [1] oder [2] wählen — oder oben an den Kastellan übergeben.",
+                    "Nach jedem abgewehrten Sturm erscheint der Herold zur Unterhandlung: Tribut/Ablehnen/Tausch, Kartenwahl, Bauplätze.",
+                    "Sieg: Feindwille fällt auf Null (sichtbar an Bannern, Lagern & Deserteuren). Niederlage: Bergfried oder Moral fällt.",
+                    "[1] / [2] / [4]: Spieltempo   ·   WASD / Q / E / Rechtsklick: Kamera   ·   [V]: Sichtlinien   ·   [M]: Modus   ·   [N]: Neu"
+                };
+                for (int i = 0; i < lines.Length; i++)
+                    Text(lines[i], new Vector2(hcx, hcy + 56f + i * 36f), 14, i == lines.Length - 1 ? paleCol : dimCol, 0.5f);
+                DrawModalButtonRow(new List<(string, Action)>
+                {
+                    ("Weiter (Esc)", () => ResumeClicked?.Invoke())
+                }, hcx, hcy + 56f + lines.Length * 36f + 24f);
+            }
             return;
         }
 

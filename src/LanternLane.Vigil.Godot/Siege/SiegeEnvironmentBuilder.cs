@@ -244,6 +244,7 @@ public sealed class SiegeEnvironmentBuilder
         });
         banner.AddChild(new MeshInstance3D
         {
+            Name = "BannerCloth",
             Mesh = new BoxMesh { Size = new Vector3(8.5f, 4.2f, 0.25f) },
             MaterialOverride = bannerMat,
             Position = new Vector3(4.5f, 8.6f, 0)

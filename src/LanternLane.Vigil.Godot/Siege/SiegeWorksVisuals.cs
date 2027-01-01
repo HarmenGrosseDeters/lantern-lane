@@ -99,7 +99,7 @@ public sealed class SiegeWorksVisuals
                 : mf > 0.30f ? new Color(0.92f, 0.66f, 0.18f)
                 : new Color(0.76f, 0.18f, 0.16f);
             foreach (var ch in keepRig.Banner.GetChildren())
-                if (ch is MeshInstance3D mi && mi.MaterialOverride is StandardMaterial3D bm)
+                if (ch is MeshInstance3D mi && mi.Name == "BannerCloth" && mi.MaterialOverride is StandardMaterial3D bm && bm.AlbedoColor != mCol)
                     bm.AlbedoColor = mCol;
             keepRig.Banner.Scale = new Vector3(1f, 0.55f + mf * 0.55f, 1f);
         }
@@ -117,7 +117,15 @@ public sealed class SiegeWorksVisuals
         int hash = works.Trenches.Count * 397;
         foreach (var tr in works.Trenches)
         {
-            hash = HashCode.Combine(hash, tr.Id, tr.CompletedSegments, tr.Active, tr.Flooded, tr.Collapsed, tr.BossKind, (int)Math.Round(tr.HeadXY.x * 0.5));
+            hash = HashCode.Combine(
+                hash,
+                tr.Id,
+                tr.CompletedSegments,
+                tr.Active,
+                tr.Flooded,
+                tr.Collapsed,
+                HashCode.Combine(tr.BossKind, tr.BossDestroyed),
+                HashCode.Combine((int)Math.Round(tr.HeadXY.x * 0.5), (int)Math.Round(tr.HeadXY.y * 0.5)));
         }
         if (hash != lastDynamicHash)
         {
@@ -232,7 +240,7 @@ public sealed class SiegeWorksVisuals
             }
 
             // Glowing ground Herald intent arrows along remaining sap segments
-            if (tr.Active)
+            if (tr.Active && tr.Segments.Count >= 2)
             {
                 int startSeg = Math.Clamp(tr.CompletedSegments, 0, tr.Segments.Count - 2);
                 for (int s = startSeg; s < tr.Segments.Count - 1; s++)

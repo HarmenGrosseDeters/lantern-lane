@@ -157,7 +157,7 @@ public sealed class SiegeWorksHud
         var hpRect = new Rect2(x, y, 118f, h);
         c.DrawRect(hpRect, Bg);
         c.DrawRect(new Rect2(x + 2f, y + 3f, Math.Max(0f, (hpRect.Size.X - 4f) * hpFrac), h - 6f), new Color(hpCol, 0.85f));
-        DrawCentered(c, font, hpRect, $"Bergfried {sim.Waves.KeepHp:0}%", 12, Pale);
+        DrawCentered(c, font, hpRect, $"Bergfried {hpFrac * 100f:0}%", 12, Pale);
         x += hpRect.Size.X + 6f;
 
         // Gold badge
@@ -220,7 +220,7 @@ public sealed class SiegeWorksHud
 
     private void DrawLieutenantsStrip(Control c, Font font, Vector2 size, SiegeWorksState works)
     {
-        float x = size.X - 14f, y = 46f;
+        float x = size.X - 14f, y = works.ActiveCrossSynergies.Count > 0 ? 74f : 46f;
         for (int i = works.Lieutenants.Count - 1; i >= 0; i--)
         {
             var lt = works.Lieutenants[i];
@@ -272,14 +272,18 @@ public sealed class SiegeWorksHud
         float tx = bx + 12f;
         c.DrawString(font, new Vector2(tx, by + 20f), "Gegenwerke · Zielgraben:", HorizontalAlignment.Left, -1, 12, Gold);
         tx += 174f;
+        float maxRight = bx + barW - 10f;
+        float avail = Math.Max(120f, maxRight - tx);
+        float maxPerChip = Math.Max(78f, (avail - (active.Count - 1) * 5f) / Math.Max(1, active.Count));
         foreach (var tr in active)
         {
-            string bossTag = tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed ? $" ★ {SiegeWorksState.BossLabelDe(tr.BossKind)}" : "";
+            string bossTag = tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed && active.Count <= 2 ? $" ★ {SiegeWorksState.BossLabelDe(tr.BossKind)}" : tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed ? " ★" : "";
             string lbl = $"{SiegeCommander.FlankShort(tr.Flank)} ({tr.CompletedSegments}/{tr.Segments.Count - 1}){bossTag}";
-            float tw = Math.Max(96f, font.GetStringSize(lbl, HorizontalAlignment.Left, -1, 11).X + 20f);
+            float tw = Math.Clamp(font.GetStringSize(lbl, HorizontalAlignment.Left, -1, 11).X + 18f, 78f, maxPerChip);
+            if (tx + tw > maxRight) break;
             int tid = tr.Id;
             DrawButton(c, font, new Rect2(tx, by + 5f, tw, 22f), lbl, active: tr.Id == target.Id, enabled: true, Ember, buttons, () => selectedTrenchId = tid, fontSize: 11);
-            tx += tw + 6f;
+            tx += tw + 5f;
         }
 
         // Three explicit counter-work buttons: Flood, Counter-Mine, Sortie
@@ -481,7 +485,7 @@ public sealed class SiegeWorksHud
     private void DrawParleyBuild(Control c, Font font, Rect2 area, SiegeWorksState works, List<(Rect2 Rect, Action Click)> buttons)
     {
         float colW = (area.Size.X - 18f) * 0.5f;
-        float rowH = 74f;
+        float rowH = Math.Clamp((area.Size.Y - 96f) / 5f - 8f, 52f, 74f);
         for (int i = 0; i < works.BuildSpots.Count; i++)
         {
             var spot = works.BuildSpots[i];
