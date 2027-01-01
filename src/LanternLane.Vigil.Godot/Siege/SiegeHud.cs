@@ -149,12 +149,12 @@ public sealed partial class SiegeHud : Control
             {
                 buttons.Clear();
                 DrawRect(new Rect2(Vector2.Zero, Size), new Color(0f, 0f, 0.02f, 0.78f));
-                float hcx = Size.X * 0.5f, hcy = 104f;
+                float whcx = Size.X * 0.5f, whcy = 104f;
                 Color paleCol = new(0.95f, 0.94f, 0.92f);
                 Color dimCol = new(0.76f, 0.79f, 0.84f);
                 Color goldCol = new(0.95f, 0.74f, 0.30f);
-                Text("Belagerung Schanzwerk — ohne Zeitlimit", new Vector2(hcx, hcy), 26, goldCol, 0.5f);
-                string[] lines =
+                Text("Belagerung Schanzwerk — ohne Zeitlimit", new Vector2(whcx, whcy), 26, goldCol, 0.5f);
+                string[] helpLines =
                 {
                     "Feindliche Annäherungsgräben graben sich physisch auf den Ringgraben zu — es gibt keine Uhr und keinen Countdown.",
                     "Während der Schanzarbeiten: Gegenwerke nutzen (Fluten, Gegenmine, Ausfall), um Gräben und Boss-Maschinen zu stoppen.",
@@ -163,12 +163,12 @@ public sealed partial class SiegeHud : Control
                     "Sieg: Feindwille fällt auf Null (sichtbar an Bannern, Lagern & Deserteuren). Niederlage: Bergfried oder Moral fällt.",
                     "[1] / [2] / [4]: Spieltempo   ·   WASD / Q / E / Rechtsklick: Kamera   ·   [V]: Sichtlinien   ·   [M]: Modus   ·   [N]: Neu"
                 };
-                for (int i = 0; i < lines.Length; i++)
-                    Text(lines[i], new Vector2(hcx, hcy + 56f + i * 36f), 14, i == lines.Length - 1 ? paleCol : dimCol, 0.5f);
+                for (int i = 0; i < helpLines.Length; i++)
+                    Text(helpLines[i], new Vector2(whcx, whcy + 56f + i * 36f), 14, i == helpLines.Length - 1 ? paleCol : dimCol, 0.5f);
                 DrawModalButtonRow(new List<(string, Action)>
                 {
                     ("Weiter (Esc)", () => ResumeClicked?.Invoke())
-                }, hcx, hcy + 56f + lines.Length * 36f + 24f);
+                }, whcx, whcy + 56f + helpLines.Length * 36f + 24f);
             }
             return;
         }
