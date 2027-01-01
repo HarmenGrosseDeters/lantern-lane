@@ -238,6 +238,7 @@ public sealed class SiegeWaveDirector
     public double ArcherCooldownScale { get; set; } = 1.0;
     public double ArcherShieldPierce { get; set; }
     public int ArcherExtraArrows { get; set; }
+    public bool ArcherFlamingArrows { get; set; }
     public double DrownSpeedMultiplier { get; set; } = 1.0;
     public double CrushDamageMultiplier { get; set; } = 1.0;
     public double EnemyKeepDamageMultiplier { get; set; } = 1.0;
@@ -367,7 +368,11 @@ public sealed class SiegeWaveDirector
     public SiegeWaveDirector(uint seed, SiegeMode mode = SiegeMode.Citadel)
     {
         Mode = mode;
-        Progression = new SiegeProgression(seed, mode) { SuppressDrafts = mode == SiegeMode.Toybox };
+        Progression = new SiegeProgression(seed, mode)
+        {
+            SuppressDrafts = mode is SiegeMode.Toybox or SiegeMode.SiegeWorks,
+            SuppressXpLevelUps = mode == SiegeMode.SiegeWorks
+        };
         rng = new Random(unchecked((int)(seed * 48611u + 97)));
         if (mode == SiegeMode.Toybox)
             StoneBudget = 90.0;
@@ -2439,7 +2444,7 @@ public sealed class SiegeWaveDirector
 
         // Gather candidates for elevated archers whose 2D Visibility2d check is blocked by lower walls
         var overParapetRays = new List<(Vector3d From, Vector3d To)>();
-        var pendingArcherChecks = new List<(ArcherSlot Archer, SiegeEnemy Candidate, int RayIdx, int EyeKey)>();
+        var pendingArcherChecks = new List<(ArcherSlot Archer, SiegeEnemy Candidate, int RayIdx, int EyeKey, double MaxRange)>();
 
         foreach (var a in Archers)
         {
@@ -2500,13 +2505,13 @@ public sealed class SiegeWaveDirector
 
             if (target != null)
             {
-                FireArcherAt(a, target, eye, eyeKey, baseDmg, lvlMul, hasBallistas, isCmd, terrain, visibility, events);
+                FireArcherAt(a, target, eye, eyeKey, baseDmg, lvlMul, maxRange, hasBallistas, isCmd, terrain, visibility, events);
             }
             else if (blockedBestCand != null)
             {
                 int rayIdx = overParapetRays.Count;
                 overParapetRays.Add((a.Pos + new Vector3d(0, 0, 1.8), blockedBestCand.Pos + new Vector3d(0, 0, 2.0)));
-                pendingArcherChecks.Add((a, blockedBestCand, rayIdx, eyeKey));
+                pendingArcherChecks.Add((a, blockedBestCand, rayIdx, eyeKey, maxRange));
             }
             else if (isCmd)
             {
@@ -2517,12 +2522,12 @@ public sealed class SiegeWaveDirector
         if (overParapetRays.Count > 0)
         {
             var blocked3D = wall.BatchLineOfSightBlocked3D(overParapetRays);
-            foreach (var (a, cand, rayIdx, eyeKey) in pendingArcherChecks)
+            foreach (var (a, cand, rayIdx, eyeKey, checkMaxRange) in pendingArcherChecks)
             {
                 if (!blocked3D[rayIdx] && cand.Alive)
                 {
                     Vector2d eye = a.BlockId < 0 ? a.Pos.xy : a.Pos.xy.Normalized * Math.Max(8.0, terrain.RingRadius(a.Tier) - 6.0);
-                    FireArcherAt(a, cand, eye, eyeKey, baseDmg, lvlMul, hasBallistas, isCmd, terrain, visibility, events);
+                    FireArcherAt(a, cand, eye, eyeKey, baseDmg, lvlMul, checkMaxRange, hasBallistas, isCmd, terrain, visibility, events);
                 }
                 else if (isCmd)
                 {
@@ -2539,31 +2544,39 @@ public sealed class SiegeWaveDirector
         int eyeKey,
         double baseDmg,
         double lvlMul,
+        double maxRange,
         bool hasBallistas,
         bool isCmd,
         SiegeTerrain terrain,
         SiegeVisibility? visibility,
         SiegeStepEvents events)
     {
+        double ComputeTargetDamage(SiegeEnemy tgt)
+        {
+            double d = baseDmg * lvlMul;
+            bool ballistaBonus = hasBallistas && a.Tier == 3 && (tgt.IsBoss || tgt.Kind == EnemyKind.Breaker || tgt.Kind == EnemyKind.SiegeTower);
+            if (ballistaBonus)
+                d *= 3.2;
+            else if (isCmd && (tgt.Kind == EnemyKind.SiegeTower || tgt.Kind == EnemyKind.BatteringRam || tgt.Kind == EnemyKind.Breaker))
+                d *= 0.42;
+
+            // Breach-fire murder-hole bonus when firing straight across a ring through an open breach!
+            if (a.Tier > 0 && visibility != null && visibility.IsThroughBreachSightline(eye, tgt.Pos.xy, terrain, cacheKey: eyeKey))
+                d *= 1.35;
+
+            if (tgt.Kind == EnemyKind.ShieldBearer)
+                d *= Math.Min(1.0, (isCmd ? 0.25 : 0.30) + ArcherShieldPierce);
+            else if (QueryEnemiesInRadius(tgt.Pos.xy, 12.0).Any(s => s.Kind == EnemyKind.ShieldBearer))
+                d *= Math.Min(1.0, (isCmd ? 0.55 : 0.65) + ArcherShieldPierce * 0.5);
+            return d;
+        }
+
         a.Cooldown = ((terrain.Mode == SiegeMode.Toybox ? 2.6 : isCmd ? 2.70 : 3.4) + rng.NextDouble() * (isCmd ? 0.90 : 1.0)) * ArcherCooldownScale;
-        double dmg = baseDmg * lvlMul;
-        bool ballistaBonus = hasBallistas && a.Tier == 3 && (target.IsBoss || target.Kind == EnemyKind.Breaker || target.Kind == EnemyKind.SiegeTower);
-        if (ballistaBonus)
-            dmg *= 3.2;
-        else if (isCmd && (target.Kind == EnemyKind.SiegeTower || target.Kind == EnemyKind.BatteringRam || target.Kind == EnemyKind.Breaker))
-            dmg *= 0.42;
-
-        // Breach-fire murder-hole bonus when firing straight across a ring through an open breach!
-        if (a.Tier > 0 && visibility != null && visibility.IsThroughBreachSightline(eye, target.Pos.xy, terrain, cacheKey: eyeKey))
-            dmg *= 1.35;
-
-        if (target.Kind == EnemyKind.ShieldBearer)
-            dmg *= Math.Min(1.0, (isCmd ? 0.25 : 0.30) + ArcherShieldPierce);
-        else if (QueryEnemiesInRadius(target.Pos.xy, 12.0).Any(s => s.Kind == EnemyKind.ShieldBearer))
-            dmg *= Math.Min(1.0, (isCmd ? 0.55 : 0.65) + ArcherShieldPierce * 0.5);
-
+        double dmg = ComputeTargetDamage(target);
         if (ApplyDamageToEnemy(target, dmg, isFf: false, isDrown: false, events))
             ArcherKills++;
+        if (ArcherFlamingArrows)
+            ApplyFireDamageInRadius(target.Pos.xy, 6.0, 5.0, events);
         events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), target.Pos + new Vector3d(0, 0, 2.0), isCmd ? 64.0 : 58.0));
 
         if (ArcherExtraArrows > 0)
@@ -2573,8 +2586,13 @@ public sealed class SiegeWaveDirector
             {
                 if (fired >= ArcherExtraArrows) break;
                 if (!extra.Alive || extra.Id == target.Id) continue;
-                if (ApplyDamageToEnemy(extra, dmg * 0.65, isFf: false, isDrown: false, events))
+                if (extra.Pos.xy.Distance(a.Pos.xy) >= maxRange) continue;
+                if (visibility != null && a.Tier > 0 && !visibility.HasLineOfSight(eye, extra.Pos.xy, cacheKey: eyeKey)) continue;
+                double extraDmg = ComputeTargetDamage(extra) * 0.65;
+                if (ApplyDamageToEnemy(extra, extraDmg, isFf: false, isDrown: false, events))
                     ArcherKills++;
+                if (ArcherFlamingArrows)
+                    ApplyFireDamageInRadius(extra.Pos.xy, 5.0, 3.5, events);
                 events.Arrows.Add(new ArrowShot(a.Pos + new Vector3d(0, 0, 1.8), extra.Pos + new Vector3d(0, 0, 2.0), isCmd ? 64.0 : 58.0));
                 fired++;
             }

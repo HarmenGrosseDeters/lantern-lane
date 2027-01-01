@@ -579,7 +579,8 @@ public sealed class SiegeCommander
 
     private double ReloadSecondsForFlank(SiegeSimulation sim, FlankDir targetFlank)
     {
-        double baseReload = sim.Mode.IsGrandLayout() ? 6.3 : SiegeSimulation.TrebuchetReloadSeconds;
+        double baseReload = (sim.Mode.IsGrandLayout() ? 6.3 : SiegeSimulation.TrebuchetReloadSeconds)
+            * (sim.Works?.TrebuchetReloadScale() ?? 1.0);
         if (!FocusFlank.HasValue)
             return baseReload;
         if (targetFlank == FocusFlank.Value)
