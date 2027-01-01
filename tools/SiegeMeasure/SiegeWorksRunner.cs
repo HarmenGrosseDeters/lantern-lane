@@ -27,7 +27,9 @@ internal static class SiegeWorksRunner
         int FireKills,
         int MeleeKills,
         ulong Hash,
-        string Diagnostic);
+        string Diagnostic,
+        int CounterWorks = 0,
+        int Crises = 0);
 
     private const string CsvHeader = "Player,Seed,Outcome,Stalled,Parleys,Assaults,TrenchesOpened,TrenchesStopped,KeepHp,Resolve,Morale,Seconds,ArcherKills,DrownKills,CrushKills,FireKills,MeleeKills,Hash";
 
@@ -91,7 +93,7 @@ internal static class SiegeWorksRunner
                 }
                 int done = Interlocked.Increment(ref completed);
                 string tag = row.Stalled ? $" STALL[{row.Diagnostic}]" : "";
-                Console.Error.WriteLine($"  {row.Player,-13} s{row.Seed}: {row.Outcome,-12} p={row.Parleys} stop={row.TrenchesStopped}/{row.TrenchesOpened} k={row.KeepHp:0} r={row.Resolve:0} m={row.Morale:0} t={row.Seconds:0}s{tag} ({done}/{jobs.Count}, {clock.Elapsed.TotalSeconds:0}s)");
+                Console.Error.WriteLine($"  {row.Player,-13} s{row.Seed}: {row.Outcome,-12} p={row.Parleys} stop={row.TrenchesStopped}/{row.TrenchesOpened} cw={row.CounterWorks} cr={row.Crises} k={row.KeepHp:0} r={row.Resolve:0} m={row.Morale:0} t={row.Seconds:0}s{tag} ({done}/{jobs.Count}, {clock.Elapsed.TotalSeconds:0}s)");
             });
             clock.Stop();
             elapsedSec = clock.Elapsed.TotalSeconds;
@@ -349,7 +351,9 @@ internal static class SiegeWorksRunner
             sim.Waves.FireKills,
             sim.Waves.DefenderMeleeKills,
             hash,
-            diag);
+            diag,
+            works.CounterWorksUsedCount,
+            works.CrisesResolvedCount);
     }
 
     private static double Median(IEnumerable<double> values)

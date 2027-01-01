@@ -239,6 +239,7 @@ public sealed class SiegeWaveDirector
     public int ArcherExtraArrows { get; set; }
     public double DrownSpeedMultiplier { get; set; } = 1.0;
     public double CrushDamageMultiplier { get; set; } = 1.0;
+    public double EnemyKeepDamageMultiplier { get; set; } = 1.0;
     public double TotalRubbleSalvaged { get; private set; }
     public double WaveRubbleSalvaged { get; private set; }
     public int PowderChainExplosions { get; private set; }
@@ -1201,7 +1202,7 @@ public sealed class SiegeWaveDirector
     public void ApplyDirectKeepDamage(double amount, SiegeStepEvents? events = null)
     {
         if (amount <= 0.0 || SandboxMode) return;
-        KeepHp = Math.Max(0.0, KeepHp - amount);
+        KeepHp = Math.Max(0.0, KeepHp - amount * EnemyKeepDamageMultiplier);
         if (events != null) events.KeepDamaged = true;
     }
 
@@ -1853,6 +1854,7 @@ public sealed class SiegeWaveDirector
                 e.Attacking = true;
                 double dps = e.Kind == EnemyKind.BossTitan ? 11.0 : e.IsBoss ? 7.5 : e.Kind == EnemyKind.Breaker ? 4.2 : 1.6;
                 if (Mode.IsGrandLayout()) dps *= 0.78;
+                dps *= EnemyKeepDamageMultiplier;
                 double dmg = Math.Min(dps * dt, stepKeepDamageRemaining);
                 if (dmg > 0.0)
                 {
