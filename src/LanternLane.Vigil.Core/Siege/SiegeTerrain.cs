@@ -4,7 +4,13 @@ using gs;
 namespace LanternLane.Vigil.Core.Siege;
 
 public enum FlankDir { North = 0, East = 1, South = 2, West = 3 }
-public enum SiegeMode { Citadel = 0, Toybox = 1, Commander = 2 }
+public enum SiegeMode { Citadel = 0, Toybox = 1, Commander = 2, SiegeWorks = 3 }
+
+public static class SiegeModeExtensions
+{
+    public static bool IsGrandLayout(this SiegeMode mode) =>
+        mode == SiegeMode.Commander || mode == SiegeMode.SiegeWorks;
+}
 
 public readonly record struct TerrainAnalysis(int BasinCount, double TopSpillLevel, int TinTriangles, bool Ok);
 
@@ -151,29 +157,29 @@ public sealed class SiegeTerrain
     public readonly Vector2d CatapultSpot;     // NE flank battery spur
     public readonly Vector2d WestCatapultSpot; // NW flank battery spur
 
-    public double ActiveInnerRadius => Mode == SiegeMode.Commander ? CommanderInnerRadius : Mode == SiegeMode.Toybox ? 18.0 : InnerRadius;
-    public double ActiveMidRadius => Mode == SiegeMode.Commander ? CommanderMidRadius : Mode == SiegeMode.Toybox ? ToyboxOuterRadius : MidRadius;
-    public double ActiveOuterRadius => Mode == SiegeMode.Commander ? CommanderOuterRadius : Mode == SiegeMode.Toybox ? ToyboxOuterRadius : OuterRadius;
-    public double ActiveMoatInnerR => Mode == SiegeMode.Commander ? CommanderMoatInnerR : Mode == SiegeMode.Toybox ? ToyboxMoatInnerR : MoatInnerR;
-    public double ActiveMoatOuterR => Mode == SiegeMode.Commander ? CommanderMoatOuterR : Mode == SiegeMode.Toybox ? ToyboxMoatOuterR : MoatOuterR;
-    public double ActiveOutpostRadius => Mode == SiegeMode.Commander ? CommanderOutpostRadius : 0.0;
-    public double ActiveCampRadius => Mode == SiegeMode.Commander ? CommanderCampRadius : Mode == SiegeMode.Toybox ? ToyboxCampRadius : CampRadius;
-    public double KeepBaseZ => Mode == SiegeMode.Commander ? CommanderTier3Z : Mode == SiegeMode.Toybox ? ToyboxKeepZ : Tier3Z;
+    public double ActiveInnerRadius => Mode.IsGrandLayout() ? CommanderInnerRadius : Mode == SiegeMode.Toybox ? 18.0 : InnerRadius;
+    public double ActiveMidRadius => Mode.IsGrandLayout() ? CommanderMidRadius : Mode == SiegeMode.Toybox ? ToyboxOuterRadius : MidRadius;
+    public double ActiveOuterRadius => Mode.IsGrandLayout() ? CommanderOuterRadius : Mode == SiegeMode.Toybox ? ToyboxOuterRadius : OuterRadius;
+    public double ActiveMoatInnerR => Mode.IsGrandLayout() ? CommanderMoatInnerR : Mode == SiegeMode.Toybox ? ToyboxMoatInnerR : MoatInnerR;
+    public double ActiveMoatOuterR => Mode.IsGrandLayout() ? CommanderMoatOuterR : Mode == SiegeMode.Toybox ? ToyboxMoatOuterR : MoatOuterR;
+    public double ActiveOutpostRadius => Mode.IsGrandLayout() ? CommanderOutpostRadius : 0.0;
+    public double ActiveCampRadius => Mode.IsGrandLayout() ? CommanderCampRadius : Mode == SiegeMode.Toybox ? ToyboxCampRadius : CampRadius;
+    public double KeepBaseZ => Mode.IsGrandLayout() ? CommanderTier3Z : Mode == SiegeMode.Toybox ? ToyboxKeepZ : Tier3Z;
     public int ActiveRingCount => Mode == SiegeMode.Toybox ? 1 : 3;
-    public double NwReservoirWaterZ => Mode == SiegeMode.Commander ? CommanderNwWaterZ : Mode == SiegeMode.Toybox ? ToyboxNwWaterZ : ReservoirWaterZ;
-    public double SeReservoirWaterZ => Mode == SiegeMode.Commander ? CommanderSeWaterZ : Mode == SiegeMode.Toybox ? ToyboxSeWaterZ : MidCisternWaterZ;
+    public double NwReservoirWaterZ => Mode.IsGrandLayout() ? CommanderNwWaterZ : Mode == SiegeMode.Toybox ? ToyboxNwWaterZ : ReservoirWaterZ;
+    public double SeReservoirWaterZ => Mode.IsGrandLayout() ? CommanderSeWaterZ : Mode == SiegeMode.Toybox ? ToyboxSeWaterZ : MidCisternWaterZ;
 
     public double TierZ(int tier) => Mode switch
     {
         SiegeMode.Toybox => Tier1Z,
-        SiegeMode.Commander => tier == 1 ? CommanderTier1Z : tier == 2 ? CommanderTier2Z : CommanderTier3Z,
+        SiegeMode.Commander or SiegeMode.SiegeWorks => tier == 1 ? CommanderTier1Z : tier == 2 ? CommanderTier2Z : CommanderTier3Z,
         _ => TierBaseZ(tier)
     };
 
     public double RingRadius(int tier) => Mode switch
     {
         SiegeMode.Toybox => ToyboxOuterRadius,
-        SiegeMode.Commander => tier == 1 ? CommanderOuterRadius : tier == 2 ? CommanderMidRadius : CommanderInnerRadius,
+        SiegeMode.Commander or SiegeMode.SiegeWorks => tier == 1 ? CommanderOuterRadius : tier == 2 ? CommanderMidRadius : CommanderInnerRadius,
         _ => TierRadius(tier)
     };
 
@@ -188,9 +194,9 @@ public sealed class SiegeTerrain
     {
         Seed = seed;
         Mode = mode;
-        GridNodes = mode == SiegeMode.Commander ? CommanderNodes : Nodes;
+        GridNodes = mode.IsGrandLayout() ? CommanderNodes : Nodes;
         GridCells = GridNodes - 1;
-        WorldHalfExtent = mode == SiegeMode.Commander ? CommanderHalfExtent : HalfExtent;
+        WorldHalfExtent = mode.IsGrandLayout() ? CommanderHalfExtent : HalfExtent;
         WorldExtent = WorldHalfExtent * 2.0;
         GridCellSize = WorldExtent / GridCells;
         GridCellArea = GridCellSize * GridCellSize;
@@ -210,7 +216,7 @@ public sealed class SiegeTerrain
             CatapultSpot = new Vector2d(24.0, 82.0);
             WestCatapultSpot = new Vector2d(-24.0, 82.0);
         }
-        else if (mode == SiegeMode.Commander)
+        else if (mode.IsGrandLayout())
         {
             DamSaddle = new Vector2d(-232.0 + (rng.NextDouble() - 0.5) * 8.0, 222.0);
             MiddleDamSaddle = new Vector2d(232.0 + (rng.NextDouble() - 0.5) * 8.0, -222.0);
@@ -264,7 +270,7 @@ public sealed class SiegeTerrain
         return x >= 0 ? FlankDir.East : FlankDir.West;
     }
 
-    public double RiverCenterY(double x) => Mode == SiegeMode.Commander
+    public double RiverCenterY(double x) => Mode.IsGrandLayout()
         ? 308.0 + 18.0 * Math.Sin(x * 0.013 + phaseA)
         : 160.0 + 9.0 * Math.Sin(x * 0.022 + phaseA);
 
@@ -308,14 +314,14 @@ public sealed class SiegeTerrain
     public bool InNorthwestReservoir(double x, double y) => Mode switch
     {
         SiegeMode.Toybox => x >= -94.0 && x <= -60.0 && y >= 58.0 && y <= 92.0,
-        SiegeMode.Commander => x >= -346.0 && x <= -234.0 && y >= 224.0 && y <= 336.0,
+        SiegeMode.Commander or SiegeMode.SiegeWorks => x >= -346.0 && x <= -234.0 && y >= 224.0 && y <= 336.0,
         _ => x >= -212.0 && x <= -138.0 && y >= 132.0 && y <= 204.0
     };
 
     public bool InEastCistern(double x, double y) => Mode switch
     {
         SiegeMode.Toybox => x >= 60.0 && x <= 94.0 && y >= -92.0 && y <= -58.0,
-        SiegeMode.Commander => x >= 234.0 && x <= 346.0 && y >= -336.0 && y <= -224.0,
+        SiegeMode.Commander or SiegeMode.SiegeWorks => x >= 234.0 && x <= 346.0 && y >= -336.0 && y <= -224.0,
         _ => x >= 138.0 && x <= 212.0 && y >= -204.0 && y <= -132.0
     };
 
@@ -340,7 +346,7 @@ public sealed class SiegeTerrain
             GenerateToybox();
             return;
         }
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout())
         {
             GenerateCommander();
             return;
@@ -811,11 +817,28 @@ public sealed class SiegeTerrain
         return volume;
     }
 
+    /// <summary>Carves a physical approach trench segment between two points into the terrain heightfield.</summary>
+    public double CarveTrenchSegment(Vector2d from, Vector2d to, double width = 6.5, double depth = 2.2)
+    {
+        double dist = from.Distance(to);
+        if (dist < 1e-6)
+            return Dig(from, width, depth);
+        int samples = Math.Max(2, (int)Math.Ceiling(dist / 3.5) + 1);
+        double total = 0.0;
+        for (int i = 0; i < samples; i++)
+        {
+            double t = samples == 1 ? 0.0 : i / (double)(samples - 1);
+            var pt = Vector2d.Lerp(from, to, t);
+            total += Dig(pt, width, depth);
+        }
+        return total;
+    }
+
     public double Raise(Vector2d center, double radius, double height)
     {
         double r2 = radius * radius;
         double volume = 0.0;
-        double maxH = Mode == SiegeMode.Commander ? 56.0 : 46.0;
+        double maxH = Mode.IsGrandLayout() ? 56.0 : 46.0;
         int minX = Math.Max(0, (int)Math.Floor((center.x - radius + WorldHalfExtent) / GridCellSize));
         int maxX = Math.Min(GridNodes - 1, (int)Math.Ceiling((center.x + radius + WorldHalfExtent) / GridCellSize));
         int minY = Math.Max(0, (int)Math.Floor((center.y - radius + WorldHalfExtent) / GridCellSize));
@@ -908,7 +931,7 @@ public sealed class SiegeTerrain
             b = isNorthwest ? new Vector2d(-48.0, 48.0) : new Vector2d(48.0, -48.0);
             width = 18.0;
         }
-        else if (Mode == SiegeMode.Commander)
+        else if (Mode.IsGrandLayout())
         {
             a = isNorthwest ? new Vector2d(-242.0, 232.0) : new Vector2d(242.0, -232.0);
             b = isNorthwest ? new Vector2d(-134.0, 134.0) : new Vector2d(134.0, -134.0);

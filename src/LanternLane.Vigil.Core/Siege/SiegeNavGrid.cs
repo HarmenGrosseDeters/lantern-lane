@@ -90,6 +90,7 @@ public sealed class SiegeNavGrid
         foreach (var block in wall.Blocks)
         {
             var box = block.Bounds;
+            bool approxCarved = wall.ApproximateWallImpacts && block.IsApproximatelyCarved;
             int minX = Math.Max(0, (int)Math.Floor((box.Min.x - halfPad + WorldHalfExtent) / GridCellSize));
             int maxX = Math.Min(GridCells - 1, (int)Math.Ceiling((box.Max.x + halfPad + WorldHalfExtent) / GridCellSize));
             int minY = Math.Max(0, (int)Math.Floor((box.Min.y - halfPad + WorldHalfExtent) / GridCellSize));
@@ -129,8 +130,10 @@ public sealed class SiegeNavGrid
                         for (int cx = sMinX; cx <= sMaxX; cx++)
                         {
                             if (WallBlocked[cx, cy]) continue;
-                            var cellPt = new Vector2d(terrain.CellCenterCoordAt(cx), yc);
-                            if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq)
+                            double xc = terrain.CellCenterCoordAt(cx);
+                            var cellPt = new Vector2d(xc, yc);
+                            if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq
+                                && (!approxCarved || block.IsApproximateSolidAtSlice(xc, yc, zSlice, halfPad)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }
@@ -157,10 +160,12 @@ public sealed class SiegeNavGrid
                 {
                     for (int cy = minY; cy <= maxY; cy++)
                     {
+                        double yc = terrain.CellCenterCoordAt(cy);
                         int rowOffset = (cy - minY) * bw;
                         for (int cx = minX; cx <= maxX; cx++)
                         {
-                            if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1)
+                            if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1
+                                && (!approxCarved || block.IsApproximateSolidAtSlice(terrain.CellCenterCoordAt(cx), yc, zSlice, halfPad)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }
@@ -466,7 +471,7 @@ public sealed class SiegeNavGrid
         bool toybox = activeMode == SiegeMode.Toybox;
         if (toybox && tier > 1) return true;
 
-        bool commander = activeMode == SiegeMode.Commander;
+        bool commander = activeMode.IsGrandLayout();
         int sides = toybox ? 12 : commander ? (tier == 1 ? 24 : tier == 2 ? 16 : 12) : (tier == 1 ? 16 : tier == 2 ? 12 : 8);
         double angleStep = Math.PI * 2.0 / sides;
         double baseAngle = flank switch
@@ -526,7 +531,7 @@ public sealed class SiegeNavGrid
         var activeMode = terrain?.Mode ?? Mode;
         var camp = terrain != null
             ? terrain.ActiveFlankCampCenter(flank)
-            : SiegeTerrain.FlankUnit(flank) * (activeMode == SiegeMode.Commander ? SiegeTerrain.CommanderCampRadius : activeMode == SiegeMode.Toybox ? SiegeTerrain.ToyboxCampRadius : SiegeTerrain.CampRadius);
+            : SiegeTerrain.FlankUnit(flank) * (activeMode.IsGrandLayout() ? SiegeTerrain.CommanderCampRadius : activeMode == SiegeMode.Toybox ? SiegeTerrain.ToyboxCampRadius : SiegeTerrain.CampRadius);
         if (!WorldToCellAt(camp.x, camp.y, out int cx, out int cy)) return false;
         return !double.IsInfinity(DistanceToKeep[cx, cy]);
     }

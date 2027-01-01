@@ -30,4 +30,5 @@ public sealed record Settings
     public double Think { get; init; } = 1.0;        // the players: seconds between moves
     public double React { get; init; } = 0.7;        // and how old the picture is that they act on
     public bool FastRubble { get; init; }            // opt-in: skip Voronoi rubble fracture on non-Commander modes (changes salvage/rubble positions)
+    public bool FastBalance { get; init; }           // opt-in: approximate wall breaches with volume/HP math for rapid balance tuning (never used for final exact verification)
 }

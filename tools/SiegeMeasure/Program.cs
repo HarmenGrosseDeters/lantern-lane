@@ -22,11 +22,17 @@ if (Arg("mode", "").Equals("alpine", StringComparison.OrdinalIgnoreCase))
     AlpineRunner.Run(args);
     return;
 }
+if (Arg("mode", "").Equals("works", StringComparison.OrdinalIgnoreCase))
+{
+    SiegeWorksRunner.Run(args);
+    return;
+}
 if (Arg("mode", "") is { Length: > 0 } modeStr)
     settings = settings with { Mode = Enum.Parse<SiegeMode>(modeStr, ignoreCase: true), Name = settings.Name == "base" ? modeStr.ToLowerInvariant() : settings.Name };
 if (args.Contains("--free-stone")) settings = settings with { Name = settings.Name + "+free-stone", FreeStone = true };
 if (args.Contains("--harmless")) settings = settings with { Name = settings.Name + "+harmless", Harmless = true };
 if (args.Contains("--fast-rubble")) settings = settings with { Name = settings.Name + "+fast-rubble", FastRubble = true };
+if (args.Contains("--fast-balance")) settings = settings with { Name = settings.Name + "+fast-balance", FastBalance = true };
 var defaultPlayers = settings.Mode == SiegeMode.Commander
     ? "cmd-idle,cmd-random,cmd-balanced,cmd-bastion,cmd-flood,cmd-sortie,cmd-adaptive"
     : string.Join(",", Player.Names[..6]);

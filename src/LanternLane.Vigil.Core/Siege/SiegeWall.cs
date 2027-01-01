@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using g3;
 using gs;
 
@@ -49,7 +50,64 @@ public sealed class WallBlock
     public double IntactCrossSectionArea { get; set; }
     public TowerStabilityInfo? Stability { get; set; }
     public WallStructuralInfo? StructuralInfo { get; set; }
+    internal ulong ApproximateVoxelLo { get; set; } = ulong.MaxValue;
+    internal ulong ApproximateVoxelHi { get; set; } = ulong.MaxValue;
+    internal List<ApproxCarve>? ApproximateCarves { get; set; }
+    internal bool IsApproximatelyCarved => ApproximateCarves != null && ApproximateCarves.Count > 0;
+
+    private bool IsPointApproximatelyCarved(double x, double y, double z)
+    {
+        if (ApproximateCarves == null) return false;
+        for (int i = 0; i < ApproximateCarves.Count; i++)
+        {
+            if (ApproximateCarves[i].Contains(x, y, z))
+                return true;
+        }
+        return false;
+    }
+
+    internal bool IsApproximateSolidAtSlice(double xc, double yc, double z, double pad)
+    {
+        if (ApproximateCarves == null || ApproximateCarves.Count == 0)
+            return true;
+        if (!IsPointApproximatelyCarved(xc, yc, z)) return true;
+        if (pad <= 0.0) return false;
+        if (Bounds.Contains(new Vector3d(xc - pad, yc, z)) && !IsPointApproximatelyCarved(xc - pad, yc, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc + pad, yc, z)) && !IsPointApproximatelyCarved(xc + pad, yc, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc, yc - pad, z)) && !IsPointApproximatelyCarved(xc, yc - pad, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc, yc + pad, z)) && !IsPointApproximatelyCarved(xc, yc + pad, z)) return true;
+        return false;
+    }
+
     internal DMeshAABBTree3? SpatialTree { get; set; }
+}
+
+internal readonly record struct ApproxCarve(
+    bool IsSwept,
+    Vector3d A,
+    Vector3d B,
+    double RadiusSq,
+    double HalfHeight)
+{
+    public bool Contains(double x, double y, double z)
+    {
+        if (IsSwept)
+        {
+            var sVec = B - A;
+            double sLen2 = Math.Max(1e-9, sVec.LengthSquared);
+            double t = Math.Clamp(((x - A.x) * sVec.x + (y - A.y) * sVec.y + (z - A.z) * sVec.z) / sLen2, 0.0, 1.0);
+            double qx = A.x + sVec.x * t;
+            double qy = A.y + sVec.y * t;
+            double qz = A.z + sVec.z * t;
+            double dxy2 = (x - qx) * (x - qx) + (y - qy) * (y - qy);
+            return dxy2 <= RadiusSq && Math.Abs(z - qz) <= HalfHeight;
+        }
+
+        double dx = x - A.x;
+        double dy = y - A.y;
+        double dz = z - A.z;
+        return dx * dx + dy * dy + dz * dz <= RadiusSq;
+    }
 }
 
 public sealed record RubblePiece(
@@ -73,7 +131,8 @@ public sealed record WallImpactResult(
     int CollapsedCount,
     double ElapsedMs,
     int BaseVersion = 0,
-    bool IsPlayerTriggered = false);
+    bool IsPlayerTriggered = false,
+    bool NavOpeningChanged = true);
 
 /// <summary>
 /// Concentric fortress walls made of separate closed manifold DMesh3 blocks:
@@ -114,6 +173,13 @@ public sealed class SiegeWall
     /// <see cref="WallBlock.StructuralInfo"/> null instead of storing fabricated zeros).
     /// </summary>
     public bool ComputeDetailedStructuralMetrics { get; set; } = true;
+
+    /// <summary>
+    /// When true (opt-in for headless balance runners only; never enabled in 3D gameplay, default tests, or exact
+    /// verification runs), wall impacts approximate breaches, tower stress/topples, and structural collapses using
+    /// pure AABB/volume/HP math instead of exact 3D CSG booleans.
+    /// </summary>
+    public bool ApproximateWallImpacts { get; set; } = false;
 
     private static void EmitSyntheticRubble(List<RubblePiece> rubble, Vector3d centroid, double totalVolume, int pieces, bool isCollapse)
     {
@@ -196,7 +262,7 @@ public sealed class SiegeWall
         {
             BuildRingWall(tier: 1, radius: SiegeTerrain.ToyboxOuterRadius, baseZ: baseZ, sides: 12, thick: 5.8, totalH: 13.5, towerCount: 6, towerHalf: 3.8, towerExtraH: 4.5);
         }
-        else if (mode == SiegeMode.Commander)
+        else if (mode.IsGrandLayout())
         {
             BuildRingWall(tier: 1, radius: SiegeTerrain.CommanderOuterRadius, baseZ: SiegeTerrain.CommanderTier1Z, sides: 24, thick: 6.2, totalH: 14.5, towerCount: 12, towerHalf: 4.4, towerExtraH: 4.8);
             BuildRingWall(tier: 2, radius: SiegeTerrain.CommanderMidRadius,   baseZ: SiegeTerrain.CommanderTier2Z, sides: 16, thick: 5.8, totalH: 14.0, towerCount: 8,  towerHalf: 4.1, towerExtraH: 4.4);
@@ -214,7 +280,7 @@ public sealed class SiegeWall
     {
         double angleStep = (Math.PI * 2.0) / sides;
         // Center segments squarely around the 4 cardinal axes (0, 90, 180, 270 deg)
-        double segScale = Mode == SiegeMode.Commander ? 1.035 : 0.985;
+        double segScale = Mode.IsGrandLayout() ? 1.035 : 0.985;
         double segLen = 2.0 * radius * Math.Tan(angleStep * 0.5) * segScale;
         const double gap = 0.08;
 
@@ -363,7 +429,7 @@ public sealed class SiegeWall
 
         int tier = terrain.Mode == SiegeMode.Toybox
             ? 1
-            : terrain.Mode == SiegeMode.Commander
+            : terrain.Mode.IsGrandLayout()
                 ? (r > 127.0 ? 1 : r > 72.0 ? 2 : 3)
                 : (r > 88.0 ? 1 : r > 48.0 ? 2 : 3);
         var flank = SiegeTerrain.ClassifyFlank(center.x, center.y);
@@ -427,6 +493,8 @@ public sealed class SiegeWall
     public WallImpactResult ComputeImpact(Vector3d hitPoint, double radius, int seed, TerrainHeightSnapshot heights, bool isPlayerShot = false)
     {
         var clock = Stopwatch.StartNew();
+        if (ApproximateWallImpacts)
+            return ComputeApproximateImpact(hitPoint, radius, isPlayerShot, heights, clock, sweptStart: null, sweptEnd: null, halfWidth: 0.0, halfHeight: 0.0);
         var crater = CreateCraterSolid(hitPoint, radius, seed);
         return ComputeImpactWithSolid(crater, hitPoint, radius, seed, heights, isPlayerShot, clock);
     }
@@ -453,9 +521,310 @@ public sealed class SiegeWall
         var clock = Stopwatch.StartNew();
         var mid = 0.5 * (start + end);
         double equivRadius = Math.Max(halfWidth, halfHeight);
+        if (ApproximateWallImpacts)
+            return ComputeApproximateImpact(mid, equivRadius, isPlayerShot, heights, clock, sweptStart: start, sweptEnd: end, halfWidth: halfWidth, halfHeight: halfHeight);
         var swept = CreateSweptTunnelSolid(start, end, halfWidth, halfHeight)
                     ?? CreateCraterSolid(mid, equivRadius, seed);
         return ComputeImpactWithSolid(swept, mid, equivRadius, seed, heights, isPlayerShot, clock, sweptStart: start, sweptEnd: end, halfWidth: halfWidth, halfHeight: halfHeight);
+    }
+
+    private WallImpactResult ComputeApproximateImpact(
+        Vector3d hitPoint,
+        double radius,
+        bool isPlayerShot,
+        TerrainHeightSnapshot heights,
+        Stopwatch clock,
+        Vector3d? sweptStart,
+        Vector3d? sweptEnd,
+        double halfWidth,
+        double halfHeight)
+    {
+        List<WallBlock> snapshot;
+        int snapVersion;
+        lock (sync)
+        {
+            snapshot = new List<WallBlock>(blocks);
+            snapVersion = version;
+        }
+
+        AxisAlignedBox3d craterBounds;
+        if (sweptStart.HasValue && sweptEnd.HasValue)
+        {
+            var s = sweptStart.Value;
+            var e = sweptEnd.Value;
+            craterBounds = new AxisAlignedBox3d(
+                new Vector3d(
+                    Math.Min(s.x, e.x) - halfWidth,
+                    Math.Min(s.y, e.y) - halfWidth,
+                    Math.Min(s.z, e.z) - halfHeight),
+                new Vector3d(
+                    Math.Max(s.x, e.x) + halfWidth,
+                    Math.Max(s.y, e.y) + halfWidth,
+                    Math.Max(s.z, e.z) + halfHeight));
+        }
+        else
+        {
+            craterBounds = new AxisAlignedBox3d(
+                new Vector3d(hitPoint.x - radius, hitPoint.y - radius, hitPoint.z - radius),
+                new Vector3d(hitPoint.x + radius, hitPoint.y + radius, hitPoint.z + radius));
+        }
+
+        var removedIds = new List<int>();
+        var addedBlocks = new List<WallBlock>();
+        var survivors = new List<WallBlock>(snapshot.Count);
+        var rubble = new List<RubblePiece>();
+        double breachedVol = 0.0;
+        int collapsedCount = 0;
+        int nextTempId = -1;
+
+        bool navOpeningChanged = false;
+        foreach (var b in snapshot)
+        {
+            if (!b.Bounds.Intersects(craterBounds))
+            {
+                survivors.Add(b);
+                continue;
+            }
+
+            double ix = Math.Min(b.Bounds.Max.x, craterBounds.Max.x) - Math.Max(b.Bounds.Min.x, craterBounds.Min.x);
+            double iy = Math.Min(b.Bounds.Max.y, craterBounds.Max.y) - Math.Max(b.Bounds.Min.y, craterBounds.Min.y);
+            double iz = Math.Min(b.Bounds.Max.z, craterBounds.Max.z) - Math.Max(b.Bounds.Min.z, craterBounds.Min.z);
+            if (ix <= 0.0 || iy <= 0.0 || iz <= 0.0)
+            {
+                survivors.Add(b);
+                continue;
+            }
+
+            int nx = b.IsTower ? 4 : 8;
+            int ny = b.IsTower ? 4 : 8;
+            int nz = b.IsTower ? 8 : 2;
+            double dx = b.Bounds.Width / nx;
+            double dy = b.Bounds.Height / ny;
+            double dz = Math.Max(1e-6, b.Bounds.Max.z - b.Bounds.Min.z) / nz;
+            double basaltScale = b.IsBasalt ? 0.79370052598 : 1.0;
+
+            ulong lo = b.ApproximateVoxelLo;
+            ulong hi = b.ApproximateVoxelHi;
+            int carved = 0;
+
+            bool isSwept = sweptStart.HasValue && sweptEnd.HasValue;
+            Vector3d sPt = isSwept ? sweptStart!.Value : default;
+            Vector3d sVec = isSwept ? sweptEnd!.Value - sPt : default;
+            double sLen2 = isSwept ? Math.Max(1e-9, sVec.LengthSquared) : 1.0;
+            double halfWEff2 = Math.Pow(halfWidth * basaltScale, 2.0);
+            double halfHEff = halfHeight * basaltScale;
+            double rEff2 = Math.Pow(radius * basaltScale, 2.0);
+
+            for (int izV = 0; izV < nz; izV++)
+            {
+                double vz = b.Bounds.Min.z + (izV + 0.5) * dz;
+                for (int iyV = 0; iyV < ny; iyV++)
+                {
+                    double vy = b.Bounds.Min.y + (iyV + 0.5) * dy;
+                    int rowBase = (izV * ny + iyV) * nx;
+                    for (int ixV = 0; ixV < nx; ixV++)
+                    {
+                        int idx = rowBase + ixV;
+                        bool alive = idx < 64 ? ((lo & (1UL << idx)) != 0) : ((hi & (1UL << (idx - 64))) != 0);
+                        if (!alive) continue;
+
+                        double vx = b.Bounds.Min.x + (ixV + 0.5) * dx;
+                        bool inside;
+                        if (isSwept)
+                        {
+                            double t = Math.Clamp(((vx - sPt.x) * sVec.x + (vy - sPt.y) * sVec.y + (vz - sPt.z) * sVec.z) / sLen2, 0.0, 1.0);
+                            double qx = sPt.x + sVec.x * t;
+                            double qy = sPt.y + sVec.y * t;
+                            double qz = sPt.z + sVec.z * t;
+                            double dxy2 = (vx - qx) * (vx - qx) + (vy - qy) * (vy - qy);
+                            inside = dxy2 <= halfWEff2 && Math.Abs(vz - qz) <= halfHEff;
+                        }
+                        else
+                        {
+                            double d2 = (vx - hitPoint.x) * (vx - hitPoint.x)
+                                      + (vy - hitPoint.y) * (vy - hitPoint.y)
+                                      + (vz - hitPoint.z) * (vz - hitPoint.z);
+                            inside = d2 <= rEff2;
+                        }
+
+                        if (inside)
+                        {
+                            if (idx < 64) lo &= ~(1UL << idx);
+                            else hi &= ~(1UL << (idx - 64));
+                            carved++;
+                        }
+                    }
+                }
+            }
+
+            if (carved == 0 && b.Bounds.Contains(hitPoint))
+            {
+                int nix = Math.Clamp((int)((hitPoint.x - b.Bounds.Min.x) / Math.Max(1e-6, dx)), 0, nx - 1);
+                int niy = Math.Clamp((int)((hitPoint.y - b.Bounds.Min.y) / Math.Max(1e-6, dy)), 0, ny - 1);
+                int niz = Math.Clamp((int)((hitPoint.z - b.Bounds.Min.z) / Math.Max(1e-6, dz)), 0, nz - 1);
+                int nIdx = (niz * ny + niy) * nx + nix;
+                bool alive = nIdx < 64 ? ((lo & (1UL << nIdx)) != 0) : ((hi & (1UL << (nIdx - 64))) != 0);
+                if (alive)
+                {
+                    if (nIdx < 64) lo &= ~(1UL << nIdx);
+                    else hi &= ~(1UL << (nIdx - 64));
+                    carved = 1;
+                }
+            }
+
+            if (carved == 0)
+            {
+                survivors.Add(b);
+                continue;
+            }
+
+            int remBits = BitOperations.PopCount(lo) + BitOperations.PopCount(hi);
+            double remVol = b.IntactVolume * (remBits / 128.0);
+            double ovVol = Math.Max(0.0, b.Volume - remVol);
+            if (ovVol < 0.05)
+            {
+                survivors.Add(b);
+                continue;
+            }
+            if (!b.IsTower && carved > 0)
+                navOpeningChanged = true;
+
+            var carve = isSwept
+                ? new ApproxCarve(true, sPt, sweptEnd!.Value, halfWEff2, halfHEff)
+                : new ApproxCarve(false, hitPoint, default, rEff2, 0.0);
+            List<ApproxCarve> NextCarves()
+            {
+                var list = b.ApproximateCarves != null
+                    ? new List<ApproxCarve>(b.ApproximateCarves.Count + 1)
+                    : new List<ApproxCarve>(1);
+                if (b.ApproximateCarves != null) list.AddRange(b.ApproximateCarves);
+                list.Add(carve);
+                return list;
+            }
+
+            if (b.IsTower)
+            {
+                var outXY = b.Bounds.Center.xy - hitPoint.xy;
+                var tipDir2 = outXY.LengthSquared > 1e-6
+                    ? outXY.Normalized
+                    : (b.Bounds.Center.xy.LengthSquared > 1e-6 ? b.Bounds.Center.xy.Normalized : new Vector2d(1.0, 0.0));
+                // Z is vertical up in SiegeWall world coordinates (AxisAlignedBox3d.Height is Y-extent).
+                double towerH = Math.Max(0.0, b.Bounds.Max.z - b.Bounds.Min.z);
+                double stress = Math.Clamp(1.0 - remVol / Math.Max(1.0, b.IntactVolume), 0.0, 1.0);
+
+                if (remVol <= b.IntactVolume * 0.42)
+                {
+                    removedIds.Add(b.Id);
+                    collapsedCount++;
+                    breachedVol += b.Volume;
+                    rubble.Add(new RubblePiece(
+                        new DMesh3(),
+                        b.Bounds.Center,
+                        Array.Empty<Vector3d>(),
+                        b.Volume,
+                        IsCollapse: true,
+                        ToppleDir: new Vector3d(tipDir2.x, tipDir2.y, 0.0),
+                        IsTopple: true,
+                        TowerHeight: towerH,
+                        IsPlayerTriggered: isPlayerShot));
+                }
+                else
+                {
+                    removedIds.Add(b.Id);
+                    breachedVol += ovVol;
+                    int tempId = nextTempId--;
+                    var updated = new WallBlock
+                    {
+                        Id = tempId,
+                        Mesh = b.Mesh,
+                        SpatialTree = b.SpatialTree,
+                        Bounds = b.Bounds,
+                        Volume = remVol,
+                        IntactVolume = b.IntactVolume,
+                        IsTower = b.IsTower,
+                        Course = b.Course,
+                        Tier = b.Tier,
+                        Flank = b.Flank,
+                        IsBasalt = b.IsBasalt,
+                        IsRepairPatch = b.IsRepairPatch,
+                        IsDamaged = true,
+                        IntactCrossSectionArea = b.IntactCrossSectionArea,
+                        Stability = new TowerStabilityInfo(
+                            tempId,
+                            b.Bounds.Center,
+                            b.Bounds.Center.xy,
+                            tipDir2,
+                            Math.Max(0.0, 1.0 - stress),
+                            stress,
+                            IsUnstable: false,
+                            towerH),
+                        StructuralInfo = b.StructuralInfo,
+                        ApproximateVoxelLo = lo,
+                        ApproximateVoxelHi = hi,
+                        ApproximateCarves = NextCarves()
+                    };
+                    addedBlocks.Add(updated);
+                    survivors.Add(updated);
+                    EmitSyntheticRubble(rubble, hitPoint, ovVol, Math.Clamp((int)Math.Round(ovVol / 18.0), 1, 4), isCollapse: false);
+                }
+            }
+            else
+            {
+                if (remVol <= b.IntactVolume * 0.48 || remVol < 8.0)
+                {
+                    removedIds.Add(b.Id);
+                    breachedVol += b.Volume;
+                    EmitSyntheticRubble(rubble, b.Bounds.Center, b.Volume, Math.Clamp((int)Math.Round(b.Volume / 18.0), 1, 4), isCollapse: false);
+                }
+                else
+                {
+                    removedIds.Add(b.Id);
+                    breachedVol += ovVol;
+                    var updated = new WallBlock
+                    {
+                        Id = nextTempId--,
+                        Mesh = b.Mesh,
+                        SpatialTree = b.SpatialTree,
+                        Bounds = b.Bounds,
+                        Volume = remVol,
+                        IntactVolume = b.IntactVolume,
+                        IsTower = b.IsTower,
+                        Course = b.Course,
+                        Tier = b.Tier,
+                        Flank = b.Flank,
+                        IsBasalt = b.IsBasalt,
+                        IsRepairPatch = b.IsRepairPatch,
+                        IsDamaged = true,
+                        IntactCrossSectionArea = b.IntactCrossSectionArea,
+                        Stability = b.Stability,
+                        StructuralInfo = b.StructuralInfo,
+                        ApproximateVoxelLo = lo,
+                        ApproximateVoxelHi = hi,
+                        ApproximateCarves = NextCarves()
+                    };
+                    addedBlocks.Add(updated);
+                    survivors.Add(updated);
+                    EmitSyntheticRubble(rubble, hitPoint, ovVol, Math.Clamp((int)Math.Round(ovVol / 18.0), 1, 4), isCollapse: false);
+                }
+            }
+        }
+
+        CollapseUnsupportedBlocks(
+            snapshot,
+            survivors,
+            removedIds,
+            addedBlocks,
+            rubble,
+            heights,
+            seed: 0,
+            forceSyntheticRubble: true,
+            ref breachedVol,
+            ref collapsedCount);
+
+        if (removedIds.Count > addedBlocks.Count || collapsedCount > 0)
+            navOpeningChanged = true;
+
+        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion, isPlayerShot, navOpeningChanged);
     }
 
     public WallImpactResult ApplySweptImpact(
@@ -826,93 +1195,118 @@ public sealed class SiegeWall
             survivors.RemoveAll(b => colIds.Contains(b.Id));
         }
 
+        CollapseUnsupportedBlocks(
+            snapshot,
+            survivors,
+            removedIds,
+            addedBlocks,
+            rubble,
+            heights,
+            seed,
+            forceSyntheticRubble: false,
+            ref breachedVol,
+            ref collapsedCount);
+
+        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion, isPlayerShot);
+    }
+
+    private void CollapseUnsupportedBlocks(
+        List<WallBlock> snapshot,
+        List<WallBlock> survivors,
+        List<int> removedIds,
+        List<WallBlock> addedBlocks,
+        List<RubblePiece> rubble,
+        TerrainHeightSnapshot heights,
+        int seed,
+        bool forceSyntheticRubble,
+        ref double breachedVol,
+        ref int collapsedCount)
+    {
         // 6. Structural support BFS: only evaluate blocks in tiers actually struck by this crater,
         //    and ground-check using the footprint corners + center so cliff-anchored towers stay solid.
-        if (removedIds.Count > 0)
+        if (removedIds.Count == 0)
+            return;
+
+        var affectedTiers = new HashSet<int>();
+        foreach (var b in snapshot)
+            if (removedIds.Contains(b.Id))
+                affectedTiers.Add(b.Tier);
+
+        var supported = new HashSet<int>();
+        var queue = new Queue<WallBlock>();
+
+        foreach (var b in survivors)
         {
-            var affectedTiers = new HashSet<int>();
-            foreach (var b in snapshot)
-                if (removedIds.Contains(b.Id))
-                    affectedTiers.Add(b.Tier);
+            if (!affectedTiers.Contains(b.Tier))
+            {
+                supported.Add(b.Id);
+                continue;
+            }
+            double maxG = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
+            maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Min.y));
+            maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Min.y));
+            maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Max.y));
+            maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Max.y));
+            if (b.Bounds.Min.z <= maxG + 0.55 || (b.IsTower && b.Course == 0))
+            {
+                supported.Add(b.Id);
+                queue.Enqueue(b);
+            }
+        }
 
-            var supported = new HashSet<int>();
-            var queue = new Queue<WallBlock>();
-
+        while (queue.Count > 0)
+        {
+            var a = queue.Dequeue();
             foreach (var b in survivors)
             {
-                if (!affectedTiers.Contains(b.Tier))
+                if (supported.Contains(b.Id)) continue;
+                double footB = Math.Max(0.1, b.Bounds.Width * b.Bounds.Depth);
+                double totalOverlap = 0.0;
+                foreach (var s in survivors)
                 {
-                    supported.Add(b.Id);
-                    continue;
+                    if (!supported.Contains(s.Id)) continue;
+                    bool verticalTouch = b.Bounds.Min.z <= s.Bounds.Max.z + 0.18
+                                      && b.Bounds.Min.z >= s.Bounds.Min.z + 0.25;
+                    if (!verticalTouch) continue;
+                    double ox = Math.Min(s.Bounds.Max.x, b.Bounds.Max.x) - Math.Max(s.Bounds.Min.x, b.Bounds.Min.x);
+                    double oy = Math.Min(s.Bounds.Max.y, b.Bounds.Max.y) - Math.Max(s.Bounds.Min.y, b.Bounds.Min.y);
+                    if (ox > 0 && oy > 0) totalOverlap += ox * oy;
                 }
-                double maxG = heights.SampleHeight(b.Bounds.Center.x, b.Bounds.Center.y);
-                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Min.y));
-                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Min.y));
-                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Min.x, b.Bounds.Max.y));
-                maxG = Math.Max(maxG, heights.SampleHeight(b.Bounds.Max.x, b.Bounds.Max.y));
-                if (b.Bounds.Min.z <= maxG + 0.55 || (b.IsTower && b.Course == 0))
+                if (totalOverlap >= footB * 0.45)
                 {
                     supported.Add(b.Id);
                     queue.Enqueue(b);
                 }
             }
+        }
 
-            while (queue.Count > 0)
+        var collapsed = survivors.Where(b => !supported.Contains(b.Id)).ToList();
+        foreach (var c in collapsed)
+        {
+            collapsedCount++;
+            breachedVol += c.Volume;
+            if (!removedIds.Contains(c.Id)) removedIds.Add(c.Id);
+            addedBlocks.RemoveAll(ab => ab.Id == c.Id);
+
+            int cellCount = c.Volume < 1.2 ? 1 : c.Volume < 3.5 ? 2 : 3;
+            if (forceSyntheticRubble || !FractureVisualRubble)
             {
-                var a = queue.Dequeue();
-                foreach (var b in survivors)
-                {
-                    if (supported.Contains(b.Id)) continue;
-                    double footB = Math.Max(0.1, b.Bounds.Width * b.Bounds.Depth);
-                    double totalOverlap = 0.0;
-                    foreach (var s in survivors)
-                    {
-                        if (!supported.Contains(s.Id)) continue;
-                        bool verticalTouch = b.Bounds.Min.z <= s.Bounds.Max.z + 0.18
-                                          && b.Bounds.Min.z >= s.Bounds.Min.z + 0.25;
-                        if (!verticalTouch) continue;
-                        double ox = Math.Min(s.Bounds.Max.x, b.Bounds.Max.x) - Math.Max(s.Bounds.Min.x, b.Bounds.Min.x);
-                        double oy = Math.Min(s.Bounds.Max.y, b.Bounds.Max.y) - Math.Max(s.Bounds.Min.y, b.Bounds.Min.y);
-                        if (ox > 0 && oy > 0) totalOverlap += ox * oy;
-                    }
-                    if (totalOverlap >= footB * 0.45)
-                    {
-                        supported.Add(b.Id);
-                        queue.Enqueue(b);
-                    }
-                }
+                EmitSyntheticRubble(rubble, c.Bounds.Center, c.Volume, cellCount, isCollapse: true);
             }
-
-            var collapsed = survivors.Where(b => !supported.Contains(b.Id)).ToList();
-            foreach (var c in collapsed)
+            else
             {
-                collapsedCount++;
-                breachedVol += c.Volume;
-                if (!removedIds.Contains(c.Id)) removedIds.Add(c.Id);
-                addedBlocks.RemoveAll(ab => ab.Id == c.Id);
-
-                int cellCount = c.Volume < 1.2 ? 1 : c.Volume < 3.5 ? 2 : 3;
-                if (!FractureVisualRubble)
+                var collapsedMesh = new DMesh3(c.Mesh);
+                if (cellCount == 1)
                 {
-                    EmitSyntheticRubble(rubble, c.Bounds.Center, c.Volume, cellCount, isCollapse: true);
+                    var p = BuildRubblePiece(collapsedMesh, true);
+                    if (p != null) rubble.Add(p);
                 }
                 else
                 {
-                    var collapsedMesh = new DMesh3(c.Mesh);
-                    if (cellCount == 1)
-                    {
-                        var p = BuildRubblePiece(collapsedMesh, true);
-                        if (p != null) rubble.Add(p);
-                    }
-                    else
-                    {
-                        rubble.AddRange(ShatterSolidFracture(collapsedMesh, c.Bounds.Center, c.Bounds.Diagonal.Length * 0.5, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true, DefaultFractureRoughness));
-                    }
+                    rubble.AddRange(ShatterSolidFracture(collapsedMesh, c.Bounds.Center, c.Bounds.Diagonal.Length * 0.5, seed * 17 + c.Id, maxCells: cellCount, isCollapse: true, DefaultFractureRoughness));
                 }
             }
         }
-
-        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion, isPlayerShot);
     }
 
     public bool TryCommitImpact(WallImpactResult result)
