@@ -101,6 +101,7 @@ public sealed class SiegeSimulation
         {
             Works = new SiegeWorksState(seed, Terrain);
             WorksPolicy = FocusedSiegeWorksPolicy.CreateBalanced();
+            Works.ApplyPassiveModifiers(this);
         }
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
@@ -470,13 +471,14 @@ public sealed class SiegeSimulation
     }
 
     /// <summary>Reseals the NW or SE dam rim cleanly (used by Siege Works flood counter-work).</summary>
-    public bool ResealDam(bool isNorthwest)
+    public bool ResealDam(bool isNorthwest, SiegeStepEvents? events = null)
     {
         if (isNorthwest && !NwDamBreached) return true;
         if (!isNorthwest && !SeDamBreached) return true;
         if (!Terrain.RestoreDamRim(isNorthwest)) return false;
         if (isNorthwest) NwDamBreached = false;
         else SeDamBreached = false;
+        if (events != null) events.TerrainChanged = true;
         return true;
     }
 

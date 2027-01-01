@@ -156,10 +156,21 @@ public sealed class SiegeWorksCrisisTests
         var works = sim.Works!;
         works.AddGold(200);
 
-        // 1. Flood stops trench and leaves dams cleanly resealed
+        // 0. Counter-works refuse at enemy camp spawn (R > CounterWorkMaxRange) without spending Gold
         var tr1 = works.Trenches.First(t => t.Active);
+        int goldAtCamp = works.Gold;
+        Assert.True(tr1.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange);
+        Assert.False(works.TryCounterWorkFlood(tr1.Id, sim, new SiegeStepEvents()));
+        Assert.False(works.TryCounterWorkMine(tr1.Id, sim, new SiegeStepEvents()));
+        Assert.False(works.TryCounterWorkSortie(tr1.Id, sim, new SiegeStepEvents()));
+        Assert.Equal(goldAtCamp, works.Gold);
+
+        // 1. Flood stops trench once inside CounterWorkMaxRange and leaves dams cleanly resealed
+        tr1.HeadXY = SiegeTerrain.FlankUnit(tr1.Flank) * 265.0;
         double resBeforeFlood = works.EnemyResolve;
-        Assert.True(works.TryCounterWorkFlood(tr1.Id, sim, new SiegeStepEvents()));
+        var floodEv = new SiegeStepEvents();
+        Assert.True(works.TryCounterWorkFlood(tr1.Id, sim, floodEv));
+        Assert.True(floodEv.TerrainChanged);
         Assert.False(tr1.Active);
         Assert.True(tr1.Flooded);
         Assert.True(tr1.StoppedByCounterWork);
@@ -174,6 +185,7 @@ public sealed class SiegeWorksCrisisTests
         Assert.Equal(SiegeWorksState.CounterWorkMineCost / 2, works.GetCounterWorkMineCost());
 
         var tr2 = works.Trenches.First(t => t.Active);
+        tr2.HeadXY = SiegeTerrain.FlankUnit(tr2.Flank) * 265.0;
         int goldBeforeMine = works.Gold;
         Assert.True(works.TryCounterWorkMine(tr2.Id, sim, new SiegeStepEvents()));
         // Discounted mine cost (14 instead of 28) plus +8 gold bounty from StopTrench
@@ -183,6 +195,7 @@ public sealed class SiegeWorksCrisisTests
 
         // 3. Sortie destroys boss siege engine early for -10 Enemy Resolve and Chronicle entry
         var tr3 = works.Trenches.First(t => t.Active);
+        tr3.HeadXY = SiegeTerrain.FlankUnit(tr3.Flank) * 265.0;
         tr3.BossKind = TrenchBossKind.GiantTrebuchet;
         tr3.BossDestroyed = false;
         double resBeforeSortie = works.EnemyResolve;
@@ -218,24 +231,31 @@ public sealed class SiegeWorksCrisisTests
         Assert.True(sim.Waves.CrushDamageMultiplier > 1.8);
         Assert.True(works.TrebuchetDamageBonus() > trebBefore + 0.2);
 
-        // Earthworks + Water => Graben-Burggraben (persistent moat + extra resolve loss on flood)
+        // Earthworks + Water => Graben-Burggraben (persistent moat across cycles + extra resolve loss on flood)
         GrantCardTags(works, sim, SiegeTag.Earthworks, SiegeTag.Earthworks);
         Assert.True(works.HasTrenchMoatSynergy);
         Assert.Equal(3, works.ActiveCrossSynergies.Count);
 
         works.AddGold(100);
         var tr = works.Trenches.First(t => t.Active);
+        tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 265.0;
         double resBefore = works.EnemyResolve;
         Assert.True(works.TryCounterWorkFlood(tr.Id, sim, new SiegeStepEvents()));
         Assert.True(tr.PersistentMoat);
+        Assert.True(works.PersistentMoatCount >= 1);
         double resDrop = resBefore - works.EnemyResolve;
         Assert.InRange(resDrop, 5.5, 7.0);
+
+        // Persistent moat site survives OpenNewDiggingCycle
+        works.OpenNewDiggingCycle(sim.Terrain, new SiegeStepEvents());
+        Assert.True(works.PersistentMoatCount >= 1);
 
         // Empty matching reservoir must refuse TryCounterWorkFlood without charging Gold
         var emptySim = new SiegeSimulation(208, SiegeMode.SiegeWorks) { AutoDecideAll = false };
         var emptyWorks = emptySim.Works!;
         emptyWorks.AddGold(100);
         var etr = emptyWorks.Trenches[0];
+        etr.HeadXY = SiegeTerrain.FlankUnit(etr.Flank) * 265.0;
         bool enw = etr.Flank is FlankDir.North or FlankDir.West;
         while (emptySim.Water.TryDrainReservoirFraction(enw, 0.01, 0.90)) { }
         int goldBefore = emptyWorks.Gold;
@@ -360,5 +380,78 @@ public sealed class SiegeWorksCrisisTests
         }
 
         Assert.Equal(Run(208), Run(208));
+    }
+
+    [Fact]
+    public void Crisis_defender_cap_lieutenant_bonuses_wall_safe_pushback_and_reseal_events()
+    {
+        var sim = new SiegeSimulation(212, SiegeMode.SiegeWorks) { AutoDecideAll = false };
+        var works = sim.Works!;
+        works.CrisisAutoResolve = false;
+
+        // 1. Lieutenant mechanical bonuses scale with Level and suspend while Captured
+        double cdLvl1 = sim.Waves.ArcherCooldownScale;
+        double trebLvl1 = works.TrebuchetDamageBonus();
+        works.Lieutenants[0].AddXp(400); // Archery lieutenant levels up
+        works.Lieutenants[1].AddXp(400); // Stone lieutenant levels up
+        works.ApplyPassiveModifiers(sim);
+        Assert.True(sim.Waves.ArcherCooldownScale < cdLvl1, "Higher Archery lieutenant level must speed archer reload");
+        Assert.True(works.TrebuchetDamageBonus() > trebLvl1, "Higher Stone lieutenant level must boost trebuchet damage");
+
+        works.Lieutenants[0].Captured = true;
+        works.Lieutenants[1].Captured = true;
+        works.ApplyPassiveModifiers(sim);
+        Assert.True(sim.Waves.ArcherCooldownScale > cdLvl1, "Captured Archery lieutenant must suspend bonus");
+        Assert.True(works.TrebuchetDamageBonus() < trebLvl1, "Captured Stone lieutenant must suspend bonus");
+
+        // Pure-tag policy must prioritize rescuing captured lieutenant in ChooseHerald
+        var pureStone = FocusedSiegeWorksPolicy.CreatePureTag("sw-stone", SiegeDoctrine.Balanced, CastellanTrait.Cautious, SiegeTag.Stone);
+        Assert.Equal(HeraldChoice.ExchangePrisoners, pureStone.ChooseHerald(sim, works, new Random(1)));
+        works.Lieutenants[0].Captured = false;
+        works.Lieutenants[1].Captured = false;
+        works.ApplyPassiveModifiers(sim);
+
+        // 2. Crisis defender cap: TowerCollapse Order A and LieutenantInDanger Order A respect cap 20
+        while (sim.Waves.AliveDefenderCount < 20)
+            sim.Waves.SpawnOrRallyDefender(new Vector3d(0.0, 22.0, sim.Terrain.SampleHeight(0.0, 22.0)), sim.Terrain);
+        Assert.Equal(20, sim.Waves.AliveDefenderCount);
+
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        works.ObserveWallImpact(MakeWallHit(20.0, collapsed: 1, isPlayer: false), sim);
+        Assert.Equal(SiegeCrisisKind.TowerCollapse, works.ActiveCrisis!.Kind);
+        var tcCrisis = works.ActiveCrisis!;
+        Assert.True(works.ApplyCrisisOrder(chooseOrderA: true, sim));
+        Assert.Equal(20, sim.Waves.AliveDefenderCount);
+        Assert.Contains("Garnison voll", tcCrisis.OutcomeSummary);
+
+        // 3. EnemiesAtGate Order B ray-steps pushback and never teleports enemies across intact outer wall
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        double outerR = sim.Terrain.ActiveOuterRadius;
+        Assert.True(sim.Nav.IsBlockedAt(0.0, outerR), "Outer wall at (0, outerR) must start intact/blocked");
+        var gateEnemy = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, outerR - 10.0, sim.Terrain.SampleHeight(0.0, outerR - 10.0)), FlankDir.North);
+        sim.Waves.Enemies.RemoveAll(e => e != gateEnemy);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Crisis, works.Phase);
+        Assert.Equal(SiegeCrisisKind.EnemiesAtGate, works.ActiveCrisis!.Kind);
+        Assert.True(works.ApplyCrisisOrder(chooseOrderA: false, sim));
+        Assert.True(gateEnemy.Pos.y < outerR, $"Enemy must not teleport across intact outer wall (y={gateEnemy.Pos.y:F1}, outerR={outerR:F1})");
+
+        // 4. LieutenantInDanger Order A respects 20-defender cap
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        var innerEnemy = sim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, sim.Terrain.ActiveInnerRadius, sim.Terrain.SampleHeight(0.0, sim.Terrain.ActiveInnerRadius)), FlankDir.North);
+        sim.Waves.Enemies.RemoveAll(e => e != innerEnemy);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Crisis, works.Phase);
+        Assert.Equal(SiegeCrisisKind.LieutenantInDanger, works.ActiveCrisis!.Kind);
+        var ltCrisis = works.ActiveCrisis!;
+        Assert.True(works.ApplyCrisisOrder(chooseOrderA: true, sim));
+        Assert.Equal(20, sim.Waves.AliveDefenderCount);
+        Assert.Contains("Garnison voll", ltCrisis.OutcomeSummary);
+
+        // 5. ResealDam sets TerrainChanged on the supplied event bag
+        sim.BreachDam();
+        var resealEv = new SiegeStepEvents();
+        Assert.True(sim.ResealDam(isNorthwest: true, resealEv));
+        Assert.True(resealEv.TerrainChanged);
     }
 }

@@ -161,15 +161,15 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
 
     public HeraldChoice ChooseHerald(SiegeSimulation sim, SiegeWorksState works, Random rng)
     {
+        if (works.Lieutenants.Any(l => l.Alive && l.Captured))
+            return HeraldChoice.ExchangePrisoners;
+
         if (PureSingleTag)
         {
             if (PrimaryTag == SiegeTag.Earthworks && sim.Waves.KeepHp < 70.0 && works.Gold >= works.Parley.TributeCost)
                 return HeraldChoice.PayTribute;
             return sim.Waves.AliveDefenderCount < 6 ? HeraldChoice.ExchangePrisoners : HeraldChoice.Refuse;
         }
-
-        if (works.Lieutenants.Any(l => l.Alive && l.Captured))
-            return HeraldChoice.ExchangePrisoners;
 
         if (Trait == CastellanTrait.Cautious && sim.Waves.KeepHp < 65.0 && works.Gold >= works.Parley.TributeCost)
             return HeraldChoice.PayTribute;
