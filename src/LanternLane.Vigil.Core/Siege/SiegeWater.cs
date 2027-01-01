@@ -569,4 +569,28 @@ public sealed class SiegeWater
             }
         }
     }
+
+    /// <summary>
+    /// Checks that the given reservoir holds at least <paramref name="minCharge"/> of its initial volume,
+    /// then drains <paramref name="drainFraction"/> of its current depth.
+    /// </summary>
+    public bool TryDrainReservoirFraction(bool isNorthwest, double minCharge, double drainFraction)
+    {
+        if (!double.IsFinite(minCharge) || !double.IsFinite(drainFraction) || drainFraction <= 0.0)
+            return false;
+        if (ReservoirChargeFraction(isNorthwest) < minCharge)
+            return false;
+        double keep = Math.Clamp(1.0 - drainFraction, 0.0, 1.0);
+        for (int cy = 0; cy < GridCells; cy++)
+        {
+            double y = terrain.CellCenterCoordAt(cy);
+            for (int cx = 0; cx < GridCells; cx++)
+            {
+                double x = terrain.CellCenterCoordAt(cx);
+                if (isNorthwest ? terrain.InNorthwestReservoir(x, y) : terrain.InEastCistern(x, y))
+                    Depth[cx, cy] *= keep;
+            }
+        }
+        return true;
+    }
 }

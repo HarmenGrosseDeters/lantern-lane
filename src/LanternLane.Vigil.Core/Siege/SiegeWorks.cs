@@ -112,6 +112,7 @@ public sealed class ApproachTrench
     public bool Flooded { get; set; }
     public bool Collapsed { get; set; }
     public bool StoppedByCounterWork { get; set; }
+    public bool DivertedThisCycle { get; set; }
     public bool ReachedWall { get; set; }
     public bool Active { get; set; } = true;
     public EnemyKind[] PlannedUnits { get; set; } = Array.Empty<EnemyKind>();
@@ -201,6 +202,7 @@ public sealed class SiegeWorksState
     private double fireSpreadTimer = 2.2;
     private double sortieCooldown = 4.0;
     private int consecutiveStoppedCycles;
+    private int divertsUsedThisCycle;
 
     public SiegeWorksPhase Phase { get; private set; } = SiegeWorksPhase.Digging;
     public double EnemyResolve { get; private set; } = 100.0;
@@ -374,6 +376,7 @@ public sealed class SiegeWorksState
     {
         Trenches.Clear();
         consecutiveStoppedCycles = 0;
+        divertsUsedThisCycle = 0;
         cycleTrenchResolveLoss = 0.0;
         foreach (var spot in BuildSpots)
             spot.UsedThisCycle = false;
@@ -529,7 +532,7 @@ public sealed class SiegeWorksState
             int resolveGain = Math.Min(2, Math.Max(0, MaxBreachResolveGainPerAssault - assaultBreachResolveGain));
             assaultBreachResolveGain += resolveGain;
             AdjustEnemyResolve(resolveGain);
-            double moraleLoss = GetSynergyTier(SiegeTag.Stone) >= 6 ? 1.2 : 2.5;
+            double moraleLoss = (GetSynergyTier(SiegeTag.Stone) >= 6 || ownedCards.Any(c => c.Id == "ashlar_bonds")) ? 1.2 : 2.5;
             AdjustGarrisonMorale(-moraleLoss);
         }
 
@@ -585,7 +588,34 @@ public sealed class SiegeWorksState
     private static bool IsFloodedAt(SiegeSimulation sim, Vector2d pt)
     {
         double depth = sim.Water.SampleDepth(pt.x, pt.y);
-        return depth > 0.55 && (sim.NwDamBreached || sim.SeDamBreached);
+        return depth > FloodDepthThreshold && (sim.NwDamBreached || sim.SeDamBreached);
+    }
+
+    /// <summary>
+    /// Player/policy action: diverts reservoir water into an active approach trench once Water synergy &gt;= 2.
+    /// Always drains the matching side's reservoir (min 35% charge) and stops the trench honestly.
+    /// </summary>
+    public bool TryDivertSluiceToTrench(int trenchId, SiegeSimulation sim, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegeWorksPhase.Digging) return false;
+        int waterCount = GetTagCount(SiegeTag.Water);
+        if (waterCount < 2) return false;
+        int maxDiverts = waterCount >= 4 ? 2 : 1;
+        if (divertsUsedThisCycle >= maxDiverts) return false;
+
+        var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active && !t.DivertedThisCycle);
+        if (tr == null || tr.HeadXY.Length > 285.0) return false;
+
+        bool nw = tr.Flank is FlankDir.North or FlankDir.West;
+        if (!sim.Water.TryDrainReservoirFraction(nw, minCharge: 0.35, drainFraction: 0.25))
+            return false;
+
+        tr.DivertedThisCycle = true;
+        divertsUsedThisCycle++;
+        sim.Water.AddDepthInRadius(tr.HeadXY, 22.0, 1.4);
+        if (events != null) events.TerrainChanged = true;
+        StopTrench(tr, flooded: true, collapsed: false, sim, events ?? new SiegeStepEvents(), resealDams: false);
+        return true;
     }
 
     private void StepDigging(double dt, SiegeSimulation sim, SiegeStepEvents events)
@@ -595,7 +625,8 @@ public sealed class SiegeWorksState
 
         int activeCount = 0;
         bool assaultTriggered = false;
-        bool anyFloodedThisTick = false;
+        bool resealNw = false;
+        bool resealSe = false;
 
         foreach (var tr in Trenches)
         {
@@ -606,7 +637,8 @@ public sealed class SiegeWorksState
             if (IsFloodedAt(sim, tr.HeadXY))
             {
                 StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
-                anyFloodedThisTick = true;
+                if (tr.Flank is FlankDir.North or FlankDir.West) resealNw = true;
+                else resealSe = true;
                 activeCount--;
                 continue;
             }
@@ -621,7 +653,6 @@ public sealed class SiegeWorksState
             // 3. Check Sluice Works Path B (Storm Sluice) auto-flush when trench passes R <= 285 m
             if (TryTriggerStormSluiceFlush(tr, sim, events))
             {
-                anyFloodedThisTick = true;
                 activeCount--;
                 continue;
             }
@@ -662,11 +693,8 @@ public sealed class SiegeWorksState
             }
         }
 
-        if (anyFloodedThisTick)
-        {
-            if (sim.NwDamBreached) sim.ToggleNorthwestDam(events);
-            if (sim.SeDamBreached) sim.ToggleSoutheastDam(events);
-        }
+        if (resealNw && sim.NwDamBreached) sim.ToggleNorthwestDam(events);
+        if (resealSe && sim.SeDamBreached) sim.ToggleSoutheastDam(events);
 
         if (EnemyResolve <= 0.0)
         {
@@ -691,6 +719,13 @@ public sealed class SiegeWorksState
             {
                 var dryFlank = FindDriestFlank(sim);
                 var fresh = BuildApproachTrench(dryFlank, AssaultsRepelled + 1, isLead: true, sim.Terrain);
+                for (int si = 0; si < fresh.Segments.Count - 2; si++)
+                {
+                    double vol = sim.Terrain.CarveTrenchSegment(fresh.Segments[si], fresh.Segments[si + 1], TrenchDigWidth, TrenchDigDepth);
+                    TrenchSegmentsCarved++;
+                    TrenchVolumeCarved += vol;
+                }
+                events.TerrainChanged = true;
                 fresh.HeadXY = fresh.Segments[^2];
                 fresh.CompletedSegments = fresh.Segments.Count - 2;
                 Trenches.Add(fresh);
@@ -729,8 +764,8 @@ public sealed class SiegeWorksState
 
         if (flooded && resealDams)
         {
-            if (sim.NwDamBreached) sim.ToggleNorthwestDam(events);
-            if (sim.SeDamBreached) sim.ToggleSoutheastDam(events);
+            if (tr.Flank is FlankDir.North or FlankDir.West && sim.NwDamBreached) sim.ToggleNorthwestDam(events);
+            else if (tr.Flank is FlankDir.South or FlankDir.East && sim.SeDamBreached) sim.ToggleSoutheastDam(events);
         }
 
         string reason = flooded ? "geflutet" : "eingestürzt";
@@ -749,7 +784,7 @@ public sealed class SiegeWorksState
         if (redoubt == null) return false;
 
         redoubt.UsedThisCycle = true;
-        sim.Terrain.CarveTrenchSegment(tr.HeadXY, tr.HeadXY + new Vector2d(8.0, 0.0), width: 8.5, depth: 3.4);
+        sim.Terrain.CarveTrenchSegment(tr.HeadXY, tr.HeadXY + SiegeTerrain.FlankUnit(tr.Flank) * 8.0, width: 8.5, depth: 3.4);
         sim.Terrain.AddRubbleMound(tr.HeadXY, radius: 10.0, volume: 90.0);
         events.TerrainChanged = true;
         StopTrench(tr, flooded: false, collapsed: true, sim, events);
@@ -766,6 +801,8 @@ public sealed class SiegeWorksState
             !s.UsedThisCycle &&
             ((s.Flank == FlankDir.West) == westHalf));
         if (sluice == null) return false;
+        if (!sim.Water.TryDrainReservoirFraction(westHalf, minCharge: 0.35, drainFraction: 0.25))
+            return false;
 
         sluice.UsedThisCycle = true;
         sim.Water.AddDepthInRadius(tr.HeadXY, 24.0, 1.8);
@@ -934,11 +971,14 @@ public sealed class SiegeWorksState
         int bulwarks = BuildSpots.Count(s => s.Kind == BuildSpotKind.InnerBattery && s.ChosenPath == BuildSpotPath.PathB);
         if (bulwarks > 0)
             AdjustGarrisonMorale(bulwarks * 4.0);
-        double keepHeal = bulwarks * 5.0 + (GetSynergyTier(SiegeTag.Stone) >= 2 ? 3.0 : 0.0);
+        int basaltCards = ownedCards.Count(c => c.Id == "basalt_buttress");
+        double keepHeal = bulwarks * 5.0 + (GetSynergyTier(SiegeTag.Stone) >= 2 ? 3.0 : 0.0) + basaltCards * 2.0;
         if (keepHeal > 0.0)
             sim.Waves.KeepHp = Math.Min(sim.Waves.KeepMaxHp, sim.Waves.KeepHp + keepHeal);
         if (GetSynergyTier(SiegeTag.Stone) >= 2)
             sim.Waves.StoneBudget += 25.0;
+        if (basaltCards > 0)
+            sim.Waves.StoneBudget += basaltCards * 12.0;
 
         if (EnemyResolve <= 0.0)
         {
@@ -983,12 +1023,16 @@ public sealed class SiegeWorksState
 
             case HeraldChoice.ExchangePrisoners:
                 AdjustEnemyResolve(-5.0);
+                int spawned = 0;
                 for (int i = 0; i < 2; i++)
                 {
+                    if (sim.Waves.AliveDefenderCount >= 20) break;
                     var xy = SiegeTerrain.FlankUnit(FlankDir.North) * (sim.Terrain.ActiveOuterRadius - 18.0) + new Vector2d(i == 0 ? -6.0 : 6.0, 0.0);
                     sim.Waves.SpawnOrRallyDefender(new Vector3d(xy.x, xy.y, sim.Terrain.SampleHeight(xy.x, xy.y)), sim.Terrain);
+                    spawned++;
                 }
-                events?.Toasts.Add("Gefangene ausgetauscht! +2 Wächter, Feindwille -5");
+                string guardNote = spawned > 0 ? $"+{spawned} Wächter" : "Garnison voll";
+                events?.Toasts.Add($"Gefangene ausgetauscht! {guardNote}, Feindwille -5");
                 break;
         }
 
@@ -1137,8 +1181,9 @@ public sealed class SiegeWorksState
         if (GarrisonMorale < 30.0)
             archScale *= 1.333; // 25% slower fire rate at low morale
         sim.Waves.ArcherCooldownScale = Math.Clamp(archScale, 0.58, 1.60);
-        sim.Waves.ArcherShieldPierce = archTier >= 4 ? 0.25 : ArcheryPower * 0.18;
+        sim.Waves.ArcherShieldPierce = Math.Min(0.75, (archTier >= 4 ? 0.25 : 0.0) + ArcheryPower * 0.18);
         sim.Waves.ArcherExtraArrows = archTier >= 6 ? 1 : 0;
+        sim.Waves.ArcherFlamingArrows = ownedCards.Any(c => c.Id == "flaming_arrows");
 
         // Water drowning speed
         int waterTier = GetSynergyTier(SiegeTag.Water);
@@ -1154,6 +1199,9 @@ public sealed class SiegeWorksState
         + StonePower * 0.25
         + (GetSynergyTier(SiegeTag.Stone) >= 4 ? 0.18 : 0.0)
         + BuildSpots.Count(s => s.Kind == BuildSpotKind.InnerBattery && s.ChosenPath == BuildSpotPath.PathA) * 0.12;
+
+    public double TrebuchetReloadScale() =>
+        Math.Max(0.72, 1.0 - ownedCards.Count(c => c.Id == "counter_weight") * 0.12);
 
     public double ReservoirRefillBonus()
     {
