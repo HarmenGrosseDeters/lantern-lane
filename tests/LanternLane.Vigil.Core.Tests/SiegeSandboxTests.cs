@@ -2329,6 +2329,33 @@ public sealed class SiegeSandboxTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Commander_smoke_sequence_reaches_moat_and_passes_thresholds()
+    {
+        var sim = new SiegeSimulation(7, SiegeMode.Commander);
+        sim.Commander.StartWaveWithAutoPrep(sim);
+        double bossR = 226.0;
+        sim.Waves.SpawnEnemy(EnemyKind.BossTitan, new Vector3d(bossR, 0.0, sim.Terrain.SampleHeight(bossR, 0.0)), FlankDir.East);
+        sim.BreachDam();
+        sim.BreachMiddleDam();
+        for (int i = 0; i < 240; i++) { sim.StepWater(1.0 / 30.0); sim.StepBattle(1.0 / 30.0); }
+        Assert.True(sim.Water.MoatVolume() <= 100.0, $"Expected old 240-step smoke sequence to leave moat <= 100 m3, got {sim.Water.MoatVolume():F1}");
+
+        for (int i = 0; i < 480; i++) sim.StepWater(0.05);
+
+        double outerR = sim.Terrain.ActiveOuterRadius;
+        double tier1Z = sim.Terrain.TierZ(1);
+        var r1 = sim.Wall.ApplyImpact(new Vector3d(0.0, outerR, tier1Z + 3.5), 6.2, 11, sim.Terrain, isPlayerShot: true);
+        sim.RecordImpact(r1);
+        var r2 = sim.Wall.ApplyImpact(new Vector3d(outerR, 0.0, tier1Z + 3.5), 6.5, 12, sim.Terrain, isPlayerShot: false);
+        sim.RecordImpact(r2);
+
+        Assert.True(sim.TotalBreachedVolume > 5.0, $"Expected breached volume > 5, got {sim.TotalBreachedVolume:F2}");
+        Assert.True(sim.Water.MoatVolume() > 100.0, $"Expected moat water > 100 m3 after extra steps, got {sim.Water.MoatVolume():F1}");
+        Assert.True(sim.Waves.Districts.Count >= 9, $"Expected >= 9 districts, got {sim.Waves.Districts.Count}");
+        Assert.True(sim.Waves.ActiveBoss != null || sim.Waves.BossesDefeated > 0, "Expected active or defeated boss");
+    }
+
+    [Fact]
     public void Commander_rubble_salvage_is_capped_per_wave_and_resets_on_next_wave()
     {
         var sim = new SiegeSimulation(42, SiegeMode.Commander);
