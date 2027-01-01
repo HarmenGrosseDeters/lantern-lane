@@ -686,10 +686,9 @@
     state.undoStack = [];
     state.swapPickIdx = -1;
 
-    state.party.forEach((h, i) => {
+    state.party.forEach((h) => {
       h.block = 0; h.bleed = 0; h.acted = false; h.chargedHeavy = false;
       h.dodge = h.def.passiveId === 'swift_start' ? 1 : 0;
-      if (i === 0 && hasRelic('iron_buckler')) h.armor += 2;
     });
     if (isAmbush && hasRelic('ambush_horn')) enemies.forEach(e => { e.mark = true; e.markBy = null; e.markByAp = false; });
     if (hasTalent('t_mark_start') && enemies[0]) { enemies[0].mark = true; enemies[0].markBy = null; enemies[0].markByAp = false; }
@@ -697,6 +696,12 @@
     beginPlayerTurn(true);
     state.screen = 'combat';
     render();
+  }
+
+  function effectiveArmor(heroIdx) {
+    const h = state.party[heroIdx];
+    if (!h) return 0;
+    return h.armor + (heroIdx === 0 && hasRelic('iron_buckler') ? 2 : 0);
   }
 
   function beginPlayerTurn(isFirst) {
@@ -760,32 +765,39 @@
     if (state.combat.floats[key].length > 4) state.combat.floats[key].shift();
   }
 
-  function previewWeapon(h, wSlot, target) {
+  function previewWeapon(h, wSlot, target, opts = {}) {
     const c = state.combat;
     const w = wSlot.def;
     const tags = weaponTags(wSlot);
     let dmg = w.dmg > 0 ? w.dmg + wSlot.bonusDmg : 0;
     if (dmg > 0 && c.noise >= 8 && hasRelic('bm_iron_nerves')) dmg += 3;
 
-    let noise = weaponBaseNoise(wSlot);
+    let baseNoise = weaponBaseNoise(wSlot);
     let usesHeavyCharge = false;
     // A3: Front Schildwall charge -> +5 dmg & 0 noise on heavy weapon!
     if (h.chargedHeavy && tags.includes('heavy') && dmg > 0) {
       dmg += 5;
-      noise = Math.min(0, noise);
+      baseNoise = Math.min(0, baseNoise);
       usesHeavyCharge = true;
     }
-    if (noise > 0 && !c.firstAttackDone && hasRelic('velvet_boots')) noise = 0;
-    if (noise >= 3 && !c.firstLoudDone && h.def.passiveId === 'muffled_shot') noise = Math.max(1, noise - 1);
-    if (noise >= 3 && hasRelic('powder_wadding')) noise = Math.max(1, noise - 1);
+    if (w.target !== 'self' && baseNoise > 0 && !c.firstAttackDone && hasRelic('velvet_boots')) baseNoise = 0;
+    let usedMuffledShot = false;
+    if (tags.includes('loud') && baseNoise > 1 && !c.firstLoudDone && h.def.passiveId === 'muffled_shot') {
+      baseNoise = Math.max(1, baseNoise - 1);
+      usedMuffledShot = true;
+    }
+    if (tags.includes('loud') && baseNoise > 1 && hasRelic('powder_wadding')) {
+      baseNoise = Math.max(1, baseNoise - 1);
+    }
     // B2: Glockenläuter Resonance (+1 noise on loud actions >= 2)
-    const resonanceAdd = (noise >= 2 && hasResonanceRinger(c)) ? 1 : 0;
-    noise += resonanceAdd;
+    const resonanceAdd = (baseNoise >= 2 && hasResonanceRinger(c)) ? 1 : 0;
+    baseNoise += resonanceAdd;
 
     const reactions = [];
     const blockedByImmunity = [];
+    let reactionNoise = 0;
     let extraAoe = 0, extraBurn = 0, extraBleed = 0, silences = false, slips = false, grantsChainAp = false;
-    const chainAmpActive = hasTalent('t_chain_amp') && c.reactionsThisTurn >= 1;
+    const chainAmpActive = hasTalent('t_chain_amp') && (c.reactionsThisTurn + (opts.reactionOffset || 0)) >= 1;
 
     if (target && target.hp > 0 && w.target !== 'self') {
       const canTrigger = (rName) => {
@@ -810,7 +822,7 @@
         dmg += 9 + (hasRelic('oil_lamp') ? 5 : 0) + (chainAmpActive ? 6 : 0);
         extraAoe = 5;
         extraBurn = 3;
-        if (!chainAmpActive) noise += hasRelic('oil_lamp') ? 1 : 2;
+        if (!chainAmpActive) reactionNoise += hasRelic('oil_lamp') ? 1 : 2;
         reactions.push('STICHFLAMME!');
         if (target.oilByAp && target.oilBy && target.oilBy !== h.id) grantsChainAp = true;
       }
@@ -825,7 +837,45 @@
       }
     }
     if (c.chainApUsed) grantsChainAp = false;
-    return { dmg, noise, resonanceAdd, usesHeavyCharge, reactions, blockedByImmunity, extraAoe, extraBurn, extraBleed, silences, slips, grantsChainAp };
+    return {
+      dmg, baseNoise, reactionNoise, noise: baseNoise + reactionNoise,
+      resonanceAdd, usesHeavyCharge, usedMuffledShot,
+      reactions, blockedByImmunity, extraAoe, extraBurn, extraBleed, silences, slips, grantsChainAp
+    };
+  }
+
+  function previewWeaponCard(h, wSlot, primary) {
+    const c = state.combat;
+    if (wSlot.def.target !== 'all') return previewWeapon(h, wSlot, primary);
+    const alive = c.enemies.filter(e => e.hp > 0);
+    if (!alive.length) return previewWeapon(h, wSlot, null);
+    const base = previewWeapon(h, wSlot, null);
+    const allReactions = [];
+    const allBlocked = [];
+    let totalReactionNoise = 0;
+    let grantsChainAp = false;
+    let reactedCount = 0;
+    let maxDmg = base.dmg;
+    for (const e of alive) {
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedCount });
+      if (pv.reactions.length) {
+        reactedCount++;
+        for (const r of pv.reactions) if (!allReactions.includes(r)) allReactions.push(r);
+      }
+      for (const b of pv.blockedByImmunity) if (!allBlocked.includes(b)) allBlocked.push(b);
+      totalReactionNoise += pv.reactionNoise;
+      if (pv.grantsChainAp) grantsChainAp = true;
+      if (pv.dmg > maxDmg) maxDmg = pv.dmg;
+    }
+    return {
+      ...base,
+      dmg: maxDmg,
+      reactionNoise: totalReactionNoise,
+      noise: base.baseNoise + totalReactionNoise,
+      reactions: allReactions,
+      blockedByImmunity: allBlocked,
+      grantsChainAp
+    };
   }
 
   function addNoise(delta, reason, allowImmediate12 = true) {
@@ -859,6 +909,7 @@
   function swapPositions(aIdx, bIdx) {
     const c = state.combat;
     if (!c || c.swappedThisCombat || aIdx === bIdx) return false;
+    if (!state.party[aIdx] || !state.party[bIdx] || state.party[aIdx].hp <= 0 || state.party[bIdx].hp <= 0) return false;
     pushUndoSnapshot();
     [state.party[aIdx], state.party[bIdx]] = [state.party[bIdx], state.party[aIdx]];
     c.swappedThisCombat = true;
@@ -890,15 +941,24 @@
     c.floats = {};
     const targets = w.target === 'all' ? alive : w.target === 'enemy' ? [primary] : [];
 
-    const prev = previewWeapon(h, wSlot, primary);
+    // Pre-evaluate ALL target previews BEFORE mutating chargedHeavy/firstAttackDone/firstLoudDone (fixes F4 & F5!)
+    const basePrev = previewWeapon(h, wSlot, null);
+    let reactedOffset = 0;
+    const targetPlans = targets.map(e => {
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedOffset });
+      if (pv.reactions.length) reactedOffset++;
+      return { e, pv };
+    });
+    const totalNoise = basePrev.baseNoise + targetPlans.reduce((sum, tp) => sum + tp.pv.reactionNoise, 0);
+
     wSlot.used = true;
     h.acted = true;
-    if (prev.usesHeavyCharge) h.chargedHeavy = false;
+    if (basePrev.usesHeavyCharge) h.chargedHeavy = false;
     c.ap -= w.ap;
-    c.firstAttackDone = true;
-    if (weaponBaseNoise(wSlot) >= 3) c.firstLoudDone = true;
+    if (w.target !== 'self') c.firstAttackDone = true;
+    if (basePrev.usedMuffledShot) c.firstLoudDone = true;
 
-    if (prev.noise !== 0) addNoise(prev.noise, null, true);
+    if (totalNoise !== 0) addNoise(totalNoise, null, true);
 
     if (w.blockSelf) { h.block += w.blockSelf; pushFloat(`h_${h.id}`, `+${w.blockSelf}🛡`, '#8db8de'); }
     if (w.blockParty) {
@@ -915,8 +975,7 @@
 
     let refundedChainAp = false;
 
-    for (const e of targets) {
-      const pv = (e === primary) ? prev : previewWeapon(h, wSlot, e);
+    for (const { e, pv } of targetPlans) {
       const hadRiposte = e.riposte > 0 && !e.slipped && !e.silenced && !e.stunned && !pv.slips && !pv.silences && !w.stun;
 
       if (pv.reactions.length) {
@@ -1083,6 +1142,9 @@
       }
     });
 
+    // Clear previous-turn enemy block ONCE before Noise Check & Enemy Actions so Alarm +4 and STURMGLOCKE +5 persist! (Fixes F1)
+    for (const e of c.enemies) if (e.hp > 0) e.block = 0;
+
     // PHASE 3: NOISE CHECK
     const fl = noiseFloor(c.turn, c.isBoss);
     if (c.noise < fl) c.noise = fl;
@@ -1101,15 +1163,21 @@
     }
     if (c.noise >= 8 && !c.spawned8) {
       c.spawned8 = true;
-      // B1: Alarm buffs ALL living enemies (+4 Block & +2 ATK) AND spawns a Guard!
+      // B1: Alarm buffs ALL living enemies (+4 Block & +2 ATK) AND spawns an alarmed Guard!
       for (const ex of c.enemies) if (ex.hp > 0 && !ex.alarmed) {
         ex.alarmed = true;
         ex.block += 4;
         ex.atk += 2;
+        if (ex.intent && ex.intent.kind !== 'surprised') {
+          ex.intent = buildIntentForIndex(ex, ex.turnIdx, false);
+          ex.nextIntent = buildIntentForIndex(ex, ex.turnIdx + 1, false);
+        }
         pushFloat(ex.id, 'ALARMIERT +2⚔', '#ff7c70');
       }
       const reinf = makeEnemy('guard', state.act, c.node.row, 1.0, true);
       reinf.alarmed = true;
+      reinf.block = 4;
+      reinf.atk += 2;
       reinf.intent = buildIntentForIndex(reinf, 0, false);
       reinf.nextIntent = buildIntentForIndex(reinf, 1, false);
       c.enemies.push(reinf);
@@ -1177,7 +1245,8 @@
       }
       // B2: Blood Trail (+6 dmg from crossbow vs bleeding hero!)
       const totalRaw = rawDmg + (bloodTrail && h.bleed > 0 ? 6 : 0);
-      const afterArm = Math.max(1, totalRaw - h.armor);
+      const heroSlot = state.party.indexOf(h);
+      const afterArm = Math.max(1, totalRaw - effectiveArmor(heroSlot));
       const blk = Math.min(h.block, afterArm);
       h.block -= blk;
       const loss = afterArm - blk;
@@ -1199,7 +1268,6 @@
     for (const e of snapshotEnemies) {
       if (e.hp <= 0) continue;
       e.turnIdx++;
-      e.block = 0;
       const it = e.intent;
       if (!it || it.kind === 'surprised') continue;
       if (e.stunned) { pushFloat(e.id, 'BETÄUBT', '#ffd166'); continue; }
@@ -1268,6 +1336,17 @@
     render();
   }
 
+  function grantXp(amount) {
+    state.xp += amount;
+    while (state.xp >= state.level * 22) {
+      state.xp -= state.level * 22;
+      state.level++;
+      const owned = new Set(state.talents.map(t => t.id));
+      const opts = pickUnique(TALENT_DEFS, 3, owned);
+      if (opts.length) state.pendingTalents.push(opts);
+    }
+  }
+
   function checkCombatEnd(endedDuringActions) {
     const c = state.combat;
     if (!c) return false;
@@ -1290,8 +1369,6 @@
         c.peakNoise = Math.max(c.peakNoise, closingNoise);
       }
 
-      if (hasRelic('iron_buckler')) state.party[0].armor = Math.max(0, state.party[0].armor - 2);
-
       const node = c.node;
       const peak = c.peakNoise;
       const isBoss = node.kind === 'boss';
@@ -1304,7 +1381,6 @@
       const roomGold = (isBoss ? 40 : isElite ? 30 : 20) + (quietWin ? 12 : 0);
       const roomXp = isBoss ? 36 : isElite ? 26 : 18;
       state.gold += roomGold;
-      state.xp += roomXp;
       state.nodesCleared++;
       if (quietWin) state.quietClears++;
       if (alarmWin) state.alarmClears++;
@@ -1337,13 +1413,7 @@
       }
       syncUnrestMapEffects();
 
-      while (state.xp >= state.level * 22) {
-        state.xp -= state.level * 22;
-        state.level++;
-        const owned = new Set(state.talents.map(t => t.id));
-        const opts = pickUnique(TALENT_DEFS, 3, owned);
-        if (opts.length) state.pendingTalents.push(opts);
-      }
+      grantXp(roomXp);
 
       const regularWeapons = WEAPON_DEFS.filter(w => !w.blackMarket);
       const regularRelics = RELIC_DEFS.filter(r => !r.blackMarket);
@@ -1371,9 +1441,32 @@
   // 5. REWARDS, WEAPON MOD PICKER (A2), SHOP, BLACK MARKET, CAMP & EVENTS
   // =========================================================================
 
+  function getCachedModOptions(hi, wi) {
+    const h = state.party[hi];
+    const w = h && h.weapons[wi];
+    if (!w) return [];
+    if (!state.modCache) state.modCache = {};
+    const key = `${hi}_${wi}_${w.def.id}_${(w.mods || []).join(',')}`;
+    if (!state.modCache[key]) state.modCache[key] = modOptionsForWeapon(w);
+    return state.modCache[key];
+  }
+
   function openModPicker(returnScreen) {
-    state.modPicker = { returnScreen, heroIdx: 0, weaponIdx: 0, options: modOptionsForWeapon(state.party[0].weapons[0]) };
+    let hi = 0, wi = 0;
+    outer: for (let i = 0; i < state.party.length; i++) {
+      for (let j = 0; j < state.party[i].weapons.length; j++) {
+        if ((state.party[i].weapons[j].mods || []).length < 2) { hi = i; wi = j; break outer; }
+      }
+    }
+    state.modPicker = { returnScreen, heroIdx: hi, weaponIdx: wi, options: getCachedModOptions(hi, wi) };
     state.screen = 'mod';
+    render();
+  }
+
+  function cancelModPicker() {
+    const ret = state.modPicker ? state.modPicker.returnScreen : 'map';
+    state.modPicker = null;
+    state.screen = ret;
     render();
   }
 
@@ -1381,7 +1474,7 @@
     if (!state.modPicker) return;
     state.modPicker.heroIdx = hi;
     state.modPicker.weaponIdx = wi;
-    state.modPicker.options = modOptionsForWeapon(state.party[hi].weapons[wi]);
+    state.modPicker.options = getCachedModOptions(hi, wi);
     render();
   }
 
@@ -1392,8 +1485,13 @@
     const h = state.party[mp.heroIdx];
     const w = h && h.weapons[mp.weaponIdx];
     if (!mod || !w || w.mods.length >= 2) return false;
-    w.mods.push(mod.id);
     const ret = mp.returnScreen;
+    if (ret === 'shop') {
+      if (!state.shop || state.shop.modUsed || state.gold < 20) return false;
+      state.gold -= 20;
+      state.shop.modUsed = true;
+    }
+    w.mods.push(mod.id);
     state.modPicker = null;
     if (ret === 'camp') {
       state.camp = { done: true, msg: `${h.name}: ${w.def.name} umgebaut mit „${mod.name}“ (${mod.desc})!` };
@@ -1481,6 +1579,7 @@
   }
 
   function openShop(isBlackMarket = false) {
+    state.modCache = {};
     state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, inspectHero: 0, toast: '' };
     state.screen = 'shop';
     render();
@@ -1488,7 +1587,7 @@
 
   function openWarehouse() {
     state.gold += 32;
-    state.xp += 10;
+    grantXp(10);
     const ownedRelics = new Set(state.relics.map(r => r.id));
     const rPick = pickUnique(RELIC_DEFS.filter(r => !r.blackMarket), 1, ownedRelics)[0];
     const wPick = pickUnique(WEAPON_DEFS.filter(w => !w.blackMarket), 1)[0];
@@ -1500,7 +1599,7 @@
       quietWin: false, alarmWin: false, peakNoise: 0, roomGold: 32, roomXp: 10, prevUnrest: state.unrest,
       isWarehouse: true, choices, picked: false
     };
-    state.screen = 'reward';
+    state.screen = state.pendingTalents.length > 0 ? 'talent' : 'reward';
     render();
   }
 
@@ -1545,9 +1644,15 @@
     else if (node.kind === 'blackmarket') openShop(true);
     else if (node.kind === 'combat' || node.kind === 'elite' || node.kind === 'boss' || node.status === 'locked') startCombat(node);
     else if (node.kind === 'shop') openShop(false);
-    else if (node.kind === 'camp') { state.camp = { done: false, msg: '' }; state.screen = 'camp'; render(); }
+    else if (node.kind === 'camp') { state.modCache = {}; state.camp = { done: false, msg: '' }; state.screen = 'camp'; render(); }
     else if (node.kind === 'event') {
-      const ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0] || MYSTERY_EVENTS[0];
+      state.modCache = {};
+      let ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0];
+      if (!ev) {
+        state.seenEvents = state.lastEventId ? [state.lastEventId] : [];
+        ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0] || MYSTERY_EVENTS[0];
+      }
+      state.lastEventId = ev.id;
       state.seenEvents.push(ev.id);
       state.mystery = { ev, result: null };
       state.screen = 'event';
@@ -1580,8 +1685,8 @@
       nodesCleared: 0, quietClears: 0, alarmClears: 0,
       nextAmbush: false,
       nextSilentBonus: false,
-      party: [], relics: [], talents: [], seenEvents: [], mapEvents: [],
-      map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, modPicker: null,
+      party: [], relics: [], talents: [], seenEvents: [], lastEventId: null, mapEvents: [],
+      map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, modPicker: null, modCache: {},
       pendingTalents: [],
       undoStack: [],
       swapPickIdx: -1
@@ -1876,7 +1981,7 @@
                   <div class="hp-bar"><div class="hp-fill" style="width:${hpPct}%;background:${hpPct < 35 ? '#d9534f' : '#65a86e'}"></div></div>
                   <div class="between xs" style="margin-top:4px">
                     <span class="mono">${h.hp}/${h.maxHp}</span>
-                    <span class="muted">Rüst ${h.armor}</span>
+                    <span class="muted">Rüst ${effectiveArmor(hi)}</span>
                   </div>
                   <div class="row" style="margin-top:6px;min-height:22px;gap:4px">
                     ${h.chargedHeavy ? `<span class="pill amber bold">⚡ Wucht +5</span>` : ''}
@@ -1907,7 +2012,7 @@
                   </div>
                   <div class="row" style="justify-content:center;gap:4px;margin-bottom:4px">
                     ${covered ? `<span class="pill iron bold">🛡 Gedeckt</span>` : ''}
-                    ${e.kind === 'torch' && e.hp > 0 && !e.slipped && !e.silenced ? `<span class="pill orange">🔦 −1💨</span>` : ''}
+                    ${e.kind === 'torch' && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill orange">🔦 −1💨</span>` : ''}
                     ${e.riposte > 0 && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill crimson">⚔ Wachsam ${e.riposte}</span>` : ''}
                     ${e.immuneReaction ? `<span class="pill crimson bold">🚫 Immun: ${e.immuneReaction.replace('!','')}</span>` : ''}
                   </div>
@@ -1941,7 +2046,7 @@
             ${selHero.weapons.map((wSlot, wi) => {
               const w = wSlot.def;
               const tags = weaponTags(wSlot);
-              const pv = previewWeapon(selHero, wSlot, target);
+              const pv = previewWeaponCard(selHero, wSlot, target);
               const disabled = wSlot.used || w.ap > c.ap || selHero.hp <= 0 || (w.target === 'enemy' && (!target || isEnemyCovered(c, target)));
               const nCls = pv.noise <= 0 ? 'sage' : pv.noise <= 1 ? 'muted' : pv.noise === 2 ? 'amber' : 'crimson';
               const nIcon = pv.noise < 0 ? `🔇 ${pv.noise}` : pv.noise === 0 ? '🔇 0' : `🔊 +${pv.noise}`;
@@ -2239,7 +2344,7 @@
       const idx = Number(el.dataset.idx);
       if (state.swapPickIdx >= 0) {
         const a = state.swapPickIdx; state.swapPickIdx = -1;
-        if (a !== idx) swapPositions(a, idx); else render();
+        if (a !== idx && state.party[a].hp > 0 && state.party[idx].hp > 0) swapPositions(a, idx); else render();
       } else if (state.party[idx].hp > 0) { state.combat.selectedHero = idx; render(); }
     } else if (act === 'sel-enemy') {
       const idx = Number(el.dataset.idx);
@@ -2255,10 +2360,7 @@
     } else if (act === 'apply-mod') {
       applyWeaponMod(Number(el.dataset.idx));
     } else if (act === 'cancel-mod') {
-      const ret = state.modPicker ? state.modPicker.returnScreen : 'map';
-      state.modPicker = null;
-      state.screen = ret;
-      render();
+      cancelModPicker();
     } else if (act === 'pick-talent') {
       pickTalent(Number(el.dataset.idx));
     } else if (act === 'pick-reward') {
@@ -2269,7 +2371,6 @@
       buyOffer(Number(el.dataset.oi), Number(el.dataset.hi || 0));
     } else if (act === 'shop-mod') {
       if (state.gold >= 20 && !state.shop.modUsed) {
-        state.gold -= 20; state.shop.modUsed = true;
         openModPicker('shop');
       }
     } else if (act === 'shop-bribe') {
@@ -2314,12 +2415,12 @@
   if (HEADLESS || globalThis.__STILLWACHT_EXPOSE) {
     globalThis.__STILLWACHT_API = {
       get state() { return state; },
-      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS,
-      initSelect, startRun, enterNode, getReachableIds, findNode,
-      useWeapon, endPlayerTurn, swapPositions, undoAction, previewWeapon,
-      isEnemyCovered, hasResonanceRinger, findFirstTargetableEnemyIdx, noiseFloor,
-      weaponTags, modOptionsForWeapon, openModPicker, selectModWeapon, applyWeaponMod,
-      pickTalent, pickReward, skipReward, buyOffer, campAction, render
+      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS,
+      initSelect, startRun, enterNode, getReachableIds, findNode, startCombat, makeEnemy, buildIntentForIndex,
+      useWeapon, endPlayerTurn, swapPositions, undoAction, previewWeapon, previewWeaponCard, effectiveArmor,
+      isEnemyCovered, hasResonanceRinger, findFirstTargetableEnemyIdx, noiseFloor, grantXp,
+      weaponTags, modOptionsForWeapon, openModPicker, cancelModPicker, selectModWeapon, applyWeaponMod,
+      openShop, openWarehouse, pickTalent, pickReward, skipReward, buyOffer, campAction, render, renderCombat
     };
   }
 
