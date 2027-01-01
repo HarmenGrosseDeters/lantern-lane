@@ -214,7 +214,7 @@
     {
       id: 'gunner', name: 'Pulverschütze', role: 'Kalkulierter Knall & Zünder', accent: '#e0b85a',
       maxHp: 54, armor: 1,
-      upside: 'Erste laute Waffe pro Kampf macht −1 Lärm; Pistole zählt als 🔥 Feuer',
+      upside: 'Erste laute Waffe/Kampf −1 Lärm; eigene Reaktionen −1 Lärm; Pistole zählt als 🔥 Feuer',
       downside: 'Schwarzpulver schlägt schnell auf die Hall-Leiste',
       startWeapons: ['lead_pistol', 'cloak_feint'],
       passiveId: 'muffled_shot'
@@ -340,8 +340,201 @@
           return 'Die Salbe schließt tiefe Schnitte (+16 HP für alle).';
         }}
       ]
+    },
+    {
+      id: 'ev_lantern_watch', title: 'Der schlafende Laternenwärter',
+      text: 'An einer Straßenkreuzung döst ein Laternenwärter neben seiner Ölkiste und einer verschlossenen Pulverkiste.',
+      choices: [
+        { label: 'Laterne lautlos löschen (Hinterhalt im nächsten Kampf & Unruhe −1)', fn: (g) => {
+          g.nextAmbush = true;
+          g.unrest = Math.max(0, g.unrest - 1);
+          return 'Die Gasse versinkt im Dunkel — ihr startet das nächste Gefecht im Hinterhalt (Unruhe −1).';
+        }},
+        { label: 'Pulverkiste aufbrechen (+26 Gold, aber Stadt-Unruhe +1)', fn: (g) => {
+          g.gold += 26; g.unrest = Math.min(6, g.unrest + 1);
+          return 'Das Schloss knirscht, doch ihr entkommt mit +26 Gold (+1 Unruhe).';
+        }},
+        { label: 'Im Schatten verschnaufen (+12 HP für alle)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 12); });
+          return 'Niemand bemerkt euch im Torbogen (+12 HP für alle).';
+        }}
+      ]
+    },
+    {
+      id: 'ev_sewer_grate', title: 'Das Kanalgitter',
+      text: 'Ein verrosteter Einstieg führt unter den Wachposten hindurch. Unten schimmert eine vergessene Schmuggelkiste.',
+      choices: [
+        { label: 'Durch die Kloake abkürzen (alle −5 HP, Unruhe −3 & 0 Start-Lärm)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.max(1, h.hp - 5); });
+          g.unrest = Math.max(0, g.unrest - 3);
+          g.nextSilentBonus = true;
+          return 'Kaltes Brackwasser brennt in den Wunden (−5 HP), doch die Wachen verlieren eure Spur (Unruhe −3, nächster Kampf 0 Lärm).';
+        }},
+        { label: 'Schmuggelkiste bergen (gratis Relikt, aber Stadt-Unruhe +2)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 2);
+          const r = pickUnique(RELIC_DEFS.filter(x => !x.blackMarket), 1, new Set(g.relics.map(x => x.id)))[0];
+          if (r) { g.relics.push(r); return `Das Gitter scheppert (+2 Unruhe), aber ihr bergt „${r.name}“ (${r.desc})!`; }
+          g.gold += 30; return 'Das Gitter scheppert (+2 Unruhe) — in der Kiste liegen +30 Gold.';
+        }},
+        { label: 'Am Einstieg rasten (+12 Gold & +8 HP für alle)', fn: (g) => {
+          g.gold += 12;
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 8); });
+          return 'Ihr sammelt verstreute Münzen (+12 Gold) und verbindet Wunden (+8 HP).';
+        }}
+      ]
+    },
+    {
+      id: 'ev_deserter', title: 'Der abtrünnige Stadtwächter',
+      text: 'Ein erschöpfter Wächter ohne Abzeichen lehnt in einer Nische. „Ich kenne die Wachwechsel — gegen Lohn oder Gnade.“',
+      choices: [
+        { label: 'Wachplan abkaufen (−16 Gold → +20 XP & Hinterhalt!)', fn: (g) => {
+          if (g.gold < 16) return 'Nicht genug Gold — der Wächter schüttelt den Kopf.';
+          g.gold -= 16;
+          g.nextAmbush = true;
+          grantXp(20);
+          return 'Ihr studiert seine Skizzen (+20 XP & Hinterhalt im nächsten Kampf)!';
+        }},
+        { label: 'Schild-Drill (gratis bei Unruhe ≤ 1, sonst −20 Gold → +6 Max-HP für alle)', fn: (g) => {
+          const cost = g.unrest <= 1 ? 0 : 20;
+          if (g.gold < cost) return 'Nicht genug Gold für den Drill — ihr zieht weiter.';
+          g.gold -= cost;
+          g.party.forEach(h => { h.maxHp += 6; h.hp = Math.min(h.maxHp, h.hp + 6); });
+          return `Er zeigt euch Deckungswinkel der Wache (${cost ? '−20 Gold, ' : 'gratis bei Stille, '}dauerhaft +6 Max-HP für alle)!`;
+        }},
+        { label: 'Laufen lassen (Unruhe −1 & +10 HP für alle)', fn: (g) => {
+          g.unrest = Math.max(0, g.unrest - 1);
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 10); });
+          return 'Er schickt die nächste Streife in die falsche Gasse (Unruhe −1 & +10 HP).';
+        }}
+      ]
+    },
+    {
+      id: 'ev_apothecary', title: 'Die Nacht-Apotheke',
+      text: 'Hinter einer vernagelten Tür flackert eine Ölfunzel. Gläser voll Blutwurz, Schlafkraut und Schleifharz stehen bereit.',
+      choices: [
+        { label: 'Blutwurz-Tinktur kaufen (−16 Gold → +50 % Max-HP für alle)', fn: (g) => {
+          if (g.gold < 16) return 'Nicht genug Gold — ihr lasst die Flaschen stehen.';
+          g.gold -= 16;
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.5)); });
+          return 'Die Tinktur wirkt sofort (+50 % Max-HP für alle Helden).';
+        }},
+        { label: 'Schlafkraut (gratis bei Unruhe ≤ 2, sonst −10 Gold → alle Gegner starten 👁 Markiert)', fn: (g) => {
+          const cost = g.unrest <= 2 ? 0 : 10;
+          if (g.gold < cost) return 'Nicht genug Gold für das Schlafkraut.';
+          g.gold -= cost;
+          g.nextMarkAll = true;
+          return 'Ihr verteilt das Kraut am Wachtposten — im nächsten Kampf starten ALLE Gegner mit 👁 Markiert!';
+        }},
+        { label: 'Schleifharz einstecken (Front-Hauptwaffe dauerhaft +2 Schaden, Unruhe +1)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 1);
+          const w0 = g.party[0] && g.party[0].weapons[0];
+          if (w0) w0.bonusDmg = (w0.bonusDmg || 0) + 2;
+          return `${w0 ? w0.def.name : 'Frontwaffe'} geschärft (+2 Grundschaden dauerhaft, +1 Unruhe).`;
+        }}
+      ]
     }
   ];
+
+  // Rev. 4: Per-act Boss Sabotage targets (Row 5 left vs. right flank)
+  const SABOTAGE_DEFS = {
+    sab_horn: {
+      id: 'sab_horn', act: 1, shortLabel: 'Sammelhorn',
+      badge: 'Sammelhorn verstopft',
+      title: 'Sabotage: Das Sammelhorn des Hauptmanns',
+      bossEffect: 'Wachthauptmann kann bei SAMMELRUF keinen Späher rufen & erzeugt 0 Alarm-Lärm!',
+      text: 'Im Wachhaus liegt das Messinghorn des Wachthauptmanns auf einem Eichentisch. Zwei Wachen wechseln gleich die Schicht.',
+      choices: [
+        { label: 'Lautlos mit Wachs verstopfen (−12 Gold → Boss-Sabotage ohne Unruhe)', canPick: (g) => g.gold >= 12, fn: (g) => {
+          g.gold -= 12;
+          if (!g.actSabotages.includes('sab_horn')) g.actSabotages.push('sab_horn');
+          return 'Sabotage geglückt! Das Sammelhorn ist stumm — der Wachthauptmann kann keine Verstärkung mehr rufen!';
+        }},
+        { label: 'Horn gewaltsam zerschlagen (gratis, +2 Stadt-Unruhe → Boss-Sabotage)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 2);
+          if (!g.actSabotages.includes('sab_horn')) g.actSabotages.push('sab_horn');
+          return 'Ein dumpfer Schlag (+2 Unruhe) — das Sammelhorn ist zerbeult! Der Boss ruft keine Späher mehr.';
+        }},
+        { label: 'Nur ausspähen (+14 Gold & Hinterhalt für nächsten Kampf)', fn: (g) => {
+          g.gold += 14; g.nextAmbush = true;
+          return 'Ihr meidet das Risiko, nehmt +14 Gold mit und sichert euch einen Hinterhalt.';
+        }}
+      ]
+    },
+    sab_armory: {
+      id: 'sab_armory', act: 1, shortLabel: 'Rüstkammer',
+      badge: 'Rüstkammer sabotiert',
+      title: 'Sabotage: Die Rüstkammer des Hauptmanns',
+      bossEffect: 'Wachthauptmann startet mit 0 Rüstung (max. 1) und in 🫗 Öl getränkt!',
+      text: 'Hinter einer Seitentür hängt der schwere Brustpanzer des Wachthauptmanns neben Fässern voll Lampenöl.',
+      choices: [
+        { label: 'Riemen anätzen & Ölfass lösen (−12 Gold → Boss-Sabotage ohne Unruhe)', canPick: (g) => g.gold >= 12, fn: (g) => {
+          g.gold -= 12;
+          if (!g.actSabotages.includes('sab_armory')) g.actSabotages.push('sab_armory');
+          return 'Sabotage geglückt! Der Wachthauptmann tritt ohne Rüstung (0/1) und voller 🫗 Öl an!';
+        }},
+        { label: 'Schloss aufstemmen & Panzer beschädigen (gratis, +2 Unruhe → Boss-Sabotage)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 2);
+          if (!g.actSabotages.includes('sab_armory')) g.actSabotages.push('sab_armory');
+          return 'Metall klirrt (+2 Unruhe), doch der Panzer ist unbrauchbar — der Boss startet mit 0 Rüstung & 🫗 Öl!';
+        }},
+        { label: 'Vorräte mitnehmen (+14 Gold & +8 HP für alle)', fn: (g) => {
+          g.gold += 14;
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 8); });
+          return 'Ihr bedient euch an der Vorratskiste (+14 Gold & +8 HP für alle).';
+        }}
+      ]
+    },
+    sab_bellrope: {
+      id: 'sab_bellrope', act: 2, shortLabel: 'Glockenseil',
+      badge: 'Glockenseil gekappt',
+      title: 'Sabotage: Das Hauptseil der Sturmglocke',
+      bossEffect: 'Hoher Glöckner: STURMGLOCKE gibt 0 Lärm & 0 Team-Block; Lärm-Uhr startet 2 Runden später!',
+      text: 'Im engen Zwischenboden des Glockenturms läuft das dicke Hanfseil direkt zur großen Sturmglocke hinauf.',
+      choices: [
+        { label: 'Seil lautlos ansägen (gratis bei Unruhe ≤ 2, sonst −16 Gold → Boss-Sabotage)', canPick: (g) => g.unrest <= 2 || g.gold >= 16, fn: (g) => {
+          const cost = g.unrest <= 2 ? 0 : 16;
+          g.gold -= cost;
+          if (!g.actSabotages.includes('sab_bellrope')) g.actSabotages.push('sab_bellrope');
+          return 'Sabotage geglückt! Das Glockenseil ist gekappt — der Hohe Glöckner kann keinen Glockensturm mehr läuten!';
+        }},
+        { label: 'Seil mit Gewalt durchhauen (gratis, +2 Stadt-Unruhe → Boss-Sabotage)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 2);
+          if (!g.actSabotages.includes('sab_bellrope')) g.actSabotages.push('sab_bellrope');
+          return 'Das Seil peitscht gegen die Mauer (+2 Unruhe), aber die Sturmglocke bleibt stumm!';
+        }},
+        { label: 'Turmkasse plündern (+18 Gold & +10 HP für alle)', fn: (g) => {
+          g.gold += 18;
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 10); });
+          return 'Ihr lasst das Seil hängen und nehmt +18 Gold sowie Verbandszeug (+10 HP) mit.';
+        }}
+      ]
+    },
+    sab_torches: {
+      id: 'sab_torches', act: 2, shortLabel: 'Fackelöl',
+      badge: 'Fackelöl verwässert',
+      title: 'Sabotage: Das Fackel-Depot im Glockenturm',
+      bossEffect: 'Fackelträger-Begleitung erloschen (−40 % HP, kein Lichtkegel); Boss-Immunität 3 Runden aus & startet mit 🫗 Öl!',
+      text: 'Im Vorhof des Glockenturms stehen die Fackelkörbe und Salböle für das Gefolge des Hohen Glöckners.',
+      choices: [
+        { label: 'Fässer still verwässern (gratis bei Unruhe ≤ 2, sonst −16 Gold → Boss-Sabotage)', canPick: (g) => g.unrest <= 2 || g.gold >= 16, fn: (g) => {
+          const cost = g.unrest <= 2 ? 0 : 16;
+          g.gold -= cost;
+          if (!g.actSabotages.includes('sab_torches')) g.actSabotages.push('sab_torches');
+          return 'Sabotage geglückt! Die Turmfackeln erlöschen und der Hohe Glöckner startet verwirrt & voller 🫗 Öl!';
+        }},
+        { label: 'Fackelkörbe umstoßen (gratis, +2 Stadt-Unruhe → Boss-Sabotage)', fn: (g) => {
+          g.unrest = Math.min(6, g.unrest + 2);
+          if (!g.actSabotages.includes('sab_torches')) g.actSabotages.push('sab_torches');
+          return 'Rauch steigt auf (+2 Unruhe) — der Fackelträger verliert seinen Lichtkegel und der Boss seine Immunität (3 Runden)!';
+        }},
+        { label: 'Schmieröl & Proviant mitnehmen (+18 Gold & +10 HP für alle)', fn: (g) => {
+          g.gold += 18;
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 10); });
+          return 'Ihr sichert +18 Gold und +10 HP für die Gruppe.';
+        }}
+      ]
+    }
+  };
 
   // =========================================================================
   // 2. HELPERS, STRICT UNIQUE PICKER & SVG PORTRAITS
@@ -445,6 +638,7 @@
 
   function hasRelic(id) { return state.relics.some(r => r.id === id); }
   function hasTalent(id) { return state.talents.some(t => t.id === id); }
+  function hasActSabotage(id) { return !!(state && state.actSabotages && state.actSabotages.includes(id)); }
 
   function makeHero(def) {
     return {
@@ -455,23 +649,30 @@
   }
 
   function generateActMap(act) {
-    const colCounts = [3, 3, 4, 3, 3, 1];
+    // 8 stops before the boss (rows 0..7) + boss at row 8, with 2 rest stops (rows 3 & 7) and Boss Sabotage flanks (row 5)
+    const rowKinds = [
+      ['combat', 'combat', 'combat'],
+      ['combat', 'event', 'combat'],
+      ['combat', 'shop', 'event', 'combat'],
+      ['camp', 'event', 'camp'],
+      ['combat', 'elite', 'combat', 'event'],
+      ['sabotage', 'combat', 'sabotage'],
+      ['event', 'shop', 'elite', 'combat'],
+      ['camp', 'shop', 'camp'],
+      ['boss']
+    ];
+    const sabPair = act === 1 ? ['sab_horn', 'sab_armory'] : ['sab_bellrope', 'sab_torches'];
     const rows = [];
-    for (let r = 0; r < 6; r++) {
+    for (let r = 0; r < rowKinds.length; r++) {
       const nodes = [];
-      for (let c = 0; c < colCounts[r]; c++) {
-        let kind = 'combat';
-        if (r === 0) kind = 'combat';
-        else if (r === 5) kind = 'boss';
-        else if (r === 4) kind = c === 1 ? 'camp' : (c === 0 ? 'shop' : 'camp');
-        else if (r === 3) kind = c === 1 ? 'elite' : (c === 0 ? 'combat' : 'event');
-        else if (r === 2) kind = c === 1 ? 'shop' : (c === 2 ? 'event' : 'combat');
-        else kind = c === 1 ? 'event' : 'combat';
-        nodes.push({ id: `a${act}_r${r}_c${c}`, row: r, col: c, origKind: kind, kind, status: 'calm', next: [], visited: false });
+      for (let c = 0; c < rowKinds[r].length; c++) {
+        const kind = rowKinds[r][c];
+        const sabotageId = kind === 'sabotage' ? (c === 0 ? sabPair[0] : sabPair[1]) : null;
+        nodes.push({ id: `a${act}_r${r}_c${c}`, row: r, col: c, origKind: kind, kind, sabotageId, status: 'calm', next: [], visited: false });
       }
       rows.push(nodes);
     }
-    for (let r = 0; r < 5; r++) {
+    for (let r = 0; r < rows.length - 1; r++) {
       const cur = rows[r], nxt = rows[r + 1];
       const hasParent = new Array(nxt.length).fill(false);
       for (let i = 0; i < cur.length; i++) {
@@ -505,38 +706,58 @@
     return cur ? cur.next : [];
   }
 
-  function getUpcomingNodes(map) {
-    const curRow = map.currentNodeId ? findNode(map, map.currentNodeId).row : -1;
+  function getReachableFutureNodes(map) {
+    const bossRow = map.rows.length - 1;
+    const seen = new Set();
+    const queue = [...getReachableIds(map)];
     const out = [];
-    for (let r = curRow + 1; r < 5; r++) {
-      for (const n of map.rows[r]) if (!n.visited) out.push(n);
+    while (queue.length) {
+      const id = queue.shift();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const n = findNode(map, id);
+      if (!n || n.visited || n.row >= bossRow) continue;
+      out.push(n);
+      for (const nxt of n.next) {
+        if (!seen.has(nxt)) queue.push(nxt);
+      }
     }
+    out.sort((a, b) => a.row - b.row || a.col - b.col);
     return out;
   }
 
   function triggerAlarmMapShift() {
-    const upcoming = getUpcomingNodes(state.map);
-    const cands = upcoming.filter(n => n.kind !== 'boss' && n.kind !== 'warehouse' && n.status !== 'patrol' && n.kind !== 'blackmarket');
-    if (cands.length >= 1) {
-      cands[0].status = 'patrol';
-      state.mapEvents.push(`Alarm: Patrouille rückt auf Reihe ${cands[0].row + 1} vor.`);
+    const upcoming = getReachableFutureNodes(state.map);
+    const baseCands = upcoming.filter(n =>
+      n.kind !== 'boss' && n.kind !== 'warehouse' && n.kind !== 'blackmarket' && n.kind !== 'sabotage' && n.status !== 'patrol'
+    );
+    // Prefer non-camp nodes first; only allow patrolled camp if another reachable non-patrol camp exists in the same row
+    const patrolCands = baseCands.filter(n => n.kind !== 'camp');
+    const safeCampCands = baseCands.filter(n =>
+      n.kind === 'camp' && upcoming.filter(x => x.row === n.row && x.kind === 'camp' && x.status !== 'patrol').length >= 2
+    );
+    const patrolTarget = patrolCands[0] || safeCampCands[0] || null;
+    if (patrolTarget) {
+      patrolTarget.status = 'patrol';
+      state.mapEvents.push(`Alarm: Patrouille rückt auf Reihe ${patrolTarget.row + 1} vor.`);
     }
-    const whCands = cands.slice(1).filter(n => n.kind !== 'camp');
-    if (whCands.length >= 1) {
-      whCands[0].kind = 'warehouse';
-      whCands[0].status = 'warehouse';
-      state.mapEvents.push(`Alarm: Wachen verlassen ein Lager in Reihe ${whCands[0].row + 1} (extra Beute!).`);
+    const whPool = baseCands.filter(n => n !== patrolTarget && n.kind !== 'camp');
+    const whTarget = (patrolTarget && whPool.find(n => n.col !== patrolTarget.col)) || whPool[0] || null;
+    if (whTarget) {
+      whTarget.kind = 'warehouse';
+      whTarget.status = 'warehouse';
+      state.mapEvents.push(`Alarm: Wachen verlassen ein Lager in Reihe ${whTarget.row + 1} (extra Beute!).`);
     }
   }
 
   function syncUnrestMapEffects() {
     const map = state.map;
     if (!map) return;
-    const upcoming = getUpcomingNodes(map);
+    const upcoming = getReachableFutureNodes(map);
     const hasBm = upcoming.some(n => n.kind === 'blackmarket');
 
     for (const n of upcoming) {
-      if (n.kind === 'warehouse' || n.status === 'patrol') continue;
+      if (n.kind === 'warehouse' || n.kind === 'sabotage' || n.status === 'patrol') continue;
       if (state.unrest >= 4) {
         if (n.origKind === 'shop') { n.kind = 'shop'; n.status = 'locked'; }
         else if (n.kind === 'combat' || n.kind === 'elite') n.status = 'alert';
@@ -549,7 +770,7 @@
     }
 
     if (state.unrest >= 4 && !hasBm) {
-      const bmSlot = upcoming.find(n => (n.kind === 'event' || n.kind === 'combat') && n.status !== 'patrol' && n.kind !== 'warehouse');
+      const bmSlot = upcoming.find(n => (n.kind === 'event' || n.kind === 'combat') && n.status !== 'patrol' && n.kind !== 'warehouse' && n.kind !== 'sabotage');
       if (bmSlot) {
         bmSlot.kind = 'blackmarket';
         bmSlot.status = 'blackmarket';
@@ -559,17 +780,16 @@
   }
 
   // =========================================================================
-  // 4. DETERMINISTIC COMBAT ENGINE (Rev. 3: A1-A4 + B1-B4)
+  // 4. DETERMINISTIC COMBAT ENGINE (Rev. 4: 8-Stop Acts, Sabotage, Patrol Fix)
   // =========================================================================
 
   function noiseFloor(turn, isBoss) {
-    const start = isBoss ? 6 : 4;
+    const start = isBoss ? (hasActSabotage('sab_bellrope') ? 8 : 6) : 4;
     return turn >= start ? Math.min(12, (turn - start + 1) * 2) : 0;
   }
 
   function makeEnemy(kind, act, row, extraScale = 1, isReinforcement = false, eliteMod = false) {
-    const sc = (1 + (act - 1) * 0.34 + row * 0.08) * extraScale;
-    // B1 + B2 + B3: Stronger ATK (+20%), 3-Armor Guard, Torchbearer (strips dodge), Boss1 rally
+    const sc = (1 + (act - 1) * 0.54 + row * 0.062) * extraScale;
     const defs = {
       scout:    { name: 'Gassenspäher',    hp: 17, atk: 7,  armor: 0, color: '#e6b85c', pattern: ['front', 'alarm', 'front'] },
       hound:    { name: 'Wachhund',        hp: 18, atk: 9,  armor: 0, color: '#c96862', pattern: ['bleed_front', 'bark', 'bleed_front'] },
@@ -577,8 +797,8 @@
       crossbow: { name: 'Armbrustschütze', hp: 19, atk: 11, armor: 0, color: '#d98a4e', pattern: ['back', 'mid', 'back'] },
       torch:    { name: 'Fackelträger',    hp: 22, atk: 9,  armor: 1, color: '#f09448', pattern: ['front', 'aoe', 'front'] },
       ringer:   { name: 'Glockenläuter',   hp: 30, atk: 10, armor: 2, color: '#c49ae8', pattern: ['front', 'bell_alarm', 'aoe'] },
-      boss1:    { name: 'Wachthauptmann',  hp: 78, atk: 14, armor: 3, boss: true, color: '#ffd166', pattern: ['front_guard', 'rally', 'aoe'] },
-      boss2:    { name: 'Hoher Glöckner',  hp: 106,atk: 16, armor: 3, boss: true, color: '#ff7c70', pattern: ['aoe', 'bell_alarm', 'back'] }
+      boss1:    { name: 'Wachthauptmann',  hp: 88, atk: 15, armor: 3, boss: true, color: '#ffd166', pattern: ['front_guard', 'rally', 'aoe'] },
+      boss2:    { name: 'Hoher Glöckner',  hp: 124,atk: 18, armor: 3, boss: true, color: '#ff7c70', pattern: ['aoe', 'bell_alarm', 'back'] }
     };
     const d = defs[kind];
     return {
@@ -586,8 +806,8 @@
       hp: Math.round(d.hp * sc), maxHp: Math.round(d.hp * sc),
       atk: Math.round(d.atk * sc), armor: d.armor, maxArmor: d.armor, boss: !!d.boss, color: d.color,
       pattern: d.pattern, turnIdx: 0, isReinforcement,
-      riposte: (eliteMod && (kind === 'guard' || kind === 'ringer')) ? 4 : 0, // B3: Elite vigilance
-      alarmed: false,
+      riposte: (eliteMod && (kind === 'guard' || kind === 'ringer')) ? 4 : 0,
+      alarmed: false, sabotaged: false, extinguished: false, immunityDisabledUntilTurn: 0,
       block: 0, bleed: 0, bleedBy: null, bleedByAp: false,
       burn: 0, oil: false, oilBy: null, oilByAp: false,
       mark: false, markBy: null, markByAp: false,
@@ -601,21 +821,46 @@
     const act = state.act, r = node.row;
     const list = [];
     if (node.kind === 'boss') {
-      if (act === 1) list.push(makeEnemy('boss1', 1, r, 1), makeEnemy('scout', 1, r, 1));
-      else list.push(makeEnemy('boss2', 2, r, 1), makeEnemy('torch', 2, r, 1), makeEnemy('scout', 2, r, 1));
+      if (act === 1) {
+        const b1 = makeEnemy('boss1', 1, r, 1);
+        const sc = makeEnemy('scout', 1, r, 1);
+        if (hasActSabotage('sab_horn')) b1.sabotaged = true;
+        if (hasActSabotage('sab_armory')) {
+          b1.sabotaged = true;
+          b1.armor = 0; b1.maxArmor = 1;
+          b1.oil = true; b1.oilBy = null; b1.oilByAp = false;
+        }
+        list.push(b1, sc);
+      } else {
+        const b2 = makeEnemy('boss2', 2, r, 1);
+        const tr = makeEnemy('torch', 2, r, 1);
+        const sc = makeEnemy('scout', 2, r, 1);
+        if (hasActSabotage('sab_bellrope')) b2.sabotaged = true;
+        if (hasActSabotage('sab_torches')) {
+          b2.sabotaged = true;
+          b2.oil = true; b2.oilBy = null; b2.oilByAp = false;
+          b2.immunityDisabledUntilTurn = 4; // rounds 1..3 immune rotation disabled
+          tr.extinguished = true;
+          tr.hp = Math.round(tr.hp * 0.6);
+          tr.maxHp = tr.hp;
+        }
+        list.push(b2, tr, sc);
+      }
     } else if (node.kind === 'elite' || node.status === 'patrol' || node.status === 'locked') {
-      const m = node.kind === 'elite' ? 1.15 : 1.05;
+      const m = node.kind === 'elite' ? 1.12 : 1.04;
       list.push(makeEnemy('guard', act, r, m, false, true), makeEnemy('torch', act, r, m), makeEnemy('crossbow', act, r, m));
     } else {
-      // Enemy pacts! Row 0: Guard+Scout, Row 1: Hound+Crossbow (Blutspur!), Row 2: Guard+Scout+Torch (Lichtkegel!), Row 3: Hound+Crossbow+Ringer (Resonanz!)
       const setups = [
         ['guard', 'scout'],
         ['hound', 'crossbow'],
+        ['guard', 'scout'],
         ['guard', 'scout', 'torch'],
+        ['hound', 'crossbow', 'torch'],
+        ['guard', 'scout', 'ringer'],
         ['hound', 'crossbow', 'ringer'],
         ['guard', 'torch', 'ringer']
       ];
-      for (const k of setups[(r + act - 1) % setups.length]) list.push(makeEnemy(k, act, r, 1));
+      for (const k of setups[(r + (act - 1) * 2) % setups.length]) list.push(makeEnemy(k, act, r, 1));
     }
     if (node.status === 'alert' || node.status === 'patrol') {
       for (const e of list) e.block += 4;
@@ -630,8 +875,18 @@
     }
     if (p === 'alarm')       return { kind: 'alarm', noiseAdd: 5, dmg: 0, isAlarm: true, label: '📣 ALARM (+5 Lärm!)' };
     if (p === 'bark')        return { kind: 'alarm', noiseAdd: 3, dmg: 6, targetSlot: 0, isAlarm: true, label: '📣 Gebell (+3 Lärm) & ⚔ 6 → Front' };
-    if (p === 'bell_alarm')  return { kind: 'alarm', noiseAdd: 6, blkAll: 5, dmg: 0, isAlarm: true, label: '🔔 STURMGLOCKE (+6 Lärm, +5🛡 alle)' };
-    if (p === 'rally')       return { kind: 'rally', noiseAdd: 4, dmg: 0, isAlarm: true, label: '📯 SAMMELRUF (+1 Rüst., ruft Späher, +4 Lärm)' };
+    if (p === 'bell_alarm') {
+      if (e.kind === 'boss2' && hasActSabotage('sab_bellrope')) {
+        return { kind: 'sabotaged_bell', noiseAdd: 0, blkSelf: 2, dmg: 0, isAlarm: false, label: '✂️ SEIL GEKAPPT (+2🛡, 0 Lärm!)' };
+      }
+      return { kind: 'alarm', noiseAdd: 6, blkAll: 5, dmg: 0, isAlarm: true, label: '🔔 STURMGLOCKE (+6 Lärm, +5🛡 alle)' };
+    }
+    if (p === 'rally') {
+      if (e.kind === 'boss1' && hasActSabotage('sab_horn')) {
+        return { kind: 'rally', noiseAdd: 0, noSummon: true, dmg: 0, isAlarm: false, label: '✂️ HORN VERSTOPFT (+1 Rüst., kein Späher)' };
+      }
+      return { kind: 'rally', noiseAdd: 4, dmg: 0, isAlarm: true, label: '📯 SAMMELRUF (+1 Rüst., ruft Späher, +4 Lärm)' };
+    }
     if (p === 'front')       return { kind: 'single', targetSlot: 0, dmg: e.atk, label: `⚔ ${e.atk} → Front` };
     if (p === 'bleed_front') return { kind: 'single', targetSlot: 0, dmg: e.atk, bleed: 3, label: `⚔ ${e.atk} + 🩸3 → Front` };
     if (p === 'front_guard') return { kind: 'single', targetSlot: 0, dmg: e.atk, blkSelf: 6, label: `⚔ ${e.atk} → Front + 🛡6` };
@@ -659,8 +914,16 @@
     const enemies = createEncounter(node);
     const isAmbush = !!state.nextAmbush;
     state.nextAmbush = false;
+    const markAll = !!state.nextMarkAll;
+    state.nextMarkAll = false;
     let startNoise = state.unrest >= 3 ? Math.min(2, state.unrest - 2) : 0;
     if (state.nextSilentBonus) { startNoise = 0; state.nextSilentBonus = false; }
+
+    const initLog = [isAmbush ? 'Hinterhalt (aus stillem Sieg)! +1 AP in Runde 1 & Gegner zögern bei Alarm.' : `Gefecht gestartet (Start-Lärm: ${startNoise}/12).`];
+    if (node.kind === 'boss' && state.actSabotages.length) {
+      initLog.push(`✂️ Sabotage aktiv: ${state.actSabotages.map(id => SABOTAGE_DEFS[id]?.badge || id).join(', ')}!`);
+    }
+    if (markAll) initLog.push('Schlafkraut wirkt: Alle Gegner starten mit 👁 Markiert!');
 
     state.combat = {
       node, enemies, turn: 1,
@@ -680,7 +943,7 @@
       spawned4: false,
       spawned8: false,
       spawned12: false,
-      log: [isAmbush ? 'Hinterhalt (aus stillem Sieg)! +1 AP in Runde 1 & Gegner zögern bei Alarm.' : `Gefecht gestartet (Start-Lärm: ${startNoise}/12).`],
+      log: initLog,
       floats: {}
     };
     state.undoStack = [];
@@ -690,7 +953,7 @@
       h.block = 0; h.bleed = 0; h.acted = false; h.chargedHeavy = false;
       h.dodge = h.def.passiveId === 'swift_start' ? 1 : 0;
     });
-    if (isAmbush && hasRelic('ambush_horn')) enemies.forEach(e => { e.mark = true; e.markBy = null; e.markByAp = false; });
+    if ((isAmbush && hasRelic('ambush_horn')) || markAll) enemies.forEach(e => { e.mark = true; e.markBy = null; e.markByAp = false; });
     if (hasTalent('t_mark_start') && enemies[0]) { enemies[0].mark = true; enemies[0].markBy = null; enemies[0].markByAp = false; }
 
     beginPlayerTurn(true);
@@ -837,6 +1100,9 @@
       }
     }
     if (c.chainApUsed) grantsChainAp = false;
+    if (h.def.passiveId === 'muffled_shot' && reactions.length > 0 && reactionNoise > 0) {
+      reactionNoise = Math.max(0, reactionNoise - 1);
+    }
     return {
       dmg, baseNoise, reactionNoise, noise: baseNoise + reactionNoise,
       resonanceAdd, usesHeavyCharge, usedMuffledShot,
@@ -1214,7 +1480,7 @@
 
     // B2: Fackelträger Light Cone strips 1 Dodge before attacks!
     for (const e of c.enemies) {
-      if (e.hp > 0 && e.kind === 'torch' && !e.slipped && !e.silenced && !e.stunned) {
+      if (e.hp > 0 && e.kind === 'torch' && !e.extinguished && !e.slipped && !e.silenced && !e.stunned) {
         const victim = (state.party[2] && state.party[2].hp > 0 && state.party[2].dodge > 0)
           ? state.party[2]
           : state.party.find(h => h.hp > 0 && h.dodge > 0);
@@ -1274,18 +1540,27 @@
 
       const dmgScale = (e.slipped || e.silenced) ? 0.5 : 1.0;
 
-      if (it.kind === 'rally') {
-        // B4: Act I Boss Rally (+1 armor up to maxArmor, summons Scout if < 3 alive, +4 noise)
-        if (e.silenced) {
+      if (it.kind === 'sabotaged_bell') {
+        if (it.blkSelf) e.block += it.blkSelf;
+        pushFloat(e.id, '✂️ SEIL GEKAPPT!', '#7ec487');
+        c.log.push(`${e.name} zieht am gekappten Glockenseil — kein Alarm, nur +${it.blkSelf || 0}🛡!`);
+      } else if (it.kind === 'rally') {
+        // B4: Act I Boss Rally (+1 armor up to maxArmor, summons Scout if < 3 alive unless sabotaged, +4 noise unless sabotaged)
+        if (e.silenced && !it.noSummon) {
           pushFloat(e.id, 'SAMMELRUF GESTOPPT!', '#c49ae8');
           continue;
         }
         if (e.armor < e.maxArmor) e.armor++;
-        addNoise(it.noiseAdd, `${e.name}: Sammelruf (+${it.noiseAdd} Lärm, +1 Rüst.)!`, true);
-        if (c.enemies.filter(x => x.hp > 0).length < 3) {
-          const sc = makeEnemy('scout', state.act, c.node.row, 0.9, true);
-          c.enemies.push(sc);
-          c.log.push(`${e.name} ruft einen Gassenspäher herbei!`);
+        if (it.noSummon) {
+          pushFloat(e.id, '✂️ HORN STUMM!', '#7ec487');
+          c.log.push(`${e.name} bläst ins verstopfte Horn — kein Späher, 0 Lärm (+1 Rüst.)!`);
+        } else {
+          addNoise(it.noiseAdd, `${e.name}: Sammelruf (+${it.noiseAdd} Lärm, +1 Rüst.)!`, true);
+          if (c.enemies.filter(x => x.hp > 0).length < 3) {
+            const sc = makeEnemy('scout', state.act, c.node.row, 0.9, true);
+            c.enemies.push(sc);
+            c.log.push(`${e.name} ruft einen Gassenspäher herbei!`);
+          }
         }
       } else if (it.kind === 'alarm') {
         if (e.silenced) {
@@ -1314,10 +1589,14 @@
       }
     }
 
-    // Act II Boss immunity rotation
+    // Act II Boss immunity rotation (disabled during turns 1..3 if sab_torches is active)
     for (const e of c.enemies) {
       if (e.hp > 0 && e.kind === 'boss2') {
-        e.immuneReaction = e.lastHitReaction || null;
+        if (e.immunityDisabledUntilTurn && c.turn + 1 < e.immunityDisabledUntilTurn) {
+          e.immuneReaction = null;
+        } else {
+          e.immuneReaction = e.lastHitReaction || null;
+        }
         e.lastHitReaction = null;
       }
     }
@@ -1406,6 +1685,7 @@
       }
       if (isBoss && state.act === 1) {
         state.act = 2;
+        state.actSabotages = [];
         state.unrest = Math.max(0, state.unrest - 2);
         state.map = generateActMap(2);
       } else {
@@ -1580,9 +1860,40 @@
 
   function openShop(isBlackMarket = false) {
     state.modCache = {};
-    state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, inspectHero: 0, toast: '' };
+    state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, healUsed: false, inspectHero: 0, toast: '' };
     state.screen = 'shop';
     render();
+  }
+
+  function buyBlackMarketHeal() {
+    if (!state.shop || !state.shop.isBlackMarket || state.shop.healUsed || state.gold < 14) return false;
+    state.gold -= 14;
+    state.shop.healUsed = true;
+    state.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.35)); });
+    state.shop.toast = 'Schmuggel-Verband angelegt (+35 % Max-HP für alle).';
+    render();
+    return true;
+  }
+
+  function openSabotage(node) {
+    const def = SABOTAGE_DEFS[node.sabotageId] || (state.act === 1 ? SABOTAGE_DEFS.sab_horn : SABOTAGE_DEFS.sab_bellrope);
+    state.modCache = {};
+    state.sabotage = { def, result: null };
+    state.screen = 'sabotage';
+    render();
+  }
+
+  function pickSabotageChoice(idx) {
+    if (!state.sabotage || state.sabotage.result) return false;
+    const ch = state.sabotage.def.choices[idx];
+    if (!ch || (ch.canPick && !ch.canPick(state))) return false;
+    const res = ch.fn(state);
+    if (res !== null) {
+      state.sabotage.result = res;
+      syncUnrestMapEffects();
+      render();
+    }
+    return true;
   }
 
   function openWarehouse() {
@@ -1642,7 +1953,8 @@
 
     if (node.kind === 'warehouse') openWarehouse();
     else if (node.kind === 'blackmarket') openShop(true);
-    else if (node.kind === 'combat' || node.kind === 'elite' || node.kind === 'boss' || node.status === 'locked') startCombat(node);
+    else if (node.status === 'patrol' || node.status === 'locked' || node.kind === 'combat' || node.kind === 'elite' || node.kind === 'boss') startCombat(node);
+    else if (node.kind === 'sabotage') openSabotage(node);
     else if (node.kind === 'shop') openShop(false);
     else if (node.kind === 'camp') { state.modCache = {}; state.camp = { done: false, msg: '' }; state.screen = 'camp'; render(); }
     else if (node.kind === 'event') {
@@ -1685,8 +1997,9 @@
       nodesCleared: 0, quietClears: 0, alarmClears: 0,
       nextAmbush: false,
       nextSilentBonus: false,
-      party: [], relics: [], talents: [], seenEvents: [], lastEventId: null, mapEvents: [],
-      map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, modPicker: null, modCache: {},
+      nextMarkAll: false,
+      party: [], relics: [], talents: [], seenEvents: [], lastEventId: null, actSabotages: [], mapEvents: [],
+      map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, sabotage: null, modPicker: null, modCache: {},
       pendingTalents: [],
       undoStack: [],
       swapPickIdx: -1
@@ -1800,11 +2113,12 @@
   function renderMap() {
     const map = state.map;
     const reach = new Set(getReachableIds(map));
-    const W = 760, H = 415;
+    const lastRow = map.rows.length - 1;
+    const W = 760, H = 100 + lastRow * 64;
     const coords = {};
     for (let r = 0; r < map.rows.length; r++) {
       const row = map.rows[r];
-      const y = H - 46 - r * ((H - 96) / 5);
+      const y = H - 46 - r * ((H - 96) / Math.max(1, lastRow));
       for (let c = 0; c < row.length; c++) {
         const x = row.length === 1 ? W / 2 : 140 + c * ((W - 280) / (row.length - 1));
         coords[row[c].id] = { x, y };
@@ -1812,7 +2126,7 @@
     }
 
     const lines = [];
-    for (let r = 0; r < 5; r++) {
+    for (let r = 0; r < lastRow; r++) {
       for (const n of map.rows[r]) {
         const p1 = coords[n.id];
         for (const tid of n.next) {
@@ -1834,6 +2148,7 @@
       warehouse:   { icon: '📦', label: 'Ungesichertes Lager!', bg: '#203628', stroke: '#7ec487' },
       camp:        { icon: '🔥', label: 'Unterschlupf', bg: '#362719', stroke: '#eb8342' },
       event:       { icon: '❓', label: 'Ereignis', bg: '#2c2924', stroke: '#c4b08e' },
+      sabotage:    { icon: '✂️', label: 'Sabotage', bg: '#20343a', stroke: '#6fd3b8' },
       boss:        { icon: '👑', label: map.act === 1 ? 'Wachthauptmann' : 'Hoher Glöckner', bg: '#471a18', stroke: '#ffd166' }
     };
 
@@ -1844,20 +2159,22 @@
         const m = kindMeta[n.kind] || kindMeta.combat;
         const isReach = reach.has(n.id);
         const isCur = n.id === map.currentNodeId;
-        const rad = n.kind === 'boss' ? 27 : 21;
-        let badge = m.label, icon = m.icon, stroke = m.stroke;
+        const rad = n.kind === 'boss' ? 27 : 20;
+        let badge = (n.kind === 'sabotage' && n.sabotageId && SABOTAGE_DEFS[n.sabotageId])
+          ? `Sabotage: ${SABOTAGE_DEFS[n.sabotageId].shortLabel}` : m.label;
+        let icon = m.icon, stroke = m.stroke;
         if (!n.visited) {
           if (n.status === 'locked') { icon = '🔒'; badge = 'Verschlossen (Patrouille)'; stroke = '#e8776e'; }
           else if (n.status === 'patrol') { icon = '☠'; badge = 'Patrouille'; stroke = '#ff6b60'; }
-          else if (n.status === 'alert') { badge = `${m.label} (👁 Wachsam)`; stroke = '#f0b84a'; }
-          else if (isReach && state.nextAmbush && (n.kind === 'combat' || n.kind === 'elite')) { badge = `${m.label} (Hinterhalt)`; stroke = '#7ec487'; }
+          else if (n.status === 'alert') { badge = `${badge} (👁 Wachsam)`; stroke = '#f0b84a'; }
+          else if (isReach && state.nextAmbush && (n.kind === 'combat' || n.kind === 'elite')) { badge = `${badge} (Hinterhalt)`; stroke = '#7ec487'; }
         }
         nodesHtml.push(`
           <g data-act="${isReach ? 'enter-node' : ''}" data-id="${n.id}" style="${isReach ? 'cursor:pointer' : ''}" opacity="${isReach || isCur || n.visited ? 1 : 0.6}">
             ${isReach ? `<circle cx="${p.x}" cy="${p.y}" r="${rad + 6}" fill="none" stroke="${stroke}" stroke-width="2" stroke-opacity="0.75"/>` : ''}
             <circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${n.visited && !isCur ? '#191614' : m.bg}" stroke="${isCur ? '#ffd166' : stroke}" stroke-width="${isReach || isCur ? 2.6 : 1.6}"/>
-            <text x="${p.x}" y="${p.y + 6}" text-anchor="middle" font-size="${n.kind === 'boss' ? 21 : 16}" fill="#f5ecd9">${n.visited && !isCur ? '✓' : icon}</text>
-            <text x="${p.x}" y="${p.y + rad + 15}" text-anchor="middle" font-size="12" fill="${isReach ? '#f5d996' : '#a79c8a'}" font-weight="${isReach ? '700' : '400'}">${badge}</text>
+            <text x="${p.x}" y="${p.y + 6}" text-anchor="middle" font-size="${n.kind === 'boss' ? 21 : 15}" fill="#f5ecd9">${n.visited && !isCur ? '✓' : icon}</text>
+            <text x="${p.x}" y="${p.y + rad + 14}" text-anchor="middle" font-size="11.5" fill="${isReach ? '#f5d996' : '#a79c8a'}" font-weight="${isReach ? '700' : '400'}">${badge}</text>
           </g>`);
       }
     }
@@ -1884,9 +2201,13 @@
         <div class="between" style="margin-bottom:8px">
           <div>
             <h2 class="font-gothic amber" style="margin:0 0 2px;font-size:19px">${map.name}</h2>
-            <p class="xs muted" style="margin:0">Alarm baut die Karte um: 1 Knoten wird zur <strong>Patrouille</strong>, 1 anderer zum <strong>ungesicherten Lager</strong>. Ab Unruhe 4 schließen Händler und ein <strong>Schwarzmarkt</strong> öffnet.</p>
+            <p class="xs muted" style="margin:0">8 Stationen bis zum Boss · 2 Unterschlüpfe · Reihe 6 bietet <strong>✂️ Boss-Sabotage</strong>. Alarm schickt eine <strong>Patrouille</strong> & öffnet ein <strong>Lager</strong> auf erreichbaren Pfaden.</p>
           </div>
           <div class="row">
+            ${state.actSabotages.map(sid => {
+              const sdef = SABOTAGE_DEFS[sid];
+              return sdef ? `<span class="pill sage bold" title="${sdef.bossEffect}">✂️ ${sdef.badge}</span>` : '';
+            }).join('')}
             ${state.relics.map(r => `<span class="pill amber" title="${r.desc}">✧ ${r.name}</span>`).join('')}
             ${state.talents.map(t => `<span class="pill iron" title="${t.desc}">★ ${t.name}</span>`).join('')}
           </div>
@@ -2012,7 +2333,9 @@
                   </div>
                   <div class="row" style="justify-content:center;gap:4px;margin-bottom:4px">
                     ${covered ? `<span class="pill iron bold">🛡 Gedeckt</span>` : ''}
-                    ${e.kind === 'torch' && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill orange">🔦 −1💨</span>` : ''}
+                    ${e.sabotaged && e.hp > 0 ? `<span class="pill sage bold">✂️ Sabotiert</span>` : ''}
+                    ${e.extinguished && e.hp > 0 ? `<span class="pill sage">✂️ Erloschen</span>` : ''}
+                    ${e.kind === 'torch' && e.hp > 0 && !e.extinguished && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill orange">🔦 −1💨</span>` : ''}
                     ${e.riposte > 0 && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill crimson">⚔ Wachsam ${e.riposte}</span>` : ''}
                     ${e.immuneReaction ? `<span class="pill crimson bold">🚫 Immun: ${e.immuneReaction.replace('!','')}</span>` : ''}
                   </div>
@@ -2193,6 +2516,7 @@
             <p class="xs muted" style="margin:0">${sh.isBlackMarket ? 'Offen, weil die Stadt im Glockensturm liegt.' : 'Offen, solange die Stadt-Unruhe unter 4 bleibt.'}</p>
           </div>
           <div class="row">
+            ${sh.isBlackMarket ? `<button data-act="shop-heal" class="btn" ${sh.healUsed || state.gold < 14 ? 'disabled' : ''}>🩹 Schmuggel-Verband (14 G → +35 % HP)</button>` : ''}
             <button data-act="shop-mod" class="btn" ${sh.modUsed || state.gold < 20 ? 'disabled' : ''}>🔧 Waffe umbauen (20 G)</button>
             <button data-act="shop-bribe" class="btn" ${sh.bribeUsed || state.gold < 16 || state.unrest === 0 ? 'disabled' : ''}>Wache bestechen (16 G → −2 Unruhe)</button>
             <button data-act="back-map" class="btn btn-amber">Zur Karte →</button>
@@ -2277,6 +2601,26 @@
       </div>`;
   }
 
+  function renderSabotage() {
+    const { def, result } = state.sabotage;
+    return `
+      <div class="stage" style="max-width:760px;margin:0 auto">
+        <div class="xs sage bold" style="text-transform:uppercase;margin-bottom:4px">✂️ Boss-Sabotage (Akt ${def.act})</div>
+        <h2 class="font-gothic amber" style="margin:0 0 8px;font-size:24px">${def.title}</h2>
+        <p class="sm muted" style="margin:0 0 10px">${def.text}</p>
+        <div class="card xs sage" style="padding:10px 12px;margin-bottom:14px;border-color:rgba(111,211,184,0.45)"><strong>Wirkung im Bosskampf:</strong> ${def.bossEffect}</div>
+        ${result ? `
+          <div class="card sage sm" style="padding:14px;margin-bottom:14px">${result}</div>
+          <button data-act="back-map" class="btn btn-amber">Weiter →</button>` : `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${def.choices.map((ch, i) => {
+              const ok = !ch.canPick || ch.canPick(state);
+              return `<button data-act="${ok ? 'pick-sabotage' : ''}" data-idx="${i}" ${ok ? '' : 'disabled'} class="card ${ok ? 'clickable' : 'disabled'} bold sm" style="padding:12px 14px;text-align:left;color:#ede6d6">${ch.label}</button>`;
+            }).join('')}
+          </div>`}
+      </div>`;
+  }
+
   function renderEnd(win) {
     return `
       <div class="stage center" style="max-width:620px;margin:0 auto;padding:28px">
@@ -2300,6 +2644,7 @@
     else if (state.screen === 'shop') body = renderShop();
     else if (state.screen === 'camp') body = renderCamp();
     else if (state.screen === 'event') body = renderEvent();
+    else if (state.screen === 'sabotage') body = renderSabotage();
     else body = renderEnd(state.screen === 'victory');
     app.innerHTML = renderTopBar() + body;
   }
@@ -2369,6 +2714,8 @@
       skipReward();
     } else if (act === 'buy-offer') {
       buyOffer(Number(el.dataset.oi), Number(el.dataset.hi || 0));
+    } else if (act === 'shop-heal') {
+      buyBlackMarketHeal();
     } else if (act === 'shop-mod') {
       if (state.gold >= 20 && !state.shop.modUsed) {
         openModPicker('shop');
@@ -2391,9 +2738,12 @@
       const ch = state.mystery.ev.choices[Number(el.dataset.idx)];
       const res = ch.fn(state);
       if (res !== null) { state.mystery.result = res; syncUnrestMapEffects(); render(); }
+    } else if (act === 'pick-sabotage') {
+      pickSabotageChoice(Number(el.dataset.idx));
     } else if (act === 'back-map') {
       syncUnrestMapEffects();
-      state.screen = 'map'; render();
+      state.screen = state.pendingTalents.length > 0 ? 'talent' : 'map';
+      render();
     } else if (act === 'new-run') {
       initSelect();
     }
@@ -2415,12 +2765,14 @@
   if (HEADLESS || globalThis.__STILLWACHT_EXPOSE) {
     globalThis.__STILLWACHT_API = {
       get state() { return state; },
-      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS,
-      initSelect, startRun, enterNode, getReachableIds, findNode, startCombat, makeEnemy, buildIntentForIndex,
+      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS, SABOTAGE_DEFS,
+      initSelect, startRun, enterNode, getReachableIds, getReachableFutureNodes, findNode, startCombat, makeEnemy, buildIntentForIndex,
+      triggerAlarmMapShift, syncUnrestMapEffects,
       useWeapon, endPlayerTurn, swapPositions, undoAction, previewWeapon, previewWeaponCard, effectiveArmor,
       isEnemyCovered, hasResonanceRinger, findFirstTargetableEnemyIdx, noiseFloor, grantXp,
       weaponTags, modOptionsForWeapon, openModPicker, cancelModPicker, selectModWeapon, applyWeaponMod,
-      openShop, openWarehouse, pickTalent, pickReward, skipReward, buyOffer, campAction, render, renderCombat
+      openShop, buyBlackMarketHeal, openSabotage, pickSabotageChoice, openWarehouse,
+      pickTalent, pickReward, skipReward, buyOffer, campAction, render, renderCombat, renderMap
     };
   }
 

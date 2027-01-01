@@ -157,11 +157,11 @@ function loadGame(seed, withRender = false) {
   const { api } = loadGame(106);
   api.state.pickedIds = ['bellringer', 'ashwitch', 'scout'];
   api.startRun();
-  const n2 = { id: 't_torch', row: 2, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
-  api.state.map.rows[0][0] = n2;
-  api.enterNode(n2.id);
+  const n3 = { id: 't_torch', row: 3, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+  api.state.map.rows[0][0] = n3;
+  api.enterNode(n3.id);
   const c = api.state.combat;
-  assert.ok(c.enemies.some(e => e.kind === 'torch'), 'Row 2 has Fackelträger');
+  assert.ok(c.enemies.some(e => e.kind === 'torch'), 'Row 3 has Fackelträger');
   assert.equal(api.state.party[2].dodge, 1, 'Scout starts with 1 dodge');
   api.useWeapon(2, 1); // silver_bolt
   api.endPlayerTurn();
@@ -194,11 +194,11 @@ function loadGame(seed, withRender = false) {
   const { api } = loadGame(107);
   api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
   api.startRun();
-  const n3 = { id: 't_res', row: 3, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
-  api.state.map.rows[0][0] = n3;
-  api.enterNode(n3.id);
+  const n5 = { id: 't_res', row: 5, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+  api.state.map.rows[0][0] = n5;
+  api.enterNode(n5.id);
   const c = api.state.combat;
-  assert.equal(api.hasResonanceRinger(c), true, 'Row 3 has Glockenläuter with Resonance');
+  assert.equal(api.hasResonanceRinger(c), true, 'Row 5 has Glockenläuter with Resonance');
   const pv = api.previewWeapon(api.state.party[0], api.state.party[0].weapons[1], c.enemies[0]);
   assert.equal(pv.resonanceAdd, 1, 'B2: Glockenläuter Resonance adds +1 noise to loud actions');
   assert.equal(pv.noise, 5);
@@ -207,7 +207,7 @@ function loadGame(seed, withRender = false) {
   const { api: apiB1 } = loadGame(1071);
   apiB1.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
   apiB1.startRun();
-  const nb1 = { id: 't_b1', row: 5, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+  const nb1 = { id: 't_b1', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
   apiB1.state.map.rows[0][0] = nb1;
   apiB1.enterNode(nb1.id);
   const cb1 = apiB1.state.combat;
@@ -224,7 +224,7 @@ function loadGame(seed, withRender = false) {
   apiB2.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
   apiB2.startRun();
   apiB2.state.act = 2;
-  const nb2 = { id: 't_b2', row: 5, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+  const nb2 = { id: 't_b2', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
   apiB2.state.map.rows[0][0] = nb2;
   apiB2.enterNode(nb2.id);
   const cb2 = apiB2.state.combat;
@@ -254,11 +254,11 @@ function loadGame(seed, withRender = false) {
   for (const e of c.enemies) e.hp = 1;
   api.useWeapon(0, 0);
   api.useWeapon(2, 0);
-  const up = api.state.map.rows.slice(1, 5).flat();
+  const up = api.getReachableFutureNodes(api.state.map);
   assert.ok(up.some(n => n.status === 'patrol'));
   assert.ok(up.some(n => n.kind === 'warehouse'));
   assert.ok(up.some(n => n.kind === 'blackmarket'));
-  console.log('UNIT 8 PASS: Alarm spawns patrol + warehouse + Black Market');
+  console.log('UNIT 8 PASS: Alarm spawns patrol + warehouse + Black Market on reachable paths');
 }
 
 // Unit 9 (Regression F1): Alarm +4 Block & +2 ATK intent update persist; Boss2 STURMGLOCKE +5 Block persists on all minions
@@ -286,7 +286,7 @@ function loadGame(seed, withRender = false) {
   api2.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
   api2.startRun();
   api2.state.act = 2;
-  const nb2 = { id: 'f1_b2', row: 5, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+  const nb2 = { id: 'f1_b2', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
   api2.state.map.rows[0][0] = nb2;
   api2.enterNode(nb2.id);
   const c2 = api2.state.combat;
@@ -458,9 +458,9 @@ function loadGame(seed, withRender = false) {
   const { api } = loadGame(116, true);
   api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
   api.startRun();
-  const n2 = { id: 'f8_torch', row: 2, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
-  api.state.map.rows[0][0] = n2;
-  api.enterNode(n2.id);
+  const n3 = { id: 'f8_torch', row: 3, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+  api.state.map.rows[0][0] = n3;
+  api.enterNode(n3.id);
   const c = api.state.combat;
 
   // Downed hero swap rejected
@@ -475,6 +475,272 @@ function loadGame(seed, withRender = false) {
   torch.stunned = true;
   assert.ok(!api.renderCombat().includes('🔦 −1💨'), 'F8: Stunned Torchbearer omits light-cone badge');
   console.log('UNIT 16 PASS (F8): Downed hero swap blocked & stunned Torchbearer badge hidden');
+}
+
+// Unit 17 (Rev. 4 Patrol Fix): Alarm patrol, warehouse, and Black Market ONLY land on forward-reachable nodes
+{
+  const { api } = loadGame(117);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
+  api.startRun();
+  // Stand on left-most node of Row 0 -> right-most node of Row 1 (a1_r1_c2) is NOT reachable!
+  const map = api.state.map;
+  map.rows[0][0].visited = true;
+  map.currentNodeId = map.rows[0][0].id;
+  const reachableBefore = new Set(api.getReachableFutureNodes(map).map(n => n.id));
+  assert.equal(reachableBefore.has('a1_r1_c2'), false, 'a1_r1_c2 is unreachable from left branch a1_r0_c0');
+
+  api.state.unrest = 4;
+  api.triggerAlarmMapShift();
+  api.syncUnrestMapEffects();
+
+  const allNodes = map.rows.flat();
+  const patrols = allNodes.filter(n => n.status === 'patrol');
+  const warehouses = allNodes.filter(n => n.kind === 'warehouse');
+  const bms = allNodes.filter(n => n.kind === 'blackmarket');
+  assert.equal(patrols.length, 1, 'Alarm spawned 1 patrol');
+  assert.equal(warehouses.length, 1, 'Alarm spawned 1 warehouse');
+  assert.equal(bms.length, 1, 'Unrest 4 opened 1 black market');
+  assert.ok(reachableBefore.has(patrols[0].id), `Patrol ${patrols[0].id} is strictly forward-reachable`);
+  assert.ok(reachableBefore.has(warehouses[0].id), `Warehouse ${warehouses[0].id} is strictly forward-reachable`);
+  assert.ok(reachableBefore.has(bms[0].id), `Black market ${bms[0].id} is strictly forward-reachable`);
+  assert.notEqual(patrols[0].kind, 'sabotage', 'Patrol never overwrites sabotage');
+  console.log(`UNIT 17 PASS (Rev. 4): Patrol (${patrols[0].id}), Warehouse (${warehouses[0].id}), Black Market (${bms[0].id}) all forward-reachable`);
+}
+
+// Unit 18 (Rev. 4 Patrol Fix): Patrol on event, shop, or camp ALWAYS starts Patrol combat
+{
+  for (const origKind of ['event', 'shop', 'camp']) {
+    const { api } = loadGame(118);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    const pNode = { id: `patrol_${origKind}`, row: 2, col: 0, origKind, kind: origKind, status: 'patrol', next: [], visited: false };
+    api.state.map.rows[0][0] = pNode;
+    api.enterNode(pNode.id);
+    assert.equal(api.state.screen, 'combat', `Patrol on ${origKind} node starts combat instead of ${origKind}`);
+    assert.ok(api.state.combat.enemies.length === 3, `Patrol on ${origKind} spawns 3-enemy patrol encounter`);
+    assert.ok(api.state.combat.enemies.every(e => e.block >= 4), `Patrol enemies start with +4 block`);
+  }
+  console.log('UNIT 18 PASS (Rev. 4): Patrol status triggers patrol combat on event, shop, and camp');
+}
+
+// Unit 19 (Rev. 4 Map Structure): 8 stops before Boss (9 rows), 2 rest stops, Row 5 Boss Sabotages, full DAG connectivity
+{
+  const { api } = loadGame(119, true);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  api.startRun();
+  for (const act of [1, 2]) {
+    if (act === 2) {
+      api.state.act = 2;
+      const nb1 = { id: 'win_b1', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+      api.state.map.rows[0][0] = nb1;
+      api.state.act = 1;
+      api.enterNode(nb1.id);
+      for (const e of api.state.combat.enemies) e.hp = 1;
+      api.state.combat.selectedEnemy = 0; api.useWeapon(0, 0);
+      api.state.combat.selectedEnemy = 1; api.useWeapon(2, 0);
+    }
+    const map = api.state.map;
+    assert.equal(map.rows.length, 9, `Act ${act}: 9 rows (8 stops + boss)`);
+    assert.equal(map.rows[8].length, 1);
+    assert.equal(map.rows[8][0].kind, 'boss');
+    const campRows = map.rows.filter(row => row.some(n => n.kind === 'camp'));
+    assert.equal(campRows.length, 2, `Act ${act}: 2 rest-stop rows (camp)`);
+    const sabNodes = map.rows[5].filter(n => n.kind === 'sabotage');
+    assert.equal(sabNodes.length, 2, `Act ${act}: Row 5 has 2 sabotage flanks`);
+    assert.notEqual(sabNodes[0].sabotageId, sabNodes[1].sabotageId, `Act ${act}: 2 distinct sabotage targets`);
+    // Full DAG connectivity: every row 0..7 has outgoing edges; every row 1..8 has >= 1 parent
+    for (let r = 0; r < 8; r++) {
+      const children = new Set();
+      for (const n of map.rows[r]) {
+        assert.ok(n.next.length >= 1, `Act ${act} ${n.id} has outgoing edge`);
+        for (const tid of n.next) children.add(tid);
+      }
+      for (const nxt of map.rows[r + 1]) {
+        assert.ok(children.has(nxt.id), `Act ${act} ${nxt.id} has incoming parent edge`);
+      }
+    }
+    assert.ok(api.renderMap().includes('Sabotage:'), `Act ${act} map renders sabotage labels`);
+  }
+  console.log('UNIT 19 PASS (Rev. 4): 8-stop acts (9 rows), 2 rest stops, Row-5 sabotage flanks, connected DAG');
+}
+
+// Unit 20 (Rev. 4 Boss Sabotage): Act I (sab_horn, sab_armory) & Act II (sab_bellrope, sab_torches) + canPick guard + Act 2 reset
+{
+  // sab_horn: gold guard + disables Boss1 rally scout summon & alarm noise
+  {
+    const { api } = loadGame(1201);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.gold = 5;
+    api.openSabotage({ sabotageId: 'sab_horn' });
+    assert.equal(api.pickSabotageChoice(0), false, 'sab_horn quiet choice rejected when gold < 12');
+    assert.equal(api.state.sabotage.result, null, 'Rejected sabotage choice does not lock screen');
+    api.state.gold = 20;
+    assert.equal(api.pickSabotageChoice(0), true);
+    assert.ok(api.state.actSabotages.includes('sab_horn'));
+    assert.equal(api.state.gold, 8);
+
+    const nb1 = { id: 'sab_b1', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = nb1;
+    api.state.map.currentNodeId = null;
+    api.enterNode(nb1.id);
+    const c = api.state.combat;
+    const b1 = c.enemies[0];
+    assert.equal(b1.sabotaged, true);
+    b1.intent = api.buildIntentForIndex(b1, 1, false); // rally
+    assert.equal(b1.intent.noSummon, true);
+    assert.equal(b1.intent.noiseAdd, 0);
+    const aliveBefore = c.enemies.filter(e => e.hp > 0).length;
+    c.noise = 0;
+    api.endPlayerTurn();
+    assert.equal(c.enemies.filter(e => e.hp > 0).length, aliveBefore, 'sab_horn prevented Boss1 from summoning Scout');
+    assert.equal(c.noise, 0, 'sab_horn produced 0 rally noise');
+
+    // Act 2 transition clears actSabotages
+    for (const e of c.enemies) e.hp = 1;
+    c.selectedEnemy = 0; api.useWeapon(0, 0);
+    c.selectedEnemy = 1; api.useWeapon(2, 0);
+    assert.equal(api.state.act, 2);
+    assert.equal(api.state.actSabotages.length, 0, 'Act 2 transition resets actSabotages');
+  }
+
+  // sab_armory: Boss1 starts with 0 armor (max 1) & oil
+  {
+    const { api } = loadGame(1202);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.actSabotages.push('sab_armory');
+    const nb1 = { id: 'sab_b1a', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = nb1;
+    api.enterNode(nb1.id);
+    const b1 = api.state.combat.enemies[0];
+    assert.equal(b1.armor, 0, 'sab_armory strips Boss1 starting armor to 0');
+    assert.equal(b1.maxArmor, 1, 'sab_armory caps Boss1 maxArmor at 1');
+    assert.equal(b1.oil, true, 'sab_armory drenches Boss1 in oil');
+  }
+
+  // sab_bellrope: Boss2 STURMGLOCKE crippled (0 noise, 0 minion block, +2 self block) + noiseFloor delayed by 2 turns
+  {
+    const { api } = loadGame(1203);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.act = 2;
+    api.state.actSabotages.push('sab_bellrope');
+    assert.equal(api.noiseFloor(6, true), 0, 'sab_bellrope delays Boss noise floor from R6 to R8');
+    assert.equal(api.noiseFloor(8, true), 2, 'sab_bellrope Boss noise floor starts at R8');
+    const nb2 = { id: 'sab_b2r', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = nb2;
+    api.enterNode(nb2.id);
+    const c = api.state.combat;
+    c.enemies[0].intent = api.buildIntentForIndex(c.enemies[0], 1, false);
+    c.enemies[1].intent = api.buildIntentForIndex(c.enemies[1], 0, false);
+    c.enemies[2].intent = api.buildIntentForIndex(c.enemies[2], 0, false);
+    assert.equal(c.enemies[0].intent.kind, 'sabotaged_bell');
+    c.noise = 0;
+    api.endPlayerTurn();
+    assert.equal(c.noise, 0, 'sab_bellrope prevents STURMGLOCKE alarm noise');
+    assert.equal(c.enemies[0].block, 2, 'sab_bellrope gives Boss2 only +2 self block');
+    assert.equal(c.enemies[1].block, 0, 'sab_bellrope gives 0 minion block');
+  }
+
+  // sab_torches: Torchbearer extinguished (no dodge strip) & Boss2 immunity disabled for turns 1..3
+  {
+    const { api } = loadGame(1204, true);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'scout'];
+    api.startRun();
+    api.state.act = 2;
+    api.state.actSabotages.push('sab_torches');
+    const nb2 = { id: 'sab_b2t', row: 8, col: 0, kind: 'boss', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = nb2;
+    api.enterNode(nb2.id);
+    const c = api.state.combat;
+    const boss2 = c.enemies[0];
+    const torch = c.enemies.find(e => e.kind === 'torch');
+    assert.equal(torch.extinguished, true);
+    assert.equal(boss2.oil, true);
+    assert.ok(!api.renderCombat().includes('🔦 −1💨'), 'sab_torches hides Torchbearer light-cone badge');
+    c.selectedEnemy = 0;
+    api.useWeapon(0, 0); // bash oiled boss2 -> AUSGERUTSCHT!
+    api.useWeapon(2, 1); // scout acts so dodge stays 1 (no passive dodge gain)
+    c.enemies.forEach(e => { e.intent = { kind: 'surprised', dmg: 0, label: 'wait' }; });
+    api.endPlayerTurn();
+    assert.equal(api.state.party[2].dodge, 1, 'sab_torches extinguished Torchbearer did NOT strip Scout dodge');
+    assert.equal(boss2.immuneReaction, null, 'sab_torches disabled Boss2 rotating immunity on early turns');
+  }
+  console.log('UNIT 20 PASS (Rev. 4): All 4 Boss Sabotages (Act I & II) + gold guard + Act 2 reset');
+}
+
+// Unit 21 (Rev. 4 New Events): 7 total events, all 4 new events execute cleanly, ev_deserter XP level-up & ev_apothecary nextMarkAll
+{
+  const { api } = loadGame(121);
+  assert.ok(api.MYSTERY_EVENTS.length >= 7, `Expected >= 7 events, got ${api.MYSTERY_EVENTS.length}`);
+  const newIds = ['ev_lantern_watch', 'ev_sewer_grate', 'ev_deserter', 'ev_apothecary'];
+  for (const eid of newIds) {
+    const ev = api.MYSTERY_EVENTS.find(x => x.id === eid);
+    assert.ok(ev, `Missing new event ${eid}`);
+    for (let ci = 0; ci < ev.choices.length; ci++) {
+      const { api: a2 } = loadGame(1210 + ci);
+      a2.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+      a2.startRun();
+      a2.state.gold = 40;
+      a2.state.unrest = 2;
+      const res = ev.choices[ci].fn(a2.state);
+      assert.ok(typeof res === 'string' && res.length > 0, `${eid} choice ${ci} returned text`);
+    }
+  }
+  // ev_deserter Choice 0 XP triggers talent level-up
+  const { api: aXp } = loadGame(1215);
+  aXp.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  aXp.startRun();
+  aXp.state.gold = 30; aXp.state.xp = 10;
+  const evDes = aXp.MYSTERY_EVENTS.find(x => x.id === 'ev_deserter');
+  evDes.choices[0].fn(aXp.state);
+  assert.equal(aXp.state.level, 2, 'ev_deserter +20 XP triggered level-up');
+  assert.equal(aXp.state.pendingTalents.length, 1);
+
+  // ev_apothecary Choice 1 marks all enemies on next combat
+  const { api: aMk } = loadGame(1216);
+  aMk.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  aMk.startRun();
+  const evApo = aMk.MYSTERY_EVENTS.find(x => x.id === 'ev_apothecary');
+  evApo.choices[1].fn(aMk.state);
+  assert.equal(aMk.state.nextMarkAll, true);
+  aMk.enterNode(aMk.getReachableIds(aMk.state.map)[0]);
+  assert.ok(aMk.state.combat.enemies.every(e => e.mark === true), 'ev_apothecary Schlafkraut marks all enemies at combat start');
+  console.log('UNIT 21 PASS (Rev. 4): 7 total events verified, ev_deserter level-up & ev_apothecary mark-all');
+}
+
+// Unit 22 (Rev. 4 Pistol-Trio Tuning): Gunner reaction noise control (-1 reaction noise) & Black Market heal
+{
+  const { api } = loadGame(122);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
+  api.startRun();
+  api.enterNode(api.getReachableIds(api.state.map)[0]);
+  const c = api.state.combat;
+  c.selectedEnemy = 0;
+
+  // Without reaction: lead_pistol noise = 2 (first loud via muffled_shot)
+  const pvPlain = api.previewWeapon(api.state.party[2], api.state.party[2].weapons[0], c.enemies[0]);
+  assert.equal(pvPlain.reactionNoise, 0);
+  assert.equal(pvPlain.noise, 2);
+
+  // With oil -> STICHFLAMME!: reaction noise reduced 2 -> 1 (total 2+1=3, keepable under Ashwitch -2!)
+  api.useWeapon(1, 0); // ashwitch oil_flask
+  const pvReact = api.previewWeapon(api.state.party[2], api.state.party[2].weapons[0], c.enemies[0]);
+  assert.equal(pvReact.reactionNoise, 1, 'Gunner STICHFLAMME reaction noise reduced 2 -> 1');
+  assert.equal(pvReact.noise, 3, 'Gunner oil->pistol first shot totals 3 noise (keepable under Ashwitch -2!)');
+  api.useWeapon(2, 0);
+  assert.equal(c.noise, 3, 'Actual combat noise is 3 after oil->lead_pistol');
+
+  // Black Market heal
+  api.state.gold = 30;
+  api.state.party[0].hp = 20;
+  api.openShop(true);
+  assert.equal(api.buyBlackMarketHeal(), true);
+  assert.equal(api.state.gold, 16);
+  assert.equal(api.state.party[0].hp, 20 + Math.round(api.state.party[0].maxHp * 0.35));
+  assert.equal(api.buyBlackMarketHeal(), false, 'Black Market heal usable once per visit');
+  console.log('UNIT 22 PASS (Rev. 4): Gunner reaction noise control (-1) & Black Market heal');
 }
 
 // =========================================================================
@@ -582,7 +848,6 @@ function playTurn(api, mode) {
     const midDamp = (mid && mid.hp > 0 && !mid.acted) ? (mid.def.passiveId === 'hush_mid' ? 2 : 1) : 0;
     const fl = api.noiseFloor(c.turn, c.isBoss);
     const urgentAlarm = alive.some(x => x.e.intent?.isAlarm && !x.e.silenced && !x.e.stunned);
-    const coveredScout = alive.some(x => api.isEnemyCovered(c, x.e));
 
     let best = null;
     for (const { e, i: ei } of targetable) {
@@ -604,7 +869,7 @@ function playTurn(api, mode) {
             if (pv.slips) sc += 36;
           }
           // Stop Torchbearer / Ringer / Alarm
-          if (e.kind === 'torch' && !e.slipped && !e.silenced && (pv.slips || pv.silences || effDmg >= e.hp)) sc += 14;
+          if (e.kind === 'torch' && !e.extinguished && !e.slipped && !e.silenced && (pv.slips || pv.silences || effDmg >= e.hp)) sc += 14;
           if (e.intent?.isAlarm && !e.silenced && !e.stunned) {
             if (pv.silences) sc += 38;
             if (effDmg >= e.hp + e.block) sc += 40;
@@ -644,7 +909,7 @@ function simulateRun(mode, heroes, seed, withRender = false) {
 
   let guard = 0;
   const runTracker = { lastEvId: null, lastEvNode: null };
-  while (guard++ < 85) {
+  while (guard++ < 150) {
     if (withRender) api.render();
     checkNoDuplicates(api, runTracker);
     if (s.screen === 'victory') return { won: true, act: 2, quiet: s.quietClears, alarm: s.alarmClears };
@@ -657,7 +922,17 @@ function simulateRun(mode, heroes, seed, withRender = false) {
         const avgHp = s.party.reduce((a, h) => a + h.hp / h.maxHp, 0) / 3;
         pick = ids.sort((a, b) => {
           const na = api.findNode(s.map, a), nb = api.findNode(s.map, b);
-          const score = (n) => n.kind === 'warehouse' ? 22 : n.kind === 'camp' ? (avgHp < 0.65 || s.unrest >= 3 ? 16 : 6) : n.kind === 'shop' && n.status !== 'locked' ? (s.gold >= 24 ? 11 : 2) : n.kind === 'event' ? 7 : n.kind === 'combat' ? 5 : 2;
+          const score = (n) => {
+            if (n.status === 'patrol' || n.status === 'locked') return -5;
+            if (n.kind === 'sabotage') return 26;
+            if (n.kind === 'warehouse') return 22;
+            if (n.kind === 'camp') return (avgHp < 0.72 || s.unrest >= 3) ? 18 : 9;
+            if (n.kind === 'blackmarket') return (s.gold >= 14 && avgHp < 0.75) ? 16 : (s.gold >= 26 ? 12 : 4);
+            if (n.kind === 'shop') return s.gold >= 24 ? 11 : 3;
+            if (n.kind === 'event') return 8;
+            if (n.kind === 'combat') return 5;
+            return 2;
+          };
           return score(nb) - score(na);
         })[0];
       } else {
@@ -687,6 +962,10 @@ function simulateRun(mode, heroes, seed, withRender = false) {
         api.pickReward(wi, hi);
       } else api.pickReward(rw.choices.length - 1, 0);
     } else if (s.screen === 'shop') {
+      const avgHp = s.party.reduce((a, h) => a + h.hp / h.maxHp, 0) / 3;
+      if (mode === 'mixed' && s.shop.isBlackMarket && avgHp < 0.72 && s.gold >= 14) {
+        api.buyBlackMarketHeal();
+      }
       s.shop.offers.forEach((o, oi) => {
         if (o.bought || s.gold < o.cost) return;
         if (o.kind === 'relic') api.buyOffer(oi, 0);
@@ -706,7 +985,7 @@ function simulateRun(mode, heroes, seed, withRender = false) {
       s.screen = 'map';
     } else if (s.screen === 'camp') {
       const avgHp = s.party.reduce((a, h) => a + h.hp / h.maxHp, 0) / 3;
-      if (mode === 'mixed' && avgHp >= 0.72 && s.unrest <= 2) {
+      if (mode === 'mixed' && avgHp >= 0.74 && s.unrest <= 2) {
         api.campAction('mod');
         if (s.screen === 'mod' && s.modPicker.options.length) api.applyWeaponMod(0);
         s.screen = 'map';
@@ -714,15 +993,31 @@ function simulateRun(mode, heroes, seed, withRender = false) {
         api.campAction(s.unrest >= 3 && mode === 'mixed' ? 'hide' : 'rest');
         s.screen = 'map';
       }
+    } else if (s.screen === 'sabotage') {
+      if (mode === 'mixed') {
+        if (!api.pickSabotageChoice(0)) api.pickSabotageChoice(1);
+      } else {
+        api.pickSabotageChoice(2);
+      }
+      s.screen = s.pendingTalents.length > 0 ? 'talent' : 'map';
     } else if (s.screen === 'event') {
-      const ch = s.mystery.ev.choices[0];
+      const ev = s.mystery.ev;
+      const avgHp = s.party.reduce((a, h) => a + h.hp / h.maxHp, 0) / 3;
+      let ci = 0;
+      if (mode === 'mixed') {
+        if (ev.id === 'ev_smuggler' && s.unrest > 2) ci = s.gold >= 18 ? 1 : 2;
+        else if (ev.id === 'ev_apothecary') ci = avgHp < 0.70 && s.gold >= 16 ? 0 : (s.unrest <= 2 || s.gold >= 10 ? 1 : 2);
+        else if (ev.id === 'ev_deserter') ci = s.gold >= 16 ? 0 : (s.unrest <= 1 ? 1 : 2);
+        else if (ev.id === 'ev_sewer_grate') ci = s.unrest >= 3 && avgHp > 0.60 ? 0 : 2;
+      }
+      const ch = ev.choices[ci] || ev.choices[0];
       const res = ch.fn(s);
       if (s.screen === 'mod') {
         if (s.modPicker.options.length) api.applyWeaponMod(0);
-        s.screen = 'map';
+        s.screen = s.pendingTalents.length > 0 ? 'talent' : 'map';
       } else {
         s.mystery.result = res;
-        s.screen = 'map';
+        s.screen = s.pendingTalents.length > 0 ? 'talent' : 'map';
       }
     }
   }
@@ -742,7 +1037,7 @@ const TESTS = [
   { label: '4c. Gemischt (Öl+Pistole)', mode: 'mixed', heroes: ['bellringer', 'ashwitch', 'gunner'] }
 ];
 
-console.log(`\n--- 4-STRATEGY BENCHMARK Rev. 3 (${N} seeds each) ---`);
+console.log(`\n--- 4-STRATEGY BENCHMARK Rev. 4 (${N} seeds each) ---`);
 for (const t of TESTS) {
   let wins = 0, act1 = 0, quiet = 0, alarm = 0;
   for (let i = 1; i <= N; i++) {
