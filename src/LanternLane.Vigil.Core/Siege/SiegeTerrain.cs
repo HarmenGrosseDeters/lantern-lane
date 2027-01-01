@@ -821,6 +821,8 @@ public sealed class SiegeTerrain
     public double CarveTrenchSegment(Vector2d from, Vector2d to, double width = 6.5, double depth = 2.2)
     {
         double dist = from.Distance(to);
+        if (dist < 1e-6)
+            return Dig(from, width, depth);
         int samples = Math.Max(2, (int)Math.Ceiling(dist / 3.5) + 1);
         double total = 0.0;
         for (int i = 0; i < samples; i++)

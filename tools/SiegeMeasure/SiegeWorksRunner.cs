@@ -50,7 +50,7 @@ internal static class SiegeWorksRunner
         string Arg(string name, string fallback)
         {
             int i = Array.IndexOf(args, "--" + name);
-            return i >= 0 ? args[i + 1] : fallback;
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
         }
 
         string sumFile = Arg("summarize", "");
@@ -105,7 +105,8 @@ internal static class SiegeWorksRunner
 
     private static void PrintSummary(List<ResultRow> rows, HashSet<string> filter, double elapsedSec, int maxJobs, bool fromCsv, bool fastBalance)
     {
-        Console.WriteLine($"set={(fastBalance ? "works+fast-balance" : "works")} mode=SiegeWorks");
+        string setLabel = fastBalance ? "works+fast-balance" : fromCsv ? "csv" : "works";
+        Console.WriteLine($"set={setLabel} mode=SiegeWorks");
         Console.WriteLine("player          games  wins  l-keep  l-mor  stall  parleys  stop%  keep  resolve  morale   sec | arch  drown  crush  fire  melee | dominant");
         foreach (var (name, _) in Profiles.Where(p => filter.Contains(p.Name)))
         {
@@ -262,13 +263,14 @@ internal static class SiegeWorksRunner
             foreach (var rh in ev.RamHits)
                 cuts.Enqueue((rh, steps * 17, false));
 
+            var discardEvents = new SiegeStepEvents();
             for (int i = shots.Count - 1; i >= 0; i--)
             {
                 var (plan, at, isPlayer) = shots[i];
                 if (time < at) continue;
                 shots.RemoveAt(i);
                 if (plan.IsDirectKeepShot)
-                    sim.Waves.ApplyDirectKeepDamage(2.8, new SiegeStepEvents());
+                    sim.Waves.ApplyDirectKeepDamage(2.8, discardEvents);
                 else if (plan.HitsWall)
                     cuts.Enqueue((new WallImpactRequest(plan.Target, plan.CraterRadius), plan.Seed, isPlayer));
                 else
