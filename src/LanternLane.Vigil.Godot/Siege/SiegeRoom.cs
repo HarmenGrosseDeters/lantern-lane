@@ -27,6 +27,8 @@ public sealed partial class SiegeRoom : Node3D
     private List<SiegeEnvironmentBuilder.DistrictFlagRig> districtFlags = new();
     private SiegeEnvironmentBuilder.ScenerySet scenery = null!;
     private MeshInstance3D outerMountains = null!;
+    private readonly SiegeCameraDirector cameraDirector = new();
+    private readonly SiegeWorksVisuals worksVisuals = new();
     private DirectionalLight3D sun = null!;
     private Camera3D cam = null!;
     private global::Godot.Environment environment = null!;
@@ -97,6 +99,7 @@ public sealed partial class SiegeRoom : Node3D
     private int simSpeed = 1;
     private bool paused;
     private bool autoCamera;
+    private bool worksAutoFlag;
     private double manualCamHoldTimer;
     private double autoCamTimer;
     private Vector3 autoCamGoalTarget = new(0.0f, 18.0f, 0.0f);
@@ -108,7 +111,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private bool demo;
     private bool benchHits;
-    private string? shotPath, smokePath, towerShotPrefix;
+    private string? shotPath, smokePath, towerShotPrefix, parleyShotPath, crisisShotPath, assaultShotPath;
     private int towerShotFrame, towerShotsFired;
     private bool towerShotToppled;
     private int towerToppleFrame = -1;
@@ -144,21 +147,41 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _Ready()
     {
+        bool hasWorks = false, hasAuto = false, hasToybox = false;
         foreach (var a in OS.GetCmdlineUserArgs())
         {
             if (a.StartsWith("--seed=")) seed = uint.Parse(a[7..]);
             if (a == "--demo") demo = true;
             if (a == "--bench-hits") benchHits = true;
-            if (a is "--toybox" or "--small") mode = SiegeMode.Toybox;
-            if (a is "--auto" or "--commander") (mode, autoCamera) = (SiegeMode.Commander, true);
+            if (a is "--toybox" or "--small") hasToybox = true;
+            if (a is "--auto" or "--commander") hasAuto = true;
+            if (a == "--works") hasWorks = true;
             if (a.StartsWith("--shot=")) shotPath = a[7..];
+            if (a.StartsWith("--parley-shot=")) parleyShotPath = a[14..];
+            if (a.StartsWith("--crisis-shot=")) crisisShotPath = a[14..];
+            if (a.StartsWith("--assault-shot=")) assaultShotPath = a[15..];
             if (a.StartsWith("--tower-shot=")) towerShotPrefix = a[13..];
             if (a.StartsWith("--at=")) stops = a[5..].Split(',').Select(int.Parse).ToArray();
             if (a.StartsWith("--smoke=")) (smokePath, demo) = (a[8..], true);
             if (a.StartsWith("--without=")) without.UnionWith(a[10..].Split(','));
         }
+        if (hasWorks)
+        {
+            mode = SiegeMode.SiegeWorks;
+            autoCamera = true;
+            worksAutoFlag = hasAuto;
+        }
+        else if (hasAuto)
+        {
+            mode = SiegeMode.Commander;
+            autoCamera = true;
+        }
+        else if (hasToybox)
+        {
+            mode = SiegeMode.Toybox;
+        }
 
-        if (shotPath == null && smokePath == null)
+        if (shotPath == null && smokePath == null && parleyShotPath == null && crisisShotPath == null && assaultShotPath == null)
             _ = SiegeWall.WarmUpAsync();
 
         SetupEnvironment();
@@ -166,7 +189,7 @@ public sealed partial class SiegeRoom : Node3D
         SetupHud();
         BuildWorld(seed);
         // pictures from the command line are taken with everything on, on any machine
-        ApplyPicture(Picture.Choose(shotPath != null || towerShotPrefix != null ? PictureLevel.High : null));
+        ApplyPicture(Picture.Choose(shotPath != null || towerShotPrefix != null || parleyShotPath != null || crisisShotPath != null || assaultShotPath != null ? PictureLevel.High : null));
 
         if (towerShotPrefix != null)
         {
@@ -222,6 +245,60 @@ public sealed partial class SiegeRoom : Node3D
 
     private void SpawnDemoUnits()
     {
+        if (mode == SiegeMode.SiegeWorks && sim.Works != null)
+        {
+            var works = sim.Works;
+            if (parleyShotPath != null)
+            {
+                // Advance digging briefly so trenches carve visibly, then complete an assault into Parley with rich intel.
+                for (int i = 0; i < 65; i++) sim.StepSiegeWorks(0.05);
+                works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+                var targets = sim.Waves.Enemies.Where(e => e.Alive).Take(8).ToList();
+                for (int i = 0; i < targets.Count; i++)
+                {
+                    targets[i].Hp = 1.0;
+                    if (i < 6) sim.Waves.ApplyFireDamageInRadius(targets[i].Pos.xy, 2.0, 20.0);
+                }
+                foreach (var e in sim.Waves.Enemies) e.Alive = false;
+                sim.Waves.ForcePhase(SiegePhase.Build);
+                works.PostBattleStep(sim, new SiegeStepEvents());
+                works.AddGold(120);
+                terrainDirty = true;
+                return;
+            }
+            if (crisisShotPath != null)
+            {
+                for (int i = 0; i < 45; i++) sim.StepSiegeWorks(0.05);
+                works.CrisisAutoResolve = false;
+                works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+                var hit = new WallImpactResult(new Vector3d(0, sim.Terrain.ActiveOuterRadius, 7), new List<int>(), new List<WallBlock>(), new List<RubblePiece>(), 80.0, 0, 1.0, 0, IsPlayerTriggered: false);
+                works.ObserveWallImpact(hit, sim, new SiegeStepEvents());
+                terrainDirty = true;
+                return;
+            }
+            if (assaultShotPath != null)
+            {
+                // Dig until the trench reaches the moat and launches a live Assault, then step 90 battle ticks.
+                works.CrisisAutoResolve = true;
+                for (int i = 0; i < 800 && works.Phase == SiegeWorksPhase.Digging; i++)
+                    sim.StepSiegeWorks(0.05);
+                if (works.Phase == SiegeWorksPhase.Digging)
+                    works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+                for (int i = 0; i < 90; i++)
+                    StepSim(1.0 / 30.0);
+                terrainDirty = true;
+                return;
+            }
+            // Regular --works --demo: carve visible sap segments and keep trenches advancing (or launch assault if at>=100)
+            for (int i = 0; i < 80; i++)
+                sim.StepSiegeWorks(0.05);
+            if (works.Trenches.Count > 0)
+                works.Trenches[0].BossKind = TrenchBossKind.GiantTrebuchet;
+            terrainDirty = true;
+            hud.Toast("Schanzwerk — Annäherungsgräben im Vortrieb!");
+            return;
+        }
+
         if (mode == SiegeMode.Commander)
         {
             var ev = new SiegeStepEvents();
@@ -287,7 +364,7 @@ public sealed partial class SiegeRoom : Node3D
             LightColor = new Color(1.0f, 0.80f, 0.60f),
             LightEnergy = 1.55f,
             ShadowEnabled = true,
-            DirectionalShadowMaxDistance = mode == SiegeMode.Commander ? 720f : 420f,
+            DirectionalShadowMaxDistance = mode.IsGrandLayout() ? 720f : 420f,
             DirectionalShadowBlendSplits = true,
             ShadowNormalBias = 1.5f,
             RotationDegrees = new Vector3(-23, 128, 0)
@@ -373,6 +450,7 @@ public sealed partial class SiegeRoom : Node3D
 
         unitRenderer = new SiegeUnitRenderer();
         AddChild(unitRenderer);
+        AddChild(worksVisuals.Root);
 
         aimRing = new MeshInstance3D
         {
@@ -454,7 +532,127 @@ public sealed partial class SiegeRoom : Node3D
         hud.PrepOrderClicked += ExecutePrepOrder;
         hud.SpeedSelected += SetSpeedOrPause;
         hud.ToggleAutoCamClicked += ToggleAutoCamera;
+        WireWorksHudEvents();
         layer.AddChild(hud);
+    }
+
+    private void WireWorksHudEvents()
+    {
+        var wh = hud.WorksHud;
+        wh.SpeedSelected += sp =>
+        {
+            cameraDirector.SpeedMultiplier = sp;
+            simSpeed = sp;
+        };
+        wh.ToggleCrisisAutoClicked += () =>
+        {
+            if (sim.Works == null) return;
+            sim.Works.CrisisAutoResolve = !sim.Works.CrisisAutoResolve;
+            hud.Toast(sim.Works.CrisisAutoResolve ? "Krisen an Kastellan übergeben" : "Krisen manuell entscheiden");
+            if (sim.Works.CrisisAutoResolve && sim.Works.Phase == SiegeWorksPhase.Crisis && sim.Works.ActiveCrisis != null)
+            {
+                var policy = sim.WorksPolicy ?? FocusedSiegeWorksPolicy.CreateBalanced();
+                bool chooseA = policy.ChooseCrisisOrder(sim, sim.Works, sim.Works.ActiveCrisis, rng);
+                ApplyCrisisOrderWithFeedback(chooseA);
+            }
+        };
+        wh.CounterWorkFloodClicked += tid =>
+        {
+            if (sim.Works == null) return;
+            var ev = new SiegeStepEvents();
+            if (sim.Works.TryCounterWorkFlood(tid, sim, ev))
+            {
+                if (ev.TerrainChanged) terrainDirty = true;
+                foreach (var t in ev.Toasts) hud.Toast(t);
+                audio.PlayDig();
+            }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                bool nw = tr != null && tr.Flank is FlankDir.North or FlankDir.West;
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m > {SiegeWorksState.CounterWorkMaxRange:0} m)!");
+                else if (tr != null && sim.Water.ReservoirChargeFraction(nw) < 0.30)
+                    hud.Toast("Speicher zu niedrig (<30%)!");
+                else if (sim.Works.Gold < SiegeWorksState.CounterWorkFloodCost)
+                    hud.Toast("Zu wenig Gold zum Fluten!");
+            }
+        };
+        wh.CounterWorkMineClicked += tid =>
+        {
+            if (sim.Works == null) return;
+            var ev = new SiegeStepEvents();
+            if (sim.Works.TryCounterWorkMine(tid, sim, ev))
+            {
+                if (ev.TerrainChanged) terrainDirty = true;
+                foreach (var t in ev.Toasts) hud.Toast(t);
+                audio.PlayWallCollapse();
+            }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m)!");
+                else if (sim.Works.Gold < sim.Works.GetCounterWorkMineCost())
+                    hud.Toast("Zu wenig Gold für Gegenmine!");
+            }
+        };
+        wh.CounterWorkSortieClicked += tid =>
+        {
+            if (sim.Works == null) return;
+            var ev = new SiegeStepEvents();
+            if (sim.Works.TryCounterWorkSortie(tid, sim, ev))
+            {
+                foreach (var t in ev.Toasts) hud.Toast(t);
+                audio.PlayParry();
+            }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m)!");
+                else if (sim.Works.Gold < SiegeWorksState.CounterWorkSortieCost)
+                    hud.Toast("Zu wenig Gold für Ausfall!");
+            }
+        };
+        wh.CrisisOrderClicked += ApplyCrisisOrderWithFeedback;
+        wh.HeraldChoiceClicked += choice =>
+        {
+            var ev = new SiegeStepEvents();
+            if (sim.Works != null && sim.Works.ApplyHeraldChoice(choice, sim, ev))
+                foreach (var t in ev.Toasts) hud.Toast(t);
+        };
+        wh.DraftPickClicked += idx =>
+        {
+            var ev = new SiegeStepEvents();
+            if (sim.Works != null && sim.Works.ApplyDraftPick(idx, ev))
+                foreach (var t in ev.Toasts) hud.Toast(t);
+        };
+        wh.DraftLockClicked += idx => sim.Works?.ToggleLockOffer(idx);
+        wh.DraftRerollClicked += () => sim.Works?.TryRerollDraft();
+        wh.DraftSkipClicked += () =>
+        {
+            var ev = new SiegeStepEvents();
+            if (sim.Works != null && sim.Works.ApplyDraftSkip(ev))
+                foreach (var t in ev.Toasts) hud.Toast(t);
+        };
+        wh.BuildSpotUpgradeClicked += (idx, path) =>
+        {
+            var ev = new SiegeStepEvents();
+            if (sim.Works != null && sim.Works.TryUpgradeBuildSpot(idx, path, sim, ev))
+            {
+                foreach (var t in ev.Toasts) hud.Toast(t);
+                audio.PlayPlaceBlock();
+            }
+        };
+        wh.FinishParleyClicked += () =>
+        {
+            var ev = new SiegeStepEvents();
+            if (sim.Works != null && sim.Works.FinishParley(sim, ev))
+                foreach (var t in ev.Toasts) hud.Toast(t);
+        };
+        wh.RestartClicked += () => BuildWorld(seed + 1);
+        wh.ToggleModeClicked += ToggleMode;
     }
 
     private void SelectDoctrine(SiegeDoctrine doc)
@@ -578,23 +776,49 @@ public sealed partial class SiegeRoom : Node3D
         {
             SiegeMode.Citadel => SiegeMode.Toybox,
             SiegeMode.Toybox => SiegeMode.Commander,
+            SiegeMode.Commander => SiegeMode.SiegeWorks,
             _ => SiegeMode.Citadel
         };
         simSpeed = 1;
         paused = false;
-        autoCamera = mode == SiegeMode.Commander;
+        worksAutoFlag = false;
+        autoCamera = mode.IsGrandLayout();
         BuildWorld(seed);
         hud.Toast(mode switch
         {
             SiegeMode.Toybox => "Modus: Kleine Festung",
             SiegeMode.Commander => "Modus: 960m Großbelagerung Auto",
+            SiegeMode.SiegeWorks => "Modus: Schanzwerk (ohne Zeitlimit)",
             _ => "Modus: 512m Zitadelle"
         });
     }
 
+    private void ApplyCrisisOrderWithFeedback(bool chooseOrderA)
+    {
+        var ev = new SiegeStepEvents();
+        if (sim.Works != null && sim.Works.ApplyCrisisOrder(chooseOrderA, sim, ev))
+        {
+            if (ev.TerrainChanged) terrainDirty = true;
+            foreach (var t in ev.Toasts) hud.Toast(t);
+            foreach (var cp in ev.CrushImpacts)
+            {
+                audio.PlayWallCollapse();
+                shakeIntensity = Math.Max(shakeIntensity, 2.0);
+                SpawnPuffs(SiegeMeshBuilder.ToGodot(cp), 22, new Color(0.95f, 0.72f, 0.34f), 16.0f, gravity: false, maxRadius: 3.2f);
+            }
+            foreach (var px in ev.PowderExplosions)
+            {
+                shakeIntensity = Math.Max(shakeIntensity, 1.5);
+                audio.PlayWallImpact();
+                SpawnPuffs(SiegeMeshBuilder.ToGodot(px.Pos), 24, new Color(1.0f, 0.58f, 0.12f), 15.0f, gravity: false, maxRadius: 3.4f, fire: true);
+            }
+            audio.PlayParry();
+        }
+    }
+
     private void OpenDraft()
     {
-        if (mode == SiegeMode.Toybox) return;
+        if (mode is SiegeMode.Toybox or SiegeMode.SiegeWorks) return;
         if (sim.Waves.Progression.PendingDrafts > 0)
         {
             hud.ShowHelp = false;
@@ -621,10 +845,12 @@ public sealed partial class SiegeRoom : Node3D
         paused = false;
         manualCamHoldTimer = 0.0;
         autoCamTimer = 0.0;
+        cameraDirector.Reset();
+        worksVisuals.Clear();
         if (sun != null)
-            sun.DirectionalShadowMaxDistance = mode == SiegeMode.Commander ? 720f : 420f;
+            sun.DirectionalShadowMaxDistance = mode.IsGrandLayout() ? 720f : 420f;
         if (environment != null)
-            environment.FogDensity = mode == SiegeMode.Commander ? 0.00014f : 0.00022f;
+            environment.FogDensity = mode.IsGrandLayout() ? 0.00014f : 0.00022f;
 
         asyncCoord.Reset();
         contourRunner.CancelAll();
@@ -655,14 +881,19 @@ public sealed partial class SiegeRoom : Node3D
         sightlineWallVersion = -1;
         sightlineNode.Visible = showSightlines;
 
-        sim = new SiegeSimulation(seed, mode, useBackgroundNavigation: shotPath == null && smokePath == null && towerShotPrefix == null);
+        sim = new SiegeSimulation(seed, mode, useBackgroundNavigation: shotPath == null && smokePath == null && towerShotPrefix == null && parleyShotPath == null && crisisShotPath == null && assaultShotPath == null);
+        if (mode == SiegeMode.SiegeWorks && sim.Works != null && worksAutoFlag)
+        {
+            sim.AutoDecideAll = true;
+            sim.Works.CrisisAutoResolve = true;
+        }
         hoverTarget = new Vector3d(0, sim.Terrain.ActiveOuterRadius, sim.Terrain.TierZ(1) + 4.0);
         hoverBlockId = -1;
         var analysis = sim.Terrain.AnalyzeBasins();
 
         rubble = new SiegeRubble(sim, stoneMat);
         AddChild(rubble);
-        if (mode == SiegeMode.Commander)
+        if (mode.IsGrandLayout())
             rubble.SetPhysicsProcess(false);
 
         outerMountains = SiegeEnvironmentBuilder.BuildSurroundingMountains(sim.Terrain, terrainMat);
@@ -672,7 +903,7 @@ public sealed partial class SiegeRoom : Node3D
         AddChild(keepRig.Root);
 
         // Mount 4 cardinal Trebuchets atop the High Keep bastions for full 360-degree coverage
-        float trebScale = mode == SiegeMode.Toybox ? 1.5f : mode == SiegeMode.Commander ? 2.35f : 2.1f;
+        float trebScale = mode == SiegeMode.Toybox ? 1.5f : mode.IsGrandLayout() ? 2.35f : 2.1f;
         for (int i = 0; i < 4; i++)
         {
             (trebRoots[i], trebArms[i]) = SiegeMeshBuilder.BuildCatapult();
@@ -841,9 +1072,12 @@ public sealed partial class SiegeRoom : Node3D
         hud.Cam = cam;
         hud.Seed = sim.Seed;
         hud.ShowSightlines = showSightlines;
-        hud.SimSpeed = simSpeed;
+        hud.SimSpeed = mode == SiegeMode.SiegeWorks ? cameraDirector.SpeedMultiplier : simSpeed;
         hud.IsPaused = paused;
         hud.AutoCamera = autoCamera;
+        hud.IsSlowMo = mode == SiegeMode.SiegeWorks && cameraDirector.IsSlowMoActive;
+        if (mode == SiegeMode.SiegeWorks)
+            worksVisuals.Sync(sim, keepRig);
         hud.HoverTowerId = hoverBlockId;
         hud.Phase = sim.Waves.Phase;
         hud.WaveNumber = sim.Waves.WaveNumber;
@@ -960,7 +1194,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private void SetCameraPreset(int idx)
     {
-        if (mode == SiegeMode.Commander)
+        if (mode.IsGrandLayout())
         {
             switch (idx)
             {
@@ -1048,7 +1282,7 @@ public sealed partial class SiegeRoom : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (shotPath != null) return;
+        if (shotPath != null || parleyShotPath != null || crisisShotPath != null || assaultShotPath != null) return;
         if (hud.ShowConfirmNew)
         {
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } cmb)
@@ -1084,29 +1318,29 @@ public sealed partial class SiegeRoom : Node3D
 
         if (e is InputEventMouseButton mb2)
         {
-            double maxZoom = mode == SiegeMode.Commander ? 760.0 : 420.0;
-            double zoomStep = mode == SiegeMode.Commander ? 22.0 : 13.0;
+            double maxZoom = mode.IsGrandLayout() ? 760.0 : 420.0;
+            double zoomStep = mode.IsGrandLayout() ? 22.0 : 13.0;
             if (mb2.ButtonIndex == MouseButton.Right)
             {
                 orbiting = mb2.Pressed;
-                if (mb2.Pressed && mode == SiegeMode.Commander) manualCamHoldTimer = 8.0;
+                if (mb2.Pressed && mode.IsGrandLayout()) { manualCamHoldTimer = 8.0; cameraDirector.HoldManualControl(8.0); }
             }
             if (mb2.ButtonIndex == MouseButton.WheelUp && mb2.Pressed)
             {
                 camDist = Math.Max(42.0, camDist - zoomStep);
-                if (mode == SiegeMode.Commander) manualCamHoldTimer = 8.0;
+                if (mode.IsGrandLayout()) { manualCamHoldTimer = 8.0; cameraDirector.HoldManualControl(8.0); }
             }
             if (mb2.ButtonIndex == MouseButton.WheelDown && mb2.Pressed)
             {
                 camDist = Math.Min(maxZoom, camDist + zoomStep);
-                if (mode == SiegeMode.Commander) manualCamHoldTimer = 8.0;
+                if (mode.IsGrandLayout()) { manualCamHoldTimer = 8.0; cameraDirector.HoldManualControl(8.0); }
             }
             if (mb2.ButtonIndex == MouseButton.Left)
             {
                 if (mb2.Pressed)
                 {
                     if (hud.TryClick(mb2.Position)) return;
-                    if (mode == SiegeMode.Commander) return; // Commander mode uses HUD decrees/doctrines, never frantic ground clicks
+                    if (mode.IsGrandLayout()) return; // Commander and SiegeWorks use HUD decrees/modals, never frantic ground clicks
                     if (sim.Waves.Phase == SiegePhase.Victory || sim.Waves.Phase == SiegePhase.Defeat) return;
                     UpdateHover(mb2.Position);
                     if (hud.ActiveTool == SiegeTool.Catapult) FirePlayerVolley(hoverTarget, hoverHitsWall);
@@ -1140,13 +1374,57 @@ public sealed partial class SiegeRoom : Node3D
             {
                 camYaw -= mm.Relative.X * 0.0065;
                 camPitch = Math.Clamp(camPitch + mm.Relative.Y * 0.0055, 0.22, 1.38);
-                if (mode == SiegeMode.Commander) manualCamHoldTimer = 8.0;
+                if (mode.IsGrandLayout()) { manualCamHoldTimer = 8.0; cameraDirector.HoldManualControl(8.0); }
             }
-            if (mode != SiegeMode.Commander)
+            if (!mode.IsGrandLayout())
                 UpdateHover(mm.Position);
         }
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
+            if (mode == SiegeMode.SiegeWorks && sim.Works != null)
+            {
+                if (sim.Works.Phase == SiegeWorksPhase.Crisis)
+                {
+                    if (key.PhysicalKeycode == Key.Key1) { ApplyCrisisOrderWithFeedback(true); return; }
+                    if (key.PhysicalKeycode == Key.Key2) { ApplyCrisisOrderWithFeedback(false); return; }
+                    if (key.PhysicalKeycode == Key.Escape) { hud.ShowHelp = true; return; }
+                    return;
+                }
+                switch (key.PhysicalKeycode)
+                {
+                    case Key.Key1: cameraDirector.SpeedMultiplier = 1; simSpeed = 1; return;
+                    case Key.Key2: cameraDirector.SpeedMultiplier = 2; simSpeed = 2; return;
+                    case Key.Key4: cameraDirector.SpeedMultiplier = 4; simSpeed = 4; return;
+                    case Key.C:
+                        cameraDirector.Enabled = !cameraDirector.Enabled;
+                        autoCamera = cameraDirector.Enabled;
+                        hud.Toast(cameraDirector.Enabled ? "Auto-Kamera: EIN" : "Auto-Kamera: AUS");
+                        return;
+                    case Key.V: ToggleSightlines(); return;
+                    case Key.M: ToggleMode(); return;
+                    case Key.N:
+                        if (sim.Works.Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat) BuildWorld(seed + 1);
+                        else hud.ShowConfirmNew = true;
+                        return;
+                    case Key.Escape: hud.ShowHelp = true; return;
+                    case Key.F1: SetCameraPreset(1); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F2: SetCameraPreset(2); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F3: SetCameraPreset(3); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F4: SetCameraPreset(4); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F5: SetCameraPreset(5); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F6:
+                        var level = (PictureLevel)(((int)Picture.Level + 1) % Enum.GetValues<PictureLevel>().Length);
+                        ApplyPicture(level);
+                        hud.Toast($"Bild: {Picture.Name(level)}");
+                        return;
+                    case Key.F11:
+                        var m = DisplayServer.WindowGetMode();
+                        DisplayServer.WindowSetMode(m == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+                        return;
+                    default:
+                        return;
+                }
+            }
             if (mode == SiegeMode.Commander)
             {
                 switch (key.PhysicalKeycode)
@@ -1258,7 +1536,7 @@ public sealed partial class SiegeRoom : Node3D
     private void UpdateHover(Vector2 mousePos)
     {
         double halfExt = sim.Terrain.WorldHalfExtent;
-        double maxRay = mode == SiegeMode.Commander ? 1650.0 : 900.0;
+        double maxRay = mode.IsGrandLayout() ? 1650.0 : 900.0;
         Vector3 origin = cam.ProjectRayOrigin(mousePos);
         Vector3 dir = cam.ProjectRayNormal(mousePos);
         var cOrigin = SiegeMeshBuilder.ToCore(origin);
@@ -1307,6 +1585,19 @@ public sealed partial class SiegeRoom : Node3D
         var swRec = System.Diagnostics.Stopwatch.StartNew();
         sim.RecordImpact(res, ev);
         swRec.Stop();
+        if (mode == SiegeMode.SiegeWorks)
+        {
+            if (res.CollapsedCount > 0)
+            {
+                cameraDirector.EnqueueEvent(SiegeCameraEventKind.TowerCollapse, res.HitPoint, dist: 195.0);
+                cameraDirector.TriggerSlowMo(1.5);
+            }
+            else if (res.BreachedVolume >= 25.0)
+            {
+                cameraDirector.EnqueueEvent(SiegeCameraEventKind.Breach, res.HitPoint, dist: 205.0);
+                cameraDirector.TriggerSlowMo(1.5);
+            }
+        }
         var swNodes = System.Diagnostics.Stopwatch.StartNew();
         foreach (int id in res.RemovedBlockIds) RemoveWallNode(id);
         foreach (var b in res.AddedOrUpdatedBlocks)
@@ -1382,7 +1673,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private void StepDemoScript()
     {
-        if (!demo || smokePath != null) return;
+        if (!demo || smokePath != null || mode == SiegeMode.SiegeWorks) return;
         if (mode == SiegeMode.Commander)
         {
             if (steps == 50 && shotPath != null)
@@ -1482,11 +1773,18 @@ public sealed partial class SiegeRoom : Node3D
     {
         steps++; animClock += dt;
         StepDemoScript();
-        sim.StepWater(dt);
+        if (mode != SiegeMode.SiegeWorks)
+            sim.StepWater(dt);
         PumpQueuedCuts();
 
         var prevPhase = sim.Waves.Phase;
-        var battleEv = sim.StepBattle(dt);
+        var battleEv = mode == SiegeMode.SiegeWorks
+            ? sim.StepSiegeWorks(dt)
+            : sim.StepBattle(dt);
+        if (battleEv.TerrainChanged)
+            terrainDirty = true;
+        if (mode == SiegeMode.SiegeWorks && battleEv.CrushImpacts.Count > 0)
+            cameraDirector.EnqueueEvent(SiegeCameraEventKind.TrapKill, battleEv.CrushImpacts[0], dist: 195.0);
         ApplyCommanderStepVisuals(battleEv);
         foreach (var t in battleEv.Toasts) hud.Toast(t);
         foreach (var ar in battleEv.Arrows) { unitRenderer.SpawnArrow(ar); audio.PlayArrow(); }
@@ -1545,9 +1843,10 @@ public sealed partial class SiegeRoom : Node3D
         if (prevPhase == SiegePhase.WaveActive && sim.Waves.Phase != SiegePhase.WaveActive)
         {
             simSpeed = 1;
+            cameraDirector.SpeedMultiplier = 1;
             paused = false;
         }
-        if (!hud.Quiet && mode != SiegeMode.Toybox && prevPhase == SiegePhase.WaveActive && sim.Waves.Phase == SiegePhase.Build && sim.Waves.Progression.PendingDrafts > 0)
+        if (!hud.Quiet && mode is not (SiegeMode.Toybox or SiegeMode.SiegeWorks) && prevPhase == SiegePhase.WaveActive && sim.Waves.Phase == SiegePhase.Build && sim.Waves.Progression.PendingDrafts > 0)
             hud.ShowDraft = true;
 
         if (rubble.TerrainDirty) { rubble.TerrainDirty = false; terrainDirty = true; }
@@ -1573,7 +1872,7 @@ public sealed partial class SiegeRoom : Node3D
                 if (s.Plan.IsDirectKeepShot)
                 {
                     var kev = new SiegeStepEvents();
-                    sim.Waves.ApplyDirectKeepDamage(sim.Mode == SiegeMode.Commander ? 2.8 : 4.5, kev);
+                    sim.Waves.ApplyDirectKeepDamage(sim.Mode.IsGrandLayout() ? 2.8 : 4.5, kev);
                     foreach (var t in kev.Toasts) hud.Toast(t);
                     SpawnPuffs(SiegeMeshBuilder.ToGodot(s.Plan.Target), 18, new Color(1.0f, 0.45f, 0.14f), 11.0f, gravity: false, maxRadius: 2.8f);
                     audio.PlayWallImpact();
@@ -1602,7 +1901,7 @@ public sealed partial class SiegeRoom : Node3D
                     if (!s.Plan.IsEnemy)
                     {
                         double splashR = sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry, hasBeacon);
-                        double splashDmg = 260.0 * sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry, hasBeacon);
+                        double splashDmg = 260.0 * sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry, hasBeacon) * (sim.Works?.TrebuchetDamageBonus() ?? 1.0);
                         var splashEv = new SiegeStepEvents();
                         sim.ApplyBoulderSplash(s.Plan.Target, splashR, splashDmg, splashEv);
                         foreach (var t in splashEv.Toasts) hud.Toast(t);
@@ -1672,6 +1971,14 @@ public sealed partial class SiegeRoom : Node3D
 
     private void UpdateAutoDirectorCamera(double delta)
     {
+        if (mode == SiegeMode.SiegeWorks)
+        {
+            if (shotPath != null || towerShotPrefix != null || benchHits)
+                return;
+            cameraDirector.Enabled = autoCamera;
+            cameraDirector.UpdateCamera(delta, sim, ref camTarget, ref camYaw, ref camPitch, ref camDist);
+            return;
+        }
         if (mode != SiegeMode.Commander || !autoCamera || manualCamHoldTimer > 0.0 || shotPath != null || towerShotPrefix != null || benchHits)
             return;
 
@@ -1786,7 +2093,7 @@ public sealed partial class SiegeRoom : Node3D
             camTarget = new Vector3((float)Math.Sin(animClock * 0.7) * 18f, 14f, (float)Math.Cos(animClock * 0.5) * 18f);
         }
 
-        if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && shotPath == null)
+        if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && shotPath == null && parleyShotPath == null && crisisShotPath == null && assaultShotPath == null)
         {
             manualCamHoldTimer = Math.Max(0.0, manualCamHoldTimer - delta);
             double panSpeed = (65.0 + camDist * 0.45) * delta;
@@ -1800,19 +2107,30 @@ public sealed partial class SiegeRoom : Node3D
             bool allowQE = mode != SiegeMode.Commander || sim.Waves.Phase != SiegePhase.Build;
             if (allowQE && Input.IsPhysicalKeyPressed(Key.Q)) { camYaw += 1.4 * delta; manualInput = true; }
             if (allowQE && Input.IsPhysicalKeyPressed(Key.E)) { camYaw -= 1.4 * delta; manualInput = true; }
-            if (manualInput && mode == SiegeMode.Commander)
+            if (manualInput && mode.IsGrandLayout())
+            {
                 manualCamHoldTimer = 8.0;
+                cameraDirector.HoldManualControl(8.0);
+            }
             else
                 UpdateAutoDirectorCamera(delta);
 
             float panLim = (float)(sim.Terrain.WorldHalfExtent - 30.0);
             camTarget.X = Math.Clamp(camTarget.X, -panLim, panLim);
             camTarget.Z = Math.Clamp(camTarget.Z, -panLim, panLim);
-            if (mode != SiegeMode.Commander && digging && hud.ActiveTool == SiegeTool.Dig) ApplyDigTool();
+            if (!mode.IsGrandLayout() && digging && hud.ActiveTool == SiegeTool.Dig) ApplyDigTool();
             UpdateCamera();
             UpdateAimVisual();
         }
-        else { UpdateCamera(); aimRing.Visible = false; ghostBlock.Visible = false; arcLine.Visible = false; }
+        else
+        {
+            if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && mode == SiegeMode.SiegeWorks)
+                UpdateAutoDirectorCamera(delta);
+            UpdateCamera();
+            aimRing.Visible = false;
+            ghostBlock.Visible = false;
+            arcLine.Visible = false;
+        }
 
         const double fixedDt = 1.0 / 30.0;
         if (shotPath != null)
@@ -1904,16 +2222,45 @@ public sealed partial class SiegeRoom : Node3D
             }
         }
 
+        if (parleyShotPath != null || crisisShotPath != null || assaultShotPath != null)
+        {
+            if (waitFrames == 0)
+            {
+                SiegeMeshBuilder.BuildTerrainMesh(sim.Terrain, sim.Water, terrainMesh);
+                SiegeMeshBuilder.BuildWaterMesh(sim.Terrain, sim.Water, waterMesh);
+                SiegeEnvironmentBuilder.RefreshScenery(scenery, sim.Terrain);
+                RefreshSightlineMesh();
+                if (hud.TerrainContours.Count == 0 && contourRunner.IsBusy)
+                    contourRunner.WaitForIdle(c => hud.TerrainContours = c);
+            }
+            unitRenderer.Sync(sim, cam, districtFlags, 0.0);
+            SyncHud();
+            if (++waitFrames < 8) return;
+            string outFile = parleyShotPath ?? crisisShotPath ?? assaultShotPath!;
+            GetViewport().GetTexture().GetImage().SavePng(outFile);
+            GD.Print($"siegeworks: saved {outFile} phase={sim.Works?.Phase} enemies={sim.Waves.AliveEnemyCount} trenches={sim.Works?.TotalTrenchesOpened} carved={sim.Works?.TrenchSegmentsCarved}");
+            GetTree().Quit(0);
+            return;
+        }
+
         bool isSimPaused = mode == SiegeMode.Commander && paused && sim.Waves.Phase == SiegePhase.WaveActive;
-        int effSpeed = mode == SiegeMode.Commander && sim.Waves.Phase == SiegePhase.WaveActive ? simSpeed : 1;
+        double effSpeed = mode == SiegeMode.SiegeWorks && sim.Works != null
+            ? cameraDirector.EffectiveSimulationSpeed(sim.Works.Phase)
+            : mode == SiegeMode.Commander && sim.Waves.Phase == SiegePhase.WaveActive ? simSpeed : 1.0;
+        if (mode == SiegeMode.SiegeWorks && effSpeed <= 0.0)
+        {
+            isSimPaused = true;
+            accumulator = 0.0;
+        }
+
         if (!hud.ShowHelp && !hud.ShowDraft && !hud.ShowConfirmNew && !isSimPaused)
         {
-            accumulator = Math.Min(accumulator + delta * effSpeed, 0.1 * effSpeed);
+            accumulator = Math.Min(accumulator + delta * effSpeed, 0.1 * Math.Max(1.0, effSpeed));
             while (accumulator >= fixedDt)
             {
                 accumulator -= fixedDt;
                 StepSim(fixedDt);
-                if (mode == SiegeMode.Commander)
+                if (mode.IsGrandLayout())
                     rubble._PhysicsProcess(fixedDt);
             }
         }
@@ -1977,7 +2324,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private void UpdateAimVisual()
     {
-        if (mode == SiegeMode.Commander)
+        if (mode.IsGrandLayout())
         {
             aimRing.Visible = false;
             ghostBlock.Visible = false;
@@ -2011,6 +2358,34 @@ public sealed partial class SiegeRoom : Node3D
 
     private void RunSmoke()
     {
+        if (mode == SiegeMode.SiegeWorks && sim.Works != null)
+        {
+            var works = sim.Works;
+            sim.AutoDecideAll = true;
+            works.CrisisAutoResolve = true;
+            sim.Wall.FractureVisualRubble = false;
+            sim.Wall.ComputeDetailedStructuralMetrics = false;
+            for (int i = 0; i < 650; i++)
+            {
+                double dt = works.Phase == SiegeWorksPhase.Digging ? 0.05 : 1.0 / 30.0;
+                sim.StepSiegeWorks(dt);
+                if (works.AssaultsLaunched >= 1 && i >= 120)
+                    break;
+            }
+            // Verify one crisis triggers & auto-resolves cleanly without timer
+            if (works.CrisesResolvedCount == 0 && works.Phase == SiegeWorksPhase.Assault)
+            {
+                var hit = new WallImpactResult(new Vector3d(0, sim.Terrain.ActiveOuterRadius, 7), new List<int>(), new List<WallBlock>(), new List<RubblePiece>(), 80.0, 0, 1.0, 0, IsPlayerTriggered: false);
+                works.ObserveWallImpact(hit, sim);
+            }
+            string wLine = $"SMOKE_OK siege mode={mode} seed={seed} phase={works.Phase} trenches={works.TotalTrenchesOpened} carved={works.TrenchSegmentsCarved} assaults={works.AssaultsLaunched} crises={works.CrisesResolvedCount} resolve={works.EnemyResolve:F1} morale={works.GarrisonMorale:F1} keepHp={sim.Waves.KeepHp:F1}\n";
+            System.IO.File.WriteAllText(smokePath!, wLine);
+            GD.Print(wLine.Trim());
+            bool ok = works.TrenchSegmentsCarved >= 1 && works.AssaultsLaunched >= 1 && works.CrisesResolvedCount >= 1 && works.Phase != SiegeWorksPhase.Crisis;
+            GetTree().Quit(ok ? 0 : 1);
+            return;
+        }
+
         var analysis = sim.Terrain.AnalyzeBasins();
         if (mode == SiegeMode.Commander)
             sim.Commander.StartWaveWithAutoPrep(sim);

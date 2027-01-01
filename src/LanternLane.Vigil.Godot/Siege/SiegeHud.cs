@@ -53,6 +53,8 @@ public sealed partial class SiegeHud : Control
     public int SimSpeed { get; set; } = 1;
     public bool IsPaused { get; set; }
     public bool AutoCamera { get; set; } = true;
+    public bool IsSlowMo { get; set; }
+    public SiegeWorksHud WorksHud { get; } = new();
 
     public event Action<SiegeTool>? ToolSelected;
     public event Action? StartWaveClicked;
@@ -112,6 +114,65 @@ public sealed partial class SiegeHud : Control
     public override void _Draw()
     {
         buttons.Clear();
+        if (Sim?.Mode == SiegeMode.SiegeWorks && Sim.Works != null)
+        {
+            WorksHud.Draw(this, font, Size, Sim, SimSpeed, IsSlowMo, buttons);
+            if (Sim.Works.Phase is SiegeWorksPhase.Digging or SiegeWorksPhase.Assault)
+                DrawMinimap(Sim);
+            if (toastTime > 0.0 && !string.IsNullOrEmpty(toast))
+            {
+                float alpha = (float)Math.Clamp(toastTime, 0.0, 1.0);
+                float tw = font.GetStringSize(toast, HorizontalAlignment.Left, -1, 14).X + 28f;
+                float tx = (Size.X - tw) * 0.5f;
+                float ty = 78f;
+                DrawRect(new Rect2(tx, ty, tw, 28f), new Color(0.05f, 0.06f, 0.09f, 0.88f * alpha));
+                DrawRect(new Rect2(tx, ty, tw, 28f), new Color(0.95f, 0.74f, 0.30f, 0.75f * alpha), false, 1.2f);
+                Text(toast, new Vector2(Size.X * 0.5f, ty + 19f), 14, new Color(0.96f, 0.94f, 0.90f, alpha), 0.5f);
+            }
+            if (ShowConfirmNew)
+            {
+                buttons.Clear();
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color(0.02f, 0.03f, 0.06f, 0.72f));
+                float cx = Size.X * 0.5f, cy = Size.Y * 0.5f - 60f;
+                var panel = new Rect2(cx - 220f, cy - 28f, 440f, 152f);
+                DrawRect(panel, new Color(0.08f, 0.09f, 0.13f, 0.96f));
+                DrawRect(panel, new Color(0.95f, 0.74f, 0.30f, 0.80f), false, 2.0f);
+                Text("Neues Schanzwerk starten?", new Vector2(cx, cy + 12f), 22, new Color(0.95f, 0.74f, 0.30f), 0.5f);
+                Text("Der aktuelle Fortschritt dieser Belagerung geht verloren.", new Vector2(cx, cy + 44f), 13, new Color(0.76f, 0.79f, 0.84f), 0.5f);
+                DrawModalButtonRow(new List<(string, Action)>
+                {
+                    ("Ja, neu starten", () => ConfirmNewClicked?.Invoke()),
+                    ("Abbrechen", () => CancelConfirmClicked?.Invoke())
+                }, cx, cy + 72f);
+            }
+            if (ShowHelp)
+            {
+                buttons.Clear();
+                DrawRect(new Rect2(Vector2.Zero, Size), new Color(0f, 0f, 0.02f, 0.78f));
+                float whcx = Size.X * 0.5f, whcy = 104f;
+                Color paleCol = new(0.95f, 0.94f, 0.92f);
+                Color dimCol = new(0.76f, 0.79f, 0.84f);
+                Color goldCol = new(0.95f, 0.74f, 0.30f);
+                Text("Belagerung Schanzwerk — ohne Zeitlimit", new Vector2(whcx, whcy), 26, goldCol, 0.5f);
+                string[] helpLines =
+                {
+                    "Feindliche Annäherungsgräben graben sich physisch auf den Ringgraben zu — es gibt keine Uhr und keinen Countdown.",
+                    "Während der Schanzarbeiten: Gegenwerke nutzen (Fluten, Gegenmine, Ausfall), um Gräben und Boss-Maschinen zu stoppen.",
+                    "Bei einer Krise pausiert das Gefecht: Befehl [1] oder [2] wählen — oder oben an den Kastellan übergeben.",
+                    "Nach jedem abgewehrten Sturm erscheint der Herold zur Unterhandlung: Tribut/Ablehnen/Tausch, Kartenwahl, Bauplätze.",
+                    "Sieg: Feindwille fällt auf Null (sichtbar an Bannern, Lagern & Deserteuren). Niederlage: Bergfried oder Moral fällt.",
+                    "[1] / [2] / [4]: Spieltempo   ·   WASD / Q / E / Rechtsklick: Kamera   ·   [V]: Sichtlinien   ·   [M]: Modus   ·   [N]: Neu"
+                };
+                for (int i = 0; i < helpLines.Length; i++)
+                    Text(helpLines[i], new Vector2(whcx, whcy + 56f + i * 36f), 14, i == helpLines.Length - 1 ? paleCol : dimCol, 0.5f);
+                DrawModalButtonRow(new List<(string, Action)>
+                {
+                    ("Weiter (Esc)", () => ResumeClicked?.Invoke())
+                }, whcx, whcy + 56f + helpLines.Length * 36f + 24f);
+            }
+            return;
+        }
+
         bool isToybox = Sim?.Mode == SiegeMode.Toybox;
         bool isCommander = Sim?.Mode == SiegeMode.Commander;
         Color bg = new(0.05f, 0.06f, 0.09f, 0.84f);
@@ -674,7 +735,7 @@ public sealed partial class SiegeHud : Control
 
     private Rect2 GetMinimapZone(SiegeSimulation sim)
     {
-        float pad = sim.Mode == SiegeMode.Commander ? 196f : 170f;
+        float pad = sim.Mode.IsGrandLayout() ? 196f : 170f;
         return new Rect2(Size.X - pad, Size.Y - (pad + 4f), pad, pad + 4f);
     }
 
@@ -741,7 +802,7 @@ public sealed partial class SiegeHud : Control
         }
 
         // Subtle hint when hovering an intact tower with the Catapult tool (interactive modes only)
-        if (sim.Mode != SiegeMode.Commander && ActiveTool == SiegeTool.Catapult && HoverTowerId >= 0)
+        if (!sim.Mode.IsGrandLayout() && ActiveTool == SiegeTool.Catapult && HoverTowerId >= 0)
         {
             var hovered = sim.Wall.Blocks.FirstOrDefault(b => b.Id == HoverTowerId && b.IsTower);
             if (hovered != null && hovered.Stability is not { StressFraction: >= 0.22 })
@@ -773,7 +834,7 @@ public sealed partial class SiegeHud : Control
         if (Cam == null || Size.X < 200f || Size.Y < 200f) return;
         float pulse = 0.72f + 0.28f * (float)Math.Abs(Math.Sin(pulseClock * 5.5));
         Vector2 vc = Size * 0.5f;
-        float minX = 46f, maxX = Size.X - 46f, minY = 108f, maxY = Size.Y - (sim.Mode == SiegeMode.Commander ? 106f : 84f);
+        float minX = 46f, maxX = Size.X - 46f, minY = 108f, maxY = Size.Y - (sim.Mode.IsGrandLayout() ? 106f : 84f);
         Color pale = new(0.96f, 0.95f, 0.92f);
         var minimapZone = GetMinimapZone(sim);
 
@@ -901,7 +962,7 @@ public sealed partial class SiegeHud : Control
 
     private void DrawMinimap(SiegeSimulation sim)
     {
-        bool isCmd = sim.Mode == SiegeMode.Commander;
+        bool isCmd = sim.Mode.IsGrandLayout();
         float mapSize = isCmd ? 172f : 148f;
         float mx = Size.X - mapSize - 14f;
         float my = Size.Y - mapSize - 18f;
@@ -1063,6 +1124,35 @@ public sealed partial class SiegeHud : Control
                 DrawCircle(p, 2.2f, new Color(0.80f, 0.32f, 0.98f));
             else
                 DrawCircle(p, 1.7f, new Color(0.95f, 0.30f, 0.22f));
+        }
+
+        if (sim.Works != null)
+        {
+            foreach (var tr in sim.Works.Trenches)
+            {
+                Color lineCol = tr.Flooded ? new Color(0.28f, 0.72f, 0.98f, 0.9f)
+                    : tr.Collapsed ? new Color(0.55f, 0.44f, 0.34f, 0.85f)
+                    : tr.Active ? new Color(0.96f, 0.68f, 0.22f, 0.95f)
+                    : new Color(0.65f, 0.52f, 0.36f, 0.7f);
+                for (int s = 0; s < tr.Segments.Count - 1; s++)
+                {
+                    var p0 = MapPt(tr.Segments[s].x, tr.Segments[s].y);
+                    var p1 = MapPt(tr.Segments[s + 1].x, tr.Segments[s + 1].y);
+                    bool carved = s < tr.CompletedSegments;
+                    DrawLine(p0, p1, carved ? lineCol : new Color(lineCol, 0.26f), carved ? 2.4f : 1.1f);
+                }
+                var hp = MapPt(tr.HeadXY.x, tr.HeadXY.y);
+                DrawCircle(hp, tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed ? 4.2f : 2.8f,
+                    tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed ? new Color(1.0f, 0.22f, 0.16f) : lineCol);
+            }
+            foreach (var spot in sim.Works.BuildSpots)
+            {
+                var sp = MapPt(spot.PosXY.x, spot.PosXY.y);
+                Color scol = spot.ChosenPath == BuildSpotPath.PathA ? new Color(0.28f, 0.72f, 0.96f)
+                    : spot.ChosenPath == BuildSpotPath.PathB ? new Color(0.96f, 0.64f, 0.20f)
+                    : new Color(0.76f, 0.76f, 0.72f, 0.65f);
+                DrawRect(new Rect2(sp.X - 2.3f, sp.Y - 2.3f, 4.6f, 4.6f), scol);
+            }
         }
 
         Color accent = new(0.95f, 0.74f, 0.30f);

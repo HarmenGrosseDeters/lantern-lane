@@ -52,7 +52,7 @@ public sealed class SiegeEnvironmentBuilder
 
     public static MeshInstance3D BuildSurroundingMountains(SiegeTerrain terrain, Material terrainMat)
     {
-        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        bool isCmd = terrain.Mode.IsGrandLayout();
         int res = isCmd ? 88 : 68;
         double outerHalf = isCmd ? 1280.0 : 640.0;
         double innerHalf = terrain.WorldHalfExtent;
@@ -244,6 +244,7 @@ public sealed class SiegeEnvironmentBuilder
         });
         banner.AddChild(new MeshInstance3D
         {
+            Name = "BannerCloth",
             Mesh = new BoxMesh { Size = new Vector3(8.5f, 4.2f, 0.25f) },
             MaterialOverride = bannerMat,
             Position = new Vector3(4.5f, 8.6f, 0)
@@ -251,7 +252,7 @@ public sealed class SiegeEnvironmentBuilder
         root.AddChild(banner);
 
         // 4 cardinal Trebuchet Bastions (N, E, S, W) so the fortress fires 360 degrees
-        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        bool isCmd = terrain.Mode.IsGrandLayout();
         if (isCmd)
         {
             // Monumental Great Hall bailey wings & outer bastion drums filling the expanded R=46 m Sina plateau
@@ -369,7 +370,7 @@ public sealed class SiegeEnvironmentBuilder
         var waterMat = new StandardMaterial3D { AlbedoColor = new Color(0.14f, 0.28f, 0.34f), Roughness = 0.25f };
         var coalGlow = new StandardMaterial3D { AlbedoColor = new Color(1.0f, 0.46f, 0.12f), EmissionEnabled = true, Emission = new Color(1.0f, 0.36f, 0.06f), EmissionEnergyMultiplier = 2.8f };
         var anvilSteel = new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.38f, 0.42f), Metallic = 0.85f, Roughness = 0.32f };
-        double wr = terrain.Mode == SiegeMode.Commander ? 128.0 : 92.0;
+        double wr = terrain.Mode.IsGrandLayout() ? 128.0 : 92.0;
 
         // I Nord: Quarry Crane + stacked cut stone blocks
         var qPos = SiegeMeshBuilder.ToGodot(new Vector2d(10.0, wr), terrain.SampleHeight(10.0, wr));
@@ -410,7 +411,7 @@ public sealed class SiegeEnvironmentBuilder
         foundry.AddChild(new MeshInstance3D { Mesh = new SphereMesh { Radius = 1.25f, Height = 1.6f }, MaterialOverride = coalGlow, Position = new Vector3(1.2f, 19.6f, 0) });
         root.AddChild(foundry);
 
-        if (terrain.Mode == SiegeMode.Commander)
+        if (terrain.Mode.IsGrandLayout())
         {
             var slateRoof = new StandardMaterial3D { AlbedoColor = new Color(0.22f, 0.25f, 0.32f), Roughness = 0.76f };
             var lumberMat = new StandardMaterial3D { AlbedoColor = new Color(0.62f, 0.44f, 0.22f), Roughness = 0.88f };
@@ -520,7 +521,7 @@ public sealed class SiegeEnvironmentBuilder
                     rng.NextDouble() < 0.72));
             }
         }
-        else if (terrain.Mode == SiegeMode.Commander)
+        else if (terrain.Mode.IsGrandLayout())
         {
             // Grand Outer Ring wards (R in [110, 144], avoiding cardinal avenues)
             for (int i = 0; i < 104; i++)
@@ -809,7 +810,7 @@ public sealed class SiegeEnvironmentBuilder
             return water.SampleDepth(x, y) < 0.08;
         }
 
-        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        bool isCmd = terrain.Mode.IsGrandLayout();
         double maxCoord = isCmd ? 452.0 : terrain.Mode == SiegeMode.Toybox ? 148.0 : 238.0;
         double minTreeR = isCmd ? 204.0 : terrain.Mode == SiegeMode.Toybox ? 72.0 : 146.0;
         double roadGap = isCmd ? 30.0 : terrain.Mode == SiegeMode.Toybox ? 16.0 : 26.0;
