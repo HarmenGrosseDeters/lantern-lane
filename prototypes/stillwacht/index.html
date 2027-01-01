@@ -1,0 +1,2431 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stillwacht — Zufallsfreies Schleich-Taktik-RPG</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #12100e;
+      color: #ede6d6;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 1240px; margin: 0 auto; padding: 14px 16px 28px; }
+    .font-gothic { font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif; }
+    .surface {
+      background: linear-gradient(180deg, rgba(28, 24, 21, 0.96), rgba(16, 14, 13, 0.98));
+      border: 1px solid rgba(196, 158, 92, 0.25);
+      border-radius: 10px;
+      box-shadow: inset 0 1px 0 rgba(255, 224, 170, 0.06), 0 8px 24px rgba(0, 0, 0, 0.4);
+    }
+    .stage {
+      background:
+        radial-gradient(ellipse at 50% 14%, rgba(214, 146, 54, 0.13), transparent 58%),
+        radial-gradient(ellipse at 82% 86%, rgba(160, 48, 42, 0.10), transparent 50%),
+        linear-gradient(180deg, #171412 0%, #1e1916 55%, #12100f 100%);
+      border: 1px solid rgba(196, 158, 92, 0.28);
+      border-radius: 12px;
+      padding: 18px;
+    }
+    .card {
+      background: linear-gradient(180deg, rgba(39, 33, 28, 0.96), rgba(22, 19, 17, 0.98));
+      border: 1px solid rgba(196, 158, 92, 0.26);
+      border-radius: 9px;
+      box-shadow: inset 0 1px 0 rgba(255, 224, 170, 0.07), 0 4px 12px rgba(0, 0, 0, 0.35);
+      transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    }
+    .card.clickable { cursor: pointer; }
+    .card.clickable:hover:not(.disabled) {
+      transform: translateY(-2px);
+      border-color: #f0c97a;
+      box-shadow: 0 8px 18px rgba(0, 0, 0, 0.48);
+    }
+    .card.disabled { opacity: 0.42; cursor: not-allowed; }
+    .ring-amber { box-shadow: 0 0 0 2px #f0c97a; border-color: #f0c97a; }
+    .ring-red { box-shadow: 0 0 0 2px #ef7a72; border-color: #ef7a72; }
+    .combo-glow { border-color: #ffd166 !important; box-shadow: 0 0 14px rgba(255, 209, 102, 0.34) !important; }
+    .amber { color: #e8bc6b; }
+    .crimson { color: #e8776e; }
+    .sage { color: #7ec487; }
+    .iron { color: #8db8de; }
+    .violet { color: #c49ae8; }
+    .orange { color: #f09448; }
+    .muted { color: #a79c8a; }
+    .btn {
+      font: inherit;
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      border: 1px solid rgba(196, 158, 92, 0.34);
+      background: linear-gradient(180deg, #35302c, #24201d);
+      color: #e6dfd0;
+      transition: border-color 120ms ease, filter 120ms ease, transform 100ms ease;
+    }
+    .btn:hover:not(:disabled) { border-color: #e5b869; background: #413a34; }
+    .btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .btn-amber {
+      background: linear-gradient(180deg, #c7903b, #926320);
+      color: #16110a;
+      border-color: #ecc67b;
+      font-weight: 700;
+    }
+    .btn-amber:hover:not(:disabled) { filter: brightness(1.12); transform: translateY(-1px); background: linear-gradient(180deg, #d69c42, #9e6b22); }
+    .pill {
+      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.4);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .grid { display: grid; gap: 10px; }
+    .g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .arena { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; margin-bottom: 14px; }
+    @media (max-width: 920px) { .arena, .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arena { grid-template-columns: 1fr; } }
+    @media (max-width: 640px) { .g3, .g4, .g2 { grid-template-columns: 1fr; } }
+    .hp-bar { width: 100%; height: 8px; background: rgba(0,0,0,0.62); border-radius: 4px; overflow: hidden; margin-top: 5px; }
+    .hp-fill { height: 100%; transition: width 180ms ease; }
+    .noise-track { display: flex; gap: 3px; margin-top: 4px; }
+    .noise-seg {
+      height: 12px; flex: 1; border-radius: 2px;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.12);
+    }
+    .noise-seg.quiet { background: #5da670; border-color: #84d198; }
+    .noise-seg.unease { background: #d99b38; border-color: #f5c369; }
+    .noise-seg.alarm { background: #d64e45; border-color: #ff857d; box-shadow: 0 0 8px rgba(214,78,69,0.5); }
+    .noise-seg.floor { outline: 2px solid #ffd166; }
+    .ap-pip {
+      width: 20px; height: 20px; border-radius: 50%;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 12px; font-weight: 800;
+    }
+    .ap-pip.on { background: #f0b84a; color: #16110a; }
+    .ap-pip.off { background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.16); color: #7a7062; }
+    .intent-badge {
+      display: inline-block; font-size: 12px; font-weight: 700;
+      padding: 2px 8px; border-radius: 4px; border: 1px solid;
+    }
+    .intent-atk { background: rgba(110, 26, 22, 0.85); border-color: rgba(236, 110, 102, 0.75); color: #ffd4cf; }
+    .intent-alarm { background: rgba(88, 28, 108, 0.9); border-color: #c98ef2; color: #f1dbff; }
+    .intent-dead { background: rgba(0, 0, 0, 0.55); border-color: rgba(255,255,255,0.18); color: #8c8274; text-decoration: line-through; }
+    .rel { position: relative; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .xs { font-size: 12px; }
+    .sm { font-size: 13px; }
+    .bold { font-weight: 700; }
+    .center { text-align: center; }
+    .divider { border-top: 1px solid rgba(255,255,255,0.1); padding-top: 8px; margin-top: 8px; }
+    .sep-b { border-bottom: 1px solid rgba(196,158,92,0.22); padding-bottom: 12px; margin-bottom: 12px; }
+    .toast {
+      margin-bottom: 10px; padding: 7px 12px; border-radius: 6px;
+      background: rgba(110, 68, 16, 0.45); border: 1px solid rgba(232, 188, 107, 0.45);
+      font-size: 12px; color: #f5d896;
+    }
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      30% { opacity: 1; transform: translate(-50%, -18px) scale(1.08); }
+      100% { opacity: 0; transform: translate(-50%, -44px) scale(0.95); }
+    }
+    .float-pop {
+      position: absolute; left: 50%; top: 14%; pointer-events: none;
+      font-size: 12px; font-weight: 800; text-shadow: 0 2px 6px rgba(0,0,0,0.95);
+      animation: floatUp 850ms ease-out forwards; z-index: 30; white-space: nowrap;
+    }
+    @keyframes pulseRing {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(229, 184, 105, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(229, 184, 105, 0); }
+    }
+    .pulse { animation: pulseRing 1.9s infinite; }
+  </style>
+</head>
+<body>
+  <div id="app" class="wrap"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const HEADLESS = !!globalThis.__STILLWACHT_HEADLESS;
+  const POS_NAMES = ['Front', 'Mitte', 'Back'];
+  const POS_PASSIVES = [
+    { name: 'Schildwall',     icon: '🛡', desc: '+9 Block, fängt 1 Angriff ab → lädt bei Block ⚡ Wucht (+5 Dmg, 0 Lärm)!' },
+    { name: 'Schalldämpfer',  icon: '🔇', desc: '−1 Lärm (über Uhr-Boden & < 8) → +4 Block & legt 👁 Markiert' },
+    { name: 'Ausweichschritt',icon: '💨', desc: '+1 sicheres Ausweichen & +2 HP → Ausweichen markiert Angreifer & gibt +1 AP!' }
+  ];
+
+  // =========================================================================
+  // 1. DETERMINISTIC DATA (All weapons 1 AP, Zero Combat RNG)
+  // =========================================================================
+
+  const HERO_DEFS = [
+    {
+      id: 'bellringer', name: 'Der Glöckner', role: 'Schildwall & Wucht', accent: '#7aa8d4',
+      maxHp: 68, armor: 2,
+      upside: 'Front-Schildwall gibt +4 Extra-Block (13 statt 9)',
+      downside: 'Glockenhammer macht +4 Lärm',
+      startWeapons: ['muted_bash', 'bell_hammer'],
+      passiveId: 'iron_front'
+    },
+    {
+      id: 'nightblade', name: 'Nachtklinge', role: 'Lautloser Meuchelmord', accent: '#c96862',
+      maxHp: 48, armor: 0,
+      upside: '+4 Extraschaden bei jeder Meuchelschlag-Reaktion',
+      downside: 'Wenig HP (48), braucht Markierungen oder Ausweichen',
+      startWeapons: ['shadow_dagger', 'smoke_vial'],
+      passiveId: 'assassin'
+    },
+    {
+      id: 'ashwitch', name: 'Aschenhexe', role: 'Öl, Stichflamme & Dämpfer', accent: '#e88b43',
+      maxHp: 46, armor: 0,
+      upside: 'Mitte-Schalldämpfer senkt Lärm um −2 statt −1',
+      downside: 'Geringe HP, Feuer-Reaktion macht +2 Lärm',
+      startWeapons: ['oil_flask', 'ember_spark'],
+      passiveId: 'hush_mid'
+    },
+    {
+      id: 'reaper', name: 'Blutschnitter', role: 'Blutung & Stilles Knebeln', accent: '#d9534f',
+      maxHp: 56, armor: 0,
+      upside: 'Heilt +2 HP, wann immer ein Gegner durch Blutung leidet',
+      downside: 'Braucht Blutung oder Markiert zum lautlosen Knebeln',
+      startWeapons: ['silent_sickle', 'garrote_cord'],
+      passiveId: 'blood_mend'
+    },
+    {
+      id: 'scout', name: 'Laternenjäger', role: 'Markieren & Präzisionsbolzen', accent: '#6ec488',
+      maxHp: 50, armor: 0,
+      upside: 'Startet jeden Kampf mit 1× sicherem Ausweichen (💨)',
+      downside: 'Keine Rüstung, anfällig gegen Fackelträger & Fläche',
+      startWeapons: ['spotter_lens', 'silver_bolt'],
+      passiveId: 'swift_start'
+    },
+    {
+      id: 'gunner', name: 'Pulverschütze', role: 'Kalkulierter Knall & Zünder', accent: '#e0b85a',
+      maxHp: 54, armor: 1,
+      upside: 'Erste laute Waffe pro Kampf macht −1 Lärm; Pistole zählt als 🔥 Feuer',
+      downside: 'Schwarzpulver schlägt schnell auf die Hall-Leiste',
+      startWeapons: ['lead_pistol', 'cloak_feint'],
+      passiveId: 'muffled_shot'
+    }
+  ];
+
+  // Every weapon costs 1 AP
+  const WEAPON_DEFS = [
+    { id: 'muted_bash',   name: 'Stummer Stoß',     cost: 18, ap: 1, noise: 0, target: 'enemy', dmg: 6,  blockSelf: 6, tags: ['heavy'],           desc: '6 Schaden, +6 Block. Auf 🫗 Öl: AUSGERUTSCHT (−1 Rüst., legt 👁 Markiert)!' },
+    { id: 'bell_hammer',  name: 'Glockenhammer',    cost: 24, ap: 1, noise: 4, target: 'enemy', dmg: 13, stun: true,   tags: ['heavy', 'loud'],   desc: 'Notfallknopf: 13 Schaden & BETÄUBT sofort — aber +4 Lärm!' },
+    { id: 'shadow_dagger',name: 'Schattendolch',    cost: 18, ap: 1, noise: 0, target: 'enemy', dmg: 7,  tags: ['precise'],         desc: '0 Lärm. Auf 👁 Markiert: MEUCHELSCHLAG (2×, hinterlässt 🩸3 Blutung)!' },
+    { id: 'smoke_vial',   name: 'Rauchkapsel',      cost: 20, ap: 1, noise: -2,target: 'self',  dmg: 0,  dodgeBack: 1, blockParty: 3, tags: ['quiet'], desc: '−2 Lärm (über Uhr-Boden & < 8), +3 Party-Block & +1 💨 für Back.' },
+    { id: 'oil_flask',    name: 'Ölphiole',         cost: 18, ap: 1, noise: 0, target: 'enemy', dmg: 3,  oil: true,    tags: ['quiet'],           desc: '0 Lärm. 3 Schaden & tränkt Ziel mit 🫗 Öl (Start für 3-Helden-Kette!).' },
+    { id: 'ember_spark',  name: 'Aschenfunke',      cost: 20, ap: 1, noise: 2, target: 'enemy', dmg: 7,  burn: 2,      tags: ['fire'],            desc: '7 Schaden + 2 Brand. Auf 🫗 Öl: STICHFLAMME (+9/+5 alle, +2 Lärm)!' },
+    { id: 'silent_sickle',name: 'Stille Sichel',    cost: 18, ap: 1, noise: 1, target: 'enemy', dmg: 5,  bleed: 4,     tags: ['precise'],         desc: '5 Schaden + 4 🩸 Blutung. Löst auf 👁 auch Meuchelschlag aus.' },
+    { id: 'garrote_cord', name: 'Würgeseil',        cost: 20, ap: 1, noise: 0, target: 'enemy', dmg: 5,  tags: ['gag'],             desc: '0 Lärm. Auf 🩸 Blutung oder 👁 Markiert: VERSTUMMT Gegner lautlos!' },
+    { id: 'spotter_lens', name: 'Späherlinse',      cost: 18, ap: 1, noise: 0, target: 'enemy', dmg: 4,  mark: true, dodgeSelf: 1, tags: ['quiet'], desc: '0 Lärm. 4 Schaden, legt 👁 Markiert & +1 💨 Ausweichen.' },
+    { id: 'silver_bolt',  name: 'Silberbolzen',     cost: 20, ap: 1, noise: 1, target: 'enemy', dmg: 8,  pierce: true, tags: ['precise'],         desc: 'Durchbricht Block & Rüstung. Auf 👁 Markiert: MEUCHELSCHLAG (2× + 🩸3)!' },
+    { id: 'lead_pistol',  name: 'Bleipistole',      cost: 22, ap: 1, noise: 3, target: 'enemy', dmg: 14, pierce: true, tags: ['fire', 'loud'],    desc: '14 Schaden, durchbricht Block/Rüst., zählt als 🔥 Feuer (zündet Öl!) — +3 Lärm.' },
+    { id: 'cloak_feint',  name: 'Mantelstich',      cost: 18, ap: 1, noise: 0, target: 'enemy', dmg: 5,  blockSelf: 4, dodgeSelf: 1, tags: ['quiet', 'precise'], desc: '0 Lärm. 5 Schaden, +4 Block & +1 💨 Ausweichen (löst auf 👁 Meuchelschlag aus).' },
+    { id: 'ash_salt',     name: 'Salzasche',        cost: 22, ap: 1, noise: 0, target: 'enemy', dmg: 5,  bleed: 2,     tags: ['gag'],             desc: '0 Lärm. 5 Schaden + 2 Blutung. Knebelt 🩸/👁 Ziele lautlos!' },
+    { id: 'oil_censer',   name: 'Ölschwenker',      cost: 24, ap: 1, noise: 1, target: 'all',   dmg: 3,  oil: true,    tags: ['quiet'],           desc: '3 Schaden & legt 🫗 Öl auf ALLE Gegner (trifft auch gedeckte Späher).' },
+    { id: 'thunder_bomb', name: 'Donnerbombe',      cost: 30, ap: 1, noise: 4, target: 'all',   dmg: 10, stun: true,   tags: ['fire', 'loud'],    desc: '10 Feuerschaden & BETÄUBT alle — aber +4 Lärm!' },
+    { id: 'needle_fan',   name: 'Nadelwurf',        cost: 22, ap: 1, noise: 0, target: 'all',   dmg: 4,  bleed: 3,     tags: ['quiet'],           desc: '0 Lärm. 4 Schaden & +3 🩸 Blutung an ALLE Gegner.' },
+    { id: 'lantern_ward', name: 'Wacht-Schild',     cost: 22, ap: 1, noise: 0, target: 'self',  dmg: 0,  blockParty: 8, healParty: 3, tags: ['quiet'], desc: '0 Lärm. +8 Block & +3 HP für die ganze Gruppe.' },
+    { id: 'heavy_cleaver',name: 'Stiller Schlägel', cost: 24, ap: 1, noise: 1, target: 'enemy', dmg: 9,  tags: ['heavy'],           desc: '9 Schaden. Auf 🫗 Öl: AUSGERUTSCHT (−1 Rüst., −50 % Atk, legt 👁)!' },
+    // Black Market contraband loud weapons
+    { id: 'hand_cannon',  name: 'Kanonenrohr',      cost: 34, ap: 1, noise: 4, target: 'enemy', dmg: 22, pierce: true, blackMarket: true, tags: ['fire', 'heavy', 'loud'], desc: 'Schwarzmarkt: 22 Schaden (Feuer+Wucht, ignoriert Block/Rüst.) — +4 Lärm!' },
+    { id: 'shrapnel_mine',name: 'Schrapnell-Mine',  cost: 36, ap: 1, noise: 4, target: 'all',   dmg: 13, bleed: 4,     blackMarket: true, tags: ['fire', 'loud'], desc: 'Schwarzmarkt: 13 Feuerschaden + 4 🩸 an ALLE — +4 Lärm!' }
+  ];
+
+  // A2: Weapon Mods (add tags/statuses/muffling instead of boring +2 dmg!)
+  const WEAPON_MODS = [
+    { id: 'mod_oil',     name: 'Öl-Beschichtung', desc: 'Legt zusätzlich 🫗 Öl aufs Ziel.',                 addOil: true,       needsTarget: true },
+    { id: 'mod_gag',     name: 'Knebel-Haken',    desc: 'Erhält Tag „gag“ (knebelt 🩸/👁 Ziele lautlos).',  addTag: 'gag',      needsTarget: true },
+    { id: 'mod_precise', name: 'Schattenschliff', desc: 'Erhält Tag „precise“ (Meuchelschlag 2× auf 👁).',  addTag: 'precise',  needsDmg: true },
+    { id: 'mod_heavy',   name: 'Bleikern',        desc: 'Erhält Tag „heavy“ (Ausgerutscht auf 🫗 Öl).',    addTag: 'heavy',    needsDmg: true },
+    { id: 'mod_mark',    name: 'Späher-Kerbe',    desc: 'Legt zusätzlich 👁 Markiert aufs Ziel.',           addMark: true,      needsTarget: true },
+    { id: 'mod_muffle',  name: 'Filz-Dämpfer',    desc: 'Dauerhaft −1 Lärm auf diese Waffe.',               noiseDelta: -1,     needsLoud: true }
+  ];
+
+  // A1 & A4: Relics including reaction modifiers & Black Market alarm relics
+  const RELIC_DEFS = [
+    { id: 'oil_blade',     name: 'Öl-Klinge',        cost: 28, desc: 'A1 Ketten-Umbau: Meuchelschlag hinterlässt zusätzlich 🫗 Öl!' },
+    { id: 'shadow_spark',  name: 'Schattenfunke',    cost: 28, desc: 'A1 Ketten-Umbau: Stichflamme legt 👁 Markiert auf alle Nebenziele!' },
+    { id: 'velvet_boots',  name: 'Samtstiefel',      cost: 26, desc: 'Erster Angriff jedes Kampfes erzeugt 0 Lärm.' },
+    { id: 'shadow_ink',    name: 'Schattentinte',    cost: 28, desc: 'Meuchelschlag macht 2,5× statt 2× Schaden.' },
+    { id: 'damp_cloak',    name: 'Filzumhang',       cost: 26, desc: 'Alle passiven Platz-Aktionen geben zusätzlich +3 Block.' },
+    { id: 'oil_lamp',      name: 'Brennöl-Flakon',   cost: 28, desc: 'Stichflamme macht +5 Extraschaden und −1 Lärm.' },
+    { id: 'night_watch',   name: 'Nachtspiegel',     cost: 30, desc: 'Passiver Back-Ausweichschritt gibt auch Mitte +1 💨.' },
+    { id: 'hush_bell',     name: 'Stumme Glocke',    cost: 28, desc: 'Wenn du einen Gegner lautlos verstummst, sinkt Lärm um −2.' },
+    { id: 'iron_buckler',  name: 'Stahlbeschlag',    cost: 24, desc: '+2 Rüstung für den Front-Helden im Kampf.' },
+    { id: 'blood_vial',    name: 'Sanguin-Phiole',   cost: 26, desc: 'Blutung verursacht +2 Extraschaden pro Runde.' },
+    { id: 'ambush_horn',   name: 'Schleich-Kompass', cost: 30, desc: 'Bei Hinterhalt starten alle Gegner bereits mit 👁 Markiert.' },
+    { id: 'powder_wadding',name: 'Pulver-Watte',     cost: 28, desc: 'Alle lauten Waffen machen −1 Lärm (mind. 1).' },
+    // A4: Black Market alarm-synergy relics
+    { id: 'bm_shockwave',  name: 'Schockwelle',      cost: 32, blackMarket: true, desc: 'Schwarzmarkt: Bei Lärm ≥ 8 betäubt jeder Kill sofort einen Nachbarn!' },
+    { id: 'bm_iron_nerves',name: 'Glocken-Trotz',    cost: 32, blackMarket: true, desc: 'Schwarzmarkt: Bei Lärm ≥ 8 erhält die Party jede Runde +4 Block & +3 Waffenschaden!' }
+  ];
+
+  // A1: Reaction-bending & mechanical talents
+  const TALENT_DEFS = [
+    { id: 't_chain_amp',   name: 'Kettenmeister',      desc: 'Ab der zweiten Reaktion derselben Runde: +6 Extraschaden & 0 Extra-Lärm!' },
+    { id: 't_chain_hush',  name: 'Kettenschweigen',    desc: 'Verstummt senkt Lärm um −2 und überträgt +3 🩸 Blutung auf einen Nachbarn!' },
+    { id: 't_brand_bash',  name: 'Brandwucht',         desc: 'Ausgerutscht auf brennendem Ziel verdoppelt Brand & stößt +6 Schaden auf Nachbarn!' },
+    { id: 't_quiet_heal',  name: 'Atem der Stille',    desc: 'Bei Lärm ≤ 3 zur Lärm-Prüfung heilt jeder Held +3 HP.' },
+    { id: 't_mark_start',  name: 'Späher-Blick',       desc: 'Zu Beginn jedes Kampfes ist der vorderste Gegner bereits 👁 Markiert.' },
+    { id: 't_front_thorns',name: 'Dornenschildwall',   desc: 'Hält Front passiv Schildwall, erleidet jeder Angreifer 6 Gegenschaden.' },
+    { id: 't_gag_dmg',     name: 'Kehlgriff',          desc: 'Lautloses Verstummen verursacht sofort +8 Extraschaden.' },
+    { id: 't_slip_bleed',  name: 'Öl in der Wunde',    desc: 'Ausgerutscht (Öl+Wucht) legt zusätzlich +4 🩸 Blutung auf das Ziel.' },
+    { id: 't_swap_block',  name: 'Schneller Wechsel',  desc: 'Plätze tauschen im Kampf (1×/Kampf) gibt beiden Helden +6 Block.' },
+    { id: 't_calm_road',   name: 'Spuren verwischen',  desc: 'Jeder Sieg senkt die Stadt-Unruhe auf der Karte um 1 zusätzlich.' },
+    { id: 't_dodge_bleed', name: 'Schattenstich',      desc: 'Weicht ein Held sicher aus (💨), erleidet der Angreifer 5 Schaden & +3 🩸 Blutung.' }
+  ];
+
+  const MYSTERY_EVENTS = [
+    {
+      id: 'ev_smuggler', title: 'Die Schmuggler-Luke',
+      text: 'Unter einem losen Pflasterstein klopft ein Hehler. „Nur für Leute, die keine Stadtwache im Nacken haben.“',
+      choices: [
+        { label: 'Waren tauschen (benötigt Unruhe ≤ 2: gratis Relikt!)', fn: (g) => {
+          if (g.unrest > 2) return 'Der Hehler hört Schritte in der Gasse und schlägt die Luke zu (Unruhe zu hoch!).';
+          const r = pickUnique(RELIC_DEFS.filter(x => !x.blackMarket), 1, new Set(g.relics.map(x => x.id)))[0];
+          if (r) { g.relics.push(r); return `Der Hehler reicht dir „${r.name}“ (${r.desc}).`; }
+          g.gold += 30; return 'Sein Lager ist leer, er drückt dir +30 Gold in die Hand.';
+        }},
+        { label: 'Bestechungsgeld zahlen (−18 Gold, Stadt-Unruhe −3)', fn: (g) => {
+          if (g.gold < 18) return 'Nicht genug Gold — ihr zieht weiter.';
+          g.gold -= 18; g.unrest = Math.max(0, g.unrest - 3);
+          return 'Ein paar Münzen lenken die Patrouillen in ein anderes Viertel (Unruhe −3).';
+        }},
+        { label: 'Leise weiterziehen (+8 HP für alle)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 8); });
+          return 'Ihr bleibt im Schatten und versorgt kleine Wunden (+8 HP).';
+        }}
+      ]
+    },
+    {
+      id: 'ev_belltower', title: 'Der vergessene Glockenzug',
+      text: 'Ein verrostetes Seil hängt aus einem Seitenbogen. Daneben liegt das Bündel eines gefallenen Spähers.',
+      choices: [
+        { label: 'Seil kappen (nächster Kampf: 0 Start-Lärm & Unruhe −2)', fn: (g) => {
+          g.unrest = Math.max(0, g.unrest - 2);
+          g.nextSilentBonus = true;
+          return 'Der Klöppel fällt dumpf ins Moos. Die nächste Gasse bleibt still (Unruhe −2).';
+        }},
+        { label: 'Bündel plündern (+28 Gold, aber Stadt-Unruhe +1)', fn: (g) => {
+          g.gold += 28; g.unrest = Math.min(6, g.unrest + 1);
+          return 'Ein loser Stein klappert — ihr schnappt euch +28 Gold und verschwindet (+1 Unruhe).';
+        }}
+      ]
+    },
+    {
+      id: 'ev_tinker', title: 'Die stille Werkstatt',
+      text: 'Ein blinder Büchsenmacher sitzt hinter verhangenen Fenstern. „Gib mir eine Klinge — ich feile sie um.“',
+      choices: [
+        { label: 'Kostenloser Waffen-Umbau (neues Tag/Effekt für eine Waffe!)', fn: (g) => {
+          openModPicker('event');
+          return null;
+        }},
+        { label: 'Wundsalbe nehmen (+16 HP für alle Helden)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 16); });
+          return 'Die Salbe schließt tiefe Schnitte (+16 HP für alle).';
+        }}
+      ]
+    }
+  ];
+
+  // =========================================================================
+  // 2. HELPERS, STRICT UNIQUE PICKER & SVG PORTRAITS
+  // =========================================================================
+
+  function pickUnique(pool, count, excludeIds = new Set()) {
+    const seen = new Set(excludeIds);
+    const avail = [];
+    for (const item of pool) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        avail.push(item);
+      }
+    }
+    for (let i = avail.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [avail[i], avail[j]] = [avail[j], avail[i]];
+    }
+    return avail.slice(0, count);
+  }
+
+  function makeWeaponSlot(def) {
+    return { def, used: false, bonusDmg: 0, noiseMod: 0, mods: [] };
+  }
+
+  function weaponTags(wSlot) {
+    const t = new Set(wSlot.def.tags);
+    for (const mid of (wSlot.mods || [])) {
+      const m = WEAPON_MODS.find(x => x.id === mid);
+      if (m && m.addTag) t.add(m.addTag);
+    }
+    return [...t];
+  }
+
+  function weaponHasOil(wSlot) {
+    return !!wSlot.def.oil || (wSlot.mods || []).includes('mod_oil');
+  }
+
+  function weaponHasMark(wSlot) {
+    return !!wSlot.def.mark || (wSlot.mods || []).includes('mod_mark');
+  }
+
+  function weaponBaseNoise(wSlot) {
+    let n = wSlot.def.noise + (wSlot.noiseMod || 0);
+    for (const mid of (wSlot.mods || [])) {
+      const m = WEAPON_MODS.find(x => x.id === mid);
+      if (m && m.noiseDelta) n = Math.max(0, n + m.noiseDelta);
+    }
+    return n;
+  }
+
+  function modOptionsForWeapon(wSlot) {
+    if (!wSlot || (wSlot.mods || []).length >= 2) return [];
+    const tags = weaponTags(wSlot);
+    const eligible = WEAPON_MODS.filter(m => {
+      if ((wSlot.mods || []).includes(m.id)) return false;
+      if (m.needsTarget && wSlot.def.target === 'self') return false;
+      if (m.needsDmg && wSlot.def.dmg <= 0) return false;
+      if (m.needsLoud && weaponBaseNoise(wSlot) <= 0) return false;
+      if (m.addTag && tags.includes(m.addTag)) return false;
+      if (m.addOil && weaponHasOil(wSlot)) return false;
+      if (m.addMark && weaponHasMark(wSlot)) return false;
+      return true;
+    });
+    return pickUnique(eligible, 3);
+  }
+
+  function heroSvg(id, accent) {
+    const s = {
+      bellringer: `<path d="M22 44 L36 16 L50 44 Z" fill="${accent}" stroke="#ede6d6" stroke-width="2"/><circle cx="36" cy="46" r="4" fill="#e8bc6b"/><rect x="18" y="48" width="36" height="8" rx="3" fill="#3a332d"/>`,
+      nightblade: `<path d="M22 54 C24 28 48 28 50 54 Z" fill="#231f22" stroke="${accent}" stroke-width="2"/><path d="M26 24 L46 24 L36 10 Z" fill="${accent}"/><line x1="48" y1="20" x2="60" y2="44" stroke="#ede6d6" stroke-width="2.5"/>`,
+      ashwitch:   `<path d="M20 26 L36 6 L52 26 Z" fill="${accent}" stroke="#ede6d6" stroke-width="1.8"/><circle cx="36" cy="36" r="9" fill="#2c2420" stroke="${accent}" stroke-width="2"/><path d="M22 56 Q36 42 50 56" fill="#2c2420" stroke="#e88b43" stroke-width="2"/>`,
+      reaper:     `<circle cx="36" cy="24" r="9" fill="#241c1c" stroke="${accent}" stroke-width="2"/><path d="M18 54 L26 34 L46 34 L54 54 Z" fill="#2e1e1e" stroke="${accent}" stroke-width="2"/><path d="M46 14 Q62 22 54 42" fill="none" stroke="#ede6d6" stroke-width="2.6"/>`,
+      scout:      `<circle cx="36" cy="24" r="9" fill="#1f2822" stroke="${accent}" stroke-width="2"/><path d="M16 40 L56 26" stroke="#e8bc6b" stroke-width="2.5"/><path d="M24 54 L36 34 L48 54 Z" fill="#243028" stroke="${accent}" stroke-width="2"/>`,
+      gunner:     `<rect x="24" y="14" width="24" height="10" rx="2" fill="${accent}"/><circle cx="36" cy="30" r="8" fill="#29241e" stroke="#ede6d6" stroke-width="1.8"/><rect x="38" y="38" width="22" height="6" rx="2" fill="#8b7d6b" stroke="#e8bc6b" stroke-width="1.5"/><path d="M22 56 L30 38 L42 38 L50 56 Z" fill="#29241e" stroke="${accent}" stroke-width="2"/>`
+    };
+    return `<svg viewBox="0 0 72 64" style="width:100%;height:100%;display:block"><rect width="72" height="64" rx="8" fill="#151210"/>${s[id] || s.bellringer}</svg>`;
+  }
+
+  function enemySvg(e) {
+    const col = e.color || '#c96862';
+    const crown = e.boss ? `<path d="M22 14 L28 6 L36 12 L44 6 L50 14 Z" fill="#ffd166"/>` : '';
+    const icon = e.kind === 'scout'
+      ? `<circle cx="36" cy="26" r="8" fill="#241c1a" stroke="${col}" stroke-width="2"/><path d="M44 26 L58 18 L58 34 Z" fill="#ffd166"/><path d="M24 54 L36 34 L48 54 Z" fill="#2b211e" stroke="${col}" stroke-width="2"/>`
+      : e.kind === 'torch'
+      ? `<circle cx="36" cy="26" r="8" fill="#2a2018" stroke="${col}" stroke-width="2"/><path d="M52 14 Q60 22 52 30 Q44 22 52 14 Z" fill="#ff9440"/><line x1="52" y1="30" x2="52" y2="54" stroke="#a68a64" stroke-width="3"/><path d="M22 54 L32 34 L44 34 L48 54 Z" fill="#2b211e" stroke="${col}" stroke-width="2"/>`
+      : e.kind === 'hound'
+      ? `<ellipse cx="36" cy="40" rx="18" ry="10" fill="#2c1d1b" stroke="${col}" stroke-width="2"/><circle cx="22" cy="30" r="7" fill="#2c1d1b" stroke="${col}" stroke-width="2"/><circle cx="20" cy="29" r="2" fill="#ff7066"/>`
+      : e.kind === 'crossbow'
+      ? `<circle cx="36" cy="24" r="9" fill="#26201c" stroke="${col}" stroke-width="2"/><line x1="16" y1="38" x2="56" y2="38" stroke="#e8bc6b" stroke-width="3"/><path d="M26 28 Q14 38 26 48" fill="none" stroke="#ede6d6" stroke-width="2"/>`
+      : `<rect x="20" y="20" width="32" height="34" rx="5" fill="#261f1d" stroke="${col}" stroke-width="2.4"/><line x1="28" y1="30" x2="44" y2="30" stroke="#ff8278" stroke-width="3"/>`;
+    return `<svg viewBox="0 0 72 64" style="width:100%;height:100%;display:block"><rect width="72" height="64" rx="8" fill="#171211"/>${crown}${icon}</svg>`;
+  }
+
+  // =========================================================================
+  // 3. STATE & DYNAMIC MAP
+  // =========================================================================
+
+  let state = null;
+  let nextFloatId = 1;
+
+  function hasRelic(id) { return state.relics.some(r => r.id === id); }
+  function hasTalent(id) { return state.talents.some(t => t.id === id); }
+
+  function makeHero(def) {
+    return {
+      def, id: def.id, name: def.name, maxHp: def.maxHp, hp: def.maxHp, armor: def.armor,
+      block: 0, dodge: 0, bleed: 0, acted: false, chargedHeavy: false,
+      weapons: def.startWeapons.map(wid => makeWeaponSlot(WEAPON_DEFS.find(w => w.id === wid)))
+    };
+  }
+
+  function generateActMap(act) {
+    const colCounts = [3, 3, 4, 3, 3, 1];
+    const rows = [];
+    for (let r = 0; r < 6; r++) {
+      const nodes = [];
+      for (let c = 0; c < colCounts[r]; c++) {
+        let kind = 'combat';
+        if (r === 0) kind = 'combat';
+        else if (r === 5) kind = 'boss';
+        else if (r === 4) kind = c === 1 ? 'camp' : (c === 0 ? 'shop' : 'camp');
+        else if (r === 3) kind = c === 1 ? 'elite' : (c === 0 ? 'combat' : 'event');
+        else if (r === 2) kind = c === 1 ? 'shop' : (c === 2 ? 'event' : 'combat');
+        else kind = c === 1 ? 'event' : 'combat';
+        nodes.push({ id: `a${act}_r${r}_c${c}`, row: r, col: c, origKind: kind, kind, status: 'calm', next: [], visited: false });
+      }
+      rows.push(nodes);
+    }
+    for (let r = 0; r < 5; r++) {
+      const cur = rows[r], nxt = rows[r + 1];
+      const hasParent = new Array(nxt.length).fill(false);
+      for (let i = 0; i < cur.length; i++) {
+        const mapped = Math.round((i / Math.max(1, cur.length - 1)) * (nxt.length - 1));
+        const targets = new Set([mapped]);
+        if (nxt.length > 1) {
+          const alt = mapped + (i % 2 === 0 ? 1 : -1);
+          if (alt >= 0 && alt < nxt.length) targets.add(alt);
+        }
+        cur[i].next = [...targets].sort((a, b) => a - b).map(idx => nxt[idx].id);
+        for (const idx of targets) hasParent[idx] = true;
+      }
+      for (let j = 0; j < nxt.length; j++) {
+        if (!hasParent[j]) {
+          const pIdx = Math.min(cur.length - 1, Math.round((j / Math.max(1, nxt.length - 1)) * (cur.length - 1)));
+          if (!cur[pIdx].next.includes(nxt[j].id)) cur[pIdx].next.push(nxt[j].id);
+        }
+      }
+    }
+    return { act, name: act === 1 ? 'Akt I — Die Nebelgassen' : 'Akt II — Der Glockenturm', rows, currentNodeId: null };
+  }
+
+  function findNode(map, id) {
+    for (const row of map.rows) for (const n of row) if (n.id === id) return n;
+    return null;
+  }
+
+  function getReachableIds(map) {
+    if (!map.currentNodeId) return map.rows[0].map(n => n.id);
+    const cur = findNode(map, map.currentNodeId);
+    return cur ? cur.next : [];
+  }
+
+  function getUpcomingNodes(map) {
+    const curRow = map.currentNodeId ? findNode(map, map.currentNodeId).row : -1;
+    const out = [];
+    for (let r = curRow + 1; r < 5; r++) {
+      for (const n of map.rows[r]) if (!n.visited) out.push(n);
+    }
+    return out;
+  }
+
+  function triggerAlarmMapShift() {
+    const upcoming = getUpcomingNodes(state.map);
+    const cands = upcoming.filter(n => n.kind !== 'boss' && n.kind !== 'warehouse' && n.status !== 'patrol' && n.kind !== 'blackmarket');
+    if (cands.length >= 1) {
+      cands[0].status = 'patrol';
+      state.mapEvents.push(`Alarm: Patrouille rückt auf Reihe ${cands[0].row + 1} vor.`);
+    }
+    const whCands = cands.slice(1).filter(n => n.kind !== 'camp');
+    if (whCands.length >= 1) {
+      whCands[0].kind = 'warehouse';
+      whCands[0].status = 'warehouse';
+      state.mapEvents.push(`Alarm: Wachen verlassen ein Lager in Reihe ${whCands[0].row + 1} (extra Beute!).`);
+    }
+  }
+
+  function syncUnrestMapEffects() {
+    const map = state.map;
+    if (!map) return;
+    const upcoming = getUpcomingNodes(map);
+    const hasBm = upcoming.some(n => n.kind === 'blackmarket');
+
+    for (const n of upcoming) {
+      if (n.kind === 'warehouse' || n.status === 'patrol') continue;
+      if (state.unrest >= 4) {
+        if (n.origKind === 'shop') { n.kind = 'shop'; n.status = 'locked'; }
+        else if (n.kind === 'combat' || n.kind === 'elite') n.status = 'alert';
+      } else {
+        if (n.origKind === 'shop') { n.kind = 'shop'; n.status = 'calm'; }
+        else if (n.kind === 'blackmarket') { n.kind = n.origKind; n.status = 'calm'; }
+        else if (n.status === 'alert' && state.unrest < 3) n.status = 'calm';
+        else if (state.unrest === 3 && (n.kind === 'combat' || n.kind === 'elite')) n.status = 'alert';
+      }
+    }
+
+    if (state.unrest >= 4 && !hasBm) {
+      const bmSlot = upcoming.find(n => (n.kind === 'event' || n.kind === 'combat') && n.status !== 'patrol' && n.kind !== 'warehouse');
+      if (bmSlot) {
+        bmSlot.kind = 'blackmarket';
+        bmSlot.status = 'blackmarket';
+        state.mapEvents.push(`Unruhe ${state.unrest}: Händler schließen — ein Schwarzmarkt öffnet in Reihe ${bmSlot.row + 1}!`);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 4. DETERMINISTIC COMBAT ENGINE (Rev. 3: A1-A4 + B1-B4)
+  // =========================================================================
+
+  function noiseFloor(turn, isBoss) {
+    const start = isBoss ? 6 : 4;
+    return turn >= start ? Math.min(12, (turn - start + 1) * 2) : 0;
+  }
+
+  function makeEnemy(kind, act, row, extraScale = 1, isReinforcement = false, eliteMod = false) {
+    const sc = (1 + (act - 1) * 0.34 + row * 0.08) * extraScale;
+    // B1 + B2 + B3: Stronger ATK (+20%), 3-Armor Guard, Torchbearer (strips dodge), Boss1 rally
+    const defs = {
+      scout:    { name: 'Gassenspäher',    hp: 17, atk: 7,  armor: 0, color: '#e6b85c', pattern: ['front', 'alarm', 'front'] },
+      hound:    { name: 'Wachhund',        hp: 18, atk: 9,  armor: 0, color: '#c96862', pattern: ['bleed_front', 'bark', 'bleed_front'] },
+      guard:    { name: 'Stadtwächter',    hp: 28, atk: 11, armor: 3, color: '#8db8de', pattern: ['front_guard', 'front', 'front_guard'] },
+      crossbow: { name: 'Armbrustschütze', hp: 19, atk: 11, armor: 0, color: '#d98a4e', pattern: ['back', 'mid', 'back'] },
+      torch:    { name: 'Fackelträger',    hp: 22, atk: 9,  armor: 1, color: '#f09448', pattern: ['front', 'aoe', 'front'] },
+      ringer:   { name: 'Glockenläuter',   hp: 30, atk: 10, armor: 2, color: '#c49ae8', pattern: ['front', 'bell_alarm', 'aoe'] },
+      boss1:    { name: 'Wachthauptmann',  hp: 78, atk: 14, armor: 3, boss: true, color: '#ffd166', pattern: ['front_guard', 'rally', 'aoe'] },
+      boss2:    { name: 'Hoher Glöckner',  hp: 106,atk: 16, armor: 3, boss: true, color: '#ff7c70', pattern: ['aoe', 'bell_alarm', 'back'] }
+    };
+    const d = defs[kind];
+    return {
+      id: `e_${nextFloatId++}`, kind, name: (isReinforcement ? 'Verstärkung: ' : '') + d.name,
+      hp: Math.round(d.hp * sc), maxHp: Math.round(d.hp * sc),
+      atk: Math.round(d.atk * sc), armor: d.armor, maxArmor: d.armor, boss: !!d.boss, color: d.color,
+      pattern: d.pattern, turnIdx: 0, isReinforcement,
+      riposte: (eliteMod && (kind === 'guard' || kind === 'ringer')) ? 4 : 0, // B3: Elite vigilance
+      alarmed: false,
+      block: 0, bleed: 0, bleedBy: null, bleedByAp: false,
+      burn: 0, oil: false, oilBy: null, oilByAp: false,
+      mark: false, markBy: null, markByAp: false,
+      silenced: false, slipped: false, stunned: false, coverBroken: false,
+      immuneReaction: null, lastHitReaction: null,
+      intent: null, nextIntent: null
+    };
+  }
+
+  function createEncounter(node) {
+    const act = state.act, r = node.row;
+    const list = [];
+    if (node.kind === 'boss') {
+      if (act === 1) list.push(makeEnemy('boss1', 1, r, 1), makeEnemy('scout', 1, r, 1));
+      else list.push(makeEnemy('boss2', 2, r, 1), makeEnemy('torch', 2, r, 1), makeEnemy('scout', 2, r, 1));
+    } else if (node.kind === 'elite' || node.status === 'patrol' || node.status === 'locked') {
+      const m = node.kind === 'elite' ? 1.15 : 1.05;
+      list.push(makeEnemy('guard', act, r, m, false, true), makeEnemy('torch', act, r, m), makeEnemy('crossbow', act, r, m));
+    } else {
+      // Enemy pacts! Row 0: Guard+Scout, Row 1: Hound+Crossbow (Blutspur!), Row 2: Guard+Scout+Torch (Lichtkegel!), Row 3: Hound+Crossbow+Ringer (Resonanz!)
+      const setups = [
+        ['guard', 'scout'],
+        ['hound', 'crossbow'],
+        ['guard', 'scout', 'torch'],
+        ['hound', 'crossbow', 'ringer'],
+        ['guard', 'torch', 'ringer']
+      ];
+      for (const k of setups[(r + act - 1) % setups.length]) list.push(makeEnemy(k, act, r, 1));
+    }
+    if (node.status === 'alert' || node.status === 'patrol') {
+      for (const e of list) e.block += 4;
+    }
+    return list;
+  }
+
+  function buildIntentForIndex(e, idx, ambushTurn1) {
+    const p = e.pattern[idx % e.pattern.length];
+    if (ambushTurn1 && (p === 'alarm' || p === 'bark' || p === 'bell_alarm' || p === 'rally')) {
+      return { kind: 'surprised', dmg: 0, label: '⚠ Überrascht (zögert)' };
+    }
+    if (p === 'alarm')       return { kind: 'alarm', noiseAdd: 5, dmg: 0, isAlarm: true, label: '📣 ALARM (+5 Lärm!)' };
+    if (p === 'bark')        return { kind: 'alarm', noiseAdd: 3, dmg: 6, targetSlot: 0, isAlarm: true, label: '📣 Gebell (+3 Lärm) & ⚔ 6 → Front' };
+    if (p === 'bell_alarm')  return { kind: 'alarm', noiseAdd: 6, blkAll: 5, dmg: 0, isAlarm: true, label: '🔔 STURMGLOCKE (+6 Lärm, +5🛡 alle)' };
+    if (p === 'rally')       return { kind: 'rally', noiseAdd: 4, dmg: 0, isAlarm: true, label: '📯 SAMMELRUF (+1 Rüst., ruft Späher, +4 Lärm)' };
+    if (p === 'front')       return { kind: 'single', targetSlot: 0, dmg: e.atk, label: `⚔ ${e.atk} → Front` };
+    if (p === 'bleed_front') return { kind: 'single', targetSlot: 0, dmg: e.atk, bleed: 3, label: `⚔ ${e.atk} + 🩸3 → Front` };
+    if (p === 'front_guard') return { kind: 'single', targetSlot: 0, dmg: e.atk, blkSelf: 6, label: `⚔ ${e.atk} → Front + 🛡6` };
+    if (p === 'mid')         return { kind: 'single', targetSlot: 1, dmg: e.atk, bloodTrail: e.kind === 'crossbow', label: `🏹 ${e.atk}${e.kind === 'crossbow' ? ' (+6🩸)' : ''} → Mitte` };
+    if (p === 'back')        return { kind: 'single', targetSlot: 2, dmg: e.atk, bloodTrail: e.kind === 'crossbow', label: `🏹 ${e.atk}${e.kind === 'crossbow' ? ' (+6🩸)' : ''} → Back` };
+    if (p === 'aoe')         return { kind: 'aoe', dmg: Math.round(e.atk * 0.72), label: `☠ ${Math.round(e.atk * 0.72)} → ALLE` };
+    return { kind: 'single', targetSlot: 0, dmg: e.atk, label: `⚔ ${e.atk} → Front` };
+  }
+
+  function isEnemyCovered(c, e) {
+    if (!e || e.hp <= 0 || e.kind !== 'scout') return false;
+    return c.enemies.some(g => g.hp > 0 && g.kind === 'guard' && !g.coverBroken && !g.stunned);
+  }
+
+  function hasResonanceRinger(c) {
+    return c.enemies.some(e => e.hp > 0 && e.kind === 'ringer' && !e.silenced && !e.stunned);
+  }
+
+  function findFirstTargetableEnemyIdx(c) {
+    const idx = c.enemies.findIndex(e => e.hp > 0 && !isEnemyCovered(c, e));
+    return idx >= 0 ? idx : c.enemies.findIndex(e => e.hp > 0);
+  }
+
+  function startCombat(node) {
+    const enemies = createEncounter(node);
+    const isAmbush = !!state.nextAmbush;
+    state.nextAmbush = false;
+    let startNoise = state.unrest >= 3 ? Math.min(2, state.unrest - 2) : 0;
+    if (state.nextSilentBonus) { startNoise = 0; state.nextSilentBonus = false; }
+
+    state.combat = {
+      node, enemies, turn: 1,
+      isBoss: node.kind === 'boss',
+      noise: startNoise,
+      peakNoise: startNoise,
+      ap: 3, maxAp: 3,
+      ambush: isAmbush,
+      nextTurnDodgeAp: false,
+      selectedHero: state.party.findIndex(h => h.hp > 0),
+      selectedEnemy: 0,
+      swappedThisCombat: false,
+      firstAttackDone: false,
+      firstLoudDone: false,
+      chainApUsed: false,
+      reactionsThisTurn: 0,
+      spawned4: false,
+      spawned8: false,
+      spawned12: false,
+      log: [isAmbush ? 'Hinterhalt (aus stillem Sieg)! +1 AP in Runde 1 & Gegner zögern bei Alarm.' : `Gefecht gestartet (Start-Lärm: ${startNoise}/12).`],
+      floats: {}
+    };
+    state.undoStack = [];
+    state.swapPickIdx = -1;
+
+    state.party.forEach((h) => {
+      h.block = 0; h.bleed = 0; h.acted = false; h.chargedHeavy = false;
+      h.dodge = h.def.passiveId === 'swift_start' ? 1 : 0;
+    });
+    if (isAmbush && hasRelic('ambush_horn')) enemies.forEach(e => { e.mark = true; e.markBy = null; e.markByAp = false; });
+    if (hasTalent('t_mark_start') && enemies[0]) { enemies[0].mark = true; enemies[0].markBy = null; enemies[0].markByAp = false; }
+
+    beginPlayerTurn(true);
+    state.screen = 'combat';
+    render();
+  }
+
+  function effectiveArmor(heroIdx) {
+    const h = state.party[heroIdx];
+    if (!h) return 0;
+    return h.armor + (heroIdx === 0 && hasRelic('iron_buckler') ? 2 : 0);
+  }
+
+  function beginPlayerTurn(isFirst) {
+    const c = state.combat;
+    state.undoStack = [];
+    c.chainApUsed = false;
+    c.reactionsThisTurn = 0;
+    const dodgeBonusAp = c.nextTurnDodgeAp ? 1 : 0;
+    c.nextTurnDodgeAp = false;
+    c.maxAp = 3 + (isFirst && c.ambush ? 1 : 0) + dodgeBonusAp;
+    c.ap = c.maxAp;
+    if (dodgeBonusAp) c.log.push('Ausweich-Konter (A3): +1 Bonus-AP diese Runde!');
+
+    const fl = noiseFloor(c.turn, c.isBoss);
+    if (c.noise < fl) c.noise = fl;
+
+    for (const h of state.party) {
+      if (h.hp <= 0) continue;
+      if (!isFirst) h.block = 0;
+      // A4: Black Market alarm relic Glocken-Trotz
+      if (c.noise >= 8 && hasRelic('bm_iron_nerves')) h.block += 4;
+      h.acted = false;
+      for (const w of h.weapons) w.used = false;
+    }
+    for (const e of c.enemies) {
+      if (e.hp <= 0) continue;
+      e.silenced = false; e.slipped = false; e.stunned = false;
+      e.intent = buildIntentForIndex(e, e.turnIdx, isFirst && c.ambush);
+      e.nextIntent = buildIntentForIndex(e, e.turnIdx + 1, false);
+    }
+    if (c.selectedHero < 0 || state.party[c.selectedHero].hp <= 0) c.selectedHero = state.party.findIndex(h => h.hp > 0);
+    if (!c.enemies[c.selectedEnemy] || c.enemies[c.selectedEnemy].hp <= 0 || isEnemyCovered(c, c.enemies[c.selectedEnemy])) {
+      c.selectedEnemy = findFirstTargetableEnemyIdx(c);
+    }
+  }
+
+  function pushUndoSnapshot() {
+    if (!state.combat) return;
+    state.undoStack.push(JSON.stringify({ combat: state.combat, party: state.party }));
+  }
+
+  function undoAction() {
+    if (!state.combat || !state.undoStack.length) return false;
+    const snap = JSON.parse(state.undoStack.pop());
+    state.combat = snap.combat;
+    state.party = snap.party.map(h => ({
+      ...h,
+      def: HERO_DEFS.find(d => d.id === h.id),
+      weapons: h.weapons.map(w => ({ ...w, def: WEAPON_DEFS.find(d => d.id === w.def.id) }))
+    }));
+    state.swapPickIdx = -1;
+    state.combat.floats = {};
+    render();
+    return true;
+  }
+
+  function pushFloat(key, text, color) {
+    if (!state.combat) return;
+    if (!state.combat.floats[key]) state.combat.floats[key] = [];
+    state.combat.floats[key].push({ id: nextFloatId++, text, color });
+    if (state.combat.floats[key].length > 4) state.combat.floats[key].shift();
+  }
+
+  function previewWeapon(h, wSlot, target, opts = {}) {
+    const c = state.combat;
+    const w = wSlot.def;
+    const tags = weaponTags(wSlot);
+    let dmg = w.dmg > 0 ? w.dmg + wSlot.bonusDmg : 0;
+    if (dmg > 0 && c.noise >= 8 && hasRelic('bm_iron_nerves')) dmg += 3;
+
+    let baseNoise = weaponBaseNoise(wSlot);
+    let usesHeavyCharge = false;
+    // A3: Front Schildwall charge -> +5 dmg & 0 noise on heavy weapon!
+    if (h.chargedHeavy && tags.includes('heavy') && dmg > 0) {
+      dmg += 5;
+      baseNoise = Math.min(0, baseNoise);
+      usesHeavyCharge = true;
+    }
+    if (w.target !== 'self' && baseNoise > 0 && !c.firstAttackDone && hasRelic('velvet_boots')) baseNoise = 0;
+    let usedMuffledShot = false;
+    if (tags.includes('loud') && baseNoise > 1 && !c.firstLoudDone && h.def.passiveId === 'muffled_shot') {
+      baseNoise = Math.max(1, baseNoise - 1);
+      usedMuffledShot = true;
+    }
+    if (tags.includes('loud') && baseNoise > 1 && hasRelic('powder_wadding')) {
+      baseNoise = Math.max(1, baseNoise - 1);
+    }
+    // B2: Glockenläuter Resonance (+1 noise on loud actions >= 2)
+    const resonanceAdd = (baseNoise >= 2 && hasResonanceRinger(c)) ? 1 : 0;
+    baseNoise += resonanceAdd;
+
+    const reactions = [];
+    const blockedByImmunity = [];
+    let reactionNoise = 0;
+    let extraAoe = 0, extraBurn = 0, extraBleed = 0, silences = false, slips = false, grantsChainAp = false;
+    const chainAmpActive = hasTalent('t_chain_amp') && (c.reactionsThisTurn + (opts.reactionOffset || 0)) >= 1;
+
+    if (target && target.hp > 0 && w.target !== 'self') {
+      const canTrigger = (rName) => {
+        if (target.immuneReaction === rName) { blockedByImmunity.push(rName); return false; }
+        return true;
+      };
+
+      if (target.oil && tags.includes('heavy') && canTrigger('AUSGERUTSCHT!')) {
+        dmg += 5 + (chainAmpActive ? 6 : 0);
+        slips = true;
+        if (hasTalent('t_slip_bleed')) extraBleed += 4;
+        reactions.push('AUSGERUTSCHT!');
+        if (target.oilByAp && target.oilBy && target.oilBy !== h.id) grantsChainAp = true;
+      }
+      if (target.mark && tags.includes('precise') && dmg > 0 && canTrigger('MEUCHELSCHLAG!')) {
+        const mult = hasRelic('shadow_ink') ? 2.5 : 2.0;
+        dmg = Math.round(dmg * mult) + (h.def.passiveId === 'assassin' ? 4 : 0) + (chainAmpActive ? 6 : 0);
+        reactions.push('MEUCHELSCHLAG!');
+        if (target.markByAp && target.markBy && target.markBy !== h.id) grantsChainAp = true;
+      }
+      if (target.oil && tags.includes('fire') && canTrigger('STICHFLAMME!')) {
+        dmg += 9 + (hasRelic('oil_lamp') ? 5 : 0) + (chainAmpActive ? 6 : 0);
+        extraAoe = 5;
+        extraBurn = 3;
+        if (!chainAmpActive) reactionNoise += hasRelic('oil_lamp') ? 1 : 2;
+        reactions.push('STICHFLAMME!');
+        if (target.oilByAp && target.oilBy && target.oilBy !== h.id) grantsChainAp = true;
+      }
+      if ((target.bleed > 0 || target.mark) && tags.includes('gag') && canTrigger('VERSTUMMT!')) {
+        silences = true;
+        if (hasTalent('t_gag_dmg')) dmg += 8;
+        if (chainAmpActive) dmg += 6;
+        reactions.push('VERSTUMMT!');
+        const fromMark = target.mark && target.markByAp && target.markBy && target.markBy !== h.id;
+        const fromBleed = target.bleed > 0 && target.bleedByAp && target.bleedBy && target.bleedBy !== h.id;
+        if (fromMark || fromBleed) grantsChainAp = true;
+      }
+    }
+    if (c.chainApUsed) grantsChainAp = false;
+    return {
+      dmg, baseNoise, reactionNoise, noise: baseNoise + reactionNoise,
+      resonanceAdd, usesHeavyCharge, usedMuffledShot,
+      reactions, blockedByImmunity, extraAoe, extraBurn, extraBleed, silences, slips, grantsChainAp
+    };
+  }
+
+  function previewWeaponCard(h, wSlot, primary) {
+    const c = state.combat;
+    if (wSlot.def.target !== 'all') return previewWeapon(h, wSlot, primary);
+    const alive = c.enemies.filter(e => e.hp > 0);
+    if (!alive.length) return previewWeapon(h, wSlot, null);
+    const base = previewWeapon(h, wSlot, null);
+    const allReactions = [];
+    const allBlocked = [];
+    let totalReactionNoise = 0;
+    let grantsChainAp = false;
+    let reactedCount = 0;
+    let maxDmg = base.dmg;
+    for (const e of alive) {
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedCount });
+      if (pv.reactions.length) {
+        reactedCount++;
+        for (const r of pv.reactions) if (!allReactions.includes(r)) allReactions.push(r);
+      }
+      for (const b of pv.blockedByImmunity) if (!allBlocked.includes(b)) allBlocked.push(b);
+      totalReactionNoise += pv.reactionNoise;
+      if (pv.grantsChainAp) grantsChainAp = true;
+      if (pv.dmg > maxDmg) maxDmg = pv.dmg;
+    }
+    return {
+      ...base,
+      dmg: maxDmg,
+      reactionNoise: totalReactionNoise,
+      noise: base.baseNoise + totalReactionNoise,
+      reactions: allReactions,
+      blockedByImmunity: allBlocked,
+      grantsChainAp
+    };
+  }
+
+  function addNoise(delta, reason, allowImmediate12 = true) {
+    const c = state.combat;
+    if (!c || delta === 0) return false;
+    const fl = noiseFloor(c.turn, c.isBoss);
+    if (delta < 0) {
+      if (c.noise >= 8) {
+        c.log.push('Alarm läutet bereits — Lärm lässt sich nicht mehr dämpfen!');
+        return false;
+      }
+      const before = c.noise;
+      c.noise = Math.max(fl, c.noise + delta);
+      if (reason) c.log.push(`${reason} (Lärm ${c.noise}/12)`);
+      return c.noise < before;
+    }
+    c.noise = Math.min(12, c.noise + delta);
+    if (reason) c.log.push(`${reason} (Lärm ${c.noise}/12)`);
+    if (allowImmediate12 && c.noise >= 12 && !c.spawned12) {
+      c.spawned12 = true;
+      c.peakNoise = 12;
+      const reinf = makeEnemy('ringer', state.act, c.node.row, 1.1, true, true);
+      reinf.intent = buildIntentForIndex(reinf, 0, false);
+      reinf.nextIntent = buildIntentForIndex(reinf, 1, false);
+      c.enemies.push(reinf);
+      c.log.push('HETZJAGD (12)! Verfolger-Glockenläuter greift sofort ein!');
+    }
+    return true;
+  }
+
+  function swapPositions(aIdx, bIdx) {
+    const c = state.combat;
+    if (!c || c.swappedThisCombat || aIdx === bIdx) return false;
+    if (!state.party[aIdx] || !state.party[bIdx] || state.party[aIdx].hp <= 0 || state.party[bIdx].hp <= 0) return false;
+    pushUndoSnapshot();
+    [state.party[aIdx], state.party[bIdx]] = [state.party[bIdx], state.party[aIdx]];
+    c.swappedThisCombat = true;
+    if (hasTalent('t_swap_block')) {
+      state.party[aIdx].block += 6;
+      state.party[bIdx].block += 6;
+    }
+    c.selectedHero = bIdx;
+    c.floats = {};
+    c.log.push(`Plätze getauscht: ${state.party[aIdx].name} ⇄ ${state.party[bIdx].name}.`);
+    render();
+    return true;
+  }
+
+  function useWeapon(heroIdx, weaponIdx) {
+    const c = state.combat;
+    if (!c) return false;
+    const h = state.party[heroIdx];
+    const wSlot = h && h.weapons[weaponIdx];
+    if (!h || h.hp <= 0 || !wSlot || wSlot.used || wSlot.def.ap > c.ap) return false;
+
+    const w = wSlot.def;
+    const alive = c.enemies.filter(e => e.hp > 0);
+    const sel = c.enemies[c.selectedEnemy];
+    const primary = (sel && sel.hp > 0 && !isEnemyCovered(c, sel)) ? sel : c.enemies[findFirstTargetableEnemyIdx(c)];
+    if (w.target === 'enemy' && (!primary || isEnemyCovered(c, primary))) return false;
+
+    pushUndoSnapshot();
+    c.floats = {};
+    const targets = w.target === 'all' ? alive : w.target === 'enemy' ? [primary] : [];
+
+    // Pre-evaluate ALL target previews BEFORE mutating chargedHeavy/firstAttackDone/firstLoudDone (fixes F4 & F5!)
+    const basePrev = previewWeapon(h, wSlot, null);
+    let reactedOffset = 0;
+    const targetPlans = targets.map(e => {
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedOffset });
+      if (pv.reactions.length) reactedOffset++;
+      return { e, pv };
+    });
+    const totalNoise = basePrev.baseNoise + targetPlans.reduce((sum, tp) => sum + tp.pv.reactionNoise, 0);
+
+    wSlot.used = true;
+    h.acted = true;
+    if (basePrev.usesHeavyCharge) h.chargedHeavy = false;
+    c.ap -= w.ap;
+    if (w.target !== 'self') c.firstAttackDone = true;
+    if (basePrev.usedMuffledShot) c.firstLoudDone = true;
+
+    if (totalNoise !== 0) addNoise(totalNoise, null, true);
+
+    if (w.blockSelf) { h.block += w.blockSelf; pushFloat(`h_${h.id}`, `+${w.blockSelf}🛡`, '#8db8de'); }
+    if (w.blockParty) {
+      for (const a of state.party) if (a.hp > 0) { a.block += w.blockParty; pushFloat(`h_${a.id}`, `+${w.blockParty}🛡`, '#8db8de'); }
+    }
+    if (w.healParty) {
+      for (const a of state.party) if (a.hp > 0) { a.hp = Math.min(a.maxHp, a.hp + w.healParty); pushFloat(`h_${a.id}`, `+${w.healParty} HP`, '#7ec487'); }
+    }
+    if (w.dodgeSelf) { h.dodge = Math.min(2, h.dodge + w.dodgeSelf); pushFloat(`h_${h.id}`, '+1 💨', '#7ec487'); }
+    if (w.dodgeBack) {
+      const bk = state.party[2];
+      if (bk && bk.hp > 0) { bk.dodge = Math.min(2, bk.dodge + w.dodgeBack); pushFloat(`h_${bk.id}`, '+1 💨', '#7ec487'); }
+    }
+
+    let refundedChainAp = false;
+
+    for (const { e, pv } of targetPlans) {
+      const hadRiposte = e.riposte > 0 && !e.slipped && !e.silenced && !e.stunned && !pv.slips && !pv.silences && !w.stun;
+
+      if (pv.reactions.length) {
+        c.reactionsThisTurn++;
+        if (e.kind === 'boss2') e.lastHitReaction = pv.reactions[pv.reactions.length - 1];
+      }
+      if (pv.grantsChainAp && !c.chainApUsed) {
+        c.chainApUsed = true;
+        c.ap += 1;
+        refundedChainAp = true;
+      }
+
+      if (pv.slips) {
+        e.oil = false; e.oilBy = null; e.oilByAp = false;
+        e.slipped = true;
+        e.coverBroken = true;
+        e.block = 0;
+        e.armor = Math.max(0, e.armor - 1);
+        if (pv.extraBleed) { e.bleed += pv.extraBleed; e.bleedBy = h.id; e.bleedByAp = true; }
+        // A1: Brandwucht talent -> double burn + 6 knockback to neighbour!
+        if (hasTalent('t_brand_bash') && e.burn > 0) {
+          e.burn *= 2;
+          const nb = alive.find(x => x !== e && x.hp > 0);
+          if (nb) { nb.hp = Math.max(0, nb.hp - 6); pushFloat(nb.id, 'Brandwucht -6', '#f09448'); }
+        }
+        pushFloat(e.id, 'AUSGERUTSCHT! −1 Rüst.', '#ffd166');
+      }
+      if (pv.reactions.includes('MEUCHELSCHLAG!')) {
+        e.mark = false; e.markBy = null; e.markByAp = false;
+      }
+      if (pv.reactions.includes('STICHFLAMME!')) {
+        e.oil = false; e.oilBy = null; e.oilByAp = false;
+        e.burn += pv.extraBurn;
+        for (const oe of alive) if (oe !== e && oe.hp > 0) {
+          oe.hp = Math.max(0, oe.hp - pv.extraAoe);
+          // A1: Schattenfunke relic marks all splash neighbours!
+          if (hasRelic('shadow_spark') && oe.hp > 0) { oe.mark = true; oe.markBy = h.id; oe.markByAp = true; }
+          pushFloat(oe.id, `Stichflamme -${pv.extraAoe}`, '#ff9440');
+        }
+      }
+      if (pv.silences) {
+        e.silenced = true;
+        if (hasRelic('hush_bell')) addNoise(-2, null, false);
+        // A1: Kettenschweigen talent -> -2 noise + 3 bleed to neighbour!
+        if (hasTalent('t_chain_hush')) {
+          addNoise(-2, null, false);
+          const nb = alive.find(x => x !== e && x.hp > 0);
+          if (nb) { nb.bleed += 3; nb.bleedBy = h.id; nb.bleedByAp = true; pushFloat(nb.id, '+3 🩸', '#e8776e'); }
+        }
+        pushFloat(e.id, 'VERSTUMMT!', '#c49ae8');
+      }
+      if (w.stun) {
+        e.stunned = true;
+        pushFloat(e.id, 'BETÄUBT!', '#ffd166');
+      }
+
+      const wasAlive = e.hp > 0;
+      if (pv.dmg > 0) {
+        const afterArm = Math.max(1, pv.dmg - (w.pierce ? 0 : e.armor));
+        const blk = w.pierce ? 0 : Math.min(e.block, afterArm);
+        e.block -= blk;
+        const hpLoss = afterArm - blk;
+        e.hp = Math.max(0, e.hp - hpLoss);
+        pushFloat(e.id, pv.reactions.length ? `${pv.reactions[0]} -${hpLoss}` : `-${hpLoss}`, pv.reactions.length ? '#ffd166' : '#ff7c70');
+      }
+
+      // A4: Black Market Schockwelle relic -> kill at noise >= 8 stuns a surviving enemy!
+      if (wasAlive && e.hp === 0 && c.noise >= 8 && hasRelic('bm_shockwave')) {
+        const nb = c.enemies.find(x => x !== e && x.hp > 0 && !x.stunned);
+        if (nb) { nb.stunned = true; pushFloat(nb.id, 'SCHOCKWELLE ★', '#ffd166'); }
+      }
+
+      // B3: Elite Riposte (blocked by Block / avoided by Dodge)
+      if (hadRiposte && pv.dmg > 0 && e.hp > 0 && h.hp > 0) {
+        if (h.dodge > 0) {
+          h.dodge--;
+          pushFloat(`h_${h.id}`, 'Gegenschlag 💨', '#7ec487');
+        } else {
+          const blk = Math.min(h.block, e.riposte);
+          h.block -= blk;
+          const rLoss = e.riposte - blk;
+          h.hp = Math.max(0, h.hp - rLoss);
+          pushFloat(`h_${h.id}`, rLoss > 0 ? `Wachsam -${rLoss}` : 'Wachsam 🛡', '#e8776e');
+        }
+      }
+
+      // Chain leftovers & weapon/mod statuses if target survives
+      if (e.hp > 0) {
+        if (pv.slips) {
+          e.mark = true; e.markBy = h.id; e.markByAp = true;
+          pushFloat(e.id, '+👁 Markiert', '#ffd166');
+        }
+        if (pv.reactions.includes('MEUCHELSCHLAG!')) {
+          e.bleed += 3; e.bleedBy = h.id; e.bleedByAp = true;
+          pushFloat(e.id, '+3 🩸', '#e8776e');
+          // A1: Öl-Klinge relic leaves Oil after Meuchelschlag!
+          if (hasRelic('oil_blade')) {
+            e.oil = true; e.oilBy = h.id; e.oilByAp = true;
+            pushFloat(e.id, '+🫗 Öl-Klinge', '#c49ae8');
+          }
+        }
+        if (weaponHasOil(wSlot)) { e.oil = true; e.oilBy = h.id; e.oilByAp = true; pushFloat(e.id, '+🫗 Öl', '#c49ae8'); }
+        if (weaponHasMark(wSlot)) { e.mark = true; e.markBy = h.id; e.markByAp = true; pushFloat(e.id, '+👁 Markiert', '#ffd166'); }
+        if (w.bleed) { e.bleed += w.bleed; e.bleedBy = h.id; e.bleedByAp = true; pushFloat(e.id, `+${w.bleed} 🩸`, '#e8776e'); }
+        if (w.burn) { e.burn += w.burn; pushFloat(e.id, `+${w.burn} 🔥`, '#ff9440'); }
+      }
+    }
+
+    if (refundedChainAp) {
+      pushFloat(`h_${h.id}`, '+1 AP KETTE!', '#ffd166');
+      c.log.push('2-Helden-Reaktion: +1 AP zurück!');
+    }
+
+    if (!c.enemies[c.selectedEnemy] || c.enemies[c.selectedEnemy].hp <= 0 || isEnemyCovered(c, c.enemies[c.selectedEnemy])) {
+      c.selectedEnemy = findFirstTargetableEnemyIdx(c);
+    }
+
+    if (checkCombatEnd(true)) return true;
+    render();
+    return true;
+  }
+
+  // Exact Round Order: (1) Actions -> (2) Passives -> (3) Noise Check -> (4) Enemies
+  function endPlayerTurn() {
+    const c = state.combat;
+    if (!c) return;
+    state.undoStack = [];
+    c.floats = {};
+
+    // PHASE 2: Passive Position Actions
+    let frontIntercepts = false;
+    let frontPassive = false;
+    state.party.forEach((h, i) => {
+      if (h.hp <= 0 || h.acted) return;
+      const dampBonus = hasRelic('damp_cloak') ? 3 : 0;
+      if (i === 0) {
+        const blk = 9 + (h.def.passiveId === 'iron_front' ? 4 : 0) + dampBonus;
+        h.block += blk;
+        frontIntercepts = true;
+        frontPassive = true;
+        pushFloat(`h_${h.id}`, `Schildwall +${blk}🛡`, '#8db8de');
+      } else if (i === 1) {
+        const hush = h.def.passiveId === 'hush_mid' ? -2 : -1;
+        const lowered = addNoise(hush, null, false);
+        // A3: Mitte gains +4 Block when successfully dampening noise!
+        const midBlk = dampBonus + (lowered ? 4 : 0);
+        if (midBlk) h.block += midBlk;
+        const tgt = (c.enemies[c.selectedEnemy] && c.enemies[c.selectedEnemy].hp > 0) ? c.enemies[c.selectedEnemy] : c.enemies.find(e => e.hp > 0);
+        if (tgt) {
+          tgt.mark = true;
+          if (!tgt.markByAp) { tgt.markBy = null; tgt.markByAp = false; }
+          pushFloat(tgt.id, '+👁 Markiert', '#ffd166');
+        }
+        pushFloat(`h_${h.id}`, lowered ? `Dämpfen ${hush} (+4🛡)` : 'Markiert', '#c49ae8');
+      } else if (i === 2) {
+        h.dodge = Math.min(2, h.dodge + 1);
+        h.hp = Math.min(h.maxHp, h.hp + 2);
+        if (dampBonus) h.block += dampBonus;
+        pushFloat(`h_${h.id}`, '+1 💨 +2 HP', '#7ec487');
+        if (hasRelic('night_watch') && state.party[1].hp > 0) {
+          state.party[1].dodge = Math.min(2, state.party[1].dodge + 1);
+          pushFloat(`h_${state.party[1].id}`, '+1 💨', '#7ec487');
+        }
+      }
+    });
+
+    // Clear previous-turn enemy block ONCE before Noise Check & Enemy Actions so Alarm +4 and STURMGLOCKE +5 persist! (Fixes F1)
+    for (const e of c.enemies) if (e.hp > 0) e.block = 0;
+
+    // PHASE 3: NOISE CHECK
+    const fl = noiseFloor(c.turn, c.isBoss);
+    if (c.noise < fl) c.noise = fl;
+    c.peakNoise = Math.max(c.peakNoise, c.noise);
+
+    if (c.noise <= 3 && hasTalent('t_quiet_heal')) {
+      state.party.forEach(h => { if (h.hp > 0) h.hp = Math.min(h.maxHp, h.hp + 3); });
+    }
+    if (c.noise >= 4 && !c.spawned4) {
+      c.spawned4 = true;
+      const reinf = makeEnemy('hound', state.act, c.node.row, 0.95, true);
+      reinf.intent = buildIntentForIndex(reinf, 0, false);
+      reinf.nextIntent = buildIntentForIndex(reinf, 1, false);
+      c.enemies.push(reinf);
+      c.log.push('Lärm-Prüfung (4+): Ein Wachhund greift ein! (0 Beute)');
+    }
+    if (c.noise >= 8 && !c.spawned8) {
+      c.spawned8 = true;
+      // B1: Alarm buffs ALL living enemies (+4 Block & +2 ATK) AND spawns an alarmed Guard!
+      for (const ex of c.enemies) if (ex.hp > 0 && !ex.alarmed) {
+        ex.alarmed = true;
+        ex.block += 4;
+        ex.atk += 2;
+        if (ex.intent && ex.intent.kind !== 'surprised') {
+          ex.intent = buildIntentForIndex(ex, ex.turnIdx, false);
+          ex.nextIntent = buildIntentForIndex(ex, ex.turnIdx + 1, false);
+        }
+        pushFloat(ex.id, 'ALARMIERT +2⚔', '#ff7c70');
+      }
+      const reinf = makeEnemy('guard', state.act, c.node.row, 1.0, true);
+      reinf.alarmed = true;
+      reinf.block = 4;
+      reinf.atk += 2;
+      reinf.intent = buildIntentForIndex(reinf, 0, false);
+      reinf.nextIntent = buildIntentForIndex(reinf, 1, false);
+      c.enemies.push(reinf);
+      c.log.push('ALARM (8+): Alle Gegner alarmiert (+4🛡/+2⚔) & Stadtwächter stürmt herein!');
+    }
+    if (c.noise >= 12 && !c.spawned12) {
+      c.spawned12 = true;
+      const reinf = makeEnemy('ringer', state.act, c.node.row, 1.1, true, true);
+      reinf.intent = buildIntentForIndex(reinf, 0, false);
+      reinf.nextIntent = buildIntentForIndex(reinf, 1, false);
+      c.enemies.push(reinf);
+      c.log.push('HETZJAGD (12): Verfolger-Glockenläuter greift ein!');
+    }
+
+    // PHASE 4: ENEMIES
+    const reaper = state.party.find(h => h.hp > 0 && h.def.passiveId === 'blood_mend');
+    for (const e of c.enemies) {
+      if (e.hp <= 0) continue;
+      if (e.bleed > 0) {
+        const bd = e.bleed + (hasRelic('blood_vial') ? 2 : 0);
+        e.hp = Math.max(0, e.hp - bd);
+        pushFloat(e.id, `🩸 -${bd}`, '#e8776e');
+        if (reaper) reaper.hp = Math.min(reaper.maxHp, reaper.hp + 2);
+        e.bleed = Math.max(0, e.bleed - 1);
+        if (e.bleed === 0) { e.bleedBy = null; e.bleedByAp = false; }
+      }
+      if (e.hp > 0 && e.burn > 0) {
+        e.hp = Math.max(0, e.hp - e.burn);
+        pushFloat(e.id, `🔥 -${e.burn}`, '#ff9440');
+        e.burn = Math.max(0, e.burn - 1);
+      }
+    }
+    if (checkCombatEnd(false)) return;
+
+    // B2: Fackelträger Light Cone strips 1 Dodge before attacks!
+    for (const e of c.enemies) {
+      if (e.hp > 0 && e.kind === 'torch' && !e.slipped && !e.silenced && !e.stunned) {
+        const victim = (state.party[2] && state.party[2].hp > 0 && state.party[2].dodge > 0)
+          ? state.party[2]
+          : state.party.find(h => h.hp > 0 && h.dodge > 0);
+        if (victim) {
+          victim.dodge--;
+          pushFloat(`h_${victim.id}`, '🔦 Lichtkegel −1💨', '#f09448');
+          c.log.push(`${e.name} leuchtet ${victim.name} an (−1 Ausweichen)!`);
+        }
+      }
+    }
+
+    const hitHero = (h, rawDmg, attacker, bleedAdd = 0, bloodTrail = false) => {
+      if (h.dodge > 0) {
+        h.dodge--;
+        pushFloat(`h_${h.id}`, 'AUSGEWICHEN! 💨', '#7ec487');
+        // A3: Dodging marks attacker (AP-chainable!) & grants +1 AP next turn!
+        if (attacker && attacker.hp > 0) {
+          attacker.mark = true; attacker.markBy = h.id; attacker.markByAp = true;
+          pushFloat(attacker.id, '+👁 Markiert', '#ffd166');
+          if (hasTalent('t_dodge_bleed')) {
+            attacker.hp = Math.max(0, attacker.hp - 5);
+            attacker.bleed += 3; attacker.bleedBy = h.id; attacker.bleedByAp = true;
+            pushFloat(attacker.id, 'Schattenstich -5', '#e8776e');
+          }
+        }
+        c.nextTurnDodgeAp = true;
+        return;
+      }
+      // B2: Blood Trail (+6 dmg from crossbow vs bleeding hero!)
+      const totalRaw = rawDmg + (bloodTrail && h.bleed > 0 ? 6 : 0);
+      const heroSlot = state.party.indexOf(h);
+      const afterArm = Math.max(1, totalRaw - effectiveArmor(heroSlot));
+      const blk = Math.min(h.block, afterArm);
+      h.block -= blk;
+      const loss = afterArm - blk;
+      h.hp = Math.max(0, h.hp - loss);
+      pushFloat(`h_${h.id}`, loss > 0 ? (bloodTrail && h.bleed > 0 ? `Blutspur -${loss}` : `-${loss}`) : 'GEBLOCKT 🛡', loss > 0 ? '#e8776e' : '#8db8de');
+      if (bleedAdd && loss > 0) h.bleed += bleedAdd;
+      // A3: Front passive Schildwall charges Wucht (+5 dmg, 0 noise) when blocking a hit!
+      if (h === state.party[0] && frontPassive && blk > 0) {
+        h.chargedHeavy = true;
+        pushFloat(`h_${h.id}`, '⚡ Wucht geladen!', '#ffd166');
+      }
+      if (h === state.party[0] && frontPassive && hasTalent('t_front_thorns') && attacker && attacker.hp > 0) {
+        attacker.hp = Math.max(0, attacker.hp - 6);
+        pushFloat(attacker.id, 'Dornen -6', '#8db8de');
+      }
+    };
+
+    const snapshotEnemies = [...c.enemies];
+    for (const e of snapshotEnemies) {
+      if (e.hp <= 0) continue;
+      e.turnIdx++;
+      const it = e.intent;
+      if (!it || it.kind === 'surprised') continue;
+      if (e.stunned) { pushFloat(e.id, 'BETÄUBT', '#ffd166'); continue; }
+
+      const dmgScale = (e.slipped || e.silenced) ? 0.5 : 1.0;
+
+      if (it.kind === 'rally') {
+        // B4: Act I Boss Rally (+1 armor up to maxArmor, summons Scout if < 3 alive, +4 noise)
+        if (e.silenced) {
+          pushFloat(e.id, 'SAMMELRUF GESTOPPT!', '#c49ae8');
+          continue;
+        }
+        if (e.armor < e.maxArmor) e.armor++;
+        addNoise(it.noiseAdd, `${e.name}: Sammelruf (+${it.noiseAdd} Lärm, +1 Rüst.)!`, true);
+        if (c.enemies.filter(x => x.hp > 0).length < 3) {
+          const sc = makeEnemy('scout', state.act, c.node.row, 0.9, true);
+          c.enemies.push(sc);
+          c.log.push(`${e.name} ruft einen Gassenspäher herbei!`);
+        }
+      } else if (it.kind === 'alarm') {
+        if (e.silenced) {
+          pushFloat(e.id, 'ALARM GESTOPPT!', '#c49ae8');
+          continue;
+        }
+        addNoise(it.noiseAdd, `${e.name} schlägt Alarm (+${it.noiseAdd} Lärm)!`, true);
+        if (it.blkAll) c.enemies.forEach(x => { if (x.hp > 0) x.block += it.blkAll; });
+        if (it.dmg > 0) {
+          const tgt = state.party[0].hp > 0 ? state.party[0] : state.party.find(h => h.hp > 0);
+          if (tgt) hitHero(tgt, Math.round(it.dmg * dmgScale), e);
+        }
+      } else if (it.kind === 'aoe') {
+        const d = Math.round(it.dmg * dmgScale);
+        for (const h of state.party) if (h.hp > 0) hitHero(h, d, e);
+      } else if (it.kind === 'single') {
+        if (it.blkSelf) e.block += it.blkSelf;
+        let tgtIdx = it.targetSlot;
+        if (tgtIdx > 0 && frontIntercepts && state.party[0].hp > 0) {
+          tgtIdx = 0;
+          frontIntercepts = false;
+          c.log.push(`${state.party[0].name} fängt Angriff auf ${POS_NAMES[it.targetSlot]} ab!`);
+        }
+        const tgt = (state.party[tgtIdx] && state.party[tgtIdx].hp > 0) ? state.party[tgtIdx] : state.party.find(h => h.hp > 0);
+        if (tgt) hitHero(tgt, Math.round(it.dmg * dmgScale), e, it.bleed || 0, !!it.bloodTrail);
+      }
+    }
+
+    // Act II Boss immunity rotation
+    for (const e of c.enemies) {
+      if (e.hp > 0 && e.kind === 'boss2') {
+        e.immuneReaction = e.lastHitReaction || null;
+        e.lastHitReaction = null;
+      }
+    }
+
+    for (const h of state.party) {
+      if (h.hp > 0 && h.bleed > 0) {
+        h.hp = Math.max(0, h.hp - h.bleed);
+        pushFloat(`h_${h.id}`, `🩸 -${h.bleed}`, '#e8776e');
+        h.bleed = Math.max(0, h.bleed - 1);
+      }
+    }
+    if (checkCombatEnd(false)) return;
+
+    c.turn++;
+    beginPlayerTurn(false);
+    render();
+  }
+
+  function grantXp(amount) {
+    state.xp += amount;
+    while (state.xp >= state.level * 22) {
+      state.xp -= state.level * 22;
+      state.level++;
+      const owned = new Set(state.talents.map(t => t.id));
+      const opts = pickUnique(TALENT_DEFS, 3, owned);
+      if (opts.length) state.pendingTalents.push(opts);
+    }
+  }
+
+  function checkCombatEnd(endedDuringActions) {
+    const c = state.combat;
+    if (!c) return false;
+    if (!state.party.some(h => h.hp > 0)) {
+      state.screen = 'defeat';
+      state.combat = null;
+      render();
+      return true;
+    }
+    if (!c.enemies.some(e => e.hp > 0)) {
+      if (endedDuringActions) {
+        const fl = noiseFloor(c.turn, c.isBoss);
+        let closingNoise = c.noise;
+        const mid = state.party[1];
+        if (mid && mid.hp > 0 && !mid.acted && closingNoise < 8) {
+          const hush = mid.def.passiveId === 'hush_mid' ? 2 : 1;
+          closingNoise = Math.max(fl, closingNoise - hush);
+        }
+        closingNoise = Math.max(fl, closingNoise);
+        c.peakNoise = Math.max(c.peakNoise, closingNoise);
+      }
+
+      const node = c.node;
+      const peak = c.peakNoise;
+      const isBoss = node.kind === 'boss';
+      const isElite = node.kind === 'elite';
+      const quietWin = peak <= 3;
+      const alarmWin = peak >= 8;
+      state.combat = null;
+      state.undoStack = [];
+
+      const roomGold = (isBoss ? 40 : isElite ? 30 : 20) + (quietWin ? 12 : 0);
+      const roomXp = isBoss ? 36 : isElite ? 26 : 18;
+      state.gold += roomGold;
+      state.nodesCleared++;
+      if (quietWin) state.quietClears++;
+      if (alarmWin) state.alarmClears++;
+      state.nextAmbush = quietWin;
+
+      for (const h of state.party) {
+        const heal = isBoss ? Math.round(h.maxHp * 0.55) : (quietWin ? 7 : 2);
+        if (h.hp <= 0) h.hp = Math.round(h.maxHp * (isBoss ? 0.45 : 0.2));
+        else h.hp = Math.min(h.maxHp, h.hp + heal);
+        h.block = 0; h.dodge = 0; h.bleed = 0; h.chargedHeavy = false;
+      }
+
+      const prevUnrest = state.unrest;
+      let delta = quietWin ? -2 : alarmWin ? 3 : 1;
+      if (hasTalent('t_calm_road')) delta -= 1;
+      state.unrest = Math.max(0, Math.min(6, state.unrest + delta));
+      state.mapEvents = [];
+
+      if (isBoss && state.act === 2) {
+        state.screen = 'victory';
+        render();
+        return true;
+      }
+      if (isBoss && state.act === 1) {
+        state.act = 2;
+        state.unrest = Math.max(0, state.unrest - 2);
+        state.map = generateActMap(2);
+      } else {
+        if (alarmWin) triggerAlarmMapShift();
+      }
+      syncUnrestMapEffects();
+
+      grantXp(roomXp);
+
+      const regularWeapons = WEAPON_DEFS.filter(w => !w.blackMarket);
+      const regularRelics = RELIC_DEFS.filter(r => !r.blackMarket);
+      const ownedRelics = new Set(state.relics.map(r => r.id));
+      const wPick = pickUnique(regularWeapons, 1)[0];
+      const rPick = pickUnique(regularRelics, 1, ownedRelics)[0];
+      const rewards = [];
+      if (wPick) rewards.push({ id: `rw_${wPick.id}`, kind: 'weapon', def: wPick });
+      if (rPick) rewards.push({ id: `rr_${rPick.id}`, kind: 'relic', def: rPick });
+      rewards.push({ id: 'rg_cache', kind: 'gold_heal', gold: 22, heal: 8 });
+
+      state.reward = {
+        quietWin, alarmWin, peakNoise: peak, roomGold, roomXp, prevUnrest,
+        choices: rewards, picked: false
+      };
+
+      state.screen = state.pendingTalents.length > 0 ? 'talent' : 'reward';
+      render();
+      return true;
+    }
+    return false;
+  }
+
+  // =========================================================================
+  // 5. REWARDS, WEAPON MOD PICKER (A2), SHOP, BLACK MARKET, CAMP & EVENTS
+  // =========================================================================
+
+  function getCachedModOptions(hi, wi) {
+    const h = state.party[hi];
+    const w = h && h.weapons[wi];
+    if (!w) return [];
+    if (!state.modCache) state.modCache = {};
+    const key = `${hi}_${wi}_${w.def.id}_${(w.mods || []).join(',')}`;
+    if (!state.modCache[key]) state.modCache[key] = modOptionsForWeapon(w);
+    return state.modCache[key];
+  }
+
+  function openModPicker(returnScreen) {
+    let hi = 0, wi = 0;
+    outer: for (let i = 0; i < state.party.length; i++) {
+      for (let j = 0; j < state.party[i].weapons.length; j++) {
+        if ((state.party[i].weapons[j].mods || []).length < 2) { hi = i; wi = j; break outer; }
+      }
+    }
+    state.modPicker = { returnScreen, heroIdx: hi, weaponIdx: wi, options: getCachedModOptions(hi, wi) };
+    state.screen = 'mod';
+    render();
+  }
+
+  function cancelModPicker() {
+    const ret = state.modPicker ? state.modPicker.returnScreen : 'map';
+    state.modPicker = null;
+    state.screen = ret;
+    render();
+  }
+
+  function selectModWeapon(hi, wi) {
+    if (!state.modPicker) return;
+    state.modPicker.heroIdx = hi;
+    state.modPicker.weaponIdx = wi;
+    state.modPicker.options = getCachedModOptions(hi, wi);
+    render();
+  }
+
+  function applyWeaponMod(optIdx) {
+    const mp = state.modPicker;
+    if (!mp) return false;
+    const mod = mp.options[optIdx];
+    const h = state.party[mp.heroIdx];
+    const w = h && h.weapons[mp.weaponIdx];
+    if (!mod || !w || w.mods.length >= 2) return false;
+    const ret = mp.returnScreen;
+    if (ret === 'shop') {
+      if (!state.shop || state.shop.modUsed || state.gold < 20) return false;
+      state.gold -= 20;
+      state.shop.modUsed = true;
+    }
+    w.mods.push(mod.id);
+    state.modPicker = null;
+    if (ret === 'camp') {
+      state.camp = { done: true, msg: `${h.name}: ${w.def.name} umgebaut mit „${mod.name}“ (${mod.desc})!` };
+      state.screen = 'camp';
+    } else if (ret === 'shop') {
+      state.shop.toast = `${w.def.name} umgebaut mit „${mod.name}“!`;
+      state.screen = 'shop';
+    } else {
+      state.mystery.result = `${h.name}: ${w.def.name} erhielt „${mod.name}“!`;
+      state.screen = 'event';
+    }
+    render();
+    return true;
+  }
+
+  function pickTalent(idx) {
+    const opts = state.pendingTalents[0];
+    if (!opts || !opts[idx]) return;
+    state.talents.push(opts[idx]);
+    state.pendingTalents.shift();
+    state.screen = state.pendingTalents.length > 0 ? 'talent' : (state.reward ? 'reward' : 'map');
+    render();
+  }
+
+  function pickReward(idx, heroIdx = 0) {
+    const rw = state.reward;
+    if (!rw || rw.picked) return;
+    const ch = rw.choices[idx];
+    if (!ch) return;
+    if (ch.kind === 'weapon') {
+      const h = state.party[heroIdx];
+      if (h.weapons.length >= 4) { rw.toast = `${h.name} hat schon 4 Waffen — wähle anderen Helden oder überspringe.`; render(); return; }
+      h.weapons.push(makeWeaponSlot(ch.def));
+    } else if (ch.kind === 'relic') {
+      state.relics.push(ch.def);
+    } else {
+      state.gold += ch.gold;
+      state.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + ch.heal); });
+    }
+    rw.picked = true;
+    state.reward = null;
+    state.screen = 'map';
+    render();
+  }
+
+  function skipReward() {
+    state.reward = null;
+    state.screen = 'map';
+    render();
+  }
+
+  function rollShopOffers(isBlackMarket) {
+    const ownedRelics = new Set(state.relics.map(r => r.id));
+    if (isBlackMarket) {
+      const loudPool = WEAPON_DEFS.filter(w => w.blackMarket || w.tags.includes('loud'));
+      const weapons = pickUnique(loudPool, 2);
+      const bmRelics = pickUnique(RELIC_DEFS.filter(r => r.blackMarket), 2, ownedRelics);
+      const offers = [
+        ...weapons.map(def => ({ id: `bm_${def.id}`, kind: 'weapon', def, cost: Math.round(def.cost * 1.15), bought: false })),
+        ...bmRelics.map(def => ({ id: `bmr_${def.id}`, kind: 'relic', def, cost: def.cost, bought: false }))
+      ];
+      if (offers.length < 4) {
+        const used = new Set(weapons.map(w => w.id));
+        for (const extra of pickUnique(loudPool, 4 - offers.length, used)) {
+          offers.push({ id: `bm_${extra.id}`, kind: 'weapon', def: extra, cost: Math.round(extra.cost * 1.15), bought: false });
+        }
+      }
+      return offers;
+    }
+    const regWeapons = WEAPON_DEFS.filter(w => !w.blackMarket);
+    const regRelics = RELIC_DEFS.filter(r => !r.blackMarket);
+    const weapons = pickUnique(regWeapons, 2);
+    const relics = pickUnique(regRelics, 2, ownedRelics);
+    const offers = [
+      ...weapons.map(def => ({ id: `sw_${def.id}`, kind: 'weapon', def, cost: def.cost, bought: false })),
+      ...relics.map(def => ({ id: `sr_${def.id}`, kind: 'relic', def, cost: def.cost, bought: false }))
+    ];
+    if (offers.length < 4) {
+      const usedW = new Set(weapons.map(w => w.id));
+      for (const extra of pickUnique(regWeapons, 4 - offers.length, usedW)) {
+        offers.push({ id: `sw_${extra.id}`, kind: 'weapon', def: extra, cost: extra.cost, bought: false });
+      }
+    }
+    return offers;
+  }
+
+  function openShop(isBlackMarket = false) {
+    state.modCache = {};
+    state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, inspectHero: 0, toast: '' };
+    state.screen = 'shop';
+    render();
+  }
+
+  function openWarehouse() {
+    state.gold += 32;
+    grantXp(10);
+    const ownedRelics = new Set(state.relics.map(r => r.id));
+    const rPick = pickUnique(RELIC_DEFS.filter(r => !r.blackMarket), 1, ownedRelics)[0];
+    const wPick = pickUnique(WEAPON_DEFS.filter(w => !w.blackMarket), 1)[0];
+    const choices = [];
+    if (rPick) choices.push({ id: `whr_${rPick.id}`, kind: 'relic', def: rPick });
+    if (wPick) choices.push({ id: `whw_${wPick.id}`, kind: 'weapon', def: wPick });
+    choices.push({ id: 'wh_gold', kind: 'gold_heal', gold: 24, heal: 10 });
+    state.reward = {
+      quietWin: false, alarmWin: false, peakNoise: 0, roomGold: 32, roomXp: 10, prevUnrest: state.unrest,
+      isWarehouse: true, choices, picked: false
+    };
+    state.screen = state.pendingTalents.length > 0 ? 'talent' : 'reward';
+    render();
+  }
+
+  function buyOffer(oi, heroIdx = 0) {
+    const off = state.shop.offers[oi];
+    if (!off || off.bought) return false;
+    if (state.gold < off.cost) { state.shop.toast = 'Nicht genug Gold!'; render(); return false; }
+    if (off.kind === 'weapon') {
+      const h = state.party[heroIdx];
+      if (h.weapons.length >= 4) { state.shop.toast = `${h.name} hat 4/4 Waffen — verkaufe erst eine.`; render(); return false; }
+      h.weapons.push(makeWeaponSlot(off.def));
+      state.shop.toast = `${h.name} rüstet ${off.def.name} aus.`;
+    } else {
+      state.relics.push(off.def);
+      state.shop.toast = `Relikt erhalten: ${off.def.name}.`;
+    }
+    state.gold -= off.cost;
+    off.bought = true;
+    render();
+    return true;
+  }
+
+  function sellWeapon(hi, wi) {
+    const h = state.party[hi];
+    if (h.weapons.length <= 1) { state.shop.toast = 'Mindestens 1 Waffe behalten!'; render(); return; }
+    const w = h.weapons.splice(wi, 1)[0];
+    const ref = Math.round(w.def.cost * 0.5);
+    state.gold += ref;
+    state.shop.toast = `${w.def.name} für +${ref} Gold verkauft.`;
+    render();
+  }
+
+  function enterNode(nodeId) {
+    const reach = getReachableIds(state.map);
+    if (!reach.includes(nodeId)) return;
+    const node = findNode(state.map, nodeId);
+    if (!node) return;
+    node.visited = true;
+    state.map.currentNodeId = node.id;
+
+    if (node.kind === 'warehouse') openWarehouse();
+    else if (node.kind === 'blackmarket') openShop(true);
+    else if (node.kind === 'combat' || node.kind === 'elite' || node.kind === 'boss' || node.status === 'locked') startCombat(node);
+    else if (node.kind === 'shop') openShop(false);
+    else if (node.kind === 'camp') { state.modCache = {}; state.camp = { done: false, msg: '' }; state.screen = 'camp'; render(); }
+    else if (node.kind === 'event') {
+      state.modCache = {};
+      let ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0];
+      if (!ev) {
+        state.seenEvents = state.lastEventId ? [state.lastEventId] : [];
+        ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0] || MYSTERY_EVENTS[0];
+      }
+      state.lastEventId = ev.id;
+      state.seenEvents.push(ev.id);
+      state.mystery = { ev, result: null };
+      state.screen = 'event';
+      render();
+    }
+  }
+
+  function campAction(kind) {
+    if (!state.camp || state.camp.done) return;
+    if (kind === 'hide') {
+      state.unrest = 0;
+      syncUnrestMapEffects();
+      state.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.25)); });
+      state.camp = { done: true, msg: 'Abgetaucht: Stadt-Unruhe fällt auf 0 (Händler öffnen wieder) & +25 % HP.' };
+      render();
+    } else if (kind === 'rest') {
+      state.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + Math.round(h.maxHp * 0.45)); });
+      state.camp = { done: true, msg: 'Tiefe Rast am gedämpften Feuer (+45 % HP für alle).' };
+      render();
+    } else if (kind === 'mod') {
+      openModPicker('camp');
+    }
+  }
+
+  function initSelect() {
+    state = {
+      screen: 'select',
+      pickedIds: ['bellringer', 'ashwitch', 'nightblade'],
+      act: 1, gold: 24, xp: 0, level: 1, unrest: 0,
+      nodesCleared: 0, quietClears: 0, alarmClears: 0,
+      nextAmbush: false,
+      nextSilentBonus: false,
+      party: [], relics: [], talents: [], seenEvents: [], lastEventId: null, mapEvents: [],
+      map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, modPicker: null, modCache: {},
+      pendingTalents: [],
+      undoStack: [],
+      swapPickIdx: -1
+    };
+    render();
+  }
+
+  function startRun() {
+    if (state.pickedIds.length !== 3) return;
+    state.party = state.pickedIds.map(id => makeHero(HERO_DEFS.find(h => h.id === id)));
+    state.map = generateActMap(1);
+    syncUnrestMapEffects();
+    state.screen = 'map';
+    render();
+  }
+
+  // =========================================================================
+  // 6. RENDERING
+  // =========================================================================
+
+  function renderTopBar() {
+    if (state.screen === 'select') return '';
+    const uCol = state.unrest === 0 ? 'sage' : state.unrest <= 2 ? 'amber' : 'crimson';
+    const uLabel = state.unrest === 0 ? 'Still' : state.unrest <= 2 ? 'Ruhig' : state.unrest === 3 ? 'Wachsam' : 'Glockensturm (Schwarzmarkt!)';
+    return `
+      <div class="surface between xs" style="padding:10px 14px;margin-bottom:12px">
+        <div class="row">
+          <span class="font-gothic bold amber" style="font-size:15px">🏮 STILLWACHT</span>
+          <span class="pill amber">${state.map ? state.map.name : ''}</span>
+          <span class="amber bold">🪙 ${state.gold} G</span>
+          <span class="iron bold">★ Lvl ${state.level} (${state.xp}/${state.level * 22} XP)</span>
+          <span class="pill ${uCol}">Unruhe: <strong>${state.unrest}/6 · ${uLabel}</strong></span>
+          ${state.nextAmbush ? `<span class="pill sage bold">⚡ Hinterhalt bereit!</span>` : ''}
+        </div>
+        <div class="row">
+          ${state.relics.length ? `<span class="muted">Relikte: ${state.relics.length}</span>` : ''}
+          ${state.talents.length ? `<span class="muted">Talente: ${state.talents.length}</span>` : ''}
+          <button data-act="new-run" class="btn">Neustart</button>
+        </div>
+      </div>`;
+  }
+
+  function renderSelect() {
+    const picked = state.pickedIds;
+    return `
+      <div class="stage">
+        <div class="between sep-b">
+          <div>
+            <div class="xs amber bold" style="text-transform:uppercase;letter-spacing:0.1em">Zufallsfreies Schleich-Taktik-RPG · Rev. 3</div>
+            <h1 class="font-gothic" style="margin:4px 0 6px;font-size:28px">STILLWACHT</h1>
+            <p class="sm muted" style="margin:0;max-width:680px">
+              <strong>3-Helden-Ketten</strong>, <strong>Waffen-Umbauten</strong>, <strong>Passive mit Offensiv-Ladung</strong>, <strong>Lärm-Uhr</strong>, Gegner-Pakte (Wächter+Späher, Hund+Armbrust, Fackelträger, Glockenläuter) und <strong>freies Undo</strong>.
+            </p>
+          </div>
+          <div class="row">
+            <button data-act="preset-chain" class="btn">Ketten-Trio</button>
+            <button data-act="preset-silent" class="btn">Schatten-Trio</button>
+            <button data-act="preset-gunner" class="btn">Öl &amp; Pistole</button>
+            <button data-act="start-run" class="btn btn-amber" ${picked.length !== 3 ? 'disabled' : ''}>Expedition starten →</button>
+          </div>
+        </div>
+
+        <div class="xs muted" style="margin-bottom:8px;text-transform:uppercase;letter-spacing:0.06em">Deine 3er-Formation (Front / Mitte / Back — bestimmt das Platz-Passiv!)</div>
+        <div class="grid g3" style="margin-bottom:16px">
+          ${[0, 1, 2].map(slot => {
+            const h = HERO_DEFS.find(x => x.id === picked[slot]);
+            if (!h) return `<div class="card center muted xs" style="padding:28px 12px;border-style:dashed">Wähle Held für ${POS_NAMES[slot]}</div>`;
+            return `
+              <div class="card row" style="padding:10px 12px;border-color:${h.accent};flex-wrap:nowrap">
+                <div style="width:62px;height:54px;flex-shrink:0">${heroSvg(h.id, h.accent)}</div>
+                <div style="flex:1;min-width:0">
+                  <div class="xs amber bold">${POS_NAMES[slot]} · ${POS_PASSIVES[slot].icon} ${POS_PASSIVES[slot].name}</div>
+                  <div class="bold sm">${h.name}</div>
+                  <div class="xs muted">${POS_PASSIVES[slot].desc}</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  ${slot > 0 ? `<button data-act="swap-pick" data-a="${slot}" data-b="${slot - 1}" class="btn" style="padding:2px 7px">◀</button>` : ''}
+                  ${slot < picked.length - 1 ? `<button data-act="swap-pick" data-a="${slot}" data-b="${slot + 1}" class="btn" style="padding:2px 7px">▶</button>` : ''}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+
+        <div class="grid g3">
+          ${HERO_DEFS.map(h => {
+            const isPicked = picked.includes(h.id);
+            const ws = h.startWeapons.map(id => WEAPON_DEFS.find(w => w.id === id).name).join(' + ');
+            return `
+              <div data-act="toggle-pick" data-id="${h.id}" class="card clickable ${isPicked ? 'ring-amber' : ''}" style="padding:12px;display:flex;flex-direction:column;justify-content:space-between">
+                <div>
+                  <div class="row" style="margin-bottom:8px;flex-wrap:nowrap">
+                    <div style="width:54px;height:48px;flex-shrink:0">${heroSvg(h.id, h.accent)}</div>
+                    <div>
+                      <div class="bold sm">${h.name} <span class="xs muted mono">(${h.maxHp} HP)</span></div>
+                      <div class="xs muted">${h.role}</div>
+                    </div>
+                  </div>
+                  <div class="xs sage" style="margin-bottom:4px">+ ${h.upside}</div>
+                  <div class="xs crimson" style="margin-bottom:6px">− ${h.downside}</div>
+                </div>
+                <div class="between divider xs">
+                  <span class="muted">${ws}</span>
+                  <span class="pill ${isPicked ? 'amber bold' : 'muted'}">${isPicked ? 'GEWÄHLT' : 'WÄHLEN'}</span>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderMap() {
+    const map = state.map;
+    const reach = new Set(getReachableIds(map));
+    const W = 760, H = 415;
+    const coords = {};
+    for (let r = 0; r < map.rows.length; r++) {
+      const row = map.rows[r];
+      const y = H - 46 - r * ((H - 96) / 5);
+      for (let c = 0; c < row.length; c++) {
+        const x = row.length === 1 ? W / 2 : 140 + c * ((W - 280) / (row.length - 1));
+        coords[row[c].id] = { x, y };
+      }
+    }
+
+    const lines = [];
+    for (let r = 0; r < 5; r++) {
+      for (const n of map.rows[r]) {
+        const p1 = coords[n.id];
+        for (const tid of n.next) {
+          const p2 = coords[tid];
+          const active = n.id === map.currentNodeId && reach.has(tid);
+          const done = n.visited && findNode(map, tid).visited;
+          lines.push(`<path d="M ${p1.x} ${p1.y} C ${p1.x} ${(p1.y + p2.y) / 2}, ${p2.x} ${(p1.y + p2.y) / 2}, ${p2.x} ${p2.y}"
+            fill="none" stroke="${active ? '#e8bc6b' : done ? '#8c7451' : 'rgba(180,160,130,0.22)'}"
+            stroke-width="${active ? 3 : 2}" stroke-dasharray="${active ? '' : '5 5'}"/>`);
+        }
+      }
+    }
+
+    const kindMeta = {
+      combat:      { icon: '⚔', label: 'Gasse', bg: '#2e2521', stroke: '#c7a46c' },
+      elite:       { icon: '💀', label: 'Elite', bg: '#3d1d1c', stroke: '#e8776e' },
+      shop:        { icon: '🛒', label: 'Händler', bg: '#212d36', stroke: '#8db8de' },
+      blackmarket: { icon: '🕶', label: 'Schwarzmarkt', bg: '#2f1b38', stroke: '#c49ae8' },
+      warehouse:   { icon: '📦', label: 'Ungesichertes Lager!', bg: '#203628', stroke: '#7ec487' },
+      camp:        { icon: '🔥', label: 'Unterschlupf', bg: '#362719', stroke: '#eb8342' },
+      event:       { icon: '❓', label: 'Ereignis', bg: '#2c2924', stroke: '#c4b08e' },
+      boss:        { icon: '👑', label: map.act === 1 ? 'Wachthauptmann' : 'Hoher Glöckner', bg: '#471a18', stroke: '#ffd166' }
+    };
+
+    const nodesHtml = [];
+    for (const row of map.rows) {
+      for (const n of row) {
+        const p = coords[n.id];
+        const m = kindMeta[n.kind] || kindMeta.combat;
+        const isReach = reach.has(n.id);
+        const isCur = n.id === map.currentNodeId;
+        const rad = n.kind === 'boss' ? 27 : 21;
+        let badge = m.label, icon = m.icon, stroke = m.stroke;
+        if (!n.visited) {
+          if (n.status === 'locked') { icon = '🔒'; badge = 'Verschlossen (Patrouille)'; stroke = '#e8776e'; }
+          else if (n.status === 'patrol') { icon = '☠'; badge = 'Patrouille'; stroke = '#ff6b60'; }
+          else if (n.status === 'alert') { badge = `${m.label} (👁 Wachsam)`; stroke = '#f0b84a'; }
+          else if (isReach && state.nextAmbush && (n.kind === 'combat' || n.kind === 'elite')) { badge = `${m.label} (Hinterhalt)`; stroke = '#7ec487'; }
+        }
+        nodesHtml.push(`
+          <g data-act="${isReach ? 'enter-node' : ''}" data-id="${n.id}" style="${isReach ? 'cursor:pointer' : ''}" opacity="${isReach || isCur || n.visited ? 1 : 0.6}">
+            ${isReach ? `<circle cx="${p.x}" cy="${p.y}" r="${rad + 6}" fill="none" stroke="${stroke}" stroke-width="2" stroke-opacity="0.75"/>` : ''}
+            <circle cx="${p.x}" cy="${p.y}" r="${rad}" fill="${n.visited && !isCur ? '#191614' : m.bg}" stroke="${isCur ? '#ffd166' : stroke}" stroke-width="${isReach || isCur ? 2.6 : 1.6}"/>
+            <text x="${p.x}" y="${p.y + 6}" text-anchor="middle" font-size="${n.kind === 'boss' ? 21 : 16}" fill="#f5ecd9">${n.visited && !isCur ? '✓' : icon}</text>
+            <text x="${p.x}" y="${p.y + rad + 15}" text-anchor="middle" font-size="12" fill="${isReach ? '#f5d996' : '#a79c8a'}" font-weight="${isReach ? '700' : '400'}">${badge}</text>
+          </g>`);
+      }
+    }
+
+    return `
+      <div class="grid g3" style="margin-bottom:12px">
+        ${state.party.map((h, i) => `
+          <div class="card row" style="padding:8px 10px;flex-wrap:nowrap">
+            <div style="width:46px;height:42px;flex-shrink:0">${heroSvg(h.id, h.def.accent)}</div>
+            <div style="flex:1;min-width:0" class="xs">
+              <div class="between"><span class="bold">${POS_NAMES[i]} · ${h.name}</span><span class="mono sage">${h.hp}/${h.maxHp}</span></div>
+              <div class="muted">${POS_PASSIVES[i].icon} ${POS_PASSIVES[i].name} · ${h.weapons.length}/4 Waffen</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:3px">
+              ${i > 0 ? `<button data-act="map-swap" data-a="${i}" data-b="${i - 1}" class="btn" style="padding:1px 6px">◀</button>` : ''}
+              ${i < 2 ? `<button data-act="map-swap" data-a="${i}" data-b="${i + 1}" class="btn" style="padding:1px 6px">▶</button>` : ''}
+            </div>
+          </div>`).join('')}
+      </div>
+
+      ${state.mapEvents.length ? `<div class="toast">⚡ Karten-Reaktion: ${state.mapEvents.join(' · ')}</div>` : ''}
+
+      <div class="stage">
+        <div class="between" style="margin-bottom:8px">
+          <div>
+            <h2 class="font-gothic amber" style="margin:0 0 2px;font-size:19px">${map.name}</h2>
+            <p class="xs muted" style="margin:0">Alarm baut die Karte um: 1 Knoten wird zur <strong>Patrouille</strong>, 1 anderer zum <strong>ungesicherten Lager</strong>. Ab Unruhe 4 schließen Händler und ein <strong>Schwarzmarkt</strong> öffnet.</p>
+          </div>
+          <div class="row">
+            ${state.relics.map(r => `<span class="pill amber" title="${r.desc}">✧ ${r.name}</span>`).join('')}
+            ${state.talents.map(t => `<span class="pill iron" title="${t.desc}">★ ${t.name}</span>`).join('')}
+          </div>
+        </div>
+        <div style="overflow-x:auto">
+          <svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:840px;margin:0 auto;display:block;user-select:none">${lines.join('')}${nodesHtml.join('')}</svg>
+        </div>
+      </div>`;
+  }
+
+  function renderCombat() {
+    const c = state.combat;
+    const selIdx = (state.party[c.selectedHero] && state.party[c.selectedHero].hp > 0) ? c.selectedHero : state.party.findIndex(h => h.hp > 0);
+    const selHero = state.party[selIdx];
+    const target = (c.enemies[c.selectedEnemy] && c.enemies[c.selectedEnemy].hp > 0 && !isEnemyCovered(c, c.enemies[c.selectedEnemy]))
+      ? c.enemies[c.selectedEnemy]
+      : c.enemies[findFirstTargetableEnemyIdx(c)];
+
+    const fl = noiseFloor(c.turn, c.isBoss);
+    const nextFl = noiseFloor(c.turn + 1, c.isBoss);
+    const noiseCol = c.noise <= 3 ? 'sage' : c.noise <= 7 ? 'amber' : 'crimson';
+    const resActive = hasResonanceRinger(c);
+
+    return `
+      <div class="stage">
+        <div class="between sep-b">
+          <div class="row">
+            <span class="pill amber bold">Runde ${c.turn}${c.ambush && c.turn === 1 ? ' · HINTERHALT' : ''}</span>
+            <div class="row xs bold" style="gap:4px">
+              <span class="muted">AP:</span>
+              ${Array.from({ length: Math.max(c.maxAp, c.ap) }, (_, i) => `<span class="ap-pip ${i < c.ap ? 'on' : 'off'}">${i < c.ap ? '◆' : '◇'}</span>`).join('')}
+              <span class="amber">${c.ap}</span>
+            </div>
+            <span class="pill ${c.chainApUsed ? 'muted' : 'sage'}" title="Wenn zwei verschiedene Helden per AP eine Reaktion auslösen, gibt es +1 AP zurück (1×/Runde).">
+              ${c.chainApUsed ? 'Kette +1 AP genutzt' : 'Kette: +1 AP frei'}
+            </span>
+            ${resActive ? `<span class="pill violet bold" title="Glockenläuter lebt: laute Aktionen (≥2) erzeugen +1 Extra-Lärm">🔔 Resonanz (+1 Lärm)</span>` : ''}
+          </div>
+
+          <div style="flex:1;min-width:230px;max-width:420px">
+            <div class="between xs">
+              <span class="bold ${noiseCol}">🔊 Lärm ${c.noise}/12 <span class="muted">(Peak: ${c.peakNoise})</span></span>
+              <span class="amber">⏱ Boden: ${fl} <span class="muted">(R${c.turn + 1}: ${nextFl})</span></span>
+            </div>
+            <div class="noise-track">
+              ${Array.from({ length: 12 }, (_, i) => {
+                const on = i < c.noise;
+                const isFloor = i < fl;
+                const cls = !on ? '' : i < 3 ? 'quiet' : i < 7 ? 'unease' : 'alarm';
+                return `<div class="noise-seg ${cls} ${isFloor ? 'floor' : ''}"></div>`;
+              }).join('')}
+            </div>
+          </div>
+
+          <div class="row">
+            <button data-act="undo" class="btn" ${state.undoStack.length === 0 ? 'disabled' : ''}>↶ Undo [Z]</button>
+            <button data-act="start-swap" class="btn ${state.swapPickIdx >= 0 ? 'ring-amber amber' : ''}" ${c.swappedThisCombat ? 'disabled' : ''}>
+              ${c.swappedThisCombat ? '⇄ Getauscht' : state.swapPickIdx >= 0 ? 'Ziel-Held…' : '⇄ Tausch (1×)'}
+            </button>
+            <button data-act="end-turn" class="btn ${c.ap === 0 ? 'btn-amber pulse' : ''}">Zug beenden [Space] →</button>
+          </div>
+        </div>
+
+        <div class="row xs muted" style="margin-bottom:12px">
+          <span class="pill"><strong class="iron">🫗+⚒Wucht</strong> → Ausgerutscht (−1 Rüst. + <strong>👁</strong>)</span>
+          <span class="pill"><strong class="amber">👁+Präzise</strong> → Meuchelschlag 2× (+ <strong>🩸3</strong>)</span>
+          <span class="pill"><strong class="violet">🩸/👁+Knebel</strong> → Verstummt</span>
+          <span class="pill"><strong class="crimson">🫗+🔥Feuer/Pistole</strong> → Stichflamme (+9/+5 alle, +2 Lärm)</span>
+        </div>
+
+        <div class="arena">
+          <div class="grid g3">
+            ${[2, 1, 0].map(hi => {
+              const h = state.party[hi];
+              const isSel = hi === selIdx;
+              const hpPct = Math.round((h.hp / h.maxHp) * 100);
+              const floats = c.floats[`h_${h.id}`] || [];
+              const passiveReady = h.hp > 0 && !h.acted;
+              const pInfo = POS_PASSIVES[hi];
+              return `
+                <div data-act="sel-hero" data-idx="${hi}" class="card clickable rel ${isSel ? 'ring-amber' : ''}" style="padding:10px;${h.hp <= 0 ? 'opacity:0.4;filter:grayscale(1)' : ''}">
+                  ${floats.map(f => `<div class="float-pop" style="color:${f.color}">${f.text}</div>`).join('')}
+                  <div class="between xs" style="margin-bottom:4px">
+                    <span class="bold ${hi === 0 ? 'amber' : 'muted'}">${POS_NAMES[hi]} [${hi + 1}]</span>
+                    <div class="row" style="gap:4px">
+                      ${h.block > 0 ? `<span class="pill iron bold">🛡${h.block}</span>` : ''}
+                      ${h.dodge > 0 ? `<span class="pill sage bold">💨${h.dodge}</span>` : ''}
+                    </div>
+                  </div>
+                  <div style="height:72px;margin:4px 0">${heroSvg(h.id, h.def.accent)}</div>
+                  <div class="bold xs center">${h.name}</div>
+                  <div class="hp-bar"><div class="hp-fill" style="width:${hpPct}%;background:${hpPct < 35 ? '#d9534f' : '#65a86e'}"></div></div>
+                  <div class="between xs" style="margin-top:4px">
+                    <span class="mono">${h.hp}/${h.maxHp}</span>
+                    <span class="muted">Rüst ${effectiveArmor(hi)}</span>
+                  </div>
+                  <div class="row" style="margin-top:6px;min-height:22px;gap:4px">
+                    ${h.chargedHeavy ? `<span class="pill amber bold">⚡ Wucht +5</span>` : ''}
+                    ${h.bleed > 0 ? `<span class="pill crimson">🩸${h.bleed}</span>` : ''}
+                    ${passiveReady ? `<span class="pill sage" title="${pInfo.desc}">Passiv: ${pInfo.icon} ${pInfo.name}</span>` : `<span class="xs muted">${h.hp <= 0 ? 'Gefallen' : 'Aktiv'}</span>`}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+
+          <div class="grid ${c.enemies.length >= 4 ? 'g4' : 'g3'}">
+            ${c.enemies.map((e, ei) => {
+              const covered = isEnemyCovered(c, e);
+              const isSel = ei === c.selectedEnemy && e.hp > 0 && !covered;
+              const hpPct = Math.round((e.hp / e.maxHp) * 100);
+              const floats = c.floats[e.id] || [];
+              const it = e.intent;
+              const cancelled = e.stunned || (e.silenced && it?.isAlarm);
+              const badgeCls = cancelled ? 'intent-dead' : it?.isAlarm ? 'intent-alarm' : 'intent-atk';
+              return `
+                <div data-act="${e.hp > 0 && !covered ? 'sel-enemy' : ''}" data-idx="${ei}"
+                  title="${covered ? 'Gedeckt vom Stadtwächter — erst Wächter ausrutschen lassen oder besiegen!' : ''}"
+                  class="card ${e.hp > 0 && !covered ? 'clickable' : ''} rel ${isSel ? 'ring-red' : ''}"
+                  style="padding:10px;${e.hp <= 0 ? 'opacity:0.25;filter:grayscale(1)' : covered ? 'opacity:0.82;border-color:rgba(141,184,222,0.55)' : ''}">
+                  ${floats.map(f => `<div class="float-pop" style="color:${f.color}">${f.text}</div>`).join('')}
+                  <div class="center" style="margin-bottom:4px;min-height:38px">
+                    ${e.hp > 0 && it ? `<div><span class="intent-badge ${badgeCls}">${it.label}</span></div><div class="xs muted" style="margin-top:2px">Danach: ${e.nextIntent ? e.nextIntent.label : '—'}</div>` : `<span class="xs muted">BESIEGT</span>`}
+                  </div>
+                  <div class="row" style="justify-content:center;gap:4px;margin-bottom:4px">
+                    ${covered ? `<span class="pill iron bold">🛡 Gedeckt</span>` : ''}
+                    ${e.kind === 'torch' && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill orange">🔦 −1💨</span>` : ''}
+                    ${e.riposte > 0 && e.hp > 0 && !e.slipped && !e.silenced && !e.stunned ? `<span class="pill crimson">⚔ Wachsam ${e.riposte}</span>` : ''}
+                    ${e.immuneReaction ? `<span class="pill crimson bold">🚫 Immun: ${e.immuneReaction.replace('!','')}</span>` : ''}
+                  </div>
+                  <div style="height:72px;margin:4px 0">${enemySvg(e)}</div>
+                  <div class="bold xs center ${e.boss ? 'amber' : ''}">${e.name}</div>
+                  <div class="hp-bar"><div class="hp-fill" style="width:${hpPct}%;background:#c94c44"></div></div>
+                  <div class="between xs" style="margin-top:4px">
+                    <span class="mono">${e.hp}/${e.maxHp}</span>
+                    <span class="muted">${e.block > 0 ? `🛡${e.block}` : ''} ${e.armor > 0 ? `Rüst ${e.armor}` : ''} ${isSel ? '🎯' : ''}</span>
+                  </div>
+                  <div class="row" style="margin-top:6px;min-height:20px;gap:4px">
+                    ${e.mark ? `<span class="pill amber">👁 Markiert</span>` : ''}
+                    ${e.oil ? `<span class="pill violet">🫗 Öl</span>` : ''}
+                    ${e.bleed > 0 ? `<span class="pill crimson">🩸${e.bleed}</span>` : ''}
+                    ${e.burn > 0 ? `<span class="pill orange">🔥${e.burn}</span>` : ''}
+                    ${e.silenced ? `<span class="pill violet">🤐 Stumm</span>` : ''}
+                    ${e.slipped ? `<span class="pill amber">−50% Atk</span>` : ''}
+                    ${e.stunned ? `<span class="pill amber">★ Betäubt</span>` : ''}
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <div class="surface" style="padding:12px">
+          <div class="between" style="margin-bottom:10px">
+            <div class="bold amber sm">${selHero.name} (${POS_NAMES[selIdx]}) — Waffen (alle 1 AP)</div>
+            <div class="xs muted">${!selHero.acted ? `Bleibt passiv → <strong class="sage">${POS_PASSIVES[selIdx].icon} ${POS_PASSIVES[selIdx].name}</strong>` : `${selHero.name} hat gehandelt (Passiv verbraucht).`}</div>
+          </div>
+          <div class="grid g4">
+            ${selHero.weapons.map((wSlot, wi) => {
+              const w = wSlot.def;
+              const tags = weaponTags(wSlot);
+              const pv = previewWeaponCard(selHero, wSlot, target);
+              const disabled = wSlot.used || w.ap > c.ap || selHero.hp <= 0 || (w.target === 'enemy' && (!target || isEnemyCovered(c, target)));
+              const nCls = pv.noise <= 0 ? 'sage' : pv.noise <= 1 ? 'muted' : pv.noise === 2 ? 'amber' : 'crimson';
+              const nIcon = pv.noise < 0 ? `🔇 ${pv.noise}` : pv.noise === 0 ? '🔇 0' : `🔊 +${pv.noise}`;
+              return `
+                <div data-act="${disabled ? '' : 'use-weapon'}" data-hi="${selIdx}" data-wi="${wi}"
+                  class="card clickable ${disabled ? 'disabled' : ''} ${pv.reactions.length && !disabled ? 'combo-glow' : ''}"
+                  style="padding:10px;display:flex;flex-direction:column;justify-content:space-between">
+                  <div>
+                    <div class="between" style="margin-bottom:5px;gap:4px">
+                      <span class="bold sm">${w.name}</span>
+                      <div class="row" style="gap:4px">
+                        <span class="pill ${nCls} bold">${nIcon}</span>
+                        <span class="pill amber bold">1 AP</span>
+                      </div>
+                    </div>
+                    ${pv.reactions.length ? `<div class="xs bold amber" style="margin-bottom:4px">⚡ ${pv.reactions.join(' + ')}${pv.grantsChainAp ? ' · +1 AP!' : ''}</div>` : ''}
+                    ${pv.usesHeavyCharge ? `<div class="xs bold iron" style="margin-bottom:4px">⚡ Schildwall-Ladung (+5, 0 Lärm)</div>` : ''}
+                    ${pv.blockedByImmunity.length ? `<div class="xs bold crimson" style="margin-bottom:4px">🚫 Boss immun gegen ${pv.blockedByImmunity[0]}</div>` : ''}
+                    ${pv.dmg > 0 ? `<div class="xs" style="margin-bottom:3px">Exakt <strong class="amber">${pv.dmg} Schaden</strong>${w.target === 'all' ? ' (ALLE)' : ''}</div>` : ''}
+                    <div class="xs muted" style="margin-bottom:6px">${w.desc}</div>
+                    ${(wSlot.mods || []).length ? `<div class="row" style="gap:4px;margin-bottom:4px">${wSlot.mods.map(mid => `<span class="pill amber">🔧 ${WEAPON_MODS.find(x => x.id === mid).name}</span>`).join('')}</div>` : ''}
+                  </div>
+                  <div class="between divider xs muted">
+                    <span>${tags.join(' · ')}</span>
+                    <span>${wSlot.used ? 'BENUTZT' : 'BEREIT'}</span>
+                  </div>
+                </div>`;
+            }).join('')}
+          </div>
+          <div class="divider xs muted">${c.log.slice(-2).join(' · ')}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderModPicker() {
+    const mp = state.modPicker;
+    const h = state.party[mp.heroIdx];
+    const w = h.weapons[mp.weaponIdx];
+    return `
+      <div class="stage" style="max-width:860px;margin:0 auto">
+        <div class="between sep-b">
+          <div>
+            <div class="xs amber bold" style="text-transform:uppercase">🔧 Waffen-Umbau (A2)</div>
+            <h2 class="font-gothic" style="margin:2px 0 0;font-size:22px">Wähle Waffe und 1 aus 3 Umbauten</h2>
+          </div>
+          <button data-act="cancel-mod" class="btn">Abbrechen</button>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          ${state.party.map((hero, hi) => hero.weapons.map((ws, wi) => `
+            <button data-act="sel-mod-w" data-hi="${hi}" data-wi="${wi}" class="btn ${hi === mp.heroIdx && wi === mp.weaponIdx ? 'btn-amber' : ''}" ${(ws.mods || []).length >= 2 ? 'disabled' : ''}>
+              ${hero.name}: ${ws.def.name} (${(ws.mods || []).length}/2)
+            </button>`).join('')).join('')}
+        </div>
+        <div class="xs muted" style="margin-bottom:10px">Ausgewählt: <strong class="amber">${h.name} · ${w.def.name}</strong> (Tags: ${weaponTags(w).join(', ')})</div>
+        <div class="grid g3">
+          ${mp.options.length ? mp.options.map((m, i) => `
+            <div data-act="apply-mod" data-idx="${i}" class="card clickable" style="padding:14px">
+              <div class="bold sm amber" style="margin-bottom:6px">🔧 ${m.name}</div>
+              <div class="xs muted">${m.desc}</div>
+            </div>`).join('') : `<div class="xs muted">Diese Waffe kann nicht weiter umgebaut werden — wähle eine andere.</div>`}
+        </div>
+      </div>`;
+  }
+
+  function renderTalent() {
+    const opts = state.pendingTalents[0];
+    return `
+      <div class="stage center" style="max-width:780px;margin:0 auto">
+        <div class="xs amber bold" style="text-transform:uppercase">Stufe ${state.level} erreicht</div>
+        <h2 class="font-gothic" style="margin:4px 0 16px;font-size:24px">Wähle 1 Party-Talent</h2>
+        <div class="grid g3" style="text-align:left">
+          ${opts.map((t, i) => `
+            <div data-act="pick-talent" data-idx="${i}" class="card clickable" style="padding:16px">
+              <div class="bold sm amber" style="margin-bottom:6px">★ ${t.name}</div>
+              <div class="xs muted">${t.desc}</div>
+            </div>`).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderReward() {
+    const rw = state.reward;
+    return `
+      <div class="stage" style="max-width:880px;margin:0 auto">
+        <div class="between sep-b">
+          <div>
+            <div class="xs bold ${rw.isWarehouse || rw.quietWin ? 'sage' : rw.alarmWin ? 'crimson' : 'amber'}" style="text-transform:uppercase">
+              ${rw.isWarehouse ? '📦 UNGESICHERTES LAGER — Wachen sind dem Alarm gefolgt!' : rw.quietWin ? `STILLER SIEG (Peak ${rw.peakNoise}) — Schatten-Bonus & Hinterhalt!` : rw.alarmWin ? `ALARM-SIEG (Peak ${rw.peakNoise}) — Patrouille & Lager erscheinen!` : `Sieg bei Unruhe (Peak ${rw.peakNoise})`}
+            </div>
+            <h2 class="font-gothic" style="margin:4px 0 0;font-size:22px">Beute: +${rw.roomGold} Gold · +${rw.roomXp} XP · Unruhe ${rw.prevUnrest} → ${state.unrest}</h2>
+          </div>
+          <button data-act="skip-reward" class="btn">Überspringen → Karte</button>
+        </div>
+        ${rw.toast ? `<div class="toast">${rw.toast}</div>` : ''}
+        <div class="xs muted" style="margin-bottom:10px">Wähle <strong>1 aus 3</strong> (garantiert unterschiedlich):</div>
+        <div class="grid g3">
+          ${rw.choices.map((ch, i) => {
+            if (ch.kind === 'weapon') {
+              return `
+                <div class="card" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between">
+                  <div>
+                    <div class="xs amber bold" style="margin-bottom:4px">WAFFE · 1 AP · LÄRM ${ch.def.noise}</div>
+                    <div class="bold" style="margin-bottom:4px">${ch.def.name}</div>
+                    <div class="xs muted" style="margin-bottom:12px">${ch.def.desc}</div>
+                  </div>
+                  <div class="grid g3" style="gap:5px">
+                    ${state.party.map((h, hi) => `<button data-act="pick-reward" data-idx="${i}" data-hi="${hi}" class="btn btn-amber" style="padding:5px 4px" ${h.weapons.length >= 4 ? 'disabled' : ''}>${POS_NAMES[hi]}</button>`).join('')}
+                  </div>
+                </div>`;
+            }
+            if (ch.kind === 'relic') {
+              return `
+                <div data-act="pick-reward" data-idx="${i}" class="card clickable" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between">
+                  <div>
+                    <div class="xs iron bold" style="margin-bottom:4px">RELIKT (PARTY)</div>
+                    <div class="bold" style="margin-bottom:4px">✧ ${ch.def.name}</div>
+                    <div class="xs muted">${ch.def.desc}</div>
+                  </div>
+                  <div class="xs amber bold" style="margin-top:12px">Nehmen →</div>
+                </div>`;
+            }
+            return `
+              <div data-act="pick-reward" data-idx="${i}" class="card clickable" style="padding:14px;display:flex;flex-direction:column;justify-content:space-between">
+                <div>
+                  <div class="xs sage bold" style="margin-bottom:4px">VORRÄTE</div>
+                  <div class="bold" style="margin-bottom:4px">+${ch.gold} Gold &amp; +${ch.heal} HP</div>
+                  <div class="xs muted">Volle Börse und frische Verbände.</div>
+                </div>
+                <div class="xs sage bold" style="margin-top:12px">Nehmen →</div>
+              </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderShop() {
+    const sh = state.shop;
+    const h = state.party[sh.inspectHero];
+    return `
+      <div class="stage">
+        <div class="between sep-b">
+          <div>
+            <h2 class="font-gothic ${sh.isBlackMarket ? 'violet' : 'amber'}" style="margin:0 0 2px;font-size:21px">${sh.isBlackMarket ? '🕶 Schwarzmarkt (Laute Schmuggelware & Alarm-Relikte)' : 'Nacht-Händler (4 einzigartige Angebote)'}</h2>
+            <p class="xs muted" style="margin:0">${sh.isBlackMarket ? 'Offen, weil die Stadt im Glockensturm liegt.' : 'Offen, solange die Stadt-Unruhe unter 4 bleibt.'}</p>
+          </div>
+          <div class="row">
+            <button data-act="shop-mod" class="btn" ${sh.modUsed || state.gold < 20 ? 'disabled' : ''}>🔧 Waffe umbauen (20 G)</button>
+            <button data-act="shop-bribe" class="btn" ${sh.bribeUsed || state.gold < 16 || state.unrest === 0 ? 'disabled' : ''}>Wache bestechen (16 G → −2 Unruhe)</button>
+            <button data-act="back-map" class="btn btn-amber">Zur Karte →</button>
+          </div>
+        </div>
+        ${sh.toast ? `<div class="toast">${sh.toast}</div>` : ''}
+        <div class="grid g4" style="margin-bottom:14px">
+          ${sh.offers.map((off, oi) => {
+            if (off.bought) return `<div class="card center xs muted" style="padding:26px;opacity:0.35">GEKAUFT</div>`;
+            return `
+              <div class="card" style="padding:12px;display:flex;flex-direction:column;justify-content:space-between">
+                <div>
+                  <div class="between xs" style="margin-bottom:4px">
+                    <span class="bold ${off.kind === 'weapon' ? 'amber' : 'iron'}">${off.kind === 'weapon' ? `WAFFE · LÄRM ${off.def.noise}` : 'RELIKT'}</span>
+                    <span class="amber bold">🪙 ${off.cost}</span>
+                  </div>
+                  <div class="bold sm" style="margin-bottom:4px">${off.def.name}</div>
+                  <div class="xs muted" style="margin-bottom:10px">${off.def.desc}</div>
+                </div>
+                ${off.kind === 'weapon' ? `
+                  <div class="grid g3" style="gap:4px">
+                    ${state.party.map((hero, hi) => `<button data-act="buy-offer" data-oi="${oi}" data-hi="${hi}" class="btn" style="padding:5px 4px" ${state.gold < off.cost || hero.weapons.length >= 4 ? 'disabled' : ''}>${POS_NAMES[hi]}</button>`).join('')}
+                  </div>` : `
+                  <button data-act="buy-offer" data-oi="${oi}" data-hi="0" class="btn btn-amber" style="width:100%" ${state.gold < off.cost ? 'disabled' : ''}>Kaufen</button>`}
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="surface" style="padding:12px">
+          <div class="row" style="margin-bottom:8px">
+            ${state.party.map((hero, hi) => `<button data-act="inspect-hero" data-hi="${hi}" class="btn ${hi === sh.inspectHero ? 'btn-amber' : ''}">${POS_NAMES[hi]}: ${hero.name} (${hero.weapons.length}/4)</button>`).join('')}
+          </div>
+          <div class="grid g4">
+            ${h.weapons.map((w, wi) => `
+              <div class="card between xs" style="padding:8px 10px">
+                <div><strong>${w.def.name}</strong><div class="muted">Lärm ${weaponBaseNoise(w)}${(w.mods||[]).length ? ` · ${w.mods.length} Umbau` : ''}</div></div>
+                <button data-act="sell-weapon" data-hi="${sh.inspectHero}" data-wi="${wi}" class="btn" style="padding:4px 8px">+${Math.round(w.def.cost * 0.5)}G</button>
+              </div>`).join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderCamp() {
+    const camp = state.camp;
+    return `
+      <div class="stage" style="max-width:780px;margin:0 auto">
+        <h2 class="font-gothic amber" style="margin:0 0 4px;font-size:24px">🔥 Unterschlupf</h2>
+        <p class="sm muted" style="margin:0 0 14px">Zwischen den Gassen. Wähle eine Vorbereitung:</p>
+        ${camp.done ? `
+          <div class="card sage sm" style="padding:14px;margin-bottom:14px">${camp.msg}</div>
+          <button data-act="back-map" class="btn btn-amber">Zur Karte →</button>` : `
+          <div class="grid g3">
+            <div data-act="camp" data-k="hide" class="card clickable" style="padding:14px">
+              <div class="bold amber" style="margin-bottom:4px">🔇 Abtauchen</div>
+              <div class="xs muted">Stadt-Unruhe auf 0 (Händler öffnen wieder) + 25 % HP.</div>
+            </div>
+            <div data-act="camp" data-k="rest" class="card clickable" style="padding:14px">
+              <div class="bold sage" style="margin-bottom:4px">🩹 Ausruhen</div>
+              <div class="xs muted">Heilt die gesamte Gruppe um 45 % Max-HP.</div>
+            </div>
+            <div data-act="camp" data-k="mod" class="card clickable" style="padding:14px">
+              <div class="bold iron" style="margin-bottom:4px">🔧 Waffe umbauen</div>
+              <div class="xs muted">Bau einer Waffe ein neues Tag, Öl, Markierung oder Filz-Dämpfer an (1 aus 3)!</div>
+            </div>
+          </div>`}
+      </div>`;
+  }
+
+  function renderEvent() {
+    const { ev, result } = state.mystery;
+    return `
+      <div class="stage" style="max-width:760px;margin:0 auto">
+        <div class="xs amber bold" style="text-transform:uppercase;margin-bottom:4px">❓ Gassen-Ereignis</div>
+        <h2 class="font-gothic" style="margin:0 0 8px;font-size:24px">${ev.title}</h2>
+        <p class="sm muted" style="margin:0 0 16px">${ev.text}</p>
+        ${result ? `
+          <div class="card amber sm" style="padding:14px;margin-bottom:14px">${result}</div>
+          <button data-act="back-map" class="btn btn-amber">Weiter →</button>` : `
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${ev.choices.map((ch, i) => `<button data-act="pick-event" data-idx="${i}" class="card clickable bold sm" style="padding:12px 14px;text-align:left;color:#ede6d6">${ch.label}</button>`).join('')}
+          </div>`}
+      </div>`;
+  }
+
+  function renderEnd(win) {
+    return `
+      <div class="stage center" style="max-width:620px;margin:0 auto;padding:28px">
+        <div class="xs bold ${win ? 'sage' : 'crimson'}" style="text-transform:uppercase">${win ? 'Der Glockenturm verstummt' : 'Die Wache hat euch gestellt'}</div>
+        <h1 class="font-gothic ${win ? 'amber' : 'crimson'}" style="margin:6px 0 8px;font-size:28px">${win ? 'SIEG — Stillwacht vollbracht!' : 'NIEDERLAGE in Akt ' + state.act}</h1>
+        <p class="sm muted" style="margin:0 0 18px">Knoten: ${state.nodesCleared} · Stille Siege: ${state.quietClears} · Alarm-Siege: ${state.alarmClears} · Stufe ${state.level}</p>
+        <button data-act="new-run" class="btn btn-amber" style="padding:10px 22px;font-size:14px">Neue Expedition</button>
+      </div>`;
+  }
+
+  function render() {
+    if (HEADLESS) return;
+    const app = document.getElementById('app');
+    let body = '';
+    if (state.screen === 'select') body = renderSelect();
+    else if (state.screen === 'map') body = renderMap();
+    else if (state.screen === 'combat') body = renderCombat();
+    else if (state.screen === 'mod') body = renderModPicker();
+    else if (state.screen === 'talent') body = renderTalent();
+    else if (state.screen === 'reward') body = renderReward();
+    else if (state.screen === 'shop') body = renderShop();
+    else if (state.screen === 'camp') body = renderCamp();
+    else if (state.screen === 'event') body = renderEvent();
+    else body = renderEnd(state.screen === 'victory');
+    app.innerHTML = renderTopBar() + body;
+  }
+
+  // =========================================================================
+  // 7. EVENTS & KEYBOARD SHORTCUTS
+  // =========================================================================
+
+  document.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    if (act === 'toggle-pick') {
+      const id = el.dataset.id, i = state.pickedIds.indexOf(id);
+      if (i >= 0) state.pickedIds.splice(i, 1);
+      else if (state.pickedIds.length < 3) state.pickedIds.push(id);
+      render();
+    } else if (act === 'swap-pick') {
+      const a = Number(el.dataset.a), b = Number(el.dataset.b);
+      [state.pickedIds[a], state.pickedIds[b]] = [state.pickedIds[b], state.pickedIds[a]];
+      render();
+    } else if (act === 'preset-chain') {
+      state.pickedIds = ['bellringer', 'ashwitch', 'nightblade']; render();
+    } else if (act === 'preset-silent') {
+      state.pickedIds = ['bellringer', 'reaper', 'scout']; render();
+    } else if (act === 'preset-gunner') {
+      state.pickedIds = ['bellringer', 'ashwitch', 'gunner']; render();
+    } else if (act === 'start-run') {
+      startRun();
+    } else if (act === 'map-swap') {
+      const a = Number(el.dataset.a), b = Number(el.dataset.b);
+      [state.party[a], state.party[b]] = [state.party[b], state.party[a]];
+      render();
+    } else if (act === 'enter-node') {
+      enterNode(el.dataset.id);
+    } else if (act === 'undo') {
+      undoAction();
+    } else if (act === 'start-swap') {
+      state.swapPickIdx = state.swapPickIdx >= 0 ? -1 : state.combat.selectedHero;
+      render();
+    } else if (act === 'sel-hero') {
+      const idx = Number(el.dataset.idx);
+      if (state.swapPickIdx >= 0) {
+        const a = state.swapPickIdx; state.swapPickIdx = -1;
+        if (a !== idx && state.party[a].hp > 0 && state.party[idx].hp > 0) swapPositions(a, idx); else render();
+      } else if (state.party[idx].hp > 0) { state.combat.selectedHero = idx; render(); }
+    } else if (act === 'sel-enemy') {
+      const idx = Number(el.dataset.idx);
+      if (state.combat.enemies[idx] && !isEnemyCovered(state.combat, state.combat.enemies[idx])) {
+        state.combat.selectedEnemy = idx; render();
+      }
+    } else if (act === 'use-weapon') {
+      useWeapon(Number(el.dataset.hi), Number(el.dataset.wi));
+    } else if (act === 'end-turn') {
+      endPlayerTurn();
+    } else if (act === 'sel-mod-w') {
+      selectModWeapon(Number(el.dataset.hi), Number(el.dataset.wi));
+    } else if (act === 'apply-mod') {
+      applyWeaponMod(Number(el.dataset.idx));
+    } else if (act === 'cancel-mod') {
+      cancelModPicker();
+    } else if (act === 'pick-talent') {
+      pickTalent(Number(el.dataset.idx));
+    } else if (act === 'pick-reward') {
+      pickReward(Number(el.dataset.idx), Number(el.dataset.hi || 0));
+    } else if (act === 'skip-reward') {
+      skipReward();
+    } else if (act === 'buy-offer') {
+      buyOffer(Number(el.dataset.oi), Number(el.dataset.hi || 0));
+    } else if (act === 'shop-mod') {
+      if (state.gold >= 20 && !state.shop.modUsed) {
+        openModPicker('shop');
+      }
+    } else if (act === 'shop-bribe') {
+      if (state.gold >= 16 && !state.shop.bribeUsed) {
+        state.gold -= 16; state.shop.bribeUsed = true;
+        state.unrest = Math.max(0, state.unrest - 2);
+        syncUnrestMapEffects();
+        state.shop.toast = 'Wachen abgelenkt (Stadt-Unruhe −2).';
+        render();
+      }
+    } else if (act === 'inspect-hero') {
+      state.shop.inspectHero = Number(el.dataset.hi); render();
+    } else if (act === 'sell-weapon') {
+      sellWeapon(Number(el.dataset.hi), Number(el.dataset.wi));
+    } else if (act === 'camp') {
+      campAction(el.dataset.k);
+    } else if (act === 'pick-event') {
+      const ch = state.mystery.ev.choices[Number(el.dataset.idx)];
+      const res = ch.fn(state);
+      if (res !== null) { state.mystery.result = res; syncUnrestMapEffects(); render(); }
+    } else if (act === 'back-map') {
+      syncUnrestMapEffects();
+      state.screen = 'map'; render();
+    } else if (act === 'new-run') {
+      initSelect();
+    }
+  });
+
+  document.addEventListener('keydown', (ev) => {
+    if (!state || state.screen !== 'combat') return;
+    if (ev.key === '1' || ev.key === '2' || ev.key === '3') {
+      const idx = Number(ev.key) - 1;
+      if (state.party[idx] && state.party[idx].hp > 0) { state.combat.selectedHero = idx; render(); }
+    } else if (ev.key === 'z' || ev.key === 'Z') {
+      undoAction();
+    } else if (ev.code === 'Space') {
+      ev.preventDefault();
+      endPlayerTurn();
+    }
+  });
+
+  if (HEADLESS || globalThis.__STILLWACHT_EXPOSE) {
+    globalThis.__STILLWACHT_API = {
+      get state() { return state; },
+      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS,
+      initSelect, startRun, enterNode, getReachableIds, findNode, startCombat, makeEnemy, buildIntentForIndex,
+      useWeapon, endPlayerTurn, swapPositions, undoAction, previewWeapon, previewWeaponCard, effectiveArmor,
+      isEnemyCovered, hasResonanceRinger, findFirstTargetableEnemyIdx, noiseFloor, grantXp,
+      weaponTags, modOptionsForWeapon, openModPicker, cancelModPicker, selectModWeapon, applyWeaponMod,
+      openShop, openWarehouse, pickTalent, pickReward, skipReward, buyOffer, campAction, render, renderCombat
+    };
+  }
+
+  initSelect();
+})();
+</script>
+</body>
+</html>
