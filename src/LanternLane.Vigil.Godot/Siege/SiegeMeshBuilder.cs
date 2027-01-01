@@ -29,7 +29,7 @@ public static class SiegeMeshBuilder
     {
         int n = terrain.GridNodes;
         double cellSize = terrain.GridCellSize;
-        bool isCommander = terrain.Mode == SiegeMode.Commander;
+        bool isCommander = terrain.Mode.IsGrandLayout();
         var verts = new Vector3[n * n];
         var norms = new Vector3[n * n];
         var cols = new Color[n * n];

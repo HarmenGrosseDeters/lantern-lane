@@ -155,6 +155,15 @@ Belagerung (Versuch)
     U                      Rat der Zitadelle (3-Karten-Upgrade-Wahl)
     Leertaste              Welle starten (mit Auto-Vorbereitung) · im Gefecht: Pause an/aus
     P / 1x / 2x / 4x / C   Pause, Spieltempo und automatische Regie-Kamera (WASD / Rechtsklick schaut jederzeit frei)
+  "Belagerung Schanzwerk.bat" (oder LanternLaneVigil.exe -- --siege --works):
+  die zeitfreie Belagerung mit Annäherungsgräben, Krisen und Unterhandlungen. Es gibt keine
+  Uhren, Countdowns oder Wellenzähler — der Feind rückt allein über physisch ausgehobene
+  Zickzack-Gräben vor. Du siegst, wenn der Feindwille (ablesbar an Bannern, Lagern und
+  Deserteuren) bricht; du verlierst, wenn Bergfried oder Garnisonsmoral fallen.
+    1 / 2                  Krisenbefehl wählen (Simulation pausiert ohne Zeitlimit)
+    1× / 2× / 4×           Wiedergabetempo (Grabenbau läuft automatisch schneller)
+    Gegenwerke (im Bau)    Fluten · Gegenmine (halber Preis ab Schanzwerk 2) · Ausfall (zerstört Bosse früh)
+    Unterhandlung          3 Schritte nacheinander: Herold (mit Aufklärung & Schadensbilanz) -> Kartenwahl -> 10 Bauplätze
   "N / Neu" fragt vor dem Neustart nach.
 
 Schwerttanz (Versuch)
