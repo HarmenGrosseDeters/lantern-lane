@@ -241,85 +241,104 @@ public sealed class SiegeNavGrid
     public static FlowFieldResult ComputeFlowField(FlowFieldInput input)
     {
         int cells = input.GridCells;
+        int total = cells * cells;
         double halfExtent = input.WorldHalfExtent;
         double cellSize = input.GridCellSize;
-        var wallBlocked = input.WallBlocked;
-        var rubbleRamp = input.RubbleRamp;
-        var cellBed = input.CellBed;
-        var cellRubble = input.CellRubble;
-        var waterDepthArr = input.WaterDepth;
+
+        var wallFlat = new bool[total];
+        var rampFlat = new bool[total];
+        var bedFlat = new double[total];
+        var rubFlat = new double[total];
+        var waterFlat = new double[total];
+        Buffer.BlockCopy(input.WallBlocked, 0, wallFlat, 0, total);
+        Buffer.BlockCopy(input.RubbleRamp, 0, rampFlat, 0, total);
+        Buffer.BlockCopy(input.CellBed, 0, bedFlat, 0, total * sizeof(double));
+        Buffer.BlockCopy(input.CellRubble, 0, rubFlat, 0, total * sizeof(double));
+        Buffer.BlockCopy(input.WaterDepth, 0, waterFlat, 0, total * sizeof(double));
+
+        var distFlat = new double[total];
+        var appFlat = new double[total];
+        Array.Fill(distFlat, double.PositiveInfinity);
+        Array.Fill(appFlat, double.PositiveInfinity);
 
         var distToKeep = new double[cells, cells];
         var flowDir = new Vector2d[cells, cells];
         var approachDist = new double[cells, cells];
         var approachFlow = new Vector2d[cells, cells];
 
-        for (int cy = 0; cy < cells; cy++)
-            for (int cx = 0; cx < cells; cx++)
-            {
-                distToKeep[cx, cy] = double.PositiveInfinity;
-                flowDir[cx, cy] = Vector2d.Zero;
-                approachDist[cx, cy] = double.PositiveInfinity;
-                approachFlow[cx, cy] = Vector2d.Zero;
-            }
-
         if (!WorldToCell(KeepEntranceX, KeepEntranceY, cells, halfExtent, cellSize, out int gx, out int gy))
+        {
+            Buffer.BlockCopy(distFlat, 0, distToKeep, 0, total * sizeof(double));
+            Buffer.BlockCopy(appFlat, 0, approachDist, 0, total * sizeof(double));
             return new FlowFieldResult(distToKeep, flowDir, approachDist, approachFlow);
+        }
+
+        int goalIdx = gx * cells + gy;
 
         // Pass 1: Strictly unblocked Dijkstra (exact breach & rubble-ramp reachability)
-        var pq = new PriorityQueue<(int cx, int cy), double>();
-        distToKeep[gx, gy] = 0.0;
-        pq.Enqueue((gx, gy), 0.0);
+        var pq = new PriorityQueue<int, double>(cells * 4);
+        distFlat[goalIdx] = 0.0;
+        pq.Enqueue(goalIdx, 0.0);
 
-        while (pq.TryDequeue(out var cur, out double curDist))
+        while (pq.TryDequeue(out int cIdx, out double curDist))
         {
-            if (curDist > distToKeep[cur.cx, cur.cy] + 1e-9) continue;
-            double curH = cellBed[cur.cx, cur.cy];
+            if (curDist > distFlat[cIdx] + 1e-9) continue;
+            int curCx = cIdx / cells;
+            int curCy = cIdx - curCx * cells;
+            double curH = bedFlat[cIdx];
 
             for (int i = 0; i < Neighbors.Length; i++)
             {
                 var (dx, dy, stepLen) = Neighbors[i];
-                int nx = cur.cx + dx, ny = cur.cy + dy;
+                int nx = curCx + dx, ny = curCy + dy;
                 if (nx < 0 || ny < 0 || nx >= cells || ny >= cells) continue;
-                bool blocked = wallBlocked[nx, ny] && !rubbleRamp[nx, ny];
+                int nIdx = nx * cells + ny;
+                bool blocked = wallFlat[nIdx] && !rampFlat[nIdx];
                 if (blocked) continue;
-                if (dx != 0 && dy != 0 && ((wallBlocked[cur.cx + dx, cur.cy] && !rubbleRamp[cur.cx + dx, cur.cy]) || (wallBlocked[cur.cx, cur.cy + dy] && !rubbleRamp[cur.cx, cur.cy + dy])))
-                    continue;
+                if (dx != 0 && dy != 0)
+                {
+                    int ax = nIdx - dy;
+                    int ay = cIdx + dy;
+                    if ((wallFlat[ax] && !rampFlat[ax]) || (wallFlat[ay] && !rampFlat[ay]))
+                        continue;
+                }
 
-                double nextH = cellBed[nx, ny];
+                double nextH = bedFlat[nIdx];
                 double worldStep = stepLen * cellSize;
                 double slope = Math.Abs(nextH - curH) / worldStep;
                 if (slope > 1.75) continue;
 
-                double waterDepth = waterDepthArr[nx, ny];
+                double waterDepth = waterFlat[nIdx];
                 double waterPenalty = waterDepth > 0.35 ? waterDepth * 6.0 : 0.0;
-                double rubH = cellRubble[nx, ny];
+                double rubH = rubFlat[nIdx];
                 double rubblePenalty = rubH > 0.45 ? rubH * 4.5 : 0.0;
-                double rampCost = rubbleRamp[nx, ny] ? RampClimbCost : 0.0;
+                double rampCost = rampFlat[nIdx] ? RampClimbCost : 0.0;
                 double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + rubblePenalty + rampCost;
-                if (cand < distToKeep[nx, ny])
+                if (cand < distFlat[nIdx])
                 {
-                    distToKeep[nx, ny] = cand;
-                    pq.Enqueue((nx, ny), cand);
+                    distFlat[nIdx] = cand;
+                    pq.Enqueue(nIdx, cand);
                 }
             }
         }
 
-        for (int cy = 0; cy < cells; cy++)
+        for (int cx = 0; cx < cells; cx++)
         {
-            for (int cx = 0; cx < cells; cx++)
+            int rowOff = cx * cells;
+            for (int cy = 0; cy < cells; cy++)
             {
-                if (double.IsInfinity(distToKeep[cx, cy])) continue;
-                double best = distToKeep[cx, cy];
+                double best = distFlat[rowOff + cy];
+                if (double.IsInfinity(best)) continue;
                 int bestDx = 0, bestDy = 0;
                 for (int i = 0; i < Neighbors.Length; i++)
                 {
                     var (dx, dy, _) = Neighbors[i];
                     int nx = cx + dx, ny = cy + dy;
                     if (nx < 0 || ny < 0 || nx >= cells || ny >= cells) continue;
-                    if (distToKeep[nx, ny] < best)
+                    double nd = distFlat[nx * cells + ny];
+                    if (nd < best)
                     {
-                        best = distToKeep[nx, ny];
+                        best = nd;
                         bestDx = dx; bestDy = dy;
                     }
                 }
@@ -330,50 +349,60 @@ public sealed class SiegeNavGrid
 
         // Pass 2: Wall-penalty Dijkstra so units route around intact walls toward breaches/ramps,
         // or straight up to the nearest dry wall face when no breach exists yet.
-        var pq2 = new PriorityQueue<(int cx, int cy), double>();
-        approachDist[gx, gy] = 0.0;
-        pq2.Enqueue((gx, gy), 0.0);
+        var pq2 = new PriorityQueue<int, double>(cells * 4);
+        appFlat[goalIdx] = 0.0;
+        pq2.Enqueue(goalIdx, 0.0);
 
-        while (pq2.TryDequeue(out var cur, out double curDist))
+        while (pq2.TryDequeue(out int cIdx, out double curDist))
         {
-            if (curDist > approachDist[cur.cx, cur.cy] + 1e-9) continue;
-            double curH = cellBed[cur.cx, cur.cy];
+            if (curDist > appFlat[cIdx] + 1e-9) continue;
+            int curCx = cIdx / cells;
+            int curCy = cIdx - curCx * cells;
+            double curH = bedFlat[cIdx];
 
             for (int i = 0; i < Neighbors.Length; i++)
             {
                 var (dx, dy, stepLen) = Neighbors[i];
-                int nx = cur.cx + dx, ny = cur.cy + dy;
+                int nx = curCx + dx, ny = curCy + dy;
                 if (nx < 0 || ny < 0 || nx >= cells || ny >= cells) continue;
+                int nIdx = nx * cells + ny;
 
-                bool blocked = wallBlocked[nx, ny] && !rubbleRamp[nx, ny];
-                if (!blocked && dx != 0 && dy != 0 && ((wallBlocked[cur.cx + dx, cur.cy] && !rubbleRamp[cur.cx + dx, cur.cy]) || (wallBlocked[cur.cx, cur.cy + dy] && !rubbleRamp[cur.cx, cur.cy + dy])))
-                    continue;
+                bool blocked = wallFlat[nIdx] && !rampFlat[nIdx];
+                if (!blocked && dx != 0 && dy != 0)
+                {
+                    int ax = nIdx - dy;
+                    int ay = cIdx + dy;
+                    if ((wallFlat[ax] && !rampFlat[ax]) || (wallFlat[ay] && !rampFlat[ay]))
+                        continue;
+                }
 
-                double nextH = cellBed[nx, ny];
+                double nextH = bedFlat[nIdx];
                 double worldStep = stepLen * cellSize;
                 double slope = Math.Abs(nextH - curH) / worldStep;
                 if (slope > 1.75) continue;
 
-                double waterDepth = waterDepthArr[nx, ny];
+                double waterDepth = waterFlat[nIdx];
                 double waterPenalty = waterDepth > 0.35 ? waterDepth * 6.0 : 0.0;
-                double rubH = cellRubble[nx, ny];
+                double rubH = rubFlat[nIdx];
                 double rubblePenalty = rubH > 0.45 ? rubH * 4.5 : 0.0;
-                double rampCost = rubbleRamp[nx, ny] ? RampClimbCost : 0.0;
+                double rampCost = rampFlat[nIdx] ? RampClimbCost : 0.0;
                 double wallPenalty = blocked ? WallPenaltyCost : 0.0;
                 double cand = curDist + worldStep * (1.0 + waterPenalty + slope * 0.65) + rubblePenalty + rampCost + wallPenalty;
-                if (cand < approachDist[nx, ny])
+                if (cand < appFlat[nIdx])
                 {
-                    approachDist[nx, ny] = cand;
-                    pq2.Enqueue((nx, ny), cand);
+                    appFlat[nIdx] = cand;
+                    pq2.Enqueue(nIdx, cand);
                 }
             }
         }
 
-        for (int cy = 0; cy < cells; cy++)
+        for (int cx = 0; cx < cells; cx++)
         {
-            for (int cx = 0; cx < cells; cx++)
+            int rowOff = cx * cells;
+            for (int cy = 0; cy < cells; cy++)
             {
-                double curDist = approachDist[cx, cy];
+                int cIdx = rowOff + cy;
+                double curDist = appFlat[cIdx];
                 if (double.IsInfinity(curDist)) continue;
 
                 double bestOpen = curDist - 1e-9;
@@ -386,15 +415,21 @@ public sealed class SiegeNavGrid
                     var (dx, dy, _) = Neighbors[i];
                     int nx = cx + dx, ny = cy + dy;
                     if (nx < 0 || ny < 0 || nx >= cells || ny >= cells) continue;
-                    double nd = approachDist[nx, ny];
+                    int nIdx = nx * cells + ny;
+                    double nd = appFlat[nIdx];
                     if (nd < bestAny)
                     {
                         bestAny = nd;
                         anyDx = dx; anyDy = dy;
                     }
-                    bool blocked = wallBlocked[nx, ny] && !rubbleRamp[nx, ny];
-                    if (!blocked && dx != 0 && dy != 0 && ((wallBlocked[cx + dx, cy] && !rubbleRamp[cx + dx, cy]) || (wallBlocked[cx, cy + dy] && !rubbleRamp[cx, cy + dy])))
-                        continue;
+                    bool blocked = wallFlat[nIdx] && !rampFlat[nIdx];
+                    if (!blocked && dx != 0 && dy != 0)
+                    {
+                        int ax = nIdx - dy;
+                        int ay = cIdx + dy;
+                        if ((wallFlat[ax] && !rampFlat[ax]) || (wallFlat[ay] && !rampFlat[ay]))
+                            continue;
+                    }
                     if (!blocked && nd < bestOpen)
                     {
                         bestOpen = nd;
@@ -409,6 +444,8 @@ public sealed class SiegeNavGrid
             }
         }
 
+        Buffer.BlockCopy(distFlat, 0, distToKeep, 0, total * sizeof(double));
+        Buffer.BlockCopy(appFlat, 0, approachDist, 0, total * sizeof(double));
         return new FlowFieldResult(distToKeep, flowDir, approachDist, approachFlow);
     }
 

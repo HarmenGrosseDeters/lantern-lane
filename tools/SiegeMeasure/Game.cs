@@ -47,16 +47,19 @@ public sealed class Game
     private readonly List<(double At, Vector3d Pos, double Volume, double Radius)> rubble = new();
     private readonly List<(double At, Vector3d Pos)> falling = new();
     private readonly LinkedList<List<Seen>> history = new();
+    private readonly bool trackHistory;
     private readonly HashSet<int> known = new();
     private int steps;
     private double nextShotAt;
 
-    public Game(uint valley, Settings set, int playerSeed)
+    public Game(uint valley, Settings set, int playerSeed, bool trackHistory = true)
     {
         Set = set;
+        this.trackHistory = trackHistory;
         Sim = new SiegeSimulation(valley, set.Mode);
-        if (set.Mode == SiegeMode.Commander)
+        if (set.Mode == SiegeMode.Commander || set.FastRubble)
             Sim.Wall.FractureVisualRubble = false;
+        Sim.Wall.ComputeDetailedStructuralMetrics = false;
         Rng = new Random(playerSeed);
         if (set.StartStone is { } s) W.StoneBudget = s;
     }
@@ -203,8 +206,11 @@ public sealed class Game
         var now = (W.AliveEnemyCount, Math.Round(W.KeepHp), Cuts, Math.Round(W.Districts.First(d => d.Id == 5).Control, 1));
         if (now != state) { state = now; lastChange = Time; }
 
-        history.AddFirst(W.Enemies.Where(e => e.Alive && !e.Launched).Select(e => new Seen(e.Id, e.Kind, e.Pos.xy)).ToList());
-        if (history.Count > 120) history.RemoveLast();
+        if (trackHistory)
+        {
+            history.AddFirst(W.Enemies.Where(e => e.Alive && !e.Launched).Select(e => new Seen(e.Id, e.Kind, e.Pos.xy)).ToList());
+            if (history.Count > 120) history.RemoveLast();
+        }
 
         Mix(W.KeepHp); Mix(W.StoneBudget); Mix(W.AliveEnemyCount); Mix(Sim.TotalBreachedVolume);
         foreach (var e in W.Enemies)

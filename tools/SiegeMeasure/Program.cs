@@ -26,6 +26,7 @@ if (Arg("mode", "") is { Length: > 0 } modeStr)
     settings = settings with { Mode = Enum.Parse<SiegeMode>(modeStr, ignoreCase: true), Name = settings.Name == "base" ? modeStr.ToLowerInvariant() : settings.Name };
 if (args.Contains("--free-stone")) settings = settings with { Name = settings.Name + "+free-stone", FreeStone = true };
 if (args.Contains("--harmless")) settings = settings with { Name = settings.Name + "+harmless", Harmless = true };
+if (args.Contains("--fast-rubble")) settings = settings with { Name = settings.Name + "+fast-rubble", FastRubble = true };
 var defaultPlayers = settings.Mode == SiegeMode.Commander
     ? "cmd-idle,cmd-random,cmd-balanced,cmd-bastion,cmd-flood,cmd-sortie,cmd-adaptive"
     : string.Join(",", Player.Names[..6]);
@@ -123,7 +124,8 @@ static double Q(List<Row> l, Func<Row, double> f, double q)
 
 static Row Run(string playerName, uint seed, Settings set)
 {
-    var g = new Game(seed, set, unchecked((int)(seed * 7919 + 17)));
+    bool trackHistory = playerName != "idle" && !playerName.StartsWith("cmd-", StringComparison.Ordinal);
+    var g = new Game(seed, set, unchecked((int)(seed * 7919 + 17)), trackHistory);
     var player = new Player(playerName, g);
     while (!g.Over)
     {
