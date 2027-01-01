@@ -194,6 +194,10 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
         {
             var offer = works.Parley.Offers[i];
             if (offer.Purchased || works.Gold < offer.Card.Cost) continue;
+            if (PureSingleTag && PrimaryTag.HasValue
+                && offer.Card.PrimaryTag != PrimaryTag.Value
+                && offer.Card.SecondaryTag != PrimaryTag.Value)
+                continue;
             int score = ScoreCard(offer.Card);
             if (score <= 0 && PureSingleTag) continue;
             if (score > bestScore)

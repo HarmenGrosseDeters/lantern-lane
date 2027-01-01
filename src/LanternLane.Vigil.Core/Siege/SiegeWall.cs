@@ -52,24 +52,62 @@ public sealed class WallBlock
     public WallStructuralInfo? StructuralInfo { get; set; }
     internal ulong ApproximateVoxelLo { get; set; } = ulong.MaxValue;
     internal ulong ApproximateVoxelHi { get; set; } = ulong.MaxValue;
-    internal bool IsApproximatelyCarved => ApproximateVoxelLo != ulong.MaxValue || ApproximateVoxelHi != ulong.MaxValue;
+    internal List<ApproxCarve>? ApproximateCarves { get; set; }
+    internal bool IsApproximatelyCarved => ApproximateCarves != null && ApproximateCarves.Count > 0;
 
-    internal bool IsApproximateVoxelSolidAt(double x, double y, double z)
+    private bool IsPointApproximatelyCarved(double x, double y, double z)
     {
-        int nx = IsTower ? 4 : 8;
-        int ny = IsTower ? 4 : 8;
-        int nz = IsTower ? 8 : 2;
-        double w = Math.Max(1e-6, Bounds.Width);
-        double h = Math.Max(1e-6, Bounds.Height);
-        double d = Math.Max(1e-6, Bounds.Max.z - Bounds.Min.z);
-        int ix = Math.Clamp((int)((x - Bounds.Min.x) / w * nx), 0, nx - 1);
-        int iy = Math.Clamp((int)((y - Bounds.Min.y) / h * ny), 0, ny - 1);
-        int iz = Math.Clamp((int)((z - Bounds.Min.z) / d * nz), 0, nz - 1);
-        int idx = (iz * ny + iy) * nx + ix;
-        return idx < 64 ? ((ApproximateVoxelLo & (1UL << idx)) != 0) : ((ApproximateVoxelHi & (1UL << (idx - 64))) != 0);
+        if (ApproximateCarves == null) return false;
+        for (int i = 0; i < ApproximateCarves.Count; i++)
+        {
+            if (ApproximateCarves[i].Contains(x, y, z))
+                return true;
+        }
+        return false;
+    }
+
+    internal bool IsApproximateSolidAtSlice(double xc, double yc, double z, double pad)
+    {
+        if (ApproximateCarves == null || ApproximateCarves.Count == 0)
+            return true;
+        if (!IsPointApproximatelyCarved(xc, yc, z)) return true;
+        if (pad <= 0.0) return false;
+        if (Bounds.Contains(new Vector3d(xc - pad, yc, z)) && !IsPointApproximatelyCarved(xc - pad, yc, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc + pad, yc, z)) && !IsPointApproximatelyCarved(xc + pad, yc, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc, yc - pad, z)) && !IsPointApproximatelyCarved(xc, yc - pad, z)) return true;
+        if (Bounds.Contains(new Vector3d(xc, yc + pad, z)) && !IsPointApproximatelyCarved(xc, yc + pad, z)) return true;
+        return false;
     }
 
     internal DMeshAABBTree3? SpatialTree { get; set; }
+}
+
+internal readonly record struct ApproxCarve(
+    bool IsSwept,
+    Vector3d A,
+    Vector3d B,
+    double RadiusSq,
+    double HalfHeight)
+{
+    public bool Contains(double x, double y, double z)
+    {
+        if (IsSwept)
+        {
+            var sVec = B - A;
+            double sLen2 = Math.Max(1e-9, sVec.LengthSquared);
+            double t = Math.Clamp(((x - A.x) * sVec.x + (y - A.y) * sVec.y + (z - A.z) * sVec.z) / sLen2, 0.0, 1.0);
+            double qx = A.x + sVec.x * t;
+            double qy = A.y + sVec.y * t;
+            double qz = A.z + sVec.z * t;
+            double dxy2 = (x - qx) * (x - qx) + (y - qy) * (y - qy);
+            return dxy2 <= RadiusSq && Math.Abs(z - qz) <= HalfHeight;
+        }
+
+        double dx = x - A.x;
+        double dy = y - A.y;
+        double dz = z - A.z;
+        return dx * dx + dy * dy + dz * dz <= RadiusSq;
+    }
 }
 
 public sealed record RubblePiece(
@@ -651,6 +689,19 @@ public sealed class SiegeWall
             if (!b.IsTower && carved > 0)
                 navOpeningChanged = true;
 
+            var carve = isSwept
+                ? new ApproxCarve(true, sPt, sweptEnd!.Value, halfWEff2, halfHEff)
+                : new ApproxCarve(false, hitPoint, default, rEff2, 0.0);
+            List<ApproxCarve> NextCarves()
+            {
+                var list = b.ApproximateCarves != null
+                    ? new List<ApproxCarve>(b.ApproximateCarves.Count + 1)
+                    : new List<ApproxCarve>(1);
+                if (b.ApproximateCarves != null) list.AddRange(b.ApproximateCarves);
+                list.Add(carve);
+                return list;
+            }
+
             if (b.IsTower)
             {
                 var outXY = b.Bounds.Center.xy - hitPoint.xy;
@@ -709,7 +760,8 @@ public sealed class SiegeWall
                             towerH),
                         StructuralInfo = b.StructuralInfo,
                         ApproximateVoxelLo = lo,
-                        ApproximateVoxelHi = hi
+                        ApproximateVoxelHi = hi,
+                        ApproximateCarves = NextCarves()
                     };
                     addedBlocks.Add(updated);
                     survivors.Add(updated);
@@ -747,7 +799,8 @@ public sealed class SiegeWall
                         Stability = b.Stability,
                         StructuralInfo = b.StructuralInfo,
                         ApproximateVoxelLo = lo,
-                        ApproximateVoxelHi = hi
+                        ApproximateVoxelHi = hi,
+                        ApproximateCarves = NextCarves()
                     };
                     addedBlocks.Add(updated);
                     survivors.Add(updated);

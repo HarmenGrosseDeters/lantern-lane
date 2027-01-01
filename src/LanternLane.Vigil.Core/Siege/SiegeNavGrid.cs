@@ -133,7 +133,7 @@ public sealed class SiegeNavGrid
                             double xc = terrain.CellCenterCoordAt(cx);
                             var cellPt = new Vector2d(xc, yc);
                             if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq
-                                && (!approxCarved || block.IsApproximateVoxelSolidAt(xc, yc, zSlice)))
+                                && (!approxCarved || block.IsApproximateSolidAtSlice(xc, yc, zSlice, halfPad)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }
@@ -165,7 +165,7 @@ public sealed class SiegeNavGrid
                         for (int cx = minX; cx <= maxX; cx++)
                         {
                             if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1
-                                && (!approxCarved || block.IsApproximateVoxelSolidAt(terrain.CellCenterCoordAt(cx), yc, zSlice)))
+                                && (!approxCarved || block.IsApproximateSolidAtSlice(terrain.CellCenterCoordAt(cx), yc, zSlice, halfPad)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }
