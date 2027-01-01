@@ -549,34 +549,70 @@ public sealed partial class SiegeRoom : Node3D
             if (sim.Works == null) return;
             sim.Works.CrisisAutoResolve = !sim.Works.CrisisAutoResolve;
             hud.Toast(sim.Works.CrisisAutoResolve ? "Krisen an Kastellan übergeben" : "Krisen manuell entscheiden");
+            if (sim.Works.CrisisAutoResolve && sim.Works.Phase == SiegeWorksPhase.Crisis && sim.Works.ActiveCrisis != null)
+            {
+                var policy = sim.WorksPolicy ?? FocusedSiegeWorksPolicy.CreateBalanced();
+                bool chooseA = policy.ChooseCrisisOrder(sim, sim.Works, sim.Works.ActiveCrisis, rng);
+                ApplyCrisisOrderWithFeedback(chooseA);
+            }
         };
         wh.CounterWorkFloodClicked += tid =>
         {
+            if (sim.Works == null) return;
             var ev = new SiegeStepEvents();
-            if (sim.Works != null && sim.Works.TryCounterWorkFlood(tid, sim, ev))
+            if (sim.Works.TryCounterWorkFlood(tid, sim, ev))
             {
                 if (ev.TerrainChanged) terrainDirty = true;
                 foreach (var t in ev.Toasts) hud.Toast(t);
                 audio.PlayDig();
             }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                bool nw = tr != null && tr.Flank is FlankDir.North or FlankDir.West;
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m > {SiegeWorksState.CounterWorkMaxRange:0} m)!");
+                else if (tr != null && sim.Water.ReservoirChargeFraction(nw) < 0.30)
+                    hud.Toast("Speicher zu niedrig (<30%)!");
+                else if (sim.Works.Gold < SiegeWorksState.CounterWorkFloodCost)
+                    hud.Toast("Zu wenig Gold zum Fluten!");
+            }
         };
         wh.CounterWorkMineClicked += tid =>
         {
+            if (sim.Works == null) return;
             var ev = new SiegeStepEvents();
-            if (sim.Works != null && sim.Works.TryCounterWorkMine(tid, sim, ev))
+            if (sim.Works.TryCounterWorkMine(tid, sim, ev))
             {
                 if (ev.TerrainChanged) terrainDirty = true;
                 foreach (var t in ev.Toasts) hud.Toast(t);
                 audio.PlayWallCollapse();
             }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m)!");
+                else if (sim.Works.Gold < sim.Works.GetCounterWorkMineCost())
+                    hud.Toast("Zu wenig Gold für Gegenmine!");
+            }
         };
         wh.CounterWorkSortieClicked += tid =>
         {
+            if (sim.Works == null) return;
             var ev = new SiegeStepEvents();
-            if (sim.Works != null && sim.Works.TryCounterWorkSortie(tid, sim, ev))
+            if (sim.Works.TryCounterWorkSortie(tid, sim, ev))
             {
                 foreach (var t in ev.Toasts) hud.Toast(t);
                 audio.PlayParry();
+            }
+            else
+            {
+                var tr = sim.Works.Trenches.FirstOrDefault(t => t.Id == tid && t.Active);
+                if (tr != null && tr.HeadXY.Length > SiegeWorksState.CounterWorkMaxRange)
+                    hud.Toast($"Graben noch zu weit entfernt ({tr.HeadXY.Length:0} m)!");
+                else if (sim.Works.Gold < SiegeWorksState.CounterWorkSortieCost)
+                    hud.Toast("Zu wenig Gold für Ausfall!");
             }
         };
         wh.CrisisOrderClicked += ApplyCrisisOrderWithFeedback;
@@ -762,7 +798,20 @@ public sealed partial class SiegeRoom : Node3D
         var ev = new SiegeStepEvents();
         if (sim.Works != null && sim.Works.ApplyCrisisOrder(chooseOrderA, sim, ev))
         {
+            if (ev.TerrainChanged) terrainDirty = true;
             foreach (var t in ev.Toasts) hud.Toast(t);
+            foreach (var cp in ev.CrushImpacts)
+            {
+                audio.PlayWallCollapse();
+                shakeIntensity = Math.Max(shakeIntensity, 2.0);
+                SpawnPuffs(SiegeMeshBuilder.ToGodot(cp), 22, new Color(0.95f, 0.72f, 0.34f), 16.0f, gravity: false, maxRadius: 3.2f);
+            }
+            foreach (var px in ev.PowderExplosions)
+            {
+                shakeIntensity = Math.Max(shakeIntensity, 1.5);
+                audio.PlayWallImpact();
+                SpawnPuffs(SiegeMeshBuilder.ToGodot(px.Pos), 24, new Color(1.0f, 0.58f, 0.12f), 15.0f, gravity: false, maxRadius: 3.4f, fire: true);
+            }
             audio.PlayParry();
         }
     }
@@ -1346,6 +1395,11 @@ public sealed partial class SiegeRoom : Node3D
                     case Key.Key1: cameraDirector.SpeedMultiplier = 1; simSpeed = 1; return;
                     case Key.Key2: cameraDirector.SpeedMultiplier = 2; simSpeed = 2; return;
                     case Key.Key4: cameraDirector.SpeedMultiplier = 4; simSpeed = 4; return;
+                    case Key.C:
+                        cameraDirector.Enabled = !cameraDirector.Enabled;
+                        autoCamera = cameraDirector.Enabled;
+                        hud.Toast(cameraDirector.Enabled ? "Auto-Kamera: EIN" : "Auto-Kamera: AUS");
+                        return;
                     case Key.V: ToggleSightlines(); return;
                     case Key.M: ToggleMode(); return;
                     case Key.N:
@@ -1353,11 +1407,11 @@ public sealed partial class SiegeRoom : Node3D
                         else hud.ShowConfirmNew = true;
                         return;
                     case Key.Escape: hud.ShowHelp = true; return;
-                    case Key.F1: SetCameraPreset(1); manualCamHoldTimer = 10.0; return;
-                    case Key.F2: SetCameraPreset(2); manualCamHoldTimer = 10.0; return;
-                    case Key.F3: SetCameraPreset(3); manualCamHoldTimer = 10.0; return;
-                    case Key.F4: SetCameraPreset(4); manualCamHoldTimer = 10.0; return;
-                    case Key.F5: SetCameraPreset(5); manualCamHoldTimer = 10.0; return;
+                    case Key.F1: SetCameraPreset(1); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F2: SetCameraPreset(2); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F3: SetCameraPreset(3); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F4: SetCameraPreset(4); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
+                    case Key.F5: SetCameraPreset(5); manualCamHoldTimer = 10.0; cameraDirector.HoldManualControl(10.0); return;
                     case Key.F6:
                         var level = (PictureLevel)(((int)Picture.Level + 1) % Enum.GetValues<PictureLevel>().Length);
                         ApplyPicture(level);
@@ -1619,7 +1673,7 @@ public sealed partial class SiegeRoom : Node3D
 
     private void StepDemoScript()
     {
-        if (!demo || smokePath != null) return;
+        if (!demo || smokePath != null || mode == SiegeMode.SiegeWorks) return;
         if (mode == SiegeMode.Commander)
         {
             if (steps == 50 && shotPath != null)
@@ -1847,7 +1901,7 @@ public sealed partial class SiegeRoom : Node3D
                     if (!s.Plan.IsEnemy)
                     {
                         double splashR = sim.Waves.Progression.TrebuchetSplashRadius(hasFoundry, hasBeacon);
-                        double splashDmg = 260.0 * sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry, hasBeacon);
+                        double splashDmg = 260.0 * sim.Waves.Progression.TrebuchetDamageMultiplier(hasFoundry, hasBeacon) * (sim.Works?.TrebuchetDamageBonus() ?? 1.0);
                         var splashEv = new SiegeStepEvents();
                         sim.ApplyBoulderSplash(s.Plan.Target, splashR, splashDmg, splashEv);
                         foreach (var t in splashEv.Toasts) hud.Toast(t);

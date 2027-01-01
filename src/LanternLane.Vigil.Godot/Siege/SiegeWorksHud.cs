@@ -92,7 +92,7 @@ public sealed class SiegeWorksHud
         switch (works.Phase)
         {
             case SiegeWorksPhase.Digging:
-                DrawCounterWorkBar(c, font, size, works, buttons);
+                DrawCounterWorkBar(c, font, size, sim, works, buttons);
                 break;
             case SiegeWorksPhase.Assault:
                 DrawAssaultBanner(c, font, size, sim);
@@ -250,6 +250,7 @@ public sealed class SiegeWorksHud
         Control c,
         Font font,
         Vector2 size,
+        SiegeSimulation sim,
         SiegeWorksState works,
         List<(Rect2 Rect, Action Click)> buttons)
     {
@@ -293,24 +294,38 @@ public sealed class SiegeWorksHud
         int mineCost = works.GetCounterWorkMineCost();
         int sortieCost = SiegeWorksState.CounterWorkSortieCost;
         bool mineDiscounted = mineCost < SiegeWorksState.CounterWorkMineCost;
+        bool inRange = target.HeadXY.Length <= SiegeWorksState.CounterWorkMaxRange;
+        bool nw = target.Flank is FlankDir.North or FlankDir.West;
+        double charge = sim.Water.ReservoirChargeFraction(nw);
+        bool hasReservoir = charge >= 0.30;
 
+        string floodSub = !inRange
+            ? $"Noch zu weit ({target.HeadXY.Length:0} m > {SiegeWorksState.CounterWorkMaxRange:0} m)"
+            : !hasReservoir
+                ? $"Speicher zu niedrig ({charge * 100.0:0}% < 30%)"
+                : "Stoppt Graben per Sturzflut";
         DrawActionCard(c, font, new Rect2(bx + 12f, wy, btnW, 38f),
             $"Fluten ({floodCost} G)",
-            "Stoppt Graben per Sturzflut",
-            works.Gold >= floodCost, Sky, buttons, () => CounterWorkFloodClicked?.Invoke(target.Id));
+            floodSub,
+            inRange && hasReservoir && works.Gold >= floodCost, Sky, buttons, () => CounterWorkFloodClicked?.Invoke(target.Id));
 
+        string mineSub = !inRange
+            ? $"Noch zu weit ({target.HeadXY.Length:0} m)"
+            : "Bringt Graben zum Einsturz";
         DrawActionCard(c, font, new Rect2(bx + 20f + btnW, wy, btnW, 38f),
             $"Gegenmine ({mineCost} G{(mineDiscounted ? " -50%" : "")})",
-            "Bringt Graben zum Einsturz",
-            works.Gold >= mineCost, new Color(0.82f, 0.62f, 0.30f), buttons, () => CounterWorkMineClicked?.Invoke(target.Id));
+            mineSub,
+            inRange && works.Gold >= mineCost, new Color(0.82f, 0.62f, 0.30f), buttons, () => CounterWorkMineClicked?.Invoke(target.Id));
 
-        string sortieSub = target.BossKind != TrenchBossKind.None && !target.BossDestroyed
-            ? $"Zerstört {SiegeWorksState.BossLabelDe(target.BossKind)} (−10 Wille)!"
-            : "Brennt Grabenspitze nieder";
+        string sortieSub = !inRange
+            ? $"Noch zu weit ({target.HeadXY.Length:0} m)"
+            : target.BossKind != TrenchBossKind.None && !target.BossDestroyed
+                ? $"Zerstört {SiegeWorksState.BossLabelDe(target.BossKind)} (−10 Wille)!"
+                : "Brennt Grabenspitze nieder";
         DrawActionCard(c, font, new Rect2(bx + 28f + btnW * 2f, wy, btnW, 38f),
             $"Ausfall ({sortieCost} G)",
             sortieSub,
-            works.Gold >= sortieCost, Ember, buttons, () => CounterWorkSortieClicked?.Invoke(target.Id));
+            inRange && works.Gold >= sortieCost, Ember, buttons, () => CounterWorkSortieClicked?.Invoke(target.Id));
     }
 
     private void DrawCrisisModal(
@@ -320,9 +335,10 @@ public sealed class SiegeWorksHud
         SiegeCrisisState crisis,
         List<(Rect2 Rect, Action Click)> buttons)
     {
+        buttons.Clear();
         c.DrawRect(new Rect2(Vector2.Zero, size), new Color(0.02f, 0.02f, 0.04f, 0.56f));
         float mw = Math.Min(760f, size.X - 60f);
-        float mh = 290f;
+        float mh = 328f;
         float mx = (size.X - mw) * 0.5f;
         float my = (size.Y - mh) * 0.5f;
         var panel = new Rect2(mx, my, mw, mh);
@@ -339,6 +355,9 @@ public sealed class SiegeWorksHud
 
         DrawOrderCard(c, font, new Rect2(mx + 24f, cy, cw, ch), $"[1]  {crisis.OrderATitle}", crisis.OrderADesc, Sky, buttons, () => CrisisOrderClicked?.Invoke(true));
         DrawOrderCard(c, font, new Rect2(mx + 48f + cw, cy, cw, ch), $"[2]  {crisis.OrderBTitle}", crisis.OrderBDesc, Ember, buttons, () => CrisisOrderClicked?.Invoke(false));
+
+        DrawButton(c, font, new Rect2(mx + mw * 0.5f - 170f, my + mh - 46f, 340f, 30f),
+            "An Kastellan übergeben (sofort lösen)", active: false, enabled: true, Sky, buttons, () => ToggleCrisisAutoClicked?.Invoke(), fontSize: 12);
     }
 
     private void DrawParleyModal(
@@ -349,6 +368,7 @@ public sealed class SiegeWorksHud
         SiegeWorksState works,
         List<(Rect2 Rect, Action Click)> buttons)
     {
+        buttons.Clear();
         c.DrawRect(new Rect2(Vector2.Zero, size), new Color(0.02f, 0.03f, 0.05f, 0.52f));
         float mw = Math.Min(980f, size.X - 48f);
         float mh = Math.Min(590f, size.Y - 96f);
@@ -518,6 +538,7 @@ public sealed class SiegeWorksHud
 
     private void DrawEndOverlay(Control c, Font font, Vector2 size, SiegeWorksState works, List<(Rect2 Rect, Action Click)> buttons)
     {
+        buttons.Clear();
         c.DrawRect(new Rect2(Vector2.Zero, size), new Color(0.02f, 0.02f, 0.04f, 0.68f));
         float mw = Math.Min(820f, size.X - 50f);
         float mh = Math.Min(540f, size.Y - 80f);
