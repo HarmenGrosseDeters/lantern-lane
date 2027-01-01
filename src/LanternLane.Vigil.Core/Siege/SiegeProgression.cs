@@ -64,7 +64,7 @@ public sealed class SiegeProgression
     public int Level { get; private set; } = 1;
     public int Xp { get; private set; }
     public int TotalXp { get; private set; }
-    public int XpToNextLevel => Mode == SiegeMode.Commander ? 280 + (Level - 1) * 190 : 240 + (Level - 1) * 160;
+    public int XpToNextLevel => Mode.IsGrandLayout() ? 280 + (Level - 1) * 190 : 240 + (Level - 1) * 160;
     public int PendingDrafts { get; private set; }
     public List<SiegeUpgradeCard> CurrentChoices { get; } = new();
     public IReadOnlyDictionary<SiegeUpgradeId, int> OwnedCounts => ownedCounts;
@@ -81,13 +81,13 @@ public sealed class SiegeProgression
     public int Rank(SiegeUpgradeId id) => ownedCounts.TryGetValue(id, out int r) ? r : 0;
     public bool Has(SiegeUpgradeId id) => Rank(id) > 0;
 
-    public double LevelDamageMultiplier => Mode == SiegeMode.Commander
+    public double LevelDamageMultiplier => Mode.IsGrandLayout()
         ? 1.0 + Math.Min(0.42, (Level - 1) * 0.05)
         : 1.0 + (Level - 1) * 0.08;
 
     public double TrebuchetDamageMultiplier(bool hasFoundry, bool hasBeacon = false)
     {
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout())
         {
             double add = Math.Min(0.32, (Level - 1) * 0.04);
             if (hasFoundry) add += 0.18;
@@ -106,7 +106,7 @@ public sealed class SiegeProgression
 
     public double TrebuchetSplashRadius(bool hasFoundry, bool hasBeacon = false)
     {
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout())
         {
             double r = 14.5;
             if (hasFoundry) r += 3.0;
@@ -129,11 +129,11 @@ public sealed class SiegeProgression
 
     public int CounterAttackSpawnCount => 4 + Rank(SiegeUpgradeId.VanguardBanner) * 2;
 
-    public double CounterAttackCost => Mode == SiegeMode.Commander
+    public double CounterAttackCost => Mode.IsGrandLayout()
         ? Math.Max(35.0, 72.0 - Rank(SiegeUpgradeId.VanguardBanner) * 14.0)
         : Math.Max(15.0, SiegeWaveDirector.CounterAttackCost - Rank(SiegeUpgradeId.VanguardBanner) * 10.0);
 
-    public double StaffGuardCost => Mode == SiegeMode.Commander ? 34.0 : SiegeWaveDirector.StaffDefenderCost;
+    public double StaffGuardCost => Mode.IsGrandLayout() ? 34.0 : SiegeWaveDirector.StaffDefenderCost;
 
     public double WaveRubbleSalvageCap => Has(SiegeUpgradeId.MasterMasons) ? 55.0 : 35.0;
 
@@ -141,7 +141,7 @@ public sealed class SiegeProgression
 
     public double SpringRefillMultiplier(bool hasWaterworks, bool hasRiverWeir = false)
     {
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout())
         {
             double mul = 1.15;
             if (hasWaterworks) mul *= 1.85;
@@ -153,7 +153,7 @@ public sealed class SiegeProgression
     }
 
     public bool CanResealDams(bool hasWaterworks) =>
-        Mode == SiegeMode.Commander || hasWaterworks || Has(SiegeUpgradeId.IronFloodgates);
+        Mode.IsGrandLayout() || hasWaterworks || Has(SiegeUpgradeId.IronFloodgates);
 
     public bool SuppressDrafts { get; set; }
     public double DigBrushRadius => Has(SiegeUpgradeId.DeepExcavator) ? 19.0 : 9.5;
@@ -171,7 +171,7 @@ public sealed class SiegeProgression
             Xp -= XpToNextLevel;
             Level++;
             leveled++;
-            double lvlStone = Mode == SiegeMode.Commander ? 10.0 : 15.0;
+            double lvlStone = Mode.IsGrandLayout() ? 10.0 : 15.0;
             waves.StoneBudget += lvlStone;
             waves.KeepHp = Math.Min(waves.KeepMaxHp, waves.KeepHp + 8.0);
             if (!SuppressDrafts)

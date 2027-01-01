@@ -264,7 +264,7 @@ public sealed class SiegeWater
                             Depth[cx, cy] = targetSurface - b;
                     }
                 }
-                else if (terrain.Mode == SiegeMode.Commander)
+                else if (terrain.Mode.IsGrandLayout())
                 {
                     // Winding shallow countryside streams across northern and southern foreland (fordable across road crossings)
                     if (x > -165.0 && x < 325.0 && y > 278.0 && y < 340.0)
@@ -290,7 +290,7 @@ public sealed class SiegeWater
         double clampedDt = Math.Clamp(dt, 0.0, 0.05);
         if (clampedDt <= 0) return;
 
-        bool isCmd = terrain.Mode == SiegeMode.Commander;
+        bool isCmd = terrain.Mode.IsGrandLayout();
         int substeps = (isCmd && clampedDt <= 0.036) ? 1 : 2;
         double subDt = clampedDt / substeps;
         double cellSize = terrain.GridCellSize;
@@ -542,5 +542,31 @@ public sealed class SiegeWater
         int cy = Math.Clamp((int)Math.Floor((p.y + terrain.WorldHalfExtent) / terrain.GridCellSize), 0, GridCells - 1);
         double d = Depth[cx, cy];
         return (d, new Vector2d(VelX[cx, cy], VelY[cx, cy]), bed[cx * GridCells + cy] + d);
+    }
+
+    /// <summary>Adds water depth smoothly inside a world-space circle (used by sluice/trench-flooding counter-works).</summary>
+    public void AddDepthInRadius(Vector2d center, double radius, double addedDepth)
+    {
+        if (addedDepth <= 0.0 || radius <= 0.0) return;
+        double r2 = radius * radius;
+        double half = terrain.WorldHalfExtent;
+        double cell = terrain.GridCellSize;
+        int minX = Math.Max(0, (int)Math.Floor((center.x - radius + half) / cell));
+        int maxX = Math.Min(GridCells - 1, (int)Math.Ceiling((center.x + radius + half) / cell));
+        int minY = Math.Max(0, (int)Math.Floor((center.y - radius + half) / cell));
+        int maxY = Math.Min(GridCells - 1, (int)Math.Ceiling((center.y + radius + half) / cell));
+        for (int cx = minX; cx <= maxX; cx++)
+        {
+            double x = -half + (cx + 0.5) * cell;
+            for (int cy = minY; cy <= maxY; cy++)
+            {
+                double y = -half + (cy + 0.5) * cell;
+                double d2 = (x - center.x) * (x - center.x) + (y - center.y) * (y - center.y);
+                if (d2 >= r2) continue;
+                double u = Math.Sqrt(d2) / radius;
+                double w = 1.0 - u * u;
+                Depth[cx, cy] = Math.Min(8.0, Depth[cx, cy] + addedDepth * w);
+            }
+        }
     }
 }

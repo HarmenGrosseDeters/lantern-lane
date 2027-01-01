@@ -57,8 +57,10 @@ public sealed class Game
         Set = set;
         this.trackHistory = trackHistory;
         Sim = new SiegeSimulation(valley, set.Mode);
-        if (set.Mode == SiegeMode.Commander || set.FastRubble)
+        if (set.Mode == SiegeMode.Commander || set.FastRubble || set.FastBalance)
             Sim.Wall.FractureVisualRubble = false;
+        if (set.FastBalance)
+            Sim.Wall.ApproximateWallImpacts = true;
         Sim.Wall.ComputeDetailedStructuralMetrics = false;
         Rng = new Random(playerSeed);
         if (set.StartStone is { } s) W.StoneBudget = s;

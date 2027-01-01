@@ -45,9 +45,13 @@ public sealed class SiegeSimulation
     public readonly SiegeVisibility Visibility;
     public readonly SiegeWaveDirector Waves;
     public readonly SiegeCommander Commander;
+    public readonly SiegeWorksState? Works;
     public readonly Vector3d CatapultOrigin;
     public readonly Vector3d KeepPos;
     public readonly Vector3d[] TrebuchetOrigins;
+    public bool AutoDecideAll { get; set; }
+    public ISiegeWorksPolicy? WorksPolicy { get; set; }
+    private readonly Random worksPolicyRng;
 
     public int Hits { get; private set; }
     public int BlocksPlaced { get; private set; }
@@ -85,6 +89,7 @@ public sealed class SiegeSimulation
         Seed = seed;
         Mode = mode;
         UseBackgroundNavigation = useBackgroundNavigation;
+        worksPolicyRng = new Random(unchecked((int)(seed * 3266489917u + 668265263u)));
         Terrain = new SiegeTerrain(seed, mode);
         Water = new SiegeWater(Terrain);
         Wall = new SiegeWall(SiegeTerrain.Tier1Z, mode);
@@ -92,6 +97,11 @@ public sealed class SiegeSimulation
         Visibility = new SiegeVisibility();
         Waves = new SiegeWaveDirector(seed, mode);
         Commander = new SiegeCommander(seed);
+        if (mode == SiegeMode.SiegeWorks)
+        {
+            Works = new SiegeWorksState(seed, Terrain);
+            WorksPolicy = FocusedSiegeWorksPolicy.CreateBalanced();
+        }
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
 
@@ -99,10 +109,10 @@ public sealed class SiegeSimulation
         CatapultOrigin = new Vector3d(Terrain.CatapultSpot.x, Terrain.CatapultSpot.y, catZ + 6.0);
 
         KeepPos = new Vector3d(0.0, 0.0, Terrain.KeepBaseZ);
-        double trebR = mode == SiegeMode.Toybox ? 11.5 : mode == SiegeMode.Commander ? 25.0 : 18.0;
+        double trebR = mode == SiegeMode.Toybox ? 11.5 : mode.IsGrandLayout() ? 25.0 : 18.0;
         double trebZ = mode == SiegeMode.Toybox
             ? Terrain.KeepBaseZ + 14.5
-            : mode == SiegeMode.Commander
+            : mode.IsGrandLayout()
                 ? SiegeTerrain.CommanderTier3Z + 23.5
                 : SiegeTerrain.Tier3Z + 22.0;
         TrebuchetOrigins = new[]
@@ -126,7 +136,7 @@ public sealed class SiegeSimulation
 
     public (bool Spawned, bool Ok) DeployOrRallyStaffDefender(Vector3d pos)
     {
-        int cap = Mode == SiegeMode.Commander ? 20 : SiegeWaveDirector.MaxStaffDefenders;
+        int cap = Mode.IsGrandLayout() ? 20 : SiegeWaveDirector.MaxStaffDefenders;
         bool needsSpawn = Waves.AliveDefenderCount < cap;
         if (needsSpawn && !TrySpendStone(Waves.Progression.StaffGuardCost))
             return (false, false);
@@ -238,6 +248,7 @@ public sealed class SiegeSimulation
         TotalBreachedVolume += result.BreachedVolume;
         TotalCollapsedCount += result.CollapsedCount;
         LastBooleanMs = result.ElapsedMs;
+        Works?.ObserveWallImpact(result);
 
         var topplePieces = result.Rubble.Where(p => p.IsTopple).ToList();
 
@@ -263,6 +274,14 @@ public sealed class SiegeSimulation
             if (crushed > 0)
                 events?.CrushImpacts.Add(result.HitPoint);
         }
+
+        // In opt-in approximate mode, a non-destructive hit leaves all block Bounds and Meshes identical,
+        // so skipping nav/visibility rebuilds changes nothing while avoiding redundant full-grid work.
+        if (Wall.ApproximateWallImpacts
+            && result.RemovedBlockIds.Count == result.AddedOrUpdatedBlocks.Count
+            && result.CollapsedCount == 0
+            && topplePieces.Count == 0)
+            return;
 
         // Update nav mask first so DetectAndTriggerSpillwaySurge sees exact newly opened cells!
         Nav.RebuildWallMask(Wall, Terrain);
@@ -302,12 +321,12 @@ public sealed class SiegeSimulation
     public void RecordRubbleSettled(double volume)
     {
         if (volume <= 0.0) return;
-        if ((Mode == SiegeMode.Citadel || Mode == SiegeMode.Commander)
+        if ((Mode == SiegeMode.Citadel || Mode.IsGrandLayout())
             && !Waves.HasDistrictPerk(DistrictPerk.Quarry)
             && !Waves.Progression.Has(SiegeUpgradeId.MasterMasons))
             return;
         double salvaged = Math.Min(5.0, volume * 0.15);
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout())
         {
             double remaining = Math.Max(0.0, Waves.Progression.WaveRubbleSalvageCap - Waves.WaveRubbleSalvaged);
             salvaged = Math.Min(salvaged, remaining);
@@ -321,7 +340,7 @@ public sealed class SiegeSimulation
     {
         Hits++;
         double vol = Terrain.Dig(target.xy, radius, depth, out double clearedRubble);
-        if (Mode != SiegeMode.Commander)
+        if (!Mode.IsGrandLayout())
         {
             RebuildNavigation(rebuildVisibility: false);
             return vol;
@@ -346,17 +365,17 @@ public sealed class SiegeSimulation
     {
         var start = Mode == SiegeMode.Toybox
             ? new Vector2d(-68.0, 66.0)
-            : Mode == SiegeMode.Commander
+            : Mode.IsGrandLayout()
                 ? new Vector2d(-240.0, 230.0)
                 : new Vector2d(-144.0, 138.0);
         var end = Mode == SiegeMode.Toybox
             ? new Vector2d(-48.0, 48.0)
-            : Mode == SiegeMode.Commander
+            : Mode.IsGrandLayout()
                 ? new Vector2d(-136.0, 136.0)
                 : new Vector2d(-92.0, 92.0);
-        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode == SiegeMode.Commander ? 30.0 : 24.0;
-        double startZ = Mode == SiegeMode.Toybox ? 8.0 : Mode == SiegeMode.Commander ? 14.5 : 10.5;
-        int steps = Mode == SiegeMode.Commander ? 12 : 9;
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode.IsGrandLayout() ? 30.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 8.0 : Mode.IsGrandLayout() ? 14.5 : 10.5;
+        int steps = Mode.IsGrandLayout() ? 12 : 9;
         for (int i = 0; i <= steps; i++)
         {
             double t = i / (double)steps;
@@ -374,17 +393,17 @@ public sealed class SiegeSimulation
     {
         var start = Mode == SiegeMode.Toybox
             ? new Vector2d(68.0, -66.0)
-            : Mode == SiegeMode.Commander
+            : Mode.IsGrandLayout()
                 ? new Vector2d(240.0, -230.0)
                 : new Vector2d(144.0, -138.0);
         var end = Mode == SiegeMode.Toybox
             ? new Vector2d(48.0, -48.0)
-            : Mode == SiegeMode.Commander
+            : Mode.IsGrandLayout()
                 ? new Vector2d(136.0, -136.0)
                 : new Vector2d(92.0, -92.0);
-        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode == SiegeMode.Commander ? 30.0 : 24.0;
-        double startZ = Mode == SiegeMode.Toybox ? 7.5 : Mode == SiegeMode.Commander ? 13.8 : 10.0;
-        int steps = Mode == SiegeMode.Commander ? 12 : 9;
+        double brush = Mode == SiegeMode.Toybox ? 14.0 : Mode.IsGrandLayout() ? 30.0 : 24.0;
+        double startZ = Mode == SiegeMode.Toybox ? 7.5 : Mode.IsGrandLayout() ? 13.8 : 10.0;
+        int steps = Mode.IsGrandLayout() ? 12 : 9;
         for (int i = 0; i <= steps; i++)
         {
             double t = i / (double)steps;
@@ -476,14 +495,17 @@ public sealed class SiegeSimulation
         return block;
     }
 
-    public void StepWater(double dt) =>
-        Water.Step(
-            dt,
-            Mode == SiegeMode.Toybox
-                ? 1.5
-                : Waves.Progression.SpringRefillMultiplier(
-                    Waves.HasDistrictPerk(DistrictPerk.Waterworks),
-                    Waves.HasDistrictPerk(DistrictPerk.RiverWeir)));
+    public void StepWater(double dt)
+    {
+        double refill = Mode == SiegeMode.Toybox
+            ? 1.5
+            : Waves.Progression.SpringRefillMultiplier(
+                Waves.HasDistrictPerk(DistrictPerk.Waterworks),
+                Waves.HasDistrictPerk(DistrictPerk.RiverWeir));
+        if (Works != null)
+            refill *= Works.ReservoirRefillBonus();
+        Water.Step(dt, refill);
+    }
 
     public SiegeStepEvents StepBattle(double dt)
     {
@@ -497,7 +519,7 @@ public sealed class SiegeSimulation
             navRefreshTimer = 0.0;
         }
         var events = Waves.Step(dt, Terrain, Water, Wall, Nav, KeepPos, Visibility);
-        if (Mode == SiegeMode.Commander)
+        if (Mode.IsGrandLayout() && (Works == null || Works.Phase == SiegeWorksPhase.Assault))
             Commander.Step(clampedDt, this, events);
 
         for (int i = pendingTowerFalls.Count - 1; i >= 0; i--)
@@ -516,5 +538,83 @@ public sealed class SiegeSimulation
             }
         }
         return events;
+    }
+
+    /// <summary>
+    /// Advances a timer-free <see cref="SiegeMode.SiegeWorks"/> simulation step.
+    /// When <see cref="AutoDecideAll"/> is true, every Parley decision resolves deterministically
+    /// on the same tick via <see cref="WorksPolicy"/> with zero pausing.
+    /// </summary>
+    public SiegeStepEvents StepSiegeWorks(double dt)
+    {
+        if (Works == null)
+            throw new InvalidOperationException("StepSiegeWorks requires SiegeMode.SiegeWorks");
+
+        double clampedDt = Math.Clamp(dt, 0.0, 0.1);
+        var events = new SiegeStepEvents();
+
+        if (Works.Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat)
+            return events;
+
+        if (Works.Phase == SiegeWorksPhase.Parley)
+        {
+            if (AutoDecideAll)
+                ResolveParleyAutomatically(events);
+            return events;
+        }
+
+        StepWater(clampedDt);
+
+        if (Works.Phase == SiegeWorksPhase.Digging)
+        {
+            if (AutoDecideAll && WorksPolicy != null)
+            {
+                WorksPolicy.ConfigureForCycle(this, Works);
+                WorksPolicy.StepDiggingActions(this, Works, worksPolicyRng, events);
+            }
+            Works.Step(clampedDt, this, events);
+            return events;
+        }
+
+        // Assault phase
+        if (AutoDecideAll && WorksPolicy != null)
+            WorksPolicy.ConfigureForCycle(this, Works);
+        Works.Step(clampedDt, this, events);
+        var battleEvents = StepBattle(clampedDt);
+        // Merge Works toasts/events into battle events
+        battleEvents.Toasts.InsertRange(0, events.Toasts);
+        battleEvents.TerrainChanged |= events.TerrainChanged;
+        Works.PostBattleStep(this, battleEvents);
+
+        if (Works.Phase == SiegeWorksPhase.Parley && AutoDecideAll)
+            ResolveParleyAutomatically(battleEvents);
+
+        return battleEvents;
+    }
+
+    private void ResolveParleyAutomatically(SiegeStepEvents events)
+    {
+        if (Works == null || WorksPolicy == null) return;
+        if (Works.Phase != SiegeWorksPhase.Parley) return;
+
+        if (Works.Parley.Step == SiegeWorksParleyStep.Herald)
+        {
+            var choice = WorksPolicy.ChooseHerald(this, Works, worksPolicyRng);
+            if (!Works.ApplyHeraldChoice(choice, this, events))
+                Works.ApplyHeraldChoice(HeraldChoice.Refuse, this, events);
+        }
+        if (Works.Phase != SiegeWorksPhase.Parley) return;
+
+        if (Works.Parley.Step == SiegeWorksParleyStep.Draft)
+        {
+            WorksPolicy.ResolveDraft(this, Works, worksPolicyRng);
+            if (Works.Parley.Step == SiegeWorksParleyStep.Draft)
+                Works.ApplyDraftSkip(events);
+        }
+        if (Works.Parley.Step == SiegeWorksParleyStep.Build)
+        {
+            WorksPolicy.ResolveBuild(this, Works, worksPolicyRng);
+            Works.FinishParley(this, events);
+        }
     }
 }

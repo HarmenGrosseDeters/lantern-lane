@@ -1,0 +1,356 @@
+using g3;
+using LanternLane.Vigil.Core.Siege;
+using Xunit;
+
+namespace LanternLane.Vigil.Core.Tests;
+
+public sealed class SiegeWorksTests
+{
+    [Fact]
+    public void SiegeWorks_trenches_carve_terrain_and_trigger_assault_only_on_wall_contact()
+    {
+        var sim = new SiegeSimulation(101, SiegeMode.SiegeWorks)
+        {
+            AutoDecideAll = false,
+            WorksPolicy = new IdleSiegeWorksPolicy()
+        };
+        var works = sim.Works!;
+        Assert.Equal(SiegeWorksPhase.Digging, works.Phase);
+        Assert.NotEmpty(works.Trenches);
+
+        var lead = works.Trenches[0];
+        var segMid = Vector2d.Lerp(lead.Segments[0], lead.Segments[1], 0.5);
+        double heightBefore = sim.Terrain.SampleHeight(segMid.x, segMid.y);
+
+        // Advance until the first trench segment finishes carving — assault must NOT trigger yet.
+        int guard = 0;
+        while (works.TrenchSegmentsCarved == 0 && guard++ < 400)
+        {
+            sim.StepSiegeWorks(0.05);
+            Assert.NotEqual(SiegeWorksPhase.Assault, works.Phase);
+        }
+        Assert.True(works.TrenchSegmentsCarved >= 1, "Expected at least one physical trench segment carved");
+        double heightAfter = sim.Terrain.SampleHeight(segMid.x, segMid.y);
+        Assert.True(heightAfter < heightBefore - 0.5, $"Expected terrain height to drop along sap segment ({heightBefore:F2} -> {heightAfter:F2})");
+        Assert.Equal(SiegeWorksPhase.Digging, works.Phase);
+
+        // Keep digging until trench reaches moat lip (R <= 198 m) and launches Assault.
+        guard = 0;
+        while (works.Phase == SiegeWorksPhase.Digging && guard++ < 3000)
+            sim.StepSiegeWorks(0.05);
+
+        Assert.Equal(SiegeWorksPhase.Assault, works.Phase);
+        Assert.Equal(1, works.AssaultsLaunched);
+        Assert.True(sim.Waves.AliveEnemyCount > 0);
+        Assert.Contains(works.Trenches, t => t.ReachedWall && t.HeadXY.Length <= SiegeWorksState.MoatAssaultRadius + 0.5);
+    }
+
+    [Fact]
+    public void SiegeWorks_flooded_trench_halts_digging_drains_resolve_and_opens_new_sap()
+    {
+        var sim = new SiegeSimulation(102, SiegeMode.SiegeWorks)
+        {
+            AutoDecideAll = false,
+            WorksPolicy = new IdleSiegeWorksPolicy()
+        };
+        var works = sim.Works!;
+        double resolveBefore = works.EnemyResolve;
+        var trench = works.Trenches[0];
+
+        // Shallow water without a breached dam must NOT falsely count as a counter-work flood.
+        sim.Water.AddDepthInRadius(trench.HeadXY, 16.0, 0.70);
+        sim.StepSiegeWorks(0.05);
+        Assert.False(trench.Flooded, "Shallow water without breached dam must not flood trench");
+
+        // Now breach the dam and flood the active trench head directly.
+        sim.BreachDam();
+        sim.Water.AddDepthInRadius(trench.HeadXY, 24.0, 1.5);
+        sim.StepSiegeWorks(0.05);
+
+        Assert.True(trench.Flooded);
+        Assert.True(trench.StoppedByCounterWork);
+        Assert.True(works.TrenchesStoppedByCounterWork >= 1);
+        Assert.True(works.EnemyResolve < resolveBefore, $"Expected flooded trench to lower EnemyResolve ({resolveBefore:F1} -> {works.EnemyResolve:F1})");
+        Assert.True(works.Trenches.Any(t => t.Active), "Stopping all active trenches must open a fresh sap line rather than stalling");
+    }
+
+    [Fact]
+    public void SiegeWorks_victory_at_zero_resolve_and_defeat_at_zero_morale_or_keep()
+    {
+        // Camp visual state monotonicity
+        var simWin = new SiegeSimulation(103, SiegeMode.SiegeWorks);
+        var worksWin = simWin.Works!;
+        var fullCamp = worksWin.GetCampVisualState();
+        worksWin.AdjustEnemyResolve(-50.0);
+        var halfCamp = worksWin.GetCampVisualState();
+        Assert.True(halfCamp.BannerFraction < fullCamp.BannerFraction);
+        Assert.True(halfCamp.ActiveFires <= fullCamp.ActiveFires);
+        Assert.True(halfCamp.DeserterCount >= fullCamp.DeserterCount);
+
+        // Victory when EnemyResolve reaches 0 during Digging
+        worksWin.AdjustEnemyResolve(-100.0);
+        simWin.StepSiegeWorks(0.05);
+        Assert.Equal(SiegeWorksPhase.Victory, worksWin.Phase);
+        Assert.Equal(SiegePhase.Victory, simWin.Waves.Phase);
+
+        // Low morale slows archers; zero morale triggers Defeat during Assault
+        var simMor = new SiegeSimulation(104, SiegeMode.SiegeWorks);
+        var worksMor = simMor.Works!;
+        worksMor.LaunchAssaultFromTrenches(simMor, new SiegeStepEvents());
+        worksMor.ApplyPassiveModifiers(simMor);
+        double normalArchCd = simMor.Waves.ArcherCooldownScale;
+        worksMor.AdjustGarrisonMorale(-60.0); // 80 -> 20 (< 30)
+        worksMor.ApplyPassiveModifiers(simMor);
+        Assert.True(simMor.Waves.ArcherCooldownScale > normalArchCd * 1.25, "Low morale must slow archer reload");
+
+        worksMor.AdjustGarrisonMorale(-100.0);
+        worksMor.PostBattleStep(simMor, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Defeat, worksMor.Phase);
+        Assert.Equal(SiegePhase.Defeat, simMor.Waves.Phase);
+
+        // Zero Keep HP triggers Defeat
+        var simKeep = new SiegeSimulation(105, SiegeMode.SiegeWorks);
+        var worksKeep = simKeep.Works!;
+        worksKeep.LaunchAssaultFromTrenches(simKeep, new SiegeStepEvents());
+        simKeep.Waves.KeepHp = 0.0;
+        worksKeep.PostBattleStep(simKeep, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Defeat, worksKeep.Phase);
+    }
+
+    [Fact]
+    public void SiegeWorks_player_wall_impacts_do_not_penalize_morale_or_raise_resolve()
+    {
+        var sim = new SiegeSimulation(106, SiegeMode.SiegeWorks);
+        var works = sim.Works!;
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+
+        double resolveStart = works.EnemyResolve;
+        double moraleStart = works.GarrisonMorale;
+
+        var playerHit = new WallImpactResult(
+            new Vector3d(0, 156, 7),
+            new List<int>(),
+            new List<WallBlock>(),
+            new List<RubblePiece>(),
+            BreachedVolume: 450.0,
+            CollapsedCount: 2,
+            ElapsedMs: 1.0,
+            BaseVersion: 0,
+            IsPlayerTriggered: true);
+        works.ObserveWallImpact(playerHit);
+
+        Assert.Equal(resolveStart, works.EnemyResolve, 6);
+        Assert.Equal(moraleStart, works.GarrisonMorale, 6);
+
+        var enemyHit = playerHit with { IsPlayerTriggered = false };
+        works.ObserveWallImpact(enemyHit);
+        Assert.True(works.EnemyResolve >= resolveStart);
+        Assert.True(works.GarrisonMorale < moraleStart, "Enemy-caused wall breach/collapse must reduce garrison morale");
+    }
+
+    [Fact]
+    public void SiegeWorks_parley_enforces_three_step_order_lock_reroll_and_permanent_build_spots()
+    {
+        var sim = new SiegeSimulation(107, SiegeMode.SiegeWorks);
+        var works = sim.Works!;
+
+        // Trigger a real assault and wipe enemies so Parley opens naturally.
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        foreach (var e in sim.Waves.Enemies)
+            e.Alive = false;
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+
+        Assert.Equal(SiegeWorksPhase.Parley, works.Phase);
+        Assert.Equal(SiegeWorksParleyStep.Herald, works.Parley.Step);
+
+        // Cannot skip ahead to Draft/Build out of order.
+        Assert.False(works.ApplyDraftSkip());
+        Assert.False(works.FinishParley(sim));
+        Assert.False(works.TryUpgradeBuildSpot(0, BuildSpotPath.PathA, sim));
+
+        // Step 1: Herald -> Draft
+        Assert.True(works.ApplyHeraldChoice(HeraldChoice.Refuse, sim));
+        Assert.Equal(SiegeWorksParleyStep.Draft, works.Parley.Step);
+        Assert.Equal(3, works.Parley.Offers.Count);
+
+        // Lock first offer, reroll with escalating cost, confirm locked card persists.
+        string lockedId = works.Parley.Offers[0].Card.Id;
+        Assert.True(works.ToggleLockOffer(0));
+        int goldBefore = works.Gold;
+        int rerollCost = works.Parley.NextRerollCost;
+        Assert.True(works.TryRerollDraft());
+        Assert.Equal(goldBefore - rerollCost, works.Gold);
+        Assert.True(works.Parley.NextRerollCost > rerollCost);
+        Assert.Contains(works.Parley.Offers, o => o.Card.Id == lockedId && o.Locked);
+
+        // Step 2: Skip draft grants gold -> Build
+        goldBefore = works.Gold;
+        Assert.True(works.ApplyDraftSkip());
+        Assert.Equal(goldBefore + works.Parley.SkipGoldReward, works.Gold);
+        Assert.Equal(SiegeWorksParleyStep.Build, works.Parley.Step);
+
+        // Step 3: Upgrade spot permanently and increment tag count
+        var spot = works.BuildSpots[0];
+        var tag = spot.TagsA[0];
+        int tagsBefore = works.GetTagCount(tag);
+        Assert.True(works.TryUpgradeBuildSpot(0, BuildSpotPath.PathA, sim));
+        Assert.Equal(BuildSpotPath.PathA, spot.ChosenPath);
+        Assert.False(works.TryUpgradeBuildSpot(0, BuildSpotPath.PathB, sim), "BuildSpot path must be permanent");
+        Assert.Equal(tagsBefore + 1, works.GetTagCount(tag));
+
+        // Finish Parley -> new Digging cycle
+        Assert.True(works.FinishParley(sim));
+        Assert.Equal(SiegeWorksPhase.Digging, works.Phase);
+        Assert.Equal(1, works.ParleyCount);
+    }
+
+    [Fact]
+    public void SiegeWorks_auto_decide_runs_end_to_end_deterministically()
+    {
+        static (SiegeWorksPhase Phase, int Parleys, int Segments, double Resolve, double Morale, double KeepHp, ulong Hash) RunShort(uint seed, ISiegeWorksPolicy policy)
+        {
+            var sim = new SiegeSimulation(seed, SiegeMode.SiegeWorks)
+            {
+                AutoDecideAll = true,
+                WorksPolicy = policy
+            };
+            sim.Wall.FractureVisualRubble = false;
+            sim.Wall.ComputeDetailedStructuralMetrics = false;
+            var works = sim.Works!;
+
+            ulong hash = 14695981039346656037UL;
+            void Mix(double v) => hash = (hash ^ (ulong)BitConverter.DoubleToInt64Bits(v)) * 1099511628211UL;
+
+            for (int step = 0; step < 3000; step++)
+            {
+                double dt = works.Phase == SiegeWorksPhase.Digging ? 0.05 : 1.0 / 30.0;
+                sim.StepSiegeWorks(dt);
+                if (step % 25 == 0)
+                {
+                    Mix(works.EnemyResolve);
+                    Mix(works.GarrisonMorale);
+                    Mix(sim.Waves.KeepHp);
+                    Mix(works.TrenchSegmentsCarved);
+                    Mix(sim.Waves.AliveEnemyCount);
+                }
+                Assert.True(double.IsFinite(works.EnemyResolve));
+                Assert.True(double.IsFinite(works.GarrisonMorale));
+                Assert.True(double.IsFinite(sim.Waves.KeepHp));
+                if (works.Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat)
+                    break;
+            }
+            return (works.Phase, works.ParleyCount, works.TrenchSegmentsCarved, works.EnemyResolve, works.GarrisonMorale, sim.Waves.KeepHp, hash);
+        }
+
+        var runA = RunShort(111, FocusedSiegeWorksPolicy.CreateBalanced());
+        var runB = RunShort(111, FocusedSiegeWorksPolicy.CreateBalanced());
+        Assert.Equal(runA, runB);
+        Assert.True(runA.Segments > 0);
+
+        // Idle policy must never win.
+        var idleRun = RunShort(111, new IdleSiegeWorksPolicy());
+        Assert.NotEqual(SiegeWorksPhase.Victory, idleRun.Phase);
+    }
+
+    [Fact]
+    public void SiegeWorks_stopped_trenches_do_not_duplicate_heavy_siege_units_on_replacement()
+    {
+        var sim = new SiegeSimulation(109, SiegeMode.SiegeWorks)
+        {
+            AutoDecideAll = false,
+            WorksPolicy = new IdleSiegeWorksPolicy()
+        };
+        var works = sim.Works!;
+
+        // Breach dam and flood the initial trench(es) so StepDigging opens a replacement sap.
+        sim.BreachDam();
+        foreach (var tr in works.Trenches.ToList())
+            sim.Water.AddDepthInRadius(tr.HeadXY, 24.0, 1.5);
+        sim.StepSiegeWorks(0.05);
+
+        Assert.Contains(works.Trenches, t => t.StoppedByCounterWork);
+        Assert.Contains(works.Trenches, t => t.Active);
+
+        // Put heavy units (ram + boss) onto the stopped trench's planned roster, then advance replacement sap to Assault.
+        var stopped = works.Trenches.First(t => t.StoppedByCounterWork);
+        stopped.PlannedUnits = new[] { EnemyKind.BatteringRam, EnemyKind.BossTitan, EnemyKind.Raider, EnemyKind.Raider };
+        var replacement = works.Trenches.First(t => t.Active);
+        int expectedUnits = replacement.PlannedUnits.Length;
+        int expectedBosses = replacement.PlannedUnits.Count(SiegeWaveDirector.IsBoss);
+        int expectedRams = replacement.PlannedUnits.Count(k => k == EnemyKind.BatteringRam);
+
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+
+        Assert.Equal(expectedUnits, sim.Waves.Enemies.Count);
+        Assert.Equal(expectedBosses, sim.Waves.Enemies.Count(e => e.IsBoss));
+        Assert.Equal(expectedRams, sim.Waves.Enemies.Count(e => e.Kind == EnemyKind.BatteringRam));
+    }
+
+    [Fact]
+    public void Fast_balance_approximate_wall_impacts_preserve_breach_topple_and_collapse_semantics()
+    {
+        var terrain = new SiegeTerrain(121, SiegeMode.Toybox);
+        var wall = new SiegeWall(SiegeTerrain.Tier1Z, SiegeMode.Toybox);
+        Assert.False(wall.ApproximateWallImpacts);
+
+        // Snapshot mesh vertex/triangle counts so we can verify meshes are never mutated.
+        var meshCounts = wall.Blocks.ToDictionary(b => b.Id, b => (Mesh: b.Mesh, Verts: b.Mesh.VertexCount, Tris: b.Mesh.TriangleCount));
+
+        wall.ApproximateWallImpacts = true;
+
+        // 1. Repeated hits breach a Course 0 wall block and collapse the unsupported Course 2 block above it.
+        var lower = wall.Blocks.First(b => !b.IsTower && b.Course == 0);
+        var upper = wall.Blocks.First(b => !b.IsTower && b.Course > 0 && b.Bounds.Center.xy.Distance(lower.Bounds.Center.xy) < 1.0);
+        int lowerId = lower.Id;
+        int upperId = upper.Id;
+        var lowerHit = lower.Bounds.Center;
+
+        bool breachedAndCollapsed = false;
+        double breachedTotal = 0.0;
+        for (int i = 0; i < 8; i++)
+        {
+            var res = wall.ApplyImpact(lowerHit, radius: 5.5, seed: 10 + i, terrain, isPlayerShot: false);
+            breachedTotal += res.BreachedVolume;
+            if (!wall.Blocks.Any(b => b.Id == lowerId) && !wall.Blocks.Any(b => b.Id == upperId) && res.CollapsedCount >= 1)
+            {
+                breachedAndCollapsed = true;
+                break;
+            }
+        }
+        Assert.True(breachedAndCollapsed, "Expected Course 0 breach to collapse the unsupported upper course block above it");
+        Assert.True(breachedTotal > lower.IntactVolume + upper.IntactVolume * 0.5);
+        Assert.Contains(wall.BreachSites, s => s.Pos.xy.Distance(lowerHit.xy) < 1.0);
+
+        // 2. Repeated tower hits update Stability (GetStressedTowers) then topple with IsTopple == true and IsPlayerTriggered preserved.
+        var tower = wall.Blocks.First(b => b.IsTower);
+        var towerHit = tower.Bounds.Center + new Vector3d(1.5, 0.0, 0.0);
+        bool sawStressed = false;
+        bool sawTopple = false;
+        for (int i = 0; i < 12; i++)
+        {
+            var res = wall.ApplyImpact(towerHit, radius: 4.0, seed: 100 + i, terrain, isPlayerShot: true);
+            var topple = res.Rubble.FirstOrDefault(r => r.IsTopple);
+            if (topple != null)
+            {
+                Assert.True(topple.IsCollapse);
+                Assert.True(topple.IsPlayerTriggered);
+                Assert.True(topple.TowerHeight > 10.0, $"Expected tower height along Z, got {topple.TowerHeight}");
+                Assert.True(topple.ToppleDir.Length > 0.5);
+                sawTopple = true;
+                break;
+            }
+            if (wall.GetStressedTowers(minStress: 0.05).Count > 0)
+                sawStressed = true;
+        }
+        Assert.True(sawStressed, "Expected tower stability stress to be recorded in GetStressedTowers before toppling");
+        Assert.True(sawTopple, "Expected repeated hits to topple the tower");
+
+        // 3. Original WallBlock.Mesh vertex/triangle counts remain untouched.
+        foreach (var (_, entry) in meshCounts)
+        {
+            Assert.Equal(entry.Verts, entry.Mesh.VertexCount);
+            Assert.Equal(entry.Tris, entry.Mesh.TriangleCount);
+        }
+    }
+}

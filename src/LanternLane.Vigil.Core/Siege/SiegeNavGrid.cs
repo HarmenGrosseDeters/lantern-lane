@@ -466,7 +466,7 @@ public sealed class SiegeNavGrid
         bool toybox = activeMode == SiegeMode.Toybox;
         if (toybox && tier > 1) return true;
 
-        bool commander = activeMode == SiegeMode.Commander;
+        bool commander = activeMode.IsGrandLayout();
         int sides = toybox ? 12 : commander ? (tier == 1 ? 24 : tier == 2 ? 16 : 12) : (tier == 1 ? 16 : tier == 2 ? 12 : 8);
         double angleStep = Math.PI * 2.0 / sides;
         double baseAngle = flank switch
@@ -526,7 +526,7 @@ public sealed class SiegeNavGrid
         var activeMode = terrain?.Mode ?? Mode;
         var camp = terrain != null
             ? terrain.ActiveFlankCampCenter(flank)
-            : SiegeTerrain.FlankUnit(flank) * (activeMode == SiegeMode.Commander ? SiegeTerrain.CommanderCampRadius : activeMode == SiegeMode.Toybox ? SiegeTerrain.ToyboxCampRadius : SiegeTerrain.CampRadius);
+            : SiegeTerrain.FlankUnit(flank) * (activeMode.IsGrandLayout() ? SiegeTerrain.CommanderCampRadius : activeMode == SiegeMode.Toybox ? SiegeTerrain.ToyboxCampRadius : SiegeTerrain.CampRadius);
         if (!WorldToCellAt(camp.x, camp.y, out int cx, out int cy)) return false;
         return !double.IsInfinity(DistanceToKeep[cx, cy]);
     }

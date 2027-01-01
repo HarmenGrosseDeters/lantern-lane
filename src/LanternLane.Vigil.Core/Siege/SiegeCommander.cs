@@ -198,7 +198,7 @@ public sealed class SiegeCommander
 
             case CommanderPrepOrder.MusterGarrison:
             {
-                int cap = sim.Mode == SiegeMode.Commander ? 20 : SiegeWaveDirector.MaxStaffDefenders;
+                int cap = sim.Mode.IsGrandLayout() ? 20 : SiegeWaveDirector.MaxStaffDefenders;
                 int room = cap - sim.Waves.AliveDefenderCount;
                 if (room <= 0) return false;
                 int toSpawn = Math.Min(2, room);
@@ -485,7 +485,7 @@ public sealed class SiegeCommander
     private void StepArtillery(double dt, SiegeSimulation sim, SiegeStepEvents events)
     {
         bool hasBeacon = sim.Waves.HasDistrictPerk(DistrictPerk.WatchBeacon);
-        double maxEngageR = sim.Mode == SiegeMode.Commander
+        double maxEngageR = sim.Mode.IsGrandLayout()
             ? (hasBeacon ? 520.0 : 485.0)
             : 245.0;
 
@@ -579,7 +579,7 @@ public sealed class SiegeCommander
 
     private double ReloadSecondsForFlank(SiegeSimulation sim, FlankDir targetFlank)
     {
-        double baseReload = sim.Mode == SiegeMode.Commander ? 6.3 : SiegeSimulation.TrebuchetReloadSeconds;
+        double baseReload = sim.Mode.IsGrandLayout() ? 6.3 : SiegeSimulation.TrebuchetReloadSeconds;
         if (!FocusFlank.HasValue)
             return baseReload;
         if (targetFlank == FocusFlank.Value)
@@ -1105,7 +1105,7 @@ public sealed class SiegeCommander
             double r = pos.xy.Length;
             int tier = sim.Terrain.Mode == SiegeMode.Toybox
                 ? 1
-                : sim.Terrain.Mode == SiegeMode.Commander
+                : sim.Terrain.Mode.IsGrandLayout()
                     ? (r > 127.0 ? 1 : r > 72.0 ? 2 : 3)
                     : (r > 88.0 ? 1 : r > 48.0 ? 2 : 3);
             var flank = SiegeTerrain.ClassifyFlank(pos.x, pos.y);
@@ -1164,7 +1164,7 @@ public sealed class SiegeCommander
     {
         gapXY = default;
         bool toybox = sim.Terrain.Mode == SiegeMode.Toybox;
-        bool commander = sim.Terrain.Mode == SiegeMode.Commander;
+        bool commander = sim.Terrain.Mode.IsGrandLayout();
         int sides = toybox ? 12 : commander ? (tier == 1 ? 24 : tier == 2 ? 16 : 12) : (tier == 1 ? 16 : tier == 2 ? 12 : 8);
         double angleStep = Math.PI * 2.0 / sides;
         double baseAngle = flank switch
@@ -1357,10 +1357,10 @@ public sealed class SiegeCommander
                 activeSortieTimer = 0.0;
             }
 
-            var forelandDefs = sim.Mode == SiegeMode.Commander
+            var forelandDefs = sim.Mode.IsGrandLayout()
                 ? aliveDefs.Where(d => d.Pos.xy.Length > outerR + 8.0).ToList()
                 : new List<SiegeStaffDefender>();
-            var innerDefs = sim.Mode == SiegeMode.Commander
+            var innerDefs = sim.Mode.IsGrandLayout()
                 ? aliveDefs.Where(d => d.Pos.xy.Length <= outerR + 8.0).ToList()
                 : aliveDefs;
 
