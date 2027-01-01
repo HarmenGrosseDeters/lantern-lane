@@ -31,7 +31,7 @@ internal static class SiegeWorksRunner
         int CounterWorks = 0,
         int Crises = 0);
 
-    private const string CsvHeader = "Player,Seed,Outcome,Stalled,Parleys,Assaults,TrenchesOpened,TrenchesStopped,KeepHp,Resolve,Morale,Seconds,ArcherKills,DrownKills,CrushKills,FireKills,MeleeKills,Hash";
+    private const string CsvHeader = "Player,Seed,Outcome,Stalled,Parleys,Assaults,TrenchesOpened,TrenchesStopped,KeepHp,Resolve,Morale,Seconds,ArcherKills,DrownKills,CrushKills,FireKills,MeleeKills,Hash,CounterWorks,Crises";
 
     private static readonly (string Name, Func<ISiegeWorksPolicy> Factory)[] Profiles =
     {
@@ -158,7 +158,9 @@ internal static class SiegeWorksRunner
         r.CrushKills.ToString(CultureInfo.InvariantCulture),
         r.FireKills.ToString(CultureInfo.InvariantCulture),
         r.MeleeKills.ToString(CultureInfo.InvariantCulture),
-        r.Hash.ToString("x16", CultureInfo.InvariantCulture));
+        r.Hash.ToString("x16", CultureInfo.InvariantCulture),
+        r.CounterWorks.ToString(CultureInfo.InvariantCulture),
+        r.Crises.ToString(CultureInfo.InvariantCulture));
 
     private static List<ResultRow> LoadCsv(string path)
     {
@@ -187,7 +189,9 @@ internal static class SiegeWorksRunner
                 int.Parse(c[15], CultureInfo.InvariantCulture),
                 int.Parse(c[16], CultureInfo.InvariantCulture),
                 ulong.Parse(c[17], NumberStyles.HexNumber, CultureInfo.InvariantCulture),
-                string.Empty);
+                string.Empty,
+                c.Length > 18 ? int.Parse(c[18], CultureInfo.InvariantCulture) : 0,
+                c.Length > 19 ? int.Parse(c[19], CultureInfo.InvariantCulture) : 0);
             map[(row.Player, row.Seed)] = row;
         }
         return map.Values.ToList();
