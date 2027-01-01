@@ -21,6 +21,7 @@ public interface ISiegeWorksPolicy
     void ResolveDraft(SiegeSimulation sim, SiegeWorksState works, Random rng);
     void ResolveBuild(SiegeSimulation sim, SiegeWorksState works, Random rng);
     void StepDiggingActions(SiegeSimulation sim, SiegeWorksState works, Random rng, SiegeStepEvents events);
+    bool ChooseCrisisOrder(SiegeSimulation sim, SiegeWorksState works, SiegeCrisisState crisis, Random rng);
 }
 
 /// <summary>Idle baseline policy: disables Commander, never counter-works, skips drafts and upgrades. Must win 0%.</summary>
@@ -50,9 +51,12 @@ public sealed class IdleSiegeWorksPolicy : ISiegeWorksPolicy
     {
         // Intentionally never triggers sluices or counter-works.
     }
+
+    public bool ChooseCrisisOrder(SiegeSimulation sim, SiegeWorksState works, SiegeCrisisState crisis, Random rng) =>
+        crisis.Kind != SiegeCrisisKind.EnemiesAtGate;
 }
 
-/// <summary>Seeded random policy across all legal Herald, Draft, BuildSpot, and Doctrine choices.</summary>
+/// <summary>Seeded random policy across all legal Herald, Draft, BuildSpot, Crisis, and Doctrine choices.</summary>
 public sealed class RandomSiegeWorksPolicy : ISiegeWorksPolicy
 {
     public string Name => "sw-random";
@@ -108,6 +112,9 @@ public sealed class RandomSiegeWorksPolicy : ISiegeWorksPolicy
             }
         }
     }
+
+    public bool ChooseCrisisOrder(SiegeSimulation sim, SiegeWorksState works, SiegeCrisisState crisis, Random rng) =>
+        rng.Next(2) == 0;
 }
 
 /// <summary>
@@ -154,6 +161,9 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
 
     public HeraldChoice ChooseHerald(SiegeSimulation sim, SiegeWorksState works, Random rng)
     {
+        if (works.Lieutenants.Any(l => l.Alive && l.Captured))
+            return HeraldChoice.ExchangePrisoners;
+
         if (PureSingleTag)
         {
             if (PrimaryTag == SiegeTag.Earthworks && sim.Waves.KeepHp < 70.0 && works.Gold >= works.Parley.TributeCost)
@@ -167,7 +177,6 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
             return HeraldChoice.Refuse;
         if (Trait == CastellanTrait.Engineer && sim.Waves.AliveDefenderCount < 8)
             return HeraldChoice.ExchangePrisoners;
-
         if (sim.Waves.KeepHp < 55.0 && works.Gold >= works.Parley.TributeCost)
             return HeraldChoice.PayTribute;
         if (sim.Waves.AliveDefenderCount < 6)
@@ -239,6 +248,22 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
 
     public void StepDiggingActions(SiegeSimulation sim, SiegeWorksState works, Random rng, SiegeStepEvents events)
     {
+        // Prefer destroying a boss siege engine early via Sortie when affordable.
+        var bossTrench = works.Trenches.FirstOrDefault(t => t.Active && t.BossKind != TrenchBossKind.None && !t.BossDestroyed && t.HeadXY.Length <= 280.0);
+        if (bossTrench != null && works.Gold >= SiegeWorksState.CounterWorkSortieCost + 20)
+        {
+            if (works.TryCounterWorkSortie(bossTrench.Id, sim, events))
+                return;
+        }
+
+        // Earthworks focus uses discounted counter-mines when affordable.
+        if (PrimaryTag == SiegeTag.Earthworks && works.Gold >= works.GetCounterWorkMineCost() + 26)
+        {
+            var close = works.Trenches.FirstOrDefault(t => t.Active && t.HeadXY.Length <= 255.0);
+            if (close != null && works.TryCounterWorkMine(close.Id, sim, events))
+                return;
+        }
+
         bool waterFocus = !PureSingleTag || PrimaryTag == SiegeTag.Water;
         if (!waterFocus) return;
 
@@ -255,6 +280,15 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
             }
         }
     }
+
+    public bool ChooseCrisisOrder(SiegeSimulation sim, SiegeWorksState works, SiegeCrisisState crisis, Random rng) =>
+        Trait switch
+        {
+            CastellanTrait.Cautious => crisis.Kind != SiegeCrisisKind.EnemiesAtGate,
+            CastellanTrait.Hothead => crisis.Kind == SiegeCrisisKind.EnemiesAtGate,
+            CastellanTrait.Engineer => crisis.Kind == SiegeCrisisKind.LieutenantInDanger,
+            _ => true
+        };
 
     private int ScoreCard(SiegeWorksCardDef card)
     {

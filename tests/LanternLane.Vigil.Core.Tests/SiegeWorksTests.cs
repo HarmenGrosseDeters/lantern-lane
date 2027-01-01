@@ -445,6 +445,7 @@ public sealed class SiegeWorksTests
             Assert.True(works.GetTagCount(SiegeTag.Water) >= 2);
 
             var tr = works.Trenches[0];
+            tr.BossKind = TrenchBossKind.None;
             bool nw = tr.Flank is FlankDir.North or FlankDir.West;
             double before = sim.Water.ReservoirChargeFraction(nw);
             tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 260.0;

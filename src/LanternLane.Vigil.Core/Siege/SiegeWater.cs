@@ -570,6 +570,25 @@ public sealed class SiegeWater
         }
     }
 
+    /// <summary>Drains a fraction of water inside the circular moat (used by the Engineer General boss on spawn).</summary>
+    public double DrainMoatFraction(double fraction)
+    {
+        if (!double.IsFinite(fraction) || fraction <= 0.0) return 0.0;
+        double f = Math.Clamp(fraction, 0.0, 1.0);
+        double removed = 0.0;
+        for (int cy = 0; cy < GridCells; cy++)
+        {
+            for (int cx = 0; cx < GridCells; cx++)
+            {
+                if (!terrain.InMoat(cx, cy)) continue;
+                double delta = Depth[cx, cy] * f;
+                Depth[cx, cy] -= delta;
+                removed += delta;
+            }
+        }
+        return removed * terrain.GridCellArea;
+    }
+
     /// <summary>
     /// Checks that the given reservoir holds at least <paramref name="minCharge"/> of its initial volume,
     /// then drains <paramref name="drainFraction"/> of its current depth.

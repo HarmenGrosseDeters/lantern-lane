@@ -101,6 +101,7 @@ public sealed class SiegeSimulation
         {
             Works = new SiegeWorksState(seed, Terrain);
             WorksPolicy = FocusedSiegeWorksPolicy.CreateBalanced();
+            Works.ApplyPassiveModifiers(this);
         }
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
@@ -248,7 +249,7 @@ public sealed class SiegeSimulation
         TotalBreachedVolume += result.BreachedVolume;
         TotalCollapsedCount += result.CollapsedCount;
         LastBooleanMs = result.ElapsedMs;
-        Works?.ObserveWallImpact(result);
+        Works?.ObserveWallImpact(result, this, events);
 
         var topplePieces = result.Rubble.Where(p => p.IsTopple).ToList();
 
@@ -469,6 +470,18 @@ public sealed class SiegeSimulation
         return false;
     }
 
+    /// <summary>Reseals the NW or SE dam rim cleanly (used by Siege Works flood counter-work).</summary>
+    public bool ResealDam(bool isNorthwest, SiegeStepEvents? events = null)
+    {
+        if (isNorthwest && !NwDamBreached) return true;
+        if (!isNorthwest && !SeDamBreached) return true;
+        if (!Terrain.RestoreDamRim(isNorthwest)) return false;
+        if (isNorthwest) NwDamBreached = false;
+        else SeDamBreached = false;
+        if (events != null) events.TerrainChanged = true;
+        return true;
+    }
+
     public void ConnectMoatToRiver()
     {
         var p0 = new Vector2d(0.0, Terrain.ActiveMoatInnerR + 9.0);
@@ -563,6 +576,13 @@ public sealed class SiegeSimulation
         if (Works.Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat)
             return events;
 
+        if (Works.Phase == SiegeWorksPhase.Crisis)
+        {
+            if (Works.CrisisAutoResolve || AutoDecideAll)
+                Works.AutoResolveActiveCrisis(this, WorksPolicy, worksPolicyRng, events);
+            return events;
+        }
+
         if (Works.Phase == SiegeWorksPhase.Parley)
         {
             if (AutoDecideAll)
@@ -587,6 +607,14 @@ public sealed class SiegeSimulation
         if (AutoDecideAll && WorksPolicy != null)
             WorksPolicy.ConfigureForCycle(this, Works);
         Works.Step(clampedDt, this, events);
+        if (Works.Phase == SiegeWorksPhase.Crisis)
+        {
+            if (Works.CrisisAutoResolve || AutoDecideAll)
+                Works.AutoResolveActiveCrisis(this, WorksPolicy, worksPolicyRng, events);
+            else
+                return events;
+        }
+
         var battleEvents = StepBattle(clampedDt);
         // Merge Works events into battle events so PowderRunner explosions, ram hits, splashes, and toasts are never dropped.
         battleEvents.Arrows.InsertRange(0, events.Arrows);
@@ -611,11 +639,19 @@ public sealed class SiegeSimulation
         battleEvents.CitadelIntrusionAlarm |= events.CitadelIntrusionAlarm;
         Works.PostBattleStep(this, battleEvents);
 
+        if (Works.Phase == SiegeWorksPhase.Crisis && (Works.CrisisAutoResolve || AutoDecideAll))
+            Works.AutoResolveActiveCrisis(this, WorksPolicy, worksPolicyRng, battleEvents);
+
         if (Works.Phase == SiegeWorksPhase.Parley && AutoDecideAll)
             ResolveParleyAutomatically(battleEvents);
 
         return battleEvents;
     }
+
+    internal bool ChooseCrisisOrderViaPolicy(SiegeCrisisState crisis) =>
+        Works != null && WorksPolicy != null
+            ? WorksPolicy.ChooseCrisisOrder(this, Works, crisis, worksPolicyRng)
+            : true;
 
     private void ResolveParleyAutomatically(SiegeStepEvents events)
     {

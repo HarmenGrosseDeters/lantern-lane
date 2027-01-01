@@ -8,7 +8,8 @@ public enum SiegeWorksPhase
     Assault = 1,
     Parley = 2,
     Victory = 3,
-    Defeat = 4
+    Defeat = 4,
+    Crisis = 5
 }
 
 public enum SiegeWorksParleyStep
@@ -50,6 +51,22 @@ public enum BuildSpotPath
     None = 0,
     PathA = 1,
     PathB = 2
+}
+
+public enum SiegeCrisisKind
+{
+    WallBreach = 0,
+    TowerCollapse = 1,
+    EnemiesAtGate = 2,
+    LieutenantInDanger = 3
+}
+
+public enum TrenchBossKind
+{
+    None = 0,
+    GiantTrebuchet = 1,
+    WarElephant = 2,
+    EngineerGeneral = 3
 }
 
 public sealed record CampVisualState(double BannerFraction, int ActiveFires, int DeserterCount);
@@ -100,6 +117,174 @@ public sealed class BuildSpot
     public bool IsUpgraded => ChosenPath != BuildSpotPath.None;
 }
 
+public sealed class SiegeCrisisState
+{
+    public SiegeCrisisKind Kind { get; init; }
+    public Vector2d FocusXY { get; init; }
+    public required string Title { get; init; }
+    public required string Description { get; init; }
+    public required string OrderATitle { get; init; }
+    public required string OrderADesc { get; init; }
+    public required string OrderBTitle { get; init; }
+    public required string OrderBDesc { get; init; }
+    public int TargetLieutenantIndex { get; init; } = -1;
+    public bool Resolved { get; set; }
+    public bool ChosenOrderA { get; set; }
+    public string OutcomeSummary { get; set; } = string.Empty;
+}
+
+public sealed record CrossSynergyDescriptor(
+    string Id,
+    string Name,
+    string Description,
+    SiegeTag TagA,
+    SiegeTag TagB);
+
+public sealed record AssaultDamageBreakdown(
+    int Archer,
+    int Water,
+    int Crush,
+    int Fire,
+    int Melee,
+    int FriendlyFire)
+{
+    public static readonly AssaultDamageBreakdown Empty = new(0, 0, 0, 0, 0, 0);
+
+    public int TotalKills => Archer + Water + Crush + Fire + Melee + FriendlyFire;
+
+    public (string Source, int Count, double Share) GetDominant()
+    {
+        var items = new (string Label, int Count)[]
+        {
+            ("archer", Archer),
+            ("water", Water),
+            ("crush", Crush),
+            ("fire", Fire),
+            ("melee", Melee),
+            ("ff", FriendlyFire)
+        };
+        var best = items[0];
+        for (int i = 1; i < items.Length; i++)
+            if (items[i].Count > best.Count) best = items[i];
+        int total = TotalKills;
+        return (best.Label, best.Count, total <= 0 ? 0.0 : best.Count / (double)total);
+    }
+
+    public string DominantSource => GetDominant().Source;
+    public double DominantShare => GetDominant().Share;
+
+    public static AssaultDamageBreakdown Delta(AssaultDamageBreakdown current, AssaultDamageBreakdown baseline) => new(
+        Math.Max(0, current.Archer - baseline.Archer),
+        Math.Max(0, current.Water - baseline.Water),
+        Math.Max(0, current.Crush - baseline.Crush),
+        Math.Max(0, current.Fire - baseline.Fire),
+        Math.Max(0, current.Melee - baseline.Melee),
+        Math.Max(0, current.FriendlyFire - baseline.FriendlyFire));
+
+    public static AssaultDamageBreakdown FromWaves(SiegeWaveDirector waves) => new(
+        waves.ArcherKills,
+        waves.EnemiesDrowned,
+        waves.TotalCrushKills,
+        waves.FireKills,
+        waves.DefenderMeleeKills,
+        waves.FriendlyFireKills);
+}
+
+public sealed class HeraldIntelState
+{
+    public List<FlankDir> UpcomingFlanks { get; set; } = new();
+    public string PlannedUnitSummary { get; set; } = string.Empty;
+    public TrenchBossKind UpcomingBoss { get; set; } = TrenchBossKind.None;
+    public string BossWarning { get; set; } = string.Empty;
+    public string AdaptiveCounterNote { get; set; } = string.Empty;
+}
+
+public sealed class SiegeLieutenant
+{
+    public required string Name { get; init; }
+    public required string Role { get; init; }
+    public int Level { get; set; } = 1;
+    public int Xp { get; set; }
+    public bool Alive { get; set; } = true;
+    public bool Captured { get; set; }
+    public SiegeTag BonusTag { get; init; }
+
+    public bool AddXp(int amount)
+    {
+        if (!Alive || Captured || amount <= 0) return false;
+        Xp += amount;
+        bool leveled = false;
+        while (Xp >= 100)
+        {
+            Xp -= 100;
+            Level++;
+            leveled = true;
+        }
+        return leveled;
+    }
+}
+
+public sealed class SiegeChronicle
+{
+    private readonly List<string> entries = new();
+    public IReadOnlyList<string> Entries => entries;
+
+    public void Add(string entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry))
+            entries.Add(entry.Trim());
+    }
+
+    public List<string> BuildSummarySentences(SiegeWorksState works)
+    {
+        var sentences = new List<string>(8);
+        string outcome = works.Phase switch
+        {
+            SiegeWorksPhase.Victory => "Die Belagerer brachen die Schanzarbeiten schließlich ab und zogen geschlagen von den Mauern fort.",
+            SiegeWorksPhase.Defeat when works.GarrisonMorale <= 0.0 => "Nach schweren Schlägen brach die Moral der Besatzung, sodass das Tor geöffnet werden musste.",
+            SiegeWorksPhase.Defeat => "Der Feind stürmte bis in den Bergfried vor und brachte die Festung schließlich zu Fall.",
+            _ => "Die Chronik verzeichnet eine noch laufende Belagerung unter schwerem Druck."
+        };
+        sentences.Add(outcome);
+
+        sentences.Add($"Insgesamt hoben die Schanzer {works.TotalTrenchesOpened} Annäherungsgräben aus, von denen {works.TrenchesStoppedByCounterWork} durch Gegenwerke gestoppt wurden.");
+        sentences.Add($"Die Garnison wehrte {works.AssaultsRepelled} von {works.AssaultsLaunched} Sturmangriffen ab und führte {works.ParleyCount} Unterhandlungen mit dem Herold.");
+
+        if (works.CrisesResolvedCount > 0)
+            sentences.Add($"In {works.CrisesResolvedCount} brenzligen Krisen entschied das Kommando über das Schicksal der Breschen und Tore.");
+
+        if (works.BossesDestroyedEarlyCount > 0)
+            sentences.Add($"Kühne Ausfälle zerstörten {works.BossesDestroyedEarlyCount} feindliche Belagerungswaffe{(works.BossesDestroyedEarlyCount == 1 ? "" : "n")} noch vor dem Sturm.");
+
+        foreach (var entry in entries)
+        {
+            if (sentences.Count >= 7) break;
+            if (!sentences.Contains(entry))
+                sentences.Add(entry);
+        }
+
+        if (sentences.Count < 5)
+        {
+            var ltSummary = string.Join(" und ", works.Lieutenants.Select(l =>
+                l.Captured ? $"{l.Name} (gefangen)" : l.Alive ? $"{l.Name} (Stufe {l.Level})" : $"{l.Name} (gefallen)"));
+            sentences.Add($"An der Spitze der Verteidigung standen {ltSummary}.");
+        }
+
+        if (sentences.Count < 5)
+        {
+            var dom = works.CumulativeBreakdown.GetDominant();
+            string srcDe = SiegeWorksState.SourceLabelDe(dom.Source);
+            sentences.Add(works.CumulativeBreakdown.TotalKills > 0
+                ? $"Den größten Blutzoll forderte {srcDe} mit {dom.Count} von {works.CumulativeBreakdown.TotalKills} besiegten Feinden."
+                : "Das Kampfgeschehen entschied sich vor allem an den Befestigungen und im Vorland.");
+        }
+
+        if (sentences.Count > 8)
+            sentences.RemoveRange(8, sentences.Count - 8);
+        return sentences;
+    }
+}
+
 public sealed class ApproachTrench
 {
     public int Id { get; init; }
@@ -115,6 +300,9 @@ public sealed class ApproachTrench
     public bool DivertedThisCycle { get; set; }
     public bool ReachedWall { get; set; }
     public bool Active { get; set; } = true;
+    public bool PersistentMoat { get; set; }
+    public TrenchBossKind BossKind { get; set; } = TrenchBossKind.None;
+    public bool BossDestroyed { get; set; }
     public EnemyKind[] PlannedUnits { get; set; } = Array.Empty<EnemyKind>();
 }
 
@@ -147,6 +335,10 @@ public sealed class SiegeWorksState
     public const int MaxTrenchSegments = 10;
     public const int MaxBreachResolveGainPerAssault = 4;
     public const int MaxEnemyWallEventsPerAssault = 3;
+    public const int CounterWorkFloodCost = 22;
+    public const int CounterWorkMineCost = 28;
+    public const int CounterWorkSortieCost = 20;
+    public const double CounterWorkMaxRange = 330.0;
 
     public static readonly int[] RerollCosts = { 12, 20, 30, 45 };
 
@@ -184,6 +376,7 @@ public sealed class SiegeWorksState
     };
 
     private readonly Random rng;
+    private readonly uint seed;
     private readonly int[] tagCounts = new int[6];
     private readonly List<SiegeWorksCardDef> ownedCards = new();
     private int nextTrenchId = 1;
@@ -202,7 +395,16 @@ public sealed class SiegeWorksState
     private double fireSpreadTimer = 2.2;
     private double sortieCooldown = 4.0;
     private int consecutiveStoppedCycles;
+    private bool crisisArcherPenaltyActive;
+    private bool crisisArcherFocusActive;
+    private AssaultDamageBreakdown assaultBaselineBreakdown = AssaultDamageBreakdown.Empty;
+    private string nextAdaptiveCounterSource = string.Empty;
+    private List<FlankDir>? preplannedFlanks;
+    private TrenchBossKind? preplannedBoss;
     private int divertsUsedThisCycle;
+    private readonly List<(Vector2d PosXY, bool IsNorthwest)> persistentMoatSites = new();
+    private double trenchMoatRefreshTimer = 2.5;
+    public int PersistentMoatCount => persistentMoatSites.Count;
 
     public SiegeWorksPhase Phase { get; private set; } = SiegeWorksPhase.Digging;
     public double EnemyResolve { get; private set; } = 100.0;
@@ -213,10 +415,23 @@ public sealed class SiegeWorksState
     public int AssaultsRepelled { get; private set; }
     public int TotalTrenchesOpened { get; private set; }
     public int TrenchesStoppedByCounterWork { get; private set; }
+    public int CounterWorksUsedCount { get; private set; }
+    public int BossesDestroyedEarlyCount { get; private set; }
     public int TrenchSegmentsCarved { get; private set; }
     public double TrenchVolumeCarved { get; private set; }
     public int TotalBreachesObserved { get; private set; }
     public int TotalTowersCollapsedObserved { get; private set; }
+
+    public bool CrisisAutoResolve { get; set; }
+    public SiegeCrisisState? ActiveCrisis { get; private set; }
+    public bool CrisisTriggeredThisAssault { get; private set; }
+    public int CrisesResolvedCount { get; private set; }
+
+    public AssaultDamageBreakdown LastAssaultBreakdown { get; private set; } = AssaultDamageBreakdown.Empty;
+    public AssaultDamageBreakdown CumulativeBreakdown { get; private set; } = AssaultDamageBreakdown.Empty;
+    public HeraldIntelState HeraldIntel { get; } = new();
+    public List<SiegeLieutenant> Lieutenants { get; } = new();
+    public SiegeChronicle Chronicle { get; } = new();
 
     public double FirePower { get; private set; }
     public double WaterPower { get; private set; }
@@ -229,12 +444,32 @@ public sealed class SiegeWorksState
     public List<BuildSpot> BuildSpots { get; } = new();
     public ParleyState Parley { get; } = new();
     public IReadOnlyList<SiegeWorksCardDef> OwnedCards => ownedCards;
+    public IReadOnlyList<CrossSynergyDescriptor> ActiveCrossSynergies => GetActiveCrossSynergies();
 
     public SiegeWorksState(uint seed, SiegeTerrain terrain)
     {
+        this.seed = seed;
         rng = new Random(unchecked((int)(seed * 2246822519u + 3266489917u)));
+        InitLieutenants();
         InitBuildSpots();
         OpenNewDiggingCycle(terrain, events: null);
+    }
+
+    private void InitLieutenants()
+    {
+        Lieutenants.Clear();
+        Lieutenants.Add(new SiegeLieutenant
+        {
+            Name = "Hauptmann Albrecht",
+            Role = "Bogen-Kommandant",
+            BonusTag = SiegeTag.Archery
+        });
+        Lieutenants.Add(new SiegeLieutenant
+        {
+            Name = "Wehrbaumeisterin Hedwig",
+            Role = "Festungsbaumeisterin",
+            BonusTag = SiegeTag.Stone
+        });
     }
 
     public int GetTagCount(SiegeTag tag) => tagCounts[(int)tag];
@@ -243,6 +478,30 @@ public sealed class SiegeWorksState
     {
         int c = tagCounts[(int)tag];
         return c >= 6 ? 6 : c >= 4 ? 4 : c >= 2 ? 2 : 0;
+    }
+
+    public int GetCounterWorkMineCost() =>
+        GetSynergyTier(SiegeTag.Earthworks) >= 2 ? CounterWorkMineCost / 2 : CounterWorkMineCost;
+
+    public bool HasSteamSynergy =>
+        GetSynergyTier(SiegeTag.Fire) >= 2 && GetSynergyTier(SiegeTag.Water) >= 2;
+
+    public bool HasRubbleAvalancheSynergy =>
+        GetSynergyTier(SiegeTag.Stone) >= 2 && GetSynergyTier(SiegeTag.Gravity) >= 2;
+
+    public bool HasTrenchMoatSynergy =>
+        GetSynergyTier(SiegeTag.Earthworks) >= 2 && GetSynergyTier(SiegeTag.Water) >= 2;
+
+    public IReadOnlyList<CrossSynergyDescriptor> GetActiveCrossSynergies()
+    {
+        var list = new List<CrossSynergyDescriptor>(3);
+        if (HasSteamSynergy)
+            list.Add(new CrossSynergyDescriptor("steam", "Dampf", "Feindlicher Bergfriedschaden −18%", SiegeTag.Fire, SiegeTag.Water));
+        if (HasRubbleAvalancheSynergy)
+            list.Add(new CrossSynergyDescriptor("avalanche", "Gerölllawine", "+35% Einsturzschaden & +25% Artilleriebonus", SiegeTag.Stone, SiegeTag.Gravity));
+        if (HasTrenchMoatSynergy)
+            list.Add(new CrossSynergyDescriptor("moat", "Graben-Burggraben", "Geflutete Gräben bleiben unpassierbar & Feindwille −2,5 extra", SiegeTag.Earthworks, SiegeTag.Water));
+        return list;
     }
 
     public double StoppedTrenchFraction =>
@@ -255,6 +514,42 @@ public sealed class SiegeWorksState
         int deserters = f >= 0.85 ? 0 : (int)Math.Floor((1.0 - f) * 8.0);
         return new CampVisualState(f, fires, deserters);
     }
+
+    public static string SourceLabelDe(string source) => source switch
+    {
+        "archer" => "Bogenschützen",
+        "water" => "Flut & Graben",
+        "crush" => "Einsturz & Fels",
+        "fire" => "Pech & Feuer",
+        "melee" => "Nahkampf",
+        "ff" => "Eigenbeschuss",
+        _ => source
+    };
+
+    public static string BossLabelDe(TrenchBossKind boss) => boss switch
+    {
+        TrenchBossKind.GiantTrebuchet => "Riesen-Blide",
+        TrenchBossKind.WarElephant => "Kriegselefant",
+        TrenchBossKind.EngineerGeneral => "Sappeur-General",
+        _ => "Kein Boss"
+    };
+
+    public static string TrenchBossWarningDe(TrenchBossKind boss) => boss switch
+    {
+        TrenchBossKind.GiantTrebuchet => "Warnung: Riesen-Blide im Bau am Hauptgraben — Ausfall zerstört sie früh (−10 Feindwille).",
+        TrenchBossKind.WarElephant => "Warnung: Gepanzerter Kriegselefant rückt am Hauptgraben an — Ausfall schwächt den Feind (−10 Feindwille).",
+        TrenchBossKind.EngineerGeneral => "Warnung: Sappeur-General plant, den Burggraben bei Sturmbeginn anzuzapfen!",
+        _ => string.Empty
+    };
+
+    private static string AdaptiveCounterNoteDe(string source) => source switch
+    {
+        "archer" => "Gegner passt sich an: Schilde gegen eure Schützen (>60% Bogen-Tötungen).",
+        "fire" => "Gegner passt sich an: Schwere Brecher & Rammen gegen Feuer (>60% Feuer-Tötungen).",
+        "water" => "Gegner passt sich an: Pioniere & Kletterer auf trockener Flanke (>60% Flut-Tötungen).",
+        "crush" => "Gegner passt sich an: Schnelle Plünderer & Pulverläufer gegen Einsturz (>60% Trümmer-Tötungen).",
+        _ => string.Empty
+    };
 
     private void InitBuildSpots()
     {
@@ -372,6 +667,18 @@ public sealed class SiegeWorksState
         });
     }
 
+    private TrenchBossKind DetermineBossForCycle(int cycle)
+    {
+        if (cycle < 2) return TrenchBossKind.None;
+        int idx = (cycle + (int)(seed % 3)) % 3;
+        return idx switch
+        {
+            0 => TrenchBossKind.GiantTrebuchet,
+            1 => TrenchBossKind.WarElephant,
+            _ => TrenchBossKind.EngineerGeneral
+        };
+    }
+
     public void OpenNewDiggingCycle(SiegeTerrain terrain, SiegeStepEvents? events, FlankDir? forcedSingleFlank = null)
     {
         Trenches.Clear();
@@ -382,19 +689,90 @@ public sealed class SiegeWorksState
             spot.UsedThisCycle = false;
 
         int cycle = AssaultsRepelled + 1;
-        int trenchCount = forcedSingleFlank.HasValue ? 1 : Math.Clamp(1 + cycle / 2, 1, 3);
-        var flanks = PickTrenchFlanks(trenchCount, forcedSingleFlank);
+        List<FlankDir> flanks;
+        if (forcedSingleFlank.HasValue)
+        {
+            flanks = new List<FlankDir> { forcedSingleFlank.Value };
+        }
+        else if (preplannedFlanks != null && preplannedFlanks.Count > 0)
+        {
+            flanks = new List<FlankDir>(preplannedFlanks);
+        }
+        else
+        {
+            int trenchCount = Math.Clamp(1 + cycle / 2, 1, 3);
+            flanks = PickTrenchFlanks(trenchCount, forced: null);
+        }
+        var leadBoss = preplannedBoss ?? DetermineBossForCycle(cycle);
+        preplannedFlanks = null;
+        preplannedBoss = null;
 
         for (int i = 0; i < flanks.Count; i++)
         {
             var flank = flanks[i];
-            var trench = BuildApproachTrench(flank, cycle, isLead: i == 0, terrain);
+            var boss = i == 0 ? leadBoss : TrenchBossKind.None;
+            var trench = BuildApproachTrench(flank, cycle, isLead: i == 0, boss, terrain);
             Trenches.Add(trench);
             TotalTrenchesOpened++;
         }
 
+        UpdateHeraldIntelFromCurrentCycle(flanks, leadBoss, Trenches.Count > 0 ? Trenches[0].PlannedUnits : Array.Empty<EnemyKind>());
         Phase = SiegeWorksPhase.Digging;
         events?.Toasts.Add($"Schanzarbeiten: {Trenches.Count} Annäherungsgraben{(Trenches.Count == 1 ? "" : "e")} im Vortrieb");
+        if (leadBoss != TrenchBossKind.None)
+            events?.Toasts.Add($"Feind errichtet {BossLabelDe(leadBoss)} am Hauptgraben ({SiegeCommander.FlankShort(flanks[0])})!");
+    }
+
+    private void PrepareNextCycleIntel(SiegeSimulation sim)
+    {
+        int nextCycle = AssaultsRepelled + 1;
+        int trenchCount = Math.Clamp(1 + nextCycle / 2, 1, 3);
+        var flanks = PickTrenchFlanks(trenchCount, forced: null);
+        if (nextAdaptiveCounterSource == "water")
+        {
+            var dry = FindDriestFlank(sim);
+            flanks.Remove(dry);
+            flanks.Insert(0, dry);
+            if (flanks.Count > trenchCount)
+                flanks.RemoveRange(trenchCount, flanks.Count - trenchCount);
+        }
+        var boss = DetermineBossForCycle(nextCycle);
+        var previewUnits = BuildPlannedUnits(nextCycle, isLead: true);
+        preplannedFlanks = flanks;
+        preplannedBoss = boss;
+        UpdateHeraldIntelFromCurrentCycle(flanks, boss, previewUnits);
+    }
+
+    private void UpdateHeraldIntelFromCurrentCycle(List<FlankDir> flanks, TrenchBossKind boss, EnemyKind[] leadUnits)
+    {
+        HeraldIntel.UpcomingFlanks = new List<FlankDir>(flanks);
+        HeraldIntel.UpcomingBoss = boss;
+        HeraldIntel.BossWarning = TrenchBossWarningDe(boss);
+        HeraldIntel.AdaptiveCounterNote = AdaptiveCounterNoteDe(nextAdaptiveCounterSource);
+        HeraldIntel.PlannedUnitSummary = FormatUnitSummaryDe(leadUnits);
+    }
+
+    private static string FormatUnitSummaryDe(EnemyKind[] units)
+    {
+        if (units.Length == 0) return "Unbekannte Streitmacht";
+        int raiders = units.Count(u => u == EnemyKind.Raider);
+        int sappers = units.Count(u => u == EnemyKind.Sapper);
+        int shields = units.Count(u => u == EnemyKind.ShieldBearer);
+        int rams = units.Count(u => u == EnemyKind.BatteringRam);
+        int towers = units.Count(u => u == EnemyKind.SiegeTower);
+        int breakers = units.Count(u => u == EnemyKind.Breaker);
+        int grapplers = units.Count(u => u == EnemyKind.Grappler);
+        int powder = units.Count(u => u == EnemyKind.PowderRunner);
+        var parts = new List<string>();
+        if (raiders > 0) parts.Add($"{raiders} Plünderer");
+        if (sappers > 0) parts.Add($"{sappers} Sappeure");
+        if (shields > 0) parts.Add($"{shields} Schilde");
+        if (rams > 0) parts.Add($"{rams} Ramme{(rams == 1 ? "" : "n")}");
+        if (towers > 0) parts.Add($"{towers} {(towers == 1 ? "Turm" : "Türme")}");
+        if (breakers > 0) parts.Add($"{breakers} Brecher");
+        if (grapplers > 0) parts.Add($"{grapplers} Kletterer");
+        if (powder > 0) parts.Add($"{powder} Pulverläufer");
+        return string.Join(" · ", parts);
     }
 
     private List<FlankDir> PickTrenchFlanks(int count, FlankDir? forced)
@@ -412,7 +790,7 @@ public sealed class SiegeWorksState
         return picked;
     }
 
-    private ApproachTrench BuildApproachTrench(FlankDir flank, int cycle, bool isLead, SiegeTerrain terrain)
+    private ApproachTrench BuildApproachTrench(FlankDir flank, int cycle, bool isLead, TrenchBossKind boss, SiegeTerrain terrain)
     {
         var u = SiegeTerrain.FlankUnit(flank);
         var t = new Vector2d(-u.y, u.x);
@@ -444,6 +822,7 @@ public sealed class SiegeWorksState
             Segments = segs,
             CompletedSegments = 0,
             SegmentProgress = 0.0,
+            BossKind = isLead ? boss : TrenchBossKind.None,
             PlannedUnits = planned
         };
     }
@@ -465,6 +844,26 @@ public sealed class SiegeWorksState
         int towers = cycle >= 2 && isLead ? Math.Min(2, 1 + cycle / 4) : 0;
         int breakers = cycle >= 3 && isLead ? (cycle >= 5 ? 2 : 1) : 0;
 
+        // Adaptive Attacker: counter previous assault's dominant (>60%) kill source
+        switch (nextAdaptiveCounterSource)
+        {
+            case "archer":
+                shields += isLead ? 4 : 2;
+                break;
+            case "fire":
+                breakers += isLead ? 2 : 1;
+                if (isLead) rams += 1;
+                break;
+            case "water":
+                sappers += isLead ? 3 : 2;
+                grapplers += isLead ? 2 : 1;
+                break;
+            case "crush":
+                raiders += isLead ? 4 : 2;
+                powder += isLead ? 2 : 1;
+                break;
+        }
+
         for (int i = 0; i < raiders; i++) list.Add(EnemyKind.Raider);
         for (int i = 0; i < sappers; i++) list.Add(EnemyKind.Sapper);
         for (int i = 0; i < shields; i++) list.Add(EnemyKind.ShieldBearer);
@@ -474,9 +873,6 @@ public sealed class SiegeWorksState
         for (int i = 0; i < rams; i++) list.Add(EnemyKind.BatteringRam);
         for (int i = 0; i < towers; i++) list.Add(EnemyKind.SiegeTower);
         for (int i = 0; i < breakers; i++) list.Add(EnemyKind.Breaker);
-
-        if (cycle >= 3 && isLead)
-            list.Add(cycle >= 6 ? EnemyKind.BossTitan : cycle >= 4 ? EnemyKind.BossBreaker : EnemyKind.BossWarlord);
 
         return list.ToArray();
     }
@@ -498,7 +894,7 @@ public sealed class SiegeWorksState
 
     public void Step(double dt, SiegeSimulation sim, SiegeStepEvents events)
     {
-        if (Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat or SiegeWorksPhase.Parley)
+        if (Phase is SiegeWorksPhase.Victory or SiegeWorksPhase.Defeat or SiegeWorksPhase.Parley or SiegeWorksPhase.Crisis)
             return;
 
         double clampedDt = Math.Clamp(dt, 0.0, 0.1);
@@ -517,13 +913,16 @@ public sealed class SiegeWorksState
     }
 
     /// <summary>
-    /// Updates Resolve and Morale for significant enemy-caused wall damage only.
-    /// Friendly/Commander tower traps (<see cref="WallImpactResult.IsPlayerTriggered"/>) never penalize morale.
+    /// Updates Resolve, Morale, and Crisis state for significant enemy-caused wall damage only.
+    /// Friendly/Commander tower traps (<see cref="WallImpactResult.IsPlayerTriggered"/>) never penalize morale or trigger crises.
     /// </summary>
-    public void ObserveWallImpact(WallImpactResult result)
+    public void ObserveWallImpact(WallImpactResult result, SiegeSimulation? sim = null, SiegeStepEvents? events = null)
     {
         if (Phase != SiegeWorksPhase.Assault || result.IsPlayerTriggered)
             return;
+
+        bool breachTriggered = false;
+        bool collapseTriggered = false;
 
         if (result.BreachedVolume >= 25.0 && assaultEnemyBreaches < MaxEnemyWallEventsPerAssault)
         {
@@ -534,6 +933,7 @@ public sealed class SiegeWorksState
             AdjustEnemyResolve(resolveGain);
             double moraleLoss = (GetSynergyTier(SiegeTag.Stone) >= 6 || ownedCards.Any(c => c.Id == "ashlar_bonds")) ? 1.2 : 2.5;
             AdjustGarrisonMorale(-moraleLoss);
+            breachTriggered = true;
         }
 
         if (result.CollapsedCount > 0 && assaultEnemyCollapses < 1)
@@ -542,7 +942,280 @@ public sealed class SiegeWorksState
             TotalTowersCollapsedObserved++;
             AdjustEnemyResolve(2.0);
             AdjustGarrisonMorale(-4.0);
+            collapseTriggered = true;
         }
+
+        if (!CrisisTriggeredThisAssault)
+        {
+            if (collapseTriggered)
+                TriggerCrisis(CreateCrisis(SiegeCrisisKind.TowerCollapse, result.HitPoint.xy), sim, events);
+            else if (breachTriggered)
+                TriggerCrisis(CreateCrisis(SiegeCrisisKind.WallBreach, result.HitPoint.xy), sim, events);
+        }
+    }
+
+    public SiegeCrisisState CreateCrisis(SiegeCrisisKind kind, Vector2d focusXY, int targetLtIndex = -1) => kind switch
+    {
+        SiegeCrisisKind.WallBreach => new SiegeCrisisState
+        {
+            Kind = kind,
+            FocusXY = focusXY,
+            Title = "Mauerbresche!",
+            Description = "Der Feind hat eine gefährliche Lücke in den Außenring geschlagen. Wähle sofort einen Befehl:",
+            OrderATitle = "Bresche stopfen",
+            OrderADesc = "Maurer sichern den Bergfried (+6 Bergfried-HP, +25 Stein). Schützen ziehen sich kurz zurück.",
+            OrderBTitle = "Todeszone",
+            OrderBDesc = "Pechsalve auf die Bresche und erhöhtes Bogenfeuer auf den Durchbruch."
+        },
+        SiegeCrisisKind.TowerCollapse => new SiegeCrisisState
+        {
+            Kind = kind,
+            FocusXY = focusXY,
+            Title = "Turmeinsturz!",
+            Description = "Ein Wehrturm stürzt unter dem Beschuss ein. Wie reagiert die Garnison?",
+            OrderATitle = "Garnison retten",
+            OrderADesc = "Bergungstrupp sammelt 2 Wächter und stützt die Moral.",
+            OrderBTitle = "Trümmerfalle",
+            OrderBDesc = "Fallendes Mauerwerk wird gezielt auf anstürmende Feinde gelenkt."
+        },
+        SiegeCrisisKind.EnemiesAtGate => new SiegeCrisisState
+        {
+            Kind = kind,
+            FocusXY = focusXY,
+            Title = "Feinde am Tor!",
+            Description = "Erste Stoßtrupps drängen unmittelbar bis zum inneren Torbereich vor.",
+            OrderATitle = "Ausfall am Tor",
+            OrderADesc = "Gewagter Feuer-Ausfall trifft Feinde am Tor und senkt den Feindwillen deutlich.",
+            OrderBTitle = "Fallgatter senken",
+            OrderBDesc = "Sichere Abwehr: Feinde werden zurückgedrängt, Schützen kurz im Schussfeld gehemmt."
+        },
+        _ => CreateLieutenantDangerCrisis(focusXY, targetLtIndex)
+    };
+
+    private SiegeCrisisState CreateLieutenantDangerCrisis(Vector2d focusXY, int targetLtIndex)
+    {
+        int resolvedIdx = targetLtIndex >= 0 ? targetLtIndex : FindEndangeredLieutenantIndex();
+        return new SiegeCrisisState
+        {
+            Kind = SiegeCrisisKind.LieutenantInDanger,
+            FocusXY = focusXY,
+            TargetLieutenantIndex = resolvedIdx,
+            Title = "Anführer in Gefahr!",
+            Description = resolvedIdx >= 0 && resolvedIdx < Lieutenants.Count
+                ? $"{Lieutenants[resolvedIdx].Name} wird im Hof hart bedrängt!"
+                : "Einer eurer Offiziere wird im Hof hart bedrängt!",
+            OrderATitle = "Rückzug decken",
+            OrderADesc = "Rettet den Offizier sicher und schützt die Moral mit Entsatzwächtern.",
+            OrderBTitle = "Linie halten",
+            OrderBDesc = "Offizier gewinnt +40 XP und schwächt den Feindwillen — Risiko der Gefangennahme."
+        };
+    }
+
+    private int FindEndangeredLieutenantIndex()
+    {
+        for (int i = 0; i < Lieutenants.Count; i++)
+            if (Lieutenants[i].Alive && !Lieutenants[i].Captured)
+                return i;
+        return -1;
+    }
+
+    private void TriggerCrisis(SiegeCrisisState crisis, SiegeSimulation? sim, SiegeStepEvents? events)
+    {
+        if (CrisisTriggeredThisAssault) return;
+        CrisisTriggeredThisAssault = true;
+        ActiveCrisis = crisis;
+        Phase = SiegeWorksPhase.Crisis;
+        events?.Toasts.Add($"Krise: {crisis.Title}");
+
+        if (sim != null && (CrisisAutoResolve || sim.AutoDecideAll))
+        {
+            bool chooseA = sim.ChooseCrisisOrderViaPolicy(crisis);
+            ApplyCrisisOrder(chooseA, sim, events);
+        }
+    }
+
+    public void AutoResolveActiveCrisis(SiegeSimulation sim, ISiegeWorksPolicy? policy, Random policyRng, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegeWorksPhase.Crisis) return;
+        if (ActiveCrisis == null)
+        {
+            Phase = SiegeWorksPhase.Assault;
+            return;
+        }
+        bool chooseA = policy?.ChooseCrisisOrder(sim, this, ActiveCrisis, policyRng) ?? true;
+        ApplyCrisisOrder(chooseA, sim, events);
+    }
+
+    public bool ApplyCrisisOrder(bool chooseOrderA, SiegeSimulation sim, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegeWorksPhase.Crisis || ActiveCrisis == null)
+            return false;
+
+        var crisis = ActiveCrisis;
+        crisis.ChosenOrderA = chooseOrderA;
+        crisis.Resolved = true;
+        CrisesResolvedCount++;
+        bool moraleReward = true;
+
+        var focus3 = new Vector3d(crisis.FocusXY.x, crisis.FocusXY.y, sim.Terrain.SampleHeight(crisis.FocusXY.x, crisis.FocusXY.y));
+
+        switch (crisis.Kind)
+        {
+            case SiegeCrisisKind.WallBreach:
+                if (chooseOrderA)
+                {
+                    sim.Waves.KeepHp = Math.Min(sim.Waves.KeepMaxHp, sim.Waves.KeepHp + 6.0);
+                    sim.Waves.StoneBudget += 25.0;
+                    crisisArcherPenaltyActive = true;
+                    crisis.OutcomeSummary = "Bresche gestopft: +6 Bergfried-HP, +25 Stein, Schützen für diesen Sturm zurückgezogen.";
+                }
+                else
+                {
+                    int hit = sim.Waves.ApplyFireDamageInRadius(crisis.FocusXY, 30.0, 55.0 + FirePower * 30.0, events);
+                    crisisArcherFocusActive = true;
+                    crisis.OutcomeSummary = $"Todeszone gezündet: {hit} Feinde im Feuer, Bogenfokus für diesen Sturm erhöht.";
+                }
+                break;
+
+            case SiegeCrisisKind.TowerCollapse:
+                if (chooseOrderA)
+                {
+                    int spawned = 0;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        if (sim.Waves.AliveDefenderCount >= 20) break;
+                        var sp = crisis.FocusXY + new Vector2d(i == 0 ? -5.0 : 5.0, 0.0);
+                        sp = sp.Length > sim.Terrain.ActiveOuterRadius - 12.0 ? sp.Normalized * (sim.Terrain.ActiveOuterRadius - 16.0) : sp;
+                        sim.Waves.SpawnOrRallyDefender(new Vector3d(sp.x, sp.y, sim.Terrain.SampleHeight(sp.x, sp.y)), sim.Terrain);
+                        spawned++;
+                    }
+                    AdjustGarrisonMorale(2.0);
+                    crisis.OutcomeSummary = spawned > 0
+                        ? $"Garnison gerettet: {spawned} Wächter gesammelt, Moral gefestigt."
+                        : "Garnison gerettet: Garnison voll, Moral gefestigt.";
+                }
+                else
+                {
+                    int crushed = sim.Waves.ApplyCollapseCrush(focus3, 28.0, events);
+                    events?.CrushImpacts.Add(focus3);
+                    crisis.OutcomeSummary = $"Trümmerfalle ausgelöst: {crushed} Feinde von Geröll getroffen.";
+                }
+                break;
+
+            case SiegeCrisisKind.EnemiesAtGate:
+                if (chooseOrderA)
+                {
+                    int hit = sim.Waves.ApplyFireDamageInRadius(crisis.FocusXY, 32.0, 65.0 + FirePower * 25.0, events);
+                    double drop = hit > 0 ? 4.0 : 1.5;
+                    AdjustEnemyResolve(-drop);
+                    crisis.OutcomeSummary = $"Ausfall am Tor: {hit} Feinde getroffen, Feindwille −{drop:0.#}.";
+                }
+                else
+                {
+                    int pushed = 0;
+                    double maxCoord = sim.Terrain.WorldHalfExtent - 20.0;
+                    for (int i = 0; i < sim.Waves.Enemies.Count; i++)
+                    {
+                        var e = sim.Waves.Enemies[i];
+                        if (!e.Alive) continue;
+                        if (e.Pos.xy.Distance(crisis.FocusXY) > 34.0) continue;
+                        var dir = e.Pos.xy.LengthSquared > 1e-4 ? e.Pos.xy.Normalized : new Vector2d(0.0, 1.0);
+                        var bestPos = e.Pos.xy;
+                        bool moved = false;
+                        for (double dist = 2.0; dist <= 18.0; dist += 2.0)
+                        {
+                            var cand = new Vector2d(
+                                Math.Clamp(e.Pos.x + dir.x * dist, -maxCoord, maxCoord),
+                                Math.Clamp(e.Pos.y + dir.y * dist, -maxCoord, maxCoord));
+                            if (sim.Nav.IsBlockedAt(cand.x, cand.y) || sim.Terrain.InReservoir(cand.x, cand.y))
+                                break;
+                            bestPos = cand;
+                            moved = true;
+                        }
+                        if (moved)
+                        {
+                            e.Pos = new Vector3d(bestPos.x, bestPos.y, sim.Terrain.SampleHeight(bestPos.x, bestPos.y));
+                            pushed++;
+                        }
+                    }
+                    crisisArcherPenaltyActive = true;
+                    crisis.OutcomeSummary = $"Fallgatter gesenkt: {pushed} Feinde zurückgedrängt.";
+                }
+                break;
+
+            case SiegeCrisisKind.LieutenantInDanger:
+                int ltIdx = crisis.TargetLieutenantIndex >= 0 ? crisis.TargetLieutenantIndex : FindEndangeredLieutenantIndex();
+                var lt = ltIdx >= 0 && ltIdx < Lieutenants.Count ? Lieutenants[ltIdx] : null;
+                if (chooseOrderA)
+                {
+                    int spawned = 0;
+                    if (sim.Waves.AliveDefenderCount < 20)
+                    {
+                        var sp = new Vector2d(0.0, Math.Max(18.0, sim.Terrain.ActiveInnerRadius - 10.0));
+                        sim.Waves.SpawnOrRallyDefender(new Vector3d(sp.x, sp.y, sim.Terrain.SampleHeight(sp.x, sp.y)), sim.Terrain);
+                        spawned = 1;
+                    }
+                    string guardNote = spawned > 0 ? "+1 Wächter" : "Garnison voll";
+                    crisis.OutcomeSummary = lt != null
+                        ? $"{lt.Name} sicher zurückgedeckt ({guardNote})."
+                        : $"Rückzug erfolgreich gedeckt ({guardNote}).";
+                }
+                else
+                {
+                    if (lt != null)
+                    {
+                        bool leveled = lt.AddXp(40);
+                        AdjustEnemyResolve(-2.5);
+                        if (rng.NextDouble() < 0.35)
+                        {
+                            lt.Captured = true;
+                            moraleReward = false;
+                            AdjustGarrisonMorale(-2.0);
+                            Chronicle.Add($"{lt.Name} hielt die Linie tapfer, geriet jedoch in feindliche Gefangenschaft.");
+                            crisis.OutcomeSummary = $"{lt.Name} hielt stand (+40 XP), geriet aber in Gefangenschaft!";
+                        }
+                        else
+                        {
+                            crisis.OutcomeSummary = $"{lt.Name} hielt die Linie (+40 XP{(leveled ? ", Stufenaufstieg!" : "")}), Feindwille −2,5.";
+                        }
+                    }
+                    else
+                    {
+                        AdjustEnemyResolve(-2.0);
+                        crisis.OutcomeSummary = "Linie gehalten, Feindwille −2.";
+                    }
+                }
+                break;
+        }
+
+        if (moraleReward)
+            AdjustGarrisonMorale(5.0);
+
+        string orderLabel = chooseOrderA ? crisis.OrderATitle : crisis.OrderBTitle;
+        Chronicle.Add($"In der Krise „{crisis.Title}“ befahl die Führung: {orderLabel}.");
+        events?.Toasts.Add($"{orderLabel}: {crisis.OutcomeSummary}");
+
+        ActiveCrisis = null;
+        ApplyPassiveModifiers(sim);
+
+        if (GarrisonMorale <= 0.0)
+        {
+            Phase = SiegeWorksPhase.Defeat;
+            sim.Waves.ForcePhase(SiegePhase.Defeat);
+            Chronicle.Add("Die gebrochene Moral zwang die Garnison schließlich zur Aufgabe.");
+            return true;
+        }
+
+        if (EnemyResolve <= 0.0)
+        {
+            Phase = SiegeWorksPhase.Victory;
+            sim.Waves.ForcePhase(SiegePhase.Victory);
+            Chronicle.Add("Die entschlossene Gegenwehr brach den letzten Willen des Feindes.");
+            return true;
+        }
+
+        Phase = SiegeWorksPhase.Assault;
+        return true;
     }
 
     public void PostBattleStep(SiegeSimulation sim, SiegeStepEvents events)
@@ -570,19 +1243,60 @@ public sealed class SiegeWorksState
 
         if (sim.Waves.Phase == SiegePhase.Defeat || sim.Waves.KeepHp <= 0.0 || GarrisonMorale <= 0.0)
         {
+            UpdateDamageBreakdowns(sim.Waves);
             Phase = SiegeWorksPhase.Defeat;
             if (GarrisonMorale <= 0.0)
             {
                 sim.Waves.ForcePhase(SiegePhase.Defeat);
                 events.Toasts.Add("Moral gebrochen! Die Garnison ergibt sich.");
+                Chronicle.Add("Die gebrochene Moral zwang die Garnison schließlich zur Aufgabe.");
+            }
+            else
+            {
+                Chronicle.Add("Der Bergfried fiel im Ansturm der Belagerer.");
             }
             return;
+        }
+
+        // Check non-wall crisis triggers (EnemiesAtGate or LieutenantInDanger) at most once per assault
+        if (!CrisisTriggeredThisAssault && sim.Waves.AliveEnemyCount > 0)
+        {
+            int ltIdx = FindEndangeredLieutenantIndex();
+            bool innerDanger = sim.Waves.AliveDefenderCount <= 4 || sim.Waves.KeepHp < 60.0;
+            double gateR = sim.Terrain.ActiveOuterRadius - 8.0;
+            double innerR = sim.Terrain.ActiveInnerRadius + 10.0;
+
+            for (int i = 0; i < sim.Waves.Enemies.Count; i++)
+            {
+                var e = sim.Waves.Enemies[i];
+                if (!e.Alive) continue;
+                double d = e.Pos.xy.Length;
+                if (ltIdx >= 0 && (d <= innerR || (d <= gateR && innerDanger)))
+                {
+                    TriggerCrisis(CreateCrisis(SiegeCrisisKind.LieutenantInDanger, e.Pos.xy, ltIdx), sim, events);
+                    if (Phase == SiegeWorksPhase.Crisis) return;
+                    break;
+                }
+                if (d <= gateR)
+                {
+                    TriggerCrisis(CreateCrisis(SiegeCrisisKind.EnemiesAtGate, e.Pos.xy), sim, events);
+                    if (Phase == SiegeWorksPhase.Crisis) return;
+                    break;
+                }
+            }
         }
 
         if (sim.Waves.Phase == SiegePhase.Build && sim.Waves.AliveEnemyCount == 0)
         {
             OnAssaultRepelled(sim, events);
         }
+    }
+
+    private void UpdateDamageBreakdowns(SiegeWaveDirector waves)
+    {
+        var current = AssaultDamageBreakdown.FromWaves(waves);
+        LastAssaultBreakdown = AssaultDamageBreakdown.Delta(current, assaultBaselineBreakdown);
+        CumulativeBreakdown = current;
     }
 
     private static bool IsFloodedAt(SiegeSimulation sim, Vector2d pt)
@@ -618,8 +1332,140 @@ public sealed class SiegeWorksState
         return true;
     }
 
+    /// <summary>Explicit counter-work during Digging: surges water onto a trench head and reseals dams cleanly.</summary>
+    public bool TryCounterWorkFlood(int trenchId, SiegeSimulation sim, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegeWorksPhase.Digging || Gold < CounterWorkFloodCost) return false;
+        var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
+
+        bool nw = tr.Flank is FlankDir.North or FlankDir.West;
+        if (!sim.Water.TryDrainReservoirFraction(nw, 0.30, 0.20)) return false;
+
+        Gold -= CounterWorkFloodCost;
+        CounterWorksUsedCount++;
+        bool wasBreached = nw ? sim.NwDamBreached : sim.SeDamBreached;
+        if (!wasBreached)
+        {
+            if (nw) sim.BreachDam();
+            else sim.BreachMiddleDam();
+        }
+        sim.Water.AddDepthInRadius(tr.HeadXY, 26.0, 2.0);
+        if (events != null) events.TerrainChanged = true;
+
+        bool flooded = IsFloodedAt(sim, tr.HeadXY) || sim.Water.SampleDepth(tr.HeadXY.x, tr.HeadXY.y) > FloodDepthThreshold;
+        if (flooded)
+        {
+            double appliedLoss = StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
+            if (HasTrenchMoatSynergy)
+            {
+                events?.Toasts.Add(appliedLoss > 0.0
+                    ? $"Graben-Burggraben aktiv! Feindwille −{appliedLoss:0.#} (dauerhafter Graben)."
+                    : "Graben-Burggraben aktiv! Dauerhafter Graben angelegt.");
+            }
+        }
+        // Cleanly reseal dam back to closed state
+        if (!wasBreached)
+            sim.ResealDam(nw, events);
+        CheckImmediateDiggingEnd(sim, events);
+        return true;
+    }
+
+    /// <summary>Explicit counter-work during Digging: collapses a trench segment (50% off with Earthworks ≥ 2).</summary>
+    public bool TryCounterWorkMine(int trenchId, SiegeSimulation sim, SiegeStepEvents? events = null)
+    {
+        int cost = GetCounterWorkMineCost();
+        if (Phase != SiegeWorksPhase.Digging || Gold < cost) return false;
+        var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
+
+        Gold -= cost;
+        CounterWorksUsedCount++;
+        sim.Terrain.CarveTrenchSegment(tr.HeadXY, tr.HeadXY + SiegeTerrain.FlankUnit(tr.Flank) * 8.0, width: 8.5, depth: 3.4);
+        sim.Terrain.AddRubbleMound(tr.HeadXY, radius: 10.0, volume: 90.0);
+        if (events != null) events.TerrainChanged = true;
+        StopTrench(tr, flooded: false, collapsed: true, sim, events);
+        CheckImmediateDiggingEnd(sim, events);
+        return true;
+    }
+
+    /// <summary>Explicit counter-work during Digging: burns trench head and destroys any boss siege engine under construction.</summary>
+    public bool TryCounterWorkSortie(int trenchId, SiegeSimulation sim, SiegeStepEvents? events = null)
+    {
+        if (Phase != SiegeWorksPhase.Digging || Gold < CounterWorkSortieCost) return false;
+        var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
+
+        Gold -= CounterWorkSortieCost;
+        CounterWorksUsedCount++;
+        AdjustGarrisonMorale(-2.0); // Sortie risk cost
+
+        tr.Active = false;
+        tr.StoppedByCounterWork = true;
+        TrenchesStoppedByCounterWork++;
+
+        if (tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed)
+        {
+            string bossName = BossLabelDe(tr.BossKind);
+            tr.BossDestroyed = true;
+            tr.BossKind = TrenchBossKind.None;
+            BossesDestroyedEarlyCount++;
+            AdjustEnemyResolve(-10.0);
+            Chronicle.Add($"Ein kühner Ausfall zerstörte die {bossName} noch im Graben ({SiegeCommander.FlankShort(tr.Flank)}).");
+            events?.Toasts.Add($"Ausfall erfolgreich! {bossName} zerstört · Feindwille −10");
+        }
+        else
+        {
+            double drop = Math.Min(3.0, Math.Max(0.0, (GetSynergyTier(SiegeTag.Earthworks) >= 6 ? 8.0 : 6.0) - cycleTrenchResolveLoss));
+            cycleTrenchResolveLoss += drop;
+            AdjustEnemyResolve(-drop);
+            string resolveNote = drop > 0.0 ? $" · Feindwille −{drop:0.#}" : string.Empty;
+            events?.Toasts.Add($"Ausfall brennt Graben ({SiegeCommander.FlankShort(tr.Flank)}) nieder!{resolveNote}");
+        }
+        CheckImmediateDiggingEnd(sim, events);
+        return true;
+    }
+
+    private void CheckImmediateDiggingEnd(SiegeSimulation sim, SiegeStepEvents? events)
+    {
+        if (GarrisonMorale <= 0.0)
+        {
+            Phase = SiegeWorksPhase.Defeat;
+            sim.Waves.ForcePhase(SiegePhase.Defeat);
+            events?.Toasts.Add("Moral gebrochen! Die Garnison ergibt sich.");
+            Chronicle.Add("Die gebrochene Moral zwang die Garnison schließlich zur Aufgabe.");
+        }
+        else if (EnemyResolve <= 0.0)
+        {
+            Phase = SiegeWorksPhase.Victory;
+            sim.Waves.ForcePhase(SiegePhase.Victory);
+            events?.Toasts.Add("Sieg! Der Belagerer bricht die Schanzarbeiten ab und zieht sich zurück.");
+            Chronicle.Add("Die entschlossene Gegenwehr brach den letzten Willen des Feindes.");
+        }
+    }
+
+    private void MaintainPersistentMoats(double dt, SiegeSimulation sim)
+    {
+        if (!HasTrenchMoatSynergy || persistentMoatSites.Count == 0) return;
+        trenchMoatRefreshTimer -= dt;
+        if (trenchMoatRefreshTimer > 0.0) return;
+        trenchMoatRefreshTimer = 2.5;
+        for (int i = 0; i < persistentMoatSites.Count; i++)
+        {
+            var site = persistentMoatSites[i];
+            if (sim.Water.SampleDepth(site.PosXY.x, site.PosXY.y) < 1.0
+                && sim.Water.TryDrainReservoirFraction(site.IsNorthwest, minCharge: 0.20, drainFraction: 0.04))
+            {
+                sim.Water.AddDepthInRadius(site.PosXY, 16.0, 0.9);
+            }
+        }
+    }
+
     private void StepDigging(double dt, SiegeSimulation sim, SiegeStepEvents events)
     {
+        // Maintain persistent flooded moat sites across cycles backed by the matching reservoir
+        MaintainPersistentMoats(dt, sim);
+
         double earthSlow = GetSynergyTier(SiegeTag.Earthworks) >= 2 ? 0.78 : 1.0;
         earthSlow *= Math.Max(0.55, 1.0 - EarthworksPower * 0.25);
 
@@ -701,6 +1547,7 @@ public sealed class SiegeWorksState
             Phase = SiegeWorksPhase.Victory;
             sim.Waves.ForcePhase(SiegePhase.Victory);
             events.Toasts.Add("Sieg! Der Belagerer bricht die Schanzarbeiten ab und zieht sich zurück.");
+            Chronicle.Add("Die gestoppten Gräben zwangen den Feind schließlich zum Rückzug.");
             return;
         }
 
@@ -712,13 +1559,12 @@ public sealed class SiegeWorksState
 
         if (activeCount == 0)
         {
-            // All trenches in this cycle were stopped by counter-works!
             // Prevent any stall by opening a fresh sap line on the driest flank (or triggering a desperate assault after 2 stopped cycles).
             consecutiveStoppedCycles++;
             if (consecutiveStoppedCycles >= 2)
             {
                 var dryFlank = FindDriestFlank(sim);
-                var fresh = BuildApproachTrench(dryFlank, AssaultsRepelled + 1, isLead: true, sim.Terrain);
+                var fresh = BuildApproachTrench(dryFlank, AssaultsRepelled + 1, isLead: true, TrenchBossKind.None, sim.Terrain);
                 for (int si = 0; si < fresh.Segments.Count - 2; si++)
                 {
                     double vol = sim.Terrain.CarveTrenchSegment(fresh.Segments[si], fresh.Segments[si + 1], TrenchDigWidth, TrenchDigDepth);
@@ -736,7 +1582,7 @@ public sealed class SiegeWorksState
             else
             {
                 var dryFlank = FindDriestFlank(sim);
-                var fresh = BuildApproachTrench(dryFlank, AssaultsRepelled + 1, isLead: true, sim.Terrain);
+                var fresh = BuildApproachTrench(dryFlank, AssaultsRepelled + 1, isLead: true, TrenchBossKind.None, sim.Terrain);
                 Trenches.Add(fresh);
                 TotalTrenchesOpened++;
                 events.Toasts.Add($"Feind weicht auf die {SiegeCommander.FlankShort(dryFlank)}-Flanke aus!");
@@ -744,7 +1590,7 @@ public sealed class SiegeWorksState
         }
     }
 
-    private void StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents events, bool resealDams = true)
+    private double StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents? events, bool resealDams = true)
     {
         tr.Active = false;
         tr.Flooded = flooded;
@@ -756,6 +1602,14 @@ public sealed class SiegeWorksState
         double rawLoss = 3.0 + (GetSynergyTier(SiegeTag.Earthworks) >= 6 ? 1.5 : 0.0);
         if (flooded && WaterPower > 0.0)
             rawLoss += WaterPower * 1.0;
+        if (flooded && HasTrenchMoatSynergy)
+        {
+            tr.PersistentMoat = true;
+            if (persistentMoatSites.Count < 6 && !persistentMoatSites.Any(s => s.PosXY.Distance(tr.HeadXY) < 18.0))
+                persistentMoatSites.Add((tr.HeadXY, tr.Flank is FlankDir.North or FlankDir.West));
+            rawLoss += 2.5;
+            cycleCap += 2.5;
+        }
         double resolveLoss = Math.Min(rawLoss, Math.Max(0.0, cycleCap - cycleTrenchResolveLoss));
         cycleTrenchResolveLoss += resolveLoss;
         AdjustEnemyResolve(-resolveLoss);
@@ -769,7 +1623,10 @@ public sealed class SiegeWorksState
         }
 
         string reason = flooded ? "geflutet" : "eingestürzt";
-        events.Toasts.Add($"Graben ({SiegeCommander.FlankShort(tr.Flank)}) {reason}! Feindwille -{resolveLoss:0} · +8 Gold");
+        events?.Toasts.Add($"Graben ({SiegeCommander.FlankShort(tr.Flank)}) {reason}! Feindwille -{resolveLoss:0} · +8 Gold");
+        if (TrenchesStoppedByCounterWork <= 3)
+            Chronicle.Add($"Der Annäherungsgraben an der {SiegeCommander.FlankShort(tr.Flank)}-Flanke wurde {reason}.");
+        return resolveLoss;
     }
 
     private bool TryTriggerForelandCounterMine(ApproachTrench tr, SiegeSimulation sim, SiegeStepEvents events)
@@ -831,9 +1688,10 @@ public sealed class SiegeWorksState
 
     public void LaunchAssaultFromTrenches(SiegeSimulation sim, SiegeStepEvents events)
     {
-        // Complete carving any active segment up to the head so the terrain shows the assault jump-off line.
         var groups = new List<(Vector2d HeadXY, FlankDir Flank, EnemyKind[] Units)>();
         bool spawnStragglers = consecutiveStoppedCycles == 0;
+        bool engineerGeneralSpawned = false;
+
         foreach (var tr in Trenches)
         {
             var u = SiegeTerrain.FlankUnit(tr.Flank);
@@ -841,7 +1699,6 @@ public sealed class SiegeWorksState
             {
                 if (spawnStragglers)
                 {
-                    // Heavy siege gear is lost in the flood/collapse; at most 4 surviving foot soldiers advance across open foreland.
                     var stragglers = tr.PlannedUnits
                         .Where(k => k is EnemyKind.Raider or EnemyKind.Sapper)
                         .Take(4)
@@ -851,9 +1708,25 @@ public sealed class SiegeWorksState
                 }
                 continue;
             }
+
             var anchor = tr.HeadXY.Length < MoatAssaultRadius ? u * MoatAssaultRadius : tr.HeadXY;
-            groups.Add((anchor, tr.Flank, tr.PlannedUnits));
+            var units = tr.PlannedUnits;
+            if (tr.BossKind != TrenchBossKind.None && !tr.BossDestroyed)
+            {
+                var bossUnit = tr.BossKind switch
+                {
+                    TrenchBossKind.GiantTrebuchet => EnemyKind.BossBreaker,
+                    TrenchBossKind.WarElephant => EnemyKind.BossTitan,
+                    TrenchBossKind.EngineerGeneral => EnemyKind.BossWarlord,
+                    _ => EnemyKind.BossWarlord
+                };
+                units = units.Append(bossUnit).ToArray();
+                if (tr.BossKind == TrenchBossKind.EngineerGeneral)
+                    engineerGeneralSpawned = true;
+            }
+            groups.Add((anchor, tr.Flank, units));
         }
+
         if (groups.Count == 0)
         {
             var f = FindDriestFlank(sim);
@@ -864,7 +1737,7 @@ public sealed class SiegeWorksState
         double dmgMult = nextAssaultIntensity;
         int cats = Math.Clamp(1 + AssaultsRepelled / 2, 1, 3);
 
-        // Reset per-assault tracking
+        // Reset per-assault tracking & crisis state
         assaultBreachResolveGain = 0;
         assaultEnemyBreaches = 0;
         assaultEnemyCollapses = 0;
@@ -873,6 +1746,11 @@ public sealed class SiegeWorksState
         keepDamageAtAssaultStart = sim.Waves.KeepHp;
         tributeSlowFactor = 1.0;
         nextAssaultIntensity = 1.0;
+        CrisisTriggeredThisAssault = false;
+        ActiveCrisis = null;
+        crisisArcherPenaltyActive = false;
+        crisisArcherFocusActive = false;
+        assaultBaselineBreakdown = AssaultDamageBreakdown.FromWaves(sim.Waves);
         AssaultsLaunched++;
         Phase = SiegeWorksPhase.Assault;
 
@@ -882,6 +1760,14 @@ public sealed class SiegeWorksState
             if (sim.Waves.AliveDefenderCount >= 20) break;
             var spawn = new Vector3d(redoubt.PosXY.x, redoubt.PosXY.y, sim.Terrain.SampleHeight(redoubt.PosXY.x, redoubt.PosXY.y));
             sim.Waves.SpawnOrRallyDefender(spawn, sim.Terrain);
+        }
+
+        if (engineerGeneralSpawned)
+        {
+            double drained = sim.Water.DrainMoatFraction(0.18);
+            events.Toasts.Add("Sappeur-General zapft den Burggraben an!");
+            if (drained > 1.0)
+                Chronicle.Add("Der Sappeur-General senkte vor dem Sturm den Pegel des Burggrabens.");
         }
 
         sim.Waves.LaunchSiegeWorksAssault(sim.Terrain, sim.Wall, groups, hpMult, dmgMult, cats, events);
@@ -950,11 +1836,36 @@ public sealed class SiegeWorksState
             foreach (var redoubt in BuildSpots.Where(s => s.Kind == BuildSpotKind.ForelandRedoubt && s.ChosenPath == BuildSpotPath.PathB))
                 sim.Waves.ApplyFireDamageInRadius(redoubt.PosXY, 30.0, 18.0 + FirePower * 18.0, events);
         }
+
+        // Maintain persistent flooded moat sites during Assaults as well
+        MaintainPersistentMoats(dt, sim);
     }
 
     private void OnAssaultRepelled(SiegeSimulation sim, SiegeStepEvents events)
     {
         AssaultsRepelled++;
+        UpdateDamageBreakdowns(sim.Waves);
+
+        // Adaptive attacker detection (>60% of kills from a counterable source)
+        var dom = LastAssaultBreakdown.GetDominant();
+        if (LastAssaultBreakdown.TotalKills >= 3
+            && dom.Share > 0.60
+            && dom.Source is "archer" or "fire" or "water" or "crush")
+        {
+            nextAdaptiveCounterSource = dom.Source;
+        }
+        else
+        {
+            nextAdaptiveCounterSource = string.Empty;
+        }
+
+        // Lieutenants gain XP on repelled assaults
+        foreach (var lt in Lieutenants)
+        {
+            if (lt.AddXp(50))
+                events.Toasts.Add($"{lt.Name} erreicht Stufe {lt.Level}!");
+        }
+
         bool cleanDefense = sim.Waves.KeepHp >= keepDamageAtAssaultStart - 2.0;
         double resolveDrop = cleanDefense ? 17.0 : 14.0;
         if (refusedLastHerald)
@@ -985,12 +1896,17 @@ public sealed class SiegeWorksState
             Phase = SiegeWorksPhase.Victory;
             sim.Waves.ForcePhase(SiegePhase.Victory);
             events.Toasts.Add("Sieg! Der Belagerer hat keinen Willen mehr und hebt die Belagerung auf.");
+            Chronicle.Add($"Nach {AssaultsRepelled} abgewehrten Stürmen gab der Belagerer erschöpft auf.");
             return;
         }
+
+        // Populate Herald intelligence BEFORE Parley opens so player previews next cycle accurately
+        PrepareNextCycleIntel(sim);
 
         // Open Parley (3 sequential steps, no timer!)
         ParleyCount++;
         Phase = SiegeWorksPhase.Parley;
+        ActiveCrisis = null;
         Parley.Step = SiegeWorksParleyStep.Herald;
         Parley.LastHeraldChoice = null;
         Parley.DraftResolved = false;
@@ -1019,6 +1935,7 @@ public sealed class SiegeWorksState
                 nextAssaultIntensity = 1.15;
                 refusedLastHerald = true;
                 events?.Toasts.Add("Forderung abgelehnt! Moral +10, nächster Sturm härter");
+                Chronicle.Add($"In Unterhandlung {ParleyCount} wies die Festung den Tribut trotzig zurück.");
                 break;
 
             case HeraldChoice.ExchangePrisoners:
@@ -1032,7 +1949,18 @@ public sealed class SiegeWorksState
                     spawned++;
                 }
                 string guardNote = spawned > 0 ? $"+{spawned} Wächter" : "Garnison voll";
-                events?.Toasts.Add($"Gefangene ausgetauscht! {guardNote}, Feindwille -5");
+                var rescued = Lieutenants.FirstOrDefault(l => l.Alive && l.Captured);
+                if (rescued != null)
+                {
+                    rescued.Captured = false;
+                    ApplyPassiveModifiers(sim);
+                    Chronicle.Add($"{rescued.Name} kehrte beim Gefangenenaustausch unversehrt auf die Burg zurück.");
+                    events?.Toasts.Add($"{rescued.Name} befreit! {guardNote}, Feindwille −5");
+                }
+                else
+                {
+                    events?.Toasts.Add($"Gefangene ausgetauscht! {guardNote}, Feindwille -5");
+                }
                 break;
         }
 
@@ -1043,6 +1971,7 @@ public sealed class SiegeWorksState
             Parley.Step = SiegeWorksParleyStep.Done;
             sim.Waves.ForcePhase(SiegePhase.Victory);
             events?.Toasts.Add("Sieg! Der Feind bricht die Belagerung nach der Unterhandlung ab.");
+            Chronicle.Add("Die Unterhandlung besiegelte den Abzug des erschöpften Belagerers.");
             return true;
         }
 
@@ -1170,18 +2099,35 @@ public sealed class SiegeWorksState
         }
     }
 
+    public double ActiveLieutenantTagBonus(SiegeTag tag)
+    {
+        double bonus = 0.0;
+        for (int i = 0; i < Lieutenants.Count; i++)
+        {
+            var lt = Lieutenants[i];
+            if (lt.Alive && !lt.Captured && lt.BonusTag == tag)
+                bonus += 0.05 * lt.Level;
+        }
+        return bonus;
+    }
+
     public void ApplyPassiveModifiers(SiegeSimulation sim)
     {
-        // Archery cooldown: baseline 1.0, improved by Archery cards/synergies, penalized when Morale < 30.
         int archTier = GetSynergyTier(SiegeTag.Archery);
+        double ltArchBonus = ActiveLieutenantTagBonus(SiegeTag.Archery);
         double archScale = archTier >= 4 ? 0.78 : archTier >= 2 ? 0.88 : 1.0;
         archScale *= Math.Max(0.78, 1.0 - ArcheryPower * 0.18);
+        archScale *= Math.Max(0.75, 1.0 - ltArchBonus);
         int longbowGates = BuildSpots.Count(s => s.Kind == BuildSpotKind.GateBastion && s.ChosenPath == BuildSpotPath.PathA);
         archScale *= Math.Max(0.84, 1.0 - longbowGates * 0.04);
         if (GarrisonMorale < 30.0)
             archScale *= 1.333; // 25% slower fire rate at low morale
-        sim.Waves.ArcherCooldownScale = Math.Clamp(archScale, 0.58, 1.60);
-        sim.Waves.ArcherShieldPierce = Math.Min(0.75, (archTier >= 4 ? 0.25 : 0.0) + ArcheryPower * 0.18);
+        if (crisisArcherPenaltyActive)
+            archScale *= 1.25;
+        if (crisisArcherFocusActive)
+            archScale *= 0.80;
+        sim.Waves.ArcherCooldownScale = Math.Clamp(archScale, 0.52, 1.85);
+        sim.Waves.ArcherShieldPierce = Math.Min(0.75, (archTier >= 4 ? 0.25 : 0.0) + ArcheryPower * 0.18 + ltArchBonus * 0.5);
         sim.Waves.ArcherExtraArrows = archTier >= 6 ? 1 : 0;
         sim.Waves.ArcherFlamingArrows = ownedCards.Any(c => c.Id == "flaming_arrows");
 
@@ -1189,15 +2135,23 @@ public sealed class SiegeWorksState
         int waterTier = GetSynergyTier(SiegeTag.Water);
         sim.Waves.DrownSpeedMultiplier = (waterTier >= 6 ? 1.85 : waterTier >= 4 ? 1.35 : 1.0) + WaterPower * 0.40;
 
-        // Gravity crush/topple multiplier
+        // Gravity crush/topple multiplier (+ Stone+Gravity Rubble Avalanche cross-synergy)
         int gravTier = GetSynergyTier(SiegeTag.Gravity);
-        sim.Waves.CrushDamageMultiplier = (gravTier >= 2 ? 1.50 : 1.0) + GravityPower * 0.45;
+        double crushMult = (gravTier >= 2 ? 1.50 : 1.0) + GravityPower * 0.45;
+        if (HasRubbleAvalancheSynergy)
+            crushMult *= 1.35;
+        sim.Waves.CrushDamageMultiplier = crushMult;
+
+        // Steam cross-synergy (Fire + Water): reduces enemy wall/keep damage
+        sim.Waves.EnemyKeepDamageMultiplier = HasSteamSynergy ? 0.82 : 1.0;
     }
 
     public double TrebuchetDamageBonus() =>
         1.0
         + StonePower * 0.25
+        + ActiveLieutenantTagBonus(SiegeTag.Stone)
         + (GetSynergyTier(SiegeTag.Stone) >= 4 ? 0.18 : 0.0)
+        + (HasRubbleAvalancheSynergy ? 0.25 : 0.0)
         + BuildSpots.Count(s => s.Kind == BuildSpotKind.InnerBattery && s.ChosenPath == BuildSpotPath.PathA) * 0.12;
 
     public double TrebuchetReloadScale() =>
