@@ -110,6 +110,7 @@ public sealed class SiegeEnemy
     public int LaunchCombo { get; set; }
     public int LastFfHitId { get; set; }
     public bool WarlordBuffed { get; set; }
+    public double AssaultDamageMultiplier { get; set; } = 1.0;
     public bool FuseWet { get; set; }
     public bool Detonated { get; set; }
     public bool Scaling { get; set; }
@@ -1069,6 +1070,8 @@ public sealed class SiegeWaveDirector
                 double spreadBack = (i / 7) * 5.8 + rng.NextDouble() * 3.5;
                 var p = anchor + t * spreadLat + u * spreadBack;
                 p = new Vector2d(Math.Clamp(p.x, -lim, lim), Math.Clamp(p.y, -lim, lim));
+                if (terrain.InReservoir(p.x, p.y))
+                    p = u * (Mode == SiegeMode.Toybox ? 78.0 : Mode.IsGrandLayout() ? 356.0 : 176.0);
                 double z = terrain.SampleHeight(p.x, p.y);
                 var e = SpawnEnemy(units[i], new Vector3d(p.x, p.y, z), flank);
                 if (Math.Abs(hpMult - 1.0) > 1e-6)
@@ -1076,8 +1079,7 @@ public sealed class SiegeWaveDirector
                     e.MaxHp *= hpMult;
                     e.Hp = e.MaxHp;
                 }
-                if (dmgMult > 1.05 && !e.IsBoss)
-                    e.WarlordBuffed = true;
+                e.AssaultDamageMultiplier = dmgMult;
             }
         }
 
@@ -1092,6 +1094,8 @@ public sealed class SiegeWaveDirector
                 double lat = ((c % 2 == 0) ? -1.0 : 1.0) * (18.0 + (c / 2) * 20.0);
                 var cp = u * r + t * lat;
                 cp = new Vector2d(Math.Clamp(cp.x, -lim, lim), Math.Clamp(cp.y, -lim, lim));
+                if (terrain.InReservoir(cp.x, cp.y))
+                    cp = u * (Mode == SiegeMode.Toybox ? 78.0 : Mode.IsGrandLayout() ? 356.0 : 176.0);
                 SpawnCatapult(new Vector3d(cp.x, cp.y, terrain.SampleHeight(cp.x, cp.y)), grp.Flank, 3.0 + c * 1.4);
             }
         }
@@ -1854,7 +1858,7 @@ public sealed class SiegeWaveDirector
                 e.Attacking = true;
                 double dps = e.Kind == EnemyKind.BossTitan ? 11.0 : e.IsBoss ? 7.5 : e.Kind == EnemyKind.Breaker ? 4.2 : 1.6;
                 if (Mode.IsGrandLayout()) dps *= 0.78;
-                dps *= EnemyKeepDamageMultiplier;
+                dps *= EnemyKeepDamageMultiplier * e.AssaultDamageMultiplier;
                 double dmg = Math.Min(dps * dt, stepKeepDamageRemaining);
                 if (dmg > 0.0)
                 {
@@ -1887,7 +1891,7 @@ public sealed class SiegeWaveDirector
                         : e.Kind == EnemyKind.ShieldBearer ? 26.0
                         : (e.Kind == EnemyKind.BatteringRam || e.Kind == EnemyKind.SiegeTower) ? 24.0
                         : 18.0;
-                    nearestDef.Hp -= meleeDps * dt;
+                    nearestDef.Hp -= meleeDps * e.AssaultDamageMultiplier * dt;
                     if (nearestDef.Hp <= 0.0)
                     {
                         nearestDef.Hp = 0.0;
@@ -2008,13 +2012,22 @@ public sealed class SiegeWaveDirector
                     }
                     else if (e.StuckTimer >= 25.0 && Mode == SiegeMode.SiegeWorks)
                     {
-                        // Escape concave wall pockets/rubble depressions without altering non-SiegeWorks modes.
+                        // Escape concave wall pockets/rubble depressions without teleporting through intact walls.
                         double nudge = Math.Max(moveSpeed * dt, 3.5);
-                        double nx = Math.Clamp(e.Pos.x + dirIn.x * nudge, -lim, lim);
-                        double ny = Math.Clamp(e.Pos.y + dirIn.y * nudge, -lim, lim);
-                        e.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
-                        e.StuckTimer = 0.0;
-                        continue;
+                        var tangent = new Vector2d(-dirIn.y, dirIn.x);
+                        Vector2d[] candidates = { dirIn, tangent, -tangent };
+                        foreach (var cDir in candidates)
+                        {
+                            double nx = Math.Clamp(e.Pos.x + cDir.x * nudge, -lim, lim);
+                            double ny = Math.Clamp(e.Pos.y + cDir.y * nudge, -lim, lim);
+                            if (!nav.IsBlockedAt(nx, ny))
+                            {
+                                e.Pos = new Vector3d(nx, ny, terrain.SampleHeight(nx, ny));
+                                e.StuckTimer = 0.0;
+                                break;
+                            }
+                        }
+                        if (e.StuckTimer == 0.0) continue;
                     }
                 }
             }
