@@ -308,9 +308,12 @@ public sealed class SiegeWorksTests
 
         bool breachedAndCollapsed = false;
         double breachedTotal = 0.0;
+        var wallTangent = new Vector3d(-lowerHit.y, lowerHit.x, 0.0).Normalized;
         for (int i = 0; i < 8; i++)
         {
-            var res = wall.ApplyImpact(lowerHit, radius: 5.5, seed: 10 + i, terrain, isPlayerShot: false);
+            double spread = (i - 3.5) * 2.2;
+            var hitPt = lowerHit + wallTangent * spread;
+            var res = wall.ApplyImpact(hitPt, radius: 5.5, seed: 10 + i, terrain, isPlayerShot: false);
             breachedTotal += res.BreachedVolume;
             if (!wall.Blocks.Any(b => b.Id == lowerId) && !wall.Blocks.Any(b => b.Id == upperId) && res.CollapsedCount >= 1)
             {
@@ -320,16 +323,24 @@ public sealed class SiegeWorksTests
         }
         Assert.True(breachedAndCollapsed, "Expected Course 0 breach to collapse the unsupported upper course block above it");
         Assert.True(breachedTotal > lower.IntactVolume + upper.IntactVolume * 0.5);
-        Assert.Contains(wall.BreachSites, s => s.Pos.xy.Distance(lowerHit.xy) < 1.0);
+        Assert.Contains(wall.BreachSites, s => s.Pos.xy.Distance(lowerHit.xy) < 12.0);
 
         // 2. Repeated tower hits update Stability (GetStressedTowers) then topple with IsTopple == true and IsPlayerTriggered preserved.
         var tower = wall.Blocks.First(b => b.IsTower);
-        var towerHit = tower.Bounds.Center + new Vector3d(1.5, 0.0, 0.0);
+        var tMin = tower.Bounds.Min;
+        var tMax = tower.Bounds.Max;
         bool sawStressed = false;
         bool sawTopple = false;
         for (int i = 0; i < 12; i++)
         {
-            var res = wall.ApplyImpact(towerHit, radius: 4.0, seed: 100 + i, terrain, isPlayerShot: true);
+            double fx = (i % 2 == 0) ? 0.25 : 0.75;
+            double fy = ((i / 2) % 2 == 0) ? 0.25 : 0.75;
+            double fz = 0.20 + (i / 4) * 0.30;
+            var shotPt = new Vector3d(
+                tMin.x + (tMax.x - tMin.x) * fx,
+                tMin.y + (tMax.y - tMin.y) * fy,
+                tMin.z + (tMax.z - tMin.z) * fz);
+            var res = wall.ApplyImpact(shotPt, radius: 5.0, seed: 100 + i, terrain, isPlayerShot: true);
             var topple = res.Rubble.FirstOrDefault(r => r.IsTopple);
             if (topple != null)
             {
@@ -402,5 +413,181 @@ public sealed class SiegeWorksTests
         Assert.Equal(SiegeWorksPhase.Parley, works.Phase);
         sim.StepSiegeWorks(0.05);
         Assert.Equal(SiegeWorksPhase.Digging, works.Phase);
+    }
+
+    [Fact]
+    public void SiegeWorks_sluice_diversion_drains_reservoir_and_policy_is_reusable()
+    {
+        var policy = FocusedSiegeWorksPolicy.CreateBalanced();
+        for (int run = 0; run < 2; run++)
+        {
+            var sim = new SiegeSimulation((uint)(201 + run), SiegeMode.SiegeWorks)
+            {
+                AutoDecideAll = false,
+                WorksPolicy = policy
+            };
+            var works = sim.Works!;
+            // Grant Water >= 2 by upgrading SluiceWorks Path A + Draft card
+            sim.Waves.ForcePhase(SiegePhase.Build);
+            sim.Waves.Enemies.Clear();
+            works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+            sim.Waves.Enemies.Clear();
+            sim.Waves.ForcePhase(SiegePhase.Build);
+            works.PostBattleStep(sim, new SiegeStepEvents());
+            works.ApplyHeraldChoice(HeraldChoice.Refuse, sim);
+            works.Parley.Offers.Clear();
+            works.Parley.Offers.Add(new SiegeWorksOffer { Card = SiegeWorksState.Catalog.First(c => c.Id == "mountain_sluice") });
+            works.AddGold(100);
+            Assert.True(works.ApplyDraftPick(0));
+            var nwSluice = works.BuildSpots.First(s => s.Kind == BuildSpotKind.SluiceWorks && s.Flank == FlankDir.West);
+            Assert.True(works.TryUpgradeBuildSpot(nwSluice.Index, BuildSpotPath.PathA, sim));
+            Assert.True(works.FinishParley(sim));
+            Assert.True(works.GetTagCount(SiegeTag.Water) >= 2);
+
+            var tr = works.Trenches[0];
+            tr.BossKind = TrenchBossKind.None;
+            bool nw = tr.Flank is FlankDir.North or FlankDir.West;
+            double before = sim.Water.ReservoirChargeFraction(nw);
+            tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 260.0;
+            var ev = new SiegeStepEvents();
+            policy.StepDiggingActions(sim, works, new Random(1), ev);
+            Assert.True(tr.DivertedThisCycle);
+            Assert.True(tr.StoppedByCounterWork);
+            Assert.True(ev.TerrainChanged);
+            Assert.True(sim.Water.ReservoirChargeFraction(nw) < before - 0.15, "Sluice diversion must drain matching reservoir");
+        }
+
+        // ToggleNorthwestDam sets TerrainChanged on both breach and reseal
+        var damSim = new SiegeSimulation(205, SiegeMode.SiegeWorks);
+        var breachEv = new SiegeStepEvents();
+        Assert.True(damSim.ToggleNorthwestDam(breachEv));
+        Assert.True(breachEv.TerrainChanged);
+        var resealEv = new SiegeStepEvents();
+        Assert.True(damSim.ToggleNorthwestDam(resealEv));
+        Assert.True(resealEv.TerrainChanged);
+    }
+
+    [Fact]
+    public void SiegeWorks_storm_sluice_requires_reservoir_and_preserves_opposite_dam()
+    {
+        var sim = new SiegeSimulation(206, SiegeMode.SiegeWorks);
+        var works = sim.Works!;
+        var tr = works.Trenches[0];
+        bool westHalf = tr.Flank is FlankDir.North or FlankDir.West;
+        var sluice = works.BuildSpots.First(s =>
+            s.Kind == BuildSpotKind.SluiceWorks && ((s.Flank == FlankDir.West) == westHalf));
+        sluice.ChosenPath = BuildSpotPath.PathB;
+        tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 270.0;
+
+        // Open opposite dam and drain matching reservoir empty: Storm Sluice must NOT fire or close opposite dam.
+        if (westHalf) sim.BreachMiddleDam();
+        else sim.BreachDam();
+        Assert.True(sim.Water.TryDrainReservoirFraction(westHalf, 0.0, 1.0));
+        sim.StepSiegeWorks(0.05);
+        Assert.True(tr.Active);
+        Assert.True(westHalf ? sim.SeDamBreached : sim.NwDamBreached);
+
+        // Refill matching reservoir and verify Storm Sluice drains it and still keeps opposite dam intact.
+        var resCenter = westHalf ? new Vector2d(-290.0, 280.0) : new Vector2d(290.0, -280.0);
+        sim.Water.AddDepthInRadius(resCenter, 65.0, 6.0);
+        Assert.True(sim.Water.ReservoirChargeFraction(westHalf) >= 0.35);
+        tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 270.0;
+        sim.StepSiegeWorks(0.05);
+        Assert.True(tr.Flooded);
+        Assert.True(tr.StoppedByCounterWork);
+        Assert.True(westHalf ? sim.SeDamBreached : sim.NwDamBreached);
+    }
+
+    [Fact]
+    public void SiegeWorks_suppresses_legacy_progression_and_caps_exchange_prisoners()
+    {
+        var sim = new SiegeSimulation(207, SiegeMode.SiegeWorks);
+        Assert.True(sim.Waves.Progression.SuppressDrafts);
+        Assert.True(sim.Waves.Progression.SuppressXpLevelUps);
+        double keepBefore = sim.Waves.KeepHp = 70.0;
+        double stoneBefore = sim.Waves.StoneBudget;
+        int leveled = sim.Waves.Progression.AddXp(5000, sim.Waves, new SiegeStepEvents());
+        Assert.Equal(0, leveled);
+        Assert.Equal(0, sim.Waves.Progression.PendingDrafts);
+        Assert.Equal(keepBefore, sim.Waves.KeepHp, 6);
+        Assert.Equal(stoneBefore, sim.Waves.StoneBudget, 6);
+
+        // ExchangePrisoners respects the 20-defender cap and PayTribute works
+        var works = sim.Works!;
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        sim.Waves.Enemies.Clear();
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        while (sim.Waves.AliveDefenderCount < 20)
+            sim.Waves.SpawnOrRallyDefender(new Vector3d(0, 120, sim.Terrain.SampleHeight(0, 120)), sim.Terrain);
+        var exEv = new SiegeStepEvents();
+        Assert.True(works.ApplyHeraldChoice(HeraldChoice.ExchangePrisoners, sim, exEv));
+        Assert.Equal(20, sim.Waves.AliveDefenderCount);
+        Assert.Contains(exEv.Toasts, t => t.Contains("Garnison voll"));
+    }
+
+    [Fact]
+    public void ApproximateWallImpacts_attenuates_repeat_hits_and_skips_phantom_crush()
+    {
+        var sim = new SiegeSimulation(208, SiegeMode.Citadel);
+        sim.Wall.ApproximateWallImpacts = true;
+        var block = sim.Wall.Blocks.First(b => !b.IsTower);
+        var hit = block.Bounds.Center;
+        var enemy = sim.Waves.SpawnEnemy(EnemyKind.Raider, hit, FlankDir.North);
+        double hpBefore = enemy.Hp;
+
+        var res1 = sim.Wall.ApplyImpact(hit, 3.0, 1, sim.Terrain, isPlayerShot: false);
+        Assert.True(res1.BreachedVolume > 0.0);
+        sim.RecordImpact(res1);
+        if (res1.RemovedBlockIds.Count == res1.AddedOrUpdatedBlocks.Count && res1.CollapsedCount == 0)
+            Assert.Equal(hpBefore, enemy.Hp, 6); // No phantom collapse crush on non-destructive hit
+
+        var res2 = sim.Wall.ApplyImpact(hit, 3.0, 2, sim.Terrain, isPlayerShot: false);
+        Assert.Equal(0.0, res2.BreachedVolume, 6);
+    }
+
+    [Fact]
+    public void SiegeWorks_card_effects_monotonic_pierce_and_desperate_trench_carving()
+    {
+        var sim = new SiegeSimulation(209, SiegeMode.SiegeWorks);
+        var works = sim.Works!;
+
+        // Verify monotonic ArcherShieldPierce at tier 4, flaming_arrows, counter_weight, ashlar_bonds, basalt_buttress
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        sim.Waves.Enemies.Clear();
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        works.ApplyHeraldChoice(HeraldChoice.PayTribute, sim);
+        works.AddGold(500);
+        string[] cardIds = { "yew_longbows", "bodkin_tips", "flaming_arrows", "plummet_bolts", "counter_weight", "ashlar_bonds", "basalt_buttress" };
+        foreach (var id in cardIds)
+        {
+            works.Parley.Step = SiegeWorksParleyStep.Draft;
+            works.Parley.Offers.Clear();
+            works.Parley.Offers.Add(new SiegeWorksOffer { Card = SiegeWorksState.Catalog.First(c => c.Id == id) });
+            Assert.True(works.ApplyDraftPick(0));
+        }
+        works.ApplyPassiveModifiers(sim);
+        Assert.True(works.GetSynergyTier(SiegeTag.Archery) >= 4);
+        Assert.True(sim.Waves.ArcherShieldPierce > 0.25);
+        Assert.True(sim.Waves.ArcherFlamingArrows);
+        Assert.True(works.TrebuchetReloadScale() < 1.0);
+        Assert.True(works.TrebuchetDamageBonus() > 1.0);
+        Assert.True(works.ReservoirRefillBonus() >= 1.0);
+        Assert.True(works.FinishParley(sim));
+
+        // Verify desperate assault after 2 stopped digging cycles carves terrain segments
+        for (int cycle = 0; cycle < 2; cycle++)
+        {
+            sim.BreachDam();
+            foreach (var tr in works.Trenches.Where(t => t.Active))
+                sim.Water.AddDepthInRadius(tr.HeadXY, 24.0, 1.8);
+            sim.StepSiegeWorks(0.05);
+        }
+        Assert.Equal(SiegeWorksPhase.Assault, works.Phase);
+        Assert.True(works.TrenchSegmentsCarved > 0);
+        Assert.True(works.TrenchVolumeCarved > 0.0);
     }
 }

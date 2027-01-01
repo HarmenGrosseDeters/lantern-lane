@@ -230,6 +230,17 @@ public sealed class SiegeWorksCrisisTests
         Assert.True(tr.PersistentMoat);
         double resDrop = resBefore - works.EnemyResolve;
         Assert.InRange(resDrop, 5.5, 7.0);
+
+        // Empty matching reservoir must refuse TryCounterWorkFlood without charging Gold
+        var emptySim = new SiegeSimulation(208, SiegeMode.SiegeWorks) { AutoDecideAll = false };
+        var emptyWorks = emptySim.Works!;
+        emptyWorks.AddGold(100);
+        var etr = emptyWorks.Trenches[0];
+        bool enw = etr.Flank is FlankDir.North or FlankDir.West;
+        while (emptySim.Water.TryDrainReservoirFraction(enw, 0.01, 0.90)) { }
+        int goldBefore = emptyWorks.Gold;
+        Assert.False(emptyWorks.TryCounterWorkFlood(etr.Id, emptySim, new SiegeStepEvents()));
+        Assert.Equal(goldBefore, emptyWorks.Gold);
     }
 
     [Fact]

@@ -156,12 +156,13 @@ public sealed class SiegeProgression
         Mode.IsGrandLayout() || hasWaterworks || Has(SiegeUpgradeId.IronFloodgates);
 
     public bool SuppressDrafts { get; set; }
+    public bool SuppressXpLevelUps { get; set; }
     public double DigBrushRadius => Has(SiegeUpgradeId.DeepExcavator) ? 19.0 : 9.5;
     public double DigBrushDepth => Has(SiegeUpgradeId.DeepExcavator) ? 4.4 : 2.2;
 
     public int AddXp(int amount, SiegeWaveDirector waves, SiegeStepEvents? events = null)
     {
-        if (amount <= 0) return 0;
+        if (SuppressXpLevelUps || amount <= 0) return 0;
         Xp += amount;
         TotalXp += amount;
         int leveled = 0;

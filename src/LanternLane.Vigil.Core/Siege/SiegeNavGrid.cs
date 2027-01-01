@@ -90,6 +90,7 @@ public sealed class SiegeNavGrid
         foreach (var block in wall.Blocks)
         {
             var box = block.Bounds;
+            bool approxCarved = wall.ApproximateWallImpacts && block.IsApproximatelyCarved;
             int minX = Math.Max(0, (int)Math.Floor((box.Min.x - halfPad + WorldHalfExtent) / GridCellSize));
             int maxX = Math.Min(GridCells - 1, (int)Math.Ceiling((box.Max.x + halfPad + WorldHalfExtent) / GridCellSize));
             int minY = Math.Max(0, (int)Math.Floor((box.Min.y - halfPad + WorldHalfExtent) / GridCellSize));
@@ -129,8 +130,10 @@ public sealed class SiegeNavGrid
                         for (int cx = sMinX; cx <= sMaxX; cx++)
                         {
                             if (WallBlocked[cx, cy]) continue;
-                            var cellPt = new Vector2d(terrain.CellCenterCoordAt(cx), yc);
-                            if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq)
+                            double xc = terrain.CellCenterCoordAt(cx);
+                            var cellPt = new Vector2d(xc, yc);
+                            if (Segment2d.FastDistanceSquared(ref p0, ref p1, ref cellPt) <= halfPadSq
+                                && (!approxCarved || block.IsApproximateVoxelSolidAt(xc, yc, zSlice)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }
@@ -157,10 +160,12 @@ public sealed class SiegeNavGrid
                 {
                     for (int cy = minY; cy <= maxY; cy++)
                     {
+                        double yc = terrain.CellCenterCoordAt(cy);
                         int rowOffset = (cy - minY) * bw;
                         for (int cx = minX; cx <= maxX; cx++)
                         {
-                            if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1)
+                            if ((crossCounts[rowOffset + (cx - minX)] & 1) == 1
+                                && (!approxCarved || block.IsApproximateVoxelSolidAt(terrain.CellCenterCoordAt(cx), yc, zSlice)))
                                 WallBlocked[cx, cy] = true;
                         }
                     }

@@ -268,7 +268,10 @@ public sealed class SiegeSimulation
             Terrain.AddRubbleMound(result.HitPoint.xy, radius: 6.5, volume: Math.Min(result.BreachedVolume * 0.14, 120.0));
 
         // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath non-topple collapsing masonry!
-        if (result.CollapsedCount > topplePieces.Count || (topplePieces.Count == 0 && result.BreachedVolume > 120.0))
+        // In approximate mode, non-destructive hits do not collapse walls, so require actual block removal.
+        bool hasBlockRemoved = result.RemovedBlockIds.Count > result.AddedOrUpdatedBlocks.Count;
+        if (result.CollapsedCount > topplePieces.Count
+            || (topplePieces.Count == 0 && result.BreachedVolume > 120.0 && (!Wall.ApproximateWallImpacts || hasBlockRemoved)))
         {
             int crushed = Waves.ApplyCollapseCrush(result.HitPoint, 20.0, events);
             if (crushed > 0)
@@ -280,7 +283,8 @@ public sealed class SiegeSimulation
         if (Wall.ApproximateWallImpacts
             && result.RemovedBlockIds.Count == result.AddedOrUpdatedBlocks.Count
             && result.CollapsedCount == 0
-            && topplePieces.Count == 0)
+            && topplePieces.Count == 0
+            && !result.NavOpeningChanged)
             return;
 
         // Update nav mask first so DetectAndTriggerSpillwaySurge sees exact newly opened cells!
@@ -421,6 +425,7 @@ public sealed class SiegeSimulation
         if (!NwDamBreached)
         {
             BreachDam();
+            if (events != null) events.TerrainChanged = true;
             events?.Toasts.Add("Nordwest-Damm gesprengt — Flutwelle im Ringgraben!");
             return true;
         }
@@ -433,6 +438,7 @@ public sealed class SiegeSimulation
         if (Terrain.RestoreDamRim(isNorthwest: true))
         {
             NwDamBreached = false;
+            if (events != null) events.TerrainChanged = true;
             events?.Toasts.Add("NW-Schleuse geschlossen — Wasser staut wieder!");
             return true;
         }
@@ -444,6 +450,7 @@ public sealed class SiegeSimulation
         if (!SeDamBreached)
         {
             BreachMiddleDam();
+            if (events != null) events.TerrainChanged = true;
             events?.Toasts.Add("Südost-Damm gesprengt — Flutwelle von Süden!");
             return true;
         }
@@ -456,6 +463,7 @@ public sealed class SiegeSimulation
         if (Terrain.RestoreDamRim(isNorthwest: false))
         {
             SeDamBreached = false;
+            if (events != null) events.TerrainChanged = true;
             events?.Toasts.Add("SO-Schleuse geschlossen — Wasser staut wieder!");
             return true;
         }

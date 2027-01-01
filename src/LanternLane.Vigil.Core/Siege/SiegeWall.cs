@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using g3;
 using gs;
 
@@ -49,6 +50,25 @@ public sealed class WallBlock
     public double IntactCrossSectionArea { get; set; }
     public TowerStabilityInfo? Stability { get; set; }
     public WallStructuralInfo? StructuralInfo { get; set; }
+    internal ulong ApproximateVoxelLo { get; set; } = ulong.MaxValue;
+    internal ulong ApproximateVoxelHi { get; set; } = ulong.MaxValue;
+    internal bool IsApproximatelyCarved => ApproximateVoxelLo != ulong.MaxValue || ApproximateVoxelHi != ulong.MaxValue;
+
+    internal bool IsApproximateVoxelSolidAt(double x, double y, double z)
+    {
+        int nx = IsTower ? 4 : 8;
+        int ny = IsTower ? 4 : 8;
+        int nz = IsTower ? 8 : 2;
+        double w = Math.Max(1e-6, Bounds.Width);
+        double h = Math.Max(1e-6, Bounds.Height);
+        double d = Math.Max(1e-6, Bounds.Max.z - Bounds.Min.z);
+        int ix = Math.Clamp((int)((x - Bounds.Min.x) / w * nx), 0, nx - 1);
+        int iy = Math.Clamp((int)((y - Bounds.Min.y) / h * ny), 0, ny - 1);
+        int iz = Math.Clamp((int)((z - Bounds.Min.z) / d * nz), 0, nz - 1);
+        int idx = (iz * ny + iy) * nx + ix;
+        return idx < 64 ? ((ApproximateVoxelLo & (1UL << idx)) != 0) : ((ApproximateVoxelHi & (1UL << (idx - 64))) != 0);
+    }
+
     internal DMeshAABBTree3? SpatialTree { get; set; }
 }
 
@@ -73,7 +93,8 @@ public sealed record WallImpactResult(
     int CollapsedCount,
     double ElapsedMs,
     int BaseVersion = 0,
-    bool IsPlayerTriggered = false);
+    bool IsPlayerTriggered = false,
+    bool NavOpeningChanged = true);
 
 /// <summary>
 /// Concentric fortress walls made of separate closed manifold DMesh3 blocks:
@@ -489,7 +510,6 @@ public sealed class SiegeWall
         }
 
         AxisAlignedBox3d craterBounds;
-        double shapeFactor;
         if (sweptStart.HasValue && sweptEnd.HasValue)
         {
             var s = sweptStart.Value;
@@ -503,14 +523,12 @@ public sealed class SiegeWall
                     Math.Max(s.x, e.x) + halfWidth,
                     Math.Max(s.y, e.y) + halfWidth,
                     Math.Max(s.z, e.z) + halfHeight));
-            shapeFactor = 0.85;
         }
         else
         {
             craterBounds = new AxisAlignedBox3d(
                 new Vector3d(hitPoint.x - radius, hitPoint.y - radius, hitPoint.z - radius),
                 new Vector3d(hitPoint.x + radius, hitPoint.y + radius, hitPoint.z + radius));
-            shapeFactor = Math.PI / 6.0;
         }
 
         var removedIds = new List<int>();
@@ -521,6 +539,7 @@ public sealed class SiegeWall
         int collapsedCount = 0;
         int nextTempId = -1;
 
+        bool navOpeningChanged = false;
         foreach (var b in snapshot)
         {
             if (!b.Bounds.Intersects(craterBounds))
@@ -538,17 +557,100 @@ public sealed class SiegeWall
                 continue;
             }
 
-            double ovVol = ix * iy * iz * shapeFactor;
-            if (b.IsBasalt)
-                ovVol *= 0.5;
-            ovVol = Math.Min(ovVol, b.Volume);
-            if (ovVol < 0.05)
+            int nx = b.IsTower ? 4 : 8;
+            int ny = b.IsTower ? 4 : 8;
+            int nz = b.IsTower ? 8 : 2;
+            double dx = b.Bounds.Width / nx;
+            double dy = b.Bounds.Height / ny;
+            double dz = Math.Max(1e-6, b.Bounds.Max.z - b.Bounds.Min.z) / nz;
+            double basaltScale = b.IsBasalt ? 0.79370052598 : 1.0;
+
+            ulong lo = b.ApproximateVoxelLo;
+            ulong hi = b.ApproximateVoxelHi;
+            int carved = 0;
+
+            bool isSwept = sweptStart.HasValue && sweptEnd.HasValue;
+            Vector3d sPt = isSwept ? sweptStart!.Value : default;
+            Vector3d sVec = isSwept ? sweptEnd!.Value - sPt : default;
+            double sLen2 = isSwept ? Math.Max(1e-9, sVec.LengthSquared) : 1.0;
+            double halfWEff2 = Math.Pow(halfWidth * basaltScale, 2.0);
+            double halfHEff = halfHeight * basaltScale;
+            double rEff2 = Math.Pow(radius * basaltScale, 2.0);
+
+            for (int izV = 0; izV < nz; izV++)
+            {
+                double vz = b.Bounds.Min.z + (izV + 0.5) * dz;
+                for (int iyV = 0; iyV < ny; iyV++)
+                {
+                    double vy = b.Bounds.Min.y + (iyV + 0.5) * dy;
+                    int rowBase = (izV * ny + iyV) * nx;
+                    for (int ixV = 0; ixV < nx; ixV++)
+                    {
+                        int idx = rowBase + ixV;
+                        bool alive = idx < 64 ? ((lo & (1UL << idx)) != 0) : ((hi & (1UL << (idx - 64))) != 0);
+                        if (!alive) continue;
+
+                        double vx = b.Bounds.Min.x + (ixV + 0.5) * dx;
+                        bool inside;
+                        if (isSwept)
+                        {
+                            double t = Math.Clamp(((vx - sPt.x) * sVec.x + (vy - sPt.y) * sVec.y + (vz - sPt.z) * sVec.z) / sLen2, 0.0, 1.0);
+                            double qx = sPt.x + sVec.x * t;
+                            double qy = sPt.y + sVec.y * t;
+                            double qz = sPt.z + sVec.z * t;
+                            double dxy2 = (vx - qx) * (vx - qx) + (vy - qy) * (vy - qy);
+                            inside = dxy2 <= halfWEff2 && Math.Abs(vz - qz) <= halfHEff;
+                        }
+                        else
+                        {
+                            double d2 = (vx - hitPoint.x) * (vx - hitPoint.x)
+                                      + (vy - hitPoint.y) * (vy - hitPoint.y)
+                                      + (vz - hitPoint.z) * (vz - hitPoint.z);
+                            inside = d2 <= rEff2;
+                        }
+
+                        if (inside)
+                        {
+                            if (idx < 64) lo &= ~(1UL << idx);
+                            else hi &= ~(1UL << (idx - 64));
+                            carved++;
+                        }
+                    }
+                }
+            }
+
+            if (carved == 0 && b.Bounds.Contains(hitPoint))
+            {
+                int nix = Math.Clamp((int)((hitPoint.x - b.Bounds.Min.x) / Math.Max(1e-6, dx)), 0, nx - 1);
+                int niy = Math.Clamp((int)((hitPoint.y - b.Bounds.Min.y) / Math.Max(1e-6, dy)), 0, ny - 1);
+                int niz = Math.Clamp((int)((hitPoint.z - b.Bounds.Min.z) / Math.Max(1e-6, dz)), 0, nz - 1);
+                int nIdx = (niz * ny + niy) * nx + nix;
+                bool alive = nIdx < 64 ? ((lo & (1UL << nIdx)) != 0) : ((hi & (1UL << (nIdx - 64))) != 0);
+                if (alive)
+                {
+                    if (nIdx < 64) lo &= ~(1UL << nIdx);
+                    else hi &= ~(1UL << (nIdx - 64));
+                    carved = 1;
+                }
+            }
+
+            if (carved == 0)
             {
                 survivors.Add(b);
                 continue;
             }
 
-            double remVol = Math.Max(0.0, b.Volume - ovVol);
+            int remBits = BitOperations.PopCount(lo) + BitOperations.PopCount(hi);
+            double remVol = b.IntactVolume * (remBits / 128.0);
+            double ovVol = Math.Max(0.0, b.Volume - remVol);
+            if (ovVol < 0.05)
+            {
+                survivors.Add(b);
+                continue;
+            }
+            if (!b.IsTower && carved > 0)
+                navOpeningChanged = true;
+
             if (b.IsTower)
             {
                 var outXY = b.Bounds.Center.xy - hitPoint.xy;
@@ -605,7 +707,9 @@ public sealed class SiegeWall
                             stress,
                             IsUnstable: false,
                             towerH),
-                        StructuralInfo = b.StructuralInfo
+                        StructuralInfo = b.StructuralInfo,
+                        ApproximateVoxelLo = lo,
+                        ApproximateVoxelHi = hi
                     };
                     addedBlocks.Add(updated);
                     survivors.Add(updated);
@@ -641,7 +745,9 @@ public sealed class SiegeWall
                         IsDamaged = true,
                         IntactCrossSectionArea = b.IntactCrossSectionArea,
                         Stability = b.Stability,
-                        StructuralInfo = b.StructuralInfo
+                        StructuralInfo = b.StructuralInfo,
+                        ApproximateVoxelLo = lo,
+                        ApproximateVoxelHi = hi
                     };
                     addedBlocks.Add(updated);
                     survivors.Add(updated);
@@ -662,7 +768,10 @@ public sealed class SiegeWall
             ref breachedVol,
             ref collapsedCount);
 
-        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion, isPlayerShot);
+        if (removedIds.Count > addedBlocks.Count || collapsedCount > 0)
+            navOpeningChanged = true;
+
+        return new WallImpactResult(hitPoint, removedIds, addedBlocks, rubble, breachedVol, collapsedCount, clock.Elapsed.TotalMilliseconds, snapVersion, isPlayerShot, navOpeningChanged);
     }
 
     public WallImpactResult ApplySweptImpact(

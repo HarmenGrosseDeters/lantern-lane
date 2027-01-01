@@ -170,6 +170,13 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
 
         if (works.Lieutenants.Any(l => l.Alive && l.Captured))
             return HeraldChoice.ExchangePrisoners;
+
+        if (Trait == CastellanTrait.Cautious && sim.Waves.KeepHp < 65.0 && works.Gold >= works.Parley.TributeCost)
+            return HeraldChoice.PayTribute;
+        if (Trait == CastellanTrait.Hothead && sim.Waves.KeepHp >= 45.0)
+            return HeraldChoice.Refuse;
+        if (Trait == CastellanTrait.Engineer && sim.Waves.AliveDefenderCount < 8)
+            return HeraldChoice.ExchangePrisoners;
         if (sim.Waves.KeepHp < 55.0 && works.Gold >= works.Parley.TributeCost)
             return HeraldChoice.PayTribute;
         if (sim.Waves.AliveDefenderCount < 6)
@@ -235,8 +242,6 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
         }
     }
 
-    private readonly HashSet<int> floodedTrenchIds = new();
-
     public void StepDiggingActions(SiegeSimulation sim, SiegeWorksState works, Random rng, SiegeStepEvents events)
     {
         // Prefer destroying a boss siege engine early via Sortie when affordable.
@@ -258,23 +263,16 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
         bool waterFocus = !PureSingleTag || PrimaryTag == SiegeTag.Water;
         if (!waterFocus) return;
 
-        bool canDivert = works.GetTagCount(SiegeTag.Water) >= 2 && (sim.NwDamBreached || sim.SeDamBreached || sim.Water.ReservoirChargeFraction(true) >= 0.60 || sim.Water.ReservoirChargeFraction(false) >= 0.60);
-        int divertedThisCycle = works.Trenches.Count(t => floodedTrenchIds.Contains(t.Id));
-        int maxDiverts = PureSingleTag && PrimaryTag == SiegeTag.Water ? 2 : 1;
-
         foreach (var tr in works.Trenches)
         {
-            if (!tr.Active || tr.HeadXY.Length > 265.0) continue;
+            if (!tr.Active || tr.HeadXY.Length > 285.0) continue;
             bool nw = tr.Flank is FlankDir.North or FlankDir.West;
-            if (sim.Water.ReservoirChargeFraction(nw) >= 0.60)
+            if (works.TryDivertSluiceToTrench(tr.Id, sim, events))
+                continue;
+            if (tr.HeadXY.Length <= 265.0 && sim.Water.ReservoirChargeFraction(nw) >= 0.60)
             {
                 if (nw && !sim.NwDamBreached) sim.ToggleNorthwestDam(events);
                 else if (!nw && !sim.SeDamBreached) sim.ToggleSoutheastDam(events);
-            }
-            if (canDivert && divertedThisCycle < maxDiverts && floodedTrenchIds.Add(tr.Id))
-            {
-                sim.Water.AddDepthInRadius(tr.HeadXY, 20.0, 1.1);
-                divertedThisCycle++;
             }
         }
     }
@@ -299,6 +297,7 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
             score += 2;
         if (card.SecondaryTag.HasValue && score > 0)
             score += 2;
+        score += TraitPreferenceBonus(card.PrimaryTag);
         return score;
     }
 
@@ -309,7 +308,16 @@ public sealed class FocusedSiegeWorksPolicy : ISiegeWorksPolicy
         {
             if (PrimaryTag.HasValue && t == PrimaryTag.Value) score += 10;
             if (SecondaryTag.HasValue && t == SecondaryTag.Value) score += 6;
+            score += TraitPreferenceBonus(t);
         }
         return score;
     }
+
+    private int TraitPreferenceBonus(SiegeTag tag) => Trait switch
+    {
+        CastellanTrait.Cautious when tag is SiegeTag.Stone or SiegeTag.Archery => 1,
+        CastellanTrait.Hothead when tag is SiegeTag.Fire or SiegeTag.Gravity => 1,
+        CastellanTrait.Engineer when tag is SiegeTag.Earthworks or SiegeTag.Water => 1,
+        _ => 0
+    };
 }
