@@ -581,9 +581,27 @@ public sealed class SiegeSimulation
             WorksPolicy.ConfigureForCycle(this, Works);
         Works.Step(clampedDt, this, events);
         var battleEvents = StepBattle(clampedDt);
-        // Merge Works toasts/events into battle events
+        // Merge Works events into battle events so PowderRunner explosions, ram hits, splashes, and toasts are never dropped.
+        battleEvents.Arrows.InsertRange(0, events.Arrows);
+        battleEvents.SapperDigs.InsertRange(0, events.SapperDigs);
+        battleEvents.Splashes.InsertRange(0, events.Splashes);
+        battleEvents.EnemyShots.InsertRange(0, events.EnemyShots);
+        battleEvents.RamHits.InsertRange(0, events.RamHits);
+        battleEvents.StaffParries.InsertRange(0, events.StaffParries);
+        battleEvents.StaffLaunches.InsertRange(0, events.StaffLaunches);
+        battleEvents.FriendlyFireHits.InsertRange(0, events.FriendlyFireHits);
+        battleEvents.BossSlams.InsertRange(0, events.BossSlams);
+        battleEvents.PowderExplosions.InsertRange(0, events.PowderExplosions);
+        battleEvents.AutoTrebuchetShots.InsertRange(0, events.AutoTrebuchetShots);
+        battleEvents.CommanderShots.InsertRange(0, events.CommanderShots);
+        battleEvents.PlacedBlocks.InsertRange(0, events.PlacedBlocks);
+        battleEvents.CommittedWallImpacts.InsertRange(0, events.CommittedWallImpacts);
+        battleEvents.CrushImpacts.InsertRange(0, events.CrushImpacts);
+        battleEvents.SpillwaySurges.InsertRange(0, events.SpillwaySurges);
         battleEvents.Toasts.InsertRange(0, events.Toasts);
+        battleEvents.KeepDamaged |= events.KeepDamaged;
         battleEvents.TerrainChanged |= events.TerrainChanged;
+        battleEvents.CitadelIntrusionAlarm |= events.CitadelIntrusionAlarm;
         Works.PostBattleStep(this, battleEvents);
 
         if (Works.Phase == SiegeWorksPhase.Parley && AutoDecideAll)
@@ -594,12 +612,13 @@ public sealed class SiegeSimulation
 
     private void ResolveParleyAutomatically(SiegeStepEvents events)
     {
-        if (Works == null || WorksPolicy == null) return;
-        if (Works.Phase != SiegeWorksPhase.Parley) return;
+        if (Works == null || Works.Phase != SiegeWorksPhase.Parley) return;
 
         if (Works.Parley.Step == SiegeWorksParleyStep.Herald)
         {
-            var choice = WorksPolicy.ChooseHerald(this, Works, worksPolicyRng);
+            var choice = WorksPolicy != null
+                ? WorksPolicy.ChooseHerald(this, Works, worksPolicyRng)
+                : HeraldChoice.Refuse;
             if (!Works.ApplyHeraldChoice(choice, this, events))
                 Works.ApplyHeraldChoice(HeraldChoice.Refuse, this, events);
         }
@@ -607,13 +626,14 @@ public sealed class SiegeSimulation
 
         if (Works.Parley.Step == SiegeWorksParleyStep.Draft)
         {
-            WorksPolicy.ResolveDraft(this, Works, worksPolicyRng);
+            if (WorksPolicy != null)
+                WorksPolicy.ResolveDraft(this, Works, worksPolicyRng);
             if (Works.Parley.Step == SiegeWorksParleyStep.Draft)
                 Works.ApplyDraftSkip(events);
         }
         if (Works.Parley.Step == SiegeWorksParleyStep.Build)
         {
-            WorksPolicy.ResolveBuild(this, Works, worksPolicyRng);
+            WorksPolicy?.ResolveBuild(this, Works, worksPolicyRng);
             Works.FinishParley(this, events);
         }
     }

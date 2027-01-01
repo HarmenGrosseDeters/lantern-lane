@@ -353,4 +353,54 @@ public sealed class SiegeWorksTests
             Assert.Equal(entry.Tris, entry.Mesh.TriangleCount);
         }
     }
+
+    [Fact]
+    public void SiegeWorks_review_fixes_storm_sluice_refuse_dmg_and_null_policy_fallback()
+    {
+        var sim = new SiegeSimulation(112, SiegeMode.SiegeWorks)
+        {
+            AutoDecideAll = false,
+            WorksPolicy = null
+        };
+        var works = sim.Works!;
+
+        // 1. Storm Sluice Path B stops a trench inside R<=285m even with NEITHER main dam breached.
+        Assert.False(sim.NwDamBreached);
+        Assert.False(sim.SeDamBreached);
+        var tr = works.Trenches[0];
+        bool westHalf = tr.Flank is FlankDir.North or FlankDir.West;
+        var sluice = works.BuildSpots.First(s =>
+            s.Kind == BuildSpotKind.SluiceWorks && ((s.Flank == FlankDir.West) == westHalf));
+        sluice.ChosenPath = BuildSpotPath.PathB;
+        tr.HeadXY = SiegeTerrain.FlankUnit(tr.Flank) * 270.0;
+        sim.StepSiegeWorks(0.05);
+        Assert.True(tr.Flooded);
+        Assert.True(tr.StoppedByCounterWork);
+        Assert.False(tr.Active);
+
+        // 2. Refuse Herald persists AssaultDamageMultiplier > 1.0 across simulation ticks.
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        sim.Waves.Enemies.Clear();
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        sim.Waves.Enemies.Clear();
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Parley, works.Phase);
+        Assert.True(works.ApplyHeraldChoice(HeraldChoice.Refuse, sim));
+        Assert.True(works.ApplyDraftSkip());
+        Assert.True(works.FinishParley(sim));
+        works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+        Assert.Contains(sim.Waves.Enemies, e => e.AssaultDamageMultiplier > 1.10);
+        sim.StepSiegeWorks(0.05);
+        Assert.Contains(sim.Waves.Enemies, e => e.AssaultDamageMultiplier > 1.10);
+
+        // 3. AutoDecideAll = true with null WorksPolicy never stalls in Parley.
+        sim.AutoDecideAll = true;
+        sim.Waves.ForcePhase(SiegePhase.Build);
+        sim.Waves.Enemies.Clear();
+        works.PostBattleStep(sim, new SiegeStepEvents());
+        Assert.Equal(SiegeWorksPhase.Parley, works.Phase);
+        sim.StepSiegeWorks(0.05);
+        Assert.Equal(SiegeWorksPhase.Digging, works.Phase);
+    }
 }

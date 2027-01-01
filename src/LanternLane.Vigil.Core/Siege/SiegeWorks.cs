@@ -425,8 +425,9 @@ public sealed class SiegeWorksState
             double zig = (s == 0 || s == MaxTrenchSegments) ? 0.0 : ((s % 2 == 0 ? 1.0 : -1.0) * (18.0 + rng.NextDouble() * 10.0));
             var pt = u * r + t * (lateralBias * (1.0 - f) + zig);
             // Keep sap paths outside NW/SE reservoir basins.
-            if (terrain.InReservoir(pt.x, pt.y))
-                pt -= t * Math.Sign(zig == 0.0 ? 1.0 : zig) * 36.0;
+            double sideSign = Math.Sign(zig == 0.0 ? 1.0 : zig);
+            for (int attempt = 0; attempt < 3 && terrain.InReservoir(pt.x, pt.y); attempt++)
+                pt -= t * sideSign * 36.0;
             segs.Add(pt);
         }
 
@@ -553,6 +554,9 @@ public sealed class SiegeWorksState
             AdjustGarrisonMorale(-delta * 2.0);
         }
 
+        if (sim.Waves.KeepHp > lastSeenKeepHp)
+            lastSeenKeepHp = sim.Waves.KeepHp;
+
         if (sim.Waves.KeepHp < lastSeenKeepHp - 10.0)
         {
             double drop = lastSeenKeepHp - sim.Waves.KeepHp;
@@ -591,6 +595,7 @@ public sealed class SiegeWorksState
 
         int activeCount = 0;
         bool assaultTriggered = false;
+        bool anyFloodedThisTick = false;
 
         foreach (var tr in Trenches)
         {
@@ -600,7 +605,8 @@ public sealed class SiegeWorksState
             // 1. Check physical water depth at trench head (only breached-dam / deep flood stops sappers)
             if (IsFloodedAt(sim, tr.HeadXY))
             {
-                StopTrench(tr, flooded: true, collapsed: false, sim, events);
+                StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
+                anyFloodedThisTick = true;
                 activeCount--;
                 continue;
             }
@@ -613,12 +619,9 @@ public sealed class SiegeWorksState
             }
 
             // 3. Check Sluice Works Path B (Storm Sluice) auto-flush when trench passes R <= 285 m
-            TryTriggerStormSluiceFlush(tr, sim, events);
-
-            // Re-check flooding if storm sluice fired this tick
-            if (IsFloodedAt(sim, tr.HeadXY))
+            if (TryTriggerStormSluiceFlush(tr, sim, events))
             {
-                StopTrench(tr, flooded: true, collapsed: false, sim, events);
+                anyFloodedThisTick = true;
                 activeCount--;
                 continue;
             }
@@ -657,6 +660,12 @@ public sealed class SiegeWorksState
                     break;
                 }
             }
+        }
+
+        if (anyFloodedThisTick)
+        {
+            if (sim.NwDamBreached) sim.ToggleNorthwestDam(events);
+            if (sim.SeDamBreached) sim.ToggleSoutheastDam(events);
         }
 
         if (EnemyResolve <= 0.0)
@@ -700,7 +709,7 @@ public sealed class SiegeWorksState
         }
     }
 
-    private void StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents events)
+    private void StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents events, bool resealDams = true)
     {
         tr.Active = false;
         tr.Flooded = flooded;
@@ -718,7 +727,7 @@ public sealed class SiegeWorksState
         AdjustGarrisonMorale(2.0);
         AddGold(8);
 
-        if (flooded)
+        if (flooded && resealDams)
         {
             if (sim.NwDamBreached) sim.ToggleNorthwestDam(events);
             if (sim.SeDamBreached) sim.ToggleSoutheastDam(events);
@@ -747,21 +756,23 @@ public sealed class SiegeWorksState
         return true;
     }
 
-    private void TryTriggerStormSluiceFlush(ApproachTrench tr, SiegeSimulation sim, SiegeStepEvents events)
+    private bool TryTriggerStormSluiceFlush(ApproachTrench tr, SiegeSimulation sim, SiegeStepEvents events)
     {
-        if (tr.HeadXY.Length > 285.0) return;
+        if (tr.HeadXY.Length > 285.0) return false;
         bool westHalf = tr.Flank is FlankDir.North or FlankDir.West;
         var sluice = BuildSpots.FirstOrDefault(s =>
             s.Kind == BuildSpotKind.SluiceWorks &&
             s.ChosenPath == BuildSpotPath.PathB &&
             !s.UsedThisCycle &&
             ((s.Flank == FlankDir.West) == westHalf));
-        if (sluice == null) return;
+        if (sluice == null) return false;
 
         sluice.UsedThisCycle = true;
         sim.Water.AddDepthInRadius(tr.HeadXY, 24.0, 1.8);
         events.TerrainChanged = true;
         events.Toasts.Add($"{sluice.Name}: Sturzflut lenkt Wasser in den Graben!");
+        StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
+        return true;
     }
 
     private FlankDir FindDriestFlank(SiegeSimulation sim)
@@ -828,9 +839,10 @@ public sealed class SiegeWorksState
         AssaultsLaunched++;
         Phase = SiegeWorksPhase.Assault;
 
-        // Foreland Redoubt Path B (Ausfalltor) spawns vanguard defenders at start of assault
+        // Foreland Redoubt Path B (Ausfalltor) spawns vanguard defenders at start of assault (never rallies interior guards out)
         foreach (var redoubt in BuildSpots.Where(s => s.Kind == BuildSpotKind.ForelandRedoubt && s.ChosenPath == BuildSpotPath.PathB))
         {
+            if (sim.Waves.AliveDefenderCount >= 20) break;
             var spawn = new Vector3d(redoubt.PosXY.x, redoubt.PosXY.y, sim.Terrain.SampleHeight(redoubt.PosXY.x, redoubt.PosXY.y));
             sim.Waves.SpawnOrRallyDefender(spawn, sim.Terrain);
         }
