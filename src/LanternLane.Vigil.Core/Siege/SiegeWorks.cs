@@ -338,6 +338,7 @@ public sealed class SiegeWorksState
     public const int CounterWorkFloodCost = 22;
     public const int CounterWorkMineCost = 28;
     public const int CounterWorkSortieCost = 20;
+    public const double CounterWorkMaxRange = 330.0;
 
     public static readonly int[] RerollCosts = { 12, 20, 30, 45 };
 
@@ -401,6 +402,9 @@ public sealed class SiegeWorksState
     private List<FlankDir>? preplannedFlanks;
     private TrenchBossKind? preplannedBoss;
     private int divertsUsedThisCycle;
+    private readonly List<(Vector2d PosXY, bool IsNorthwest)> persistentMoatSites = new();
+    private double trenchMoatRefreshTimer = 2.5;
+    public int PersistentMoatCount => persistentMoatSites.Count;
 
     public SiegeWorksPhase Phase { get; private set; } = SiegeWorksPhase.Digging;
     public double EnemyResolve { get; private set; } = 100.0;
@@ -1076,14 +1080,19 @@ public sealed class SiegeWorksState
             case SiegeCrisisKind.TowerCollapse:
                 if (chooseOrderA)
                 {
+                    int spawned = 0;
                     for (int i = 0; i < 2; i++)
                     {
+                        if (sim.Waves.AliveDefenderCount >= 20) break;
                         var sp = crisis.FocusXY + new Vector2d(i == 0 ? -5.0 : 5.0, 0.0);
                         sp = sp.Length > sim.Terrain.ActiveOuterRadius - 12.0 ? sp.Normalized * (sim.Terrain.ActiveOuterRadius - 16.0) : sp;
                         sim.Waves.SpawnOrRallyDefender(new Vector3d(sp.x, sp.y, sim.Terrain.SampleHeight(sp.x, sp.y)), sim.Terrain);
+                        spawned++;
                     }
                     AdjustGarrisonMorale(2.0);
-                    crisis.OutcomeSummary = "Garnison gerettet: 2 Wächter gesammelt, Moral gefestigt.";
+                    crisis.OutcomeSummary = spawned > 0
+                        ? $"Garnison gerettet: {spawned} Wächter gesammelt, Moral gefestigt."
+                        : "Garnison gerettet: Garnison voll, Moral gefestigt.";
                 }
                 else
                 {
@@ -1111,10 +1120,21 @@ public sealed class SiegeWorksState
                         if (!e.Alive) continue;
                         if (e.Pos.xy.Distance(crisis.FocusXY) > 34.0) continue;
                         var dir = e.Pos.xy.LengthSquared > 1e-4 ? e.Pos.xy.Normalized : new Vector2d(0.0, 1.0);
-                        var np = new Vector2d(Math.Clamp(e.Pos.x + dir.x * 18.0, -maxCoord, maxCoord), Math.Clamp(e.Pos.y + dir.y * 18.0, -maxCoord, maxCoord));
-                        if (!sim.Nav.IsBlockedAt(np.x, np.y) && !sim.Terrain.InReservoir(np.x, np.y))
+                        var bestPos = e.Pos.xy;
+                        bool moved = false;
+                        for (double dist = 2.0; dist <= 18.0; dist += 2.0)
                         {
-                            e.Pos = new Vector3d(np.x, np.y, sim.Terrain.SampleHeight(np.x, np.y));
+                            var cand = new Vector2d(
+                                Math.Clamp(e.Pos.x + dir.x * dist, -maxCoord, maxCoord),
+                                Math.Clamp(e.Pos.y + dir.y * dist, -maxCoord, maxCoord));
+                            if (sim.Nav.IsBlockedAt(cand.x, cand.y) || sim.Terrain.InReservoir(cand.x, cand.y))
+                                break;
+                            bestPos = cand;
+                            moved = true;
+                        }
+                        if (moved)
+                        {
+                            e.Pos = new Vector3d(bestPos.x, bestPos.y, sim.Terrain.SampleHeight(bestPos.x, bestPos.y));
                             pushed++;
                         }
                     }
@@ -1128,11 +1148,17 @@ public sealed class SiegeWorksState
                 var lt = ltIdx >= 0 && ltIdx < Lieutenants.Count ? Lieutenants[ltIdx] : null;
                 if (chooseOrderA)
                 {
-                    var sp = new Vector2d(0.0, Math.Max(18.0, sim.Terrain.ActiveInnerRadius - 10.0));
-                    sim.Waves.SpawnOrRallyDefender(new Vector3d(sp.x, sp.y, sim.Terrain.SampleHeight(sp.x, sp.y)), sim.Terrain);
+                    int spawned = 0;
+                    if (sim.Waves.AliveDefenderCount < 20)
+                    {
+                        var sp = new Vector2d(0.0, Math.Max(18.0, sim.Terrain.ActiveInnerRadius - 10.0));
+                        sim.Waves.SpawnOrRallyDefender(new Vector3d(sp.x, sp.y, sim.Terrain.SampleHeight(sp.x, sp.y)), sim.Terrain);
+                        spawned = 1;
+                    }
+                    string guardNote = spawned > 0 ? "+1 Wächter" : "Garnison voll";
                     crisis.OutcomeSummary = lt != null
-                        ? $"{lt.Name} sicher zurückgedeckt (+1 Wächter)."
-                        : "Rückzug erfolgreich gedeckt (+1 Wächter).";
+                        ? $"{lt.Name} sicher zurückgedeckt ({guardNote})."
+                        : $"Rückzug erfolgreich gedeckt ({guardNote}).";
                 }
                 else
                 {
@@ -1311,7 +1337,7 @@ public sealed class SiegeWorksState
     {
         if (Phase != SiegeWorksPhase.Digging || Gold < CounterWorkFloodCost) return false;
         var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
-        if (tr == null) return false;
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
 
         bool nw = tr.Flank is FlankDir.North or FlankDir.West;
         if (!sim.Water.TryDrainReservoirFraction(nw, 0.30, 0.20)) return false;
@@ -1330,16 +1356,17 @@ public sealed class SiegeWorksState
         bool flooded = IsFloodedAt(sim, tr.HeadXY) || sim.Water.SampleDepth(tr.HeadXY.x, tr.HeadXY.y) > FloodDepthThreshold;
         if (flooded)
         {
-            StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
+            double appliedLoss = StopTrench(tr, flooded: true, collapsed: false, sim, events, resealDams: false);
             if (HasTrenchMoatSynergy)
             {
-                sim.Water.AddDepthInRadius(tr.HeadXY, 24.0, 1.8);
-                events?.Toasts.Add("Graben-Burggraben aktiv! Feindwille −2,5 extra.");
+                events?.Toasts.Add(appliedLoss > 0.0
+                    ? $"Graben-Burggraben aktiv! Feindwille −{appliedLoss:0.#} (dauerhafter Graben)."
+                    : "Graben-Burggraben aktiv! Dauerhafter Graben angelegt.");
             }
         }
         // Cleanly reseal dam back to closed state
         if (!wasBreached)
-            sim.ResealDam(nw);
+            sim.ResealDam(nw, events);
         CheckImmediateDiggingEnd(sim, events);
         return true;
     }
@@ -1350,7 +1377,7 @@ public sealed class SiegeWorksState
         int cost = GetCounterWorkMineCost();
         if (Phase != SiegeWorksPhase.Digging || Gold < cost) return false;
         var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
-        if (tr == null) return false;
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
 
         Gold -= cost;
         CounterWorksUsedCount++;
@@ -1367,7 +1394,7 @@ public sealed class SiegeWorksState
     {
         if (Phase != SiegeWorksPhase.Digging || Gold < CounterWorkSortieCost) return false;
         var tr = Trenches.FirstOrDefault(t => t.Id == trenchId && t.Active);
-        if (tr == null) return false;
+        if (tr == null || tr.HeadXY.Length > CounterWorkMaxRange) return false;
 
         Gold -= CounterWorkSortieCost;
         CounterWorksUsedCount++;
@@ -1417,17 +1444,27 @@ public sealed class SiegeWorksState
         }
     }
 
-    private void StepDigging(double dt, SiegeSimulation sim, SiegeStepEvents events)
+    private void MaintainPersistentMoats(double dt, SiegeSimulation sim)
     {
-        // Maintain persistent flooded moat depth under Earthworks + Water cross-synergy
-        if (HasTrenchMoatSynergy)
+        if (!HasTrenchMoatSynergy || persistentMoatSites.Count == 0) return;
+        trenchMoatRefreshTimer -= dt;
+        if (trenchMoatRefreshTimer > 0.0) return;
+        trenchMoatRefreshTimer = 2.5;
+        for (int i = 0; i < persistentMoatSites.Count; i++)
         {
-            foreach (var tr in Trenches)
+            var site = persistentMoatSites[i];
+            if (sim.Water.SampleDepth(site.PosXY.x, site.PosXY.y) < 1.0
+                && sim.Water.TryDrainReservoirFraction(site.IsNorthwest, minCharge: 0.20, drainFraction: 0.04))
             {
-                if (tr.PersistentMoat && sim.Water.SampleDepth(tr.HeadXY.x, tr.HeadXY.y) < 1.2)
-                    sim.Water.AddDepthInRadius(tr.HeadXY, 18.0, 1.4);
+                sim.Water.AddDepthInRadius(site.PosXY, 16.0, 0.9);
             }
         }
+    }
+
+    private void StepDigging(double dt, SiegeSimulation sim, SiegeStepEvents events)
+    {
+        // Maintain persistent flooded moat sites across cycles backed by the matching reservoir
+        MaintainPersistentMoats(dt, sim);
 
         double earthSlow = GetSynergyTier(SiegeTag.Earthworks) >= 2 ? 0.78 : 1.0;
         earthSlow *= Math.Max(0.55, 1.0 - EarthworksPower * 0.25);
@@ -1553,7 +1590,7 @@ public sealed class SiegeWorksState
         }
     }
 
-    private void StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents? events, bool resealDams = true)
+    private double StopTrench(ApproachTrench tr, bool flooded, bool collapsed, SiegeSimulation sim, SiegeStepEvents? events, bool resealDams = true)
     {
         tr.Active = false;
         tr.Flooded = flooded;
@@ -1568,6 +1605,8 @@ public sealed class SiegeWorksState
         if (flooded && HasTrenchMoatSynergy)
         {
             tr.PersistentMoat = true;
+            if (persistentMoatSites.Count < 6 && !persistentMoatSites.Any(s => s.PosXY.Distance(tr.HeadXY) < 18.0))
+                persistentMoatSites.Add((tr.HeadXY, tr.Flank is FlankDir.North or FlankDir.West));
             rawLoss += 2.5;
             cycleCap += 2.5;
         }
@@ -1587,6 +1626,7 @@ public sealed class SiegeWorksState
         events?.Toasts.Add($"Graben ({SiegeCommander.FlankShort(tr.Flank)}) {reason}! Feindwille -{resolveLoss:0} · +8 Gold");
         if (TrenchesStoppedByCounterWork <= 3)
             Chronicle.Add($"Der Annäherungsgraben an der {SiegeCommander.FlankShort(tr.Flank)}-Flanke wurde {reason}.");
+        return resolveLoss;
     }
 
     private bool TryTriggerForelandCounterMine(ApproachTrench tr, SiegeSimulation sim, SiegeStepEvents events)
@@ -1796,6 +1836,9 @@ public sealed class SiegeWorksState
             foreach (var redoubt in BuildSpots.Where(s => s.Kind == BuildSpotKind.ForelandRedoubt && s.ChosenPath == BuildSpotPath.PathB))
                 sim.Waves.ApplyFireDamageInRadius(redoubt.PosXY, 30.0, 18.0 + FirePower * 18.0, events);
         }
+
+        // Maintain persistent flooded moat sites during Assaults as well
+        MaintainPersistentMoats(dt, sim);
     }
 
     private void OnAssaultRepelled(SiegeSimulation sim, SiegeStepEvents events)
@@ -1910,6 +1953,7 @@ public sealed class SiegeWorksState
                 if (rescued != null)
                 {
                     rescued.Captured = false;
+                    ApplyPassiveModifiers(sim);
                     Chronicle.Add($"{rescued.Name} kehrte beim Gefangenenaustausch unversehrt auf die Burg zurück.");
                     events?.Toasts.Add($"{rescued.Name} befreit! {guardNote}, Feindwille −5");
                 }
@@ -2055,11 +2099,25 @@ public sealed class SiegeWorksState
         }
     }
 
+    public double ActiveLieutenantTagBonus(SiegeTag tag)
+    {
+        double bonus = 0.0;
+        for (int i = 0; i < Lieutenants.Count; i++)
+        {
+            var lt = Lieutenants[i];
+            if (lt.Alive && !lt.Captured && lt.BonusTag == tag)
+                bonus += 0.05 * lt.Level;
+        }
+        return bonus;
+    }
+
     public void ApplyPassiveModifiers(SiegeSimulation sim)
     {
         int archTier = GetSynergyTier(SiegeTag.Archery);
+        double ltArchBonus = ActiveLieutenantTagBonus(SiegeTag.Archery);
         double archScale = archTier >= 4 ? 0.78 : archTier >= 2 ? 0.88 : 1.0;
         archScale *= Math.Max(0.78, 1.0 - ArcheryPower * 0.18);
+        archScale *= Math.Max(0.75, 1.0 - ltArchBonus);
         int longbowGates = BuildSpots.Count(s => s.Kind == BuildSpotKind.GateBastion && s.ChosenPath == BuildSpotPath.PathA);
         archScale *= Math.Max(0.84, 1.0 - longbowGates * 0.04);
         if (GarrisonMorale < 30.0)
@@ -2069,7 +2127,7 @@ public sealed class SiegeWorksState
         if (crisisArcherFocusActive)
             archScale *= 0.80;
         sim.Waves.ArcherCooldownScale = Math.Clamp(archScale, 0.52, 1.85);
-        sim.Waves.ArcherShieldPierce = Math.Min(0.75, (archTier >= 4 ? 0.25 : 0.0) + ArcheryPower * 0.18);
+        sim.Waves.ArcherShieldPierce = Math.Min(0.75, (archTier >= 4 ? 0.25 : 0.0) + ArcheryPower * 0.18 + ltArchBonus * 0.5);
         sim.Waves.ArcherExtraArrows = archTier >= 6 ? 1 : 0;
         sim.Waves.ArcherFlamingArrows = ownedCards.Any(c => c.Id == "flaming_arrows");
 
@@ -2091,6 +2149,7 @@ public sealed class SiegeWorksState
     public double TrebuchetDamageBonus() =>
         1.0
         + StonePower * 0.25
+        + ActiveLieutenantTagBonus(SiegeTag.Stone)
         + (GetSynergyTier(SiegeTag.Stone) >= 4 ? 0.18 : 0.0)
         + (HasRubbleAvalancheSynergy ? 0.25 : 0.0)
         + BuildSpots.Count(s => s.Kind == BuildSpotKind.InnerBattery && s.ChosenPath == BuildSpotPath.PathA) * 0.12;

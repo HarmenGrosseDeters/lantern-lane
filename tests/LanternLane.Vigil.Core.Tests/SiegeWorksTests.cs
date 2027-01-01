@@ -528,23 +528,66 @@ public sealed class SiegeWorksTests
     }
 
     [Fact]
-    public void ApproximateWallImpacts_attenuates_repeat_hits_and_skips_phantom_crush()
+    public void ApproximateWallImpacts_attenuates_repeat_hits_and_matches_exact_ram_nav_slice()
     {
-        var sim = new SiegeSimulation(208, SiegeMode.Citadel);
-        sim.Wall.ApproximateWallImpacts = true;
-        var block = sim.Wall.Blocks.First(b => !b.IsTower);
-        var hit = block.Bounds.Center;
-        var enemy = sim.Waves.SpawnEnemy(EnemyKind.Raider, hit, FlankDir.North);
+        var exactSim = new SiegeSimulation(208, SiegeMode.SiegeWorks);
+        var approxSim = new SiegeSimulation(208, SiegeMode.SiegeWorks);
+        approxSim.Wall.ApproximateWallImpacts = true;
+
+        // Single ram swept hit at North outer wall center: exact and approximate nav masks must match
+        double r = exactSim.Terrain.ActiveOuterRadius;
+        double zMid = exactSim.Terrain.TierZ(1) + 2.9;
+        var sStart = new Vector3d(0.0, r + 5.2, zMid);
+        var sEnd = new Vector3d(0.0, r - 5.2, zMid);
+        var exactRes = exactSim.Wall.ApplySweptImpact(sStart, sEnd, 3.1, 2.8, 1, exactSim.Terrain, isPlayerShot: false);
+        var approxRes = approxSim.Wall.ApplySweptImpact(sStart, sEnd, 3.1, 2.8, 1, approxSim.Terrain, isPlayerShot: false);
+        exactSim.RecordImpact(exactRes);
+        approxSim.RecordImpact(approxRes);
+
+        int exactBlocked = 0, approxBlocked = 0;
+        for (int dx = -4; dx <= 4; dx++)
+        {
+            if (exactSim.Nav.IsBlockedAt(dx * 4.0, r)) exactBlocked++;
+            if (approxSim.Nav.IsBlockedAt(dx * 4.0, r)) approxBlocked++;
+        }
+        Assert.Equal(exactBlocked, approxBlocked);
+
+        // Repeat hit at the exact same spot yields zero breached volume and zero crush damage
+        var enemy = approxSim.Waves.SpawnEnemy(EnemyKind.Raider, new Vector3d(0.0, r, zMid), FlankDir.North);
         double hpBefore = enemy.Hp;
+        var repeatRes = approxSim.Wall.ApplySweptImpact(sStart, sEnd, 3.1, 2.8, 2, approxSim.Terrain, isPlayerShot: false);
+        Assert.Equal(0.0, repeatRes.BreachedVolume, 6);
+        approxSim.RecordImpact(repeatRes);
+        Assert.Equal(hpBefore, enemy.Hp, 6);
+    }
 
-        var res1 = sim.Wall.ApplyImpact(hit, 3.0, 1, sim.Terrain, isPlayerShot: false);
-        Assert.True(res1.BreachedVolume > 0.0);
-        sim.RecordImpact(res1);
-        if (res1.RemovedBlockIds.Count == res1.AddedOrUpdatedBlocks.Count && res1.CollapsedCount == 0)
-            Assert.Equal(hpBefore, enemy.Hp, 6); // No phantom collapse crush on non-destructive hit
+    [Fact]
+    public void PureSingleTag_policy_never_buys_off_tag_cards_despite_trait_bonus()
+    {
+        var cases = new (FocusedSiegeWorksPolicy Policy, string OffTagCardId)[]
+        {
+            (FocusedSiegeWorksPolicy.CreatePureTag("sw-earthworks", SiegeDoctrine.Balanced, CastellanTrait.Engineer, SiegeTag.Earthworks), "mountain_sluice"),
+            (FocusedSiegeWorksPolicy.CreatePureTag("sw-stone", SiegeDoctrine.Balanced, CastellanTrait.Cautious, SiegeTag.Stone), "yew_longbows"),
+            (FocusedSiegeWorksPolicy.CreatePureTag("sw-fire", SiegeDoctrine.Balanced, CastellanTrait.Hothead, SiegeTag.Fire), "deadfall_rig")
+        };
 
-        var res2 = sim.Wall.ApplyImpact(hit, 3.0, 2, sim.Terrain, isPlayerShot: false);
-        Assert.Equal(0.0, res2.BreachedVolume, 6);
+        foreach (var (policy, offTagId) in cases)
+        {
+            var sim = new SiegeSimulation(211, SiegeMode.SiegeWorks) { AutoDecideAll = false, WorksPolicy = policy };
+            var works = sim.Works!;
+            works.LaunchAssaultFromTrenches(sim, new SiegeStepEvents());
+            sim.Waves.Enemies.Clear();
+            sim.Waves.ForcePhase(SiegePhase.Build);
+            works.PostBattleStep(sim, new SiegeStepEvents());
+            Assert.True(works.ApplyHeraldChoice(HeraldChoice.Refuse, sim));
+            works.AddGold(200);
+            works.Parley.Offers.Clear();
+            works.Parley.Offers.Add(new SiegeWorksOffer { Card = SiegeWorksState.Catalog.First(c => c.Id == offTagId) });
+
+            policy.ResolveDraft(sim, works, new Random(1));
+            Assert.DoesNotContain(works.OwnedCards, c => c.Id == offTagId);
+            Assert.Equal(SiegeWorksParleyStep.Build, works.Parley.Step);
+        }
     }
 
     [Fact]

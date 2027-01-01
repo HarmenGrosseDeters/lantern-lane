@@ -101,6 +101,7 @@ public sealed class SiegeSimulation
         {
             Works = new SiegeWorksState(seed, Terrain);
             WorksPolicy = FocusedSiegeWorksPolicy.CreateBalanced();
+            Works.ApplyPassiveModifiers(this);
         }
         Waves.InitArchers(Wall);
         Waves.InitDefenders(Terrain);
@@ -267,11 +268,10 @@ public sealed class SiegeSimulation
         if (result.CollapsedCount > topplePieces.Count)
             Terrain.AddRubbleMound(result.HitPoint.xy, radius: 6.5, volume: Math.Min(result.BreachedVolume * 0.14, 120.0));
 
-        // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath non-topple collapsing masonry!
-        // In approximate mode, non-destructive hits do not collapse walls, so require actual block removal.
-        bool hasBlockRemoved = result.RemovedBlockIds.Count > result.AddedOrUpdatedBlocks.Count;
-        if (result.CollapsedCount > topplePieces.Count
-            || (topplePieces.Count == 0 && result.BreachedVolume > 120.0 && (!Wall.ApproximateWallImpacts || hasBlockRemoved)))
+        // Physics-Combo Reward: Wall-Collapse Crush damages/kills enemies caught beneath collapsing or heavily breached masonry!
+        // With 128-voxel carve tracking in approximate mode, repeat hits at the same spot yield BreachedVolume == 0,
+        // so both exact and approximate modes apply identical fresh-breach masonry crush.
+        if (result.CollapsedCount > topplePieces.Count || (topplePieces.Count == 0 && result.BreachedVolume > 120.0))
         {
             int crushed = Waves.ApplyCollapseCrush(result.HitPoint, 20.0, events);
             if (crushed > 0)
@@ -471,13 +471,14 @@ public sealed class SiegeSimulation
     }
 
     /// <summary>Reseals the NW or SE dam rim cleanly (used by Siege Works flood counter-work).</summary>
-    public bool ResealDam(bool isNorthwest)
+    public bool ResealDam(bool isNorthwest, SiegeStepEvents? events = null)
     {
         if (isNorthwest && !NwDamBreached) return true;
         if (!isNorthwest && !SeDamBreached) return true;
         if (!Terrain.RestoreDamRim(isNorthwest)) return false;
         if (isNorthwest) NwDamBreached = false;
         else SeDamBreached = false;
+        if (events != null) events.TerrainChanged = true;
         return true;
     }
 
