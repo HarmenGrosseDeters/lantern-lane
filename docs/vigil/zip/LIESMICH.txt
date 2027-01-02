@@ -166,6 +166,23 @@ Belagerung (Versuch)
     Unterhandlung          3 Schritte nacheinander: Herold (mit Aufklärung & Schadensbilanz) -> Kartenwahl -> 10 Bauplätze
   "N / Neu" fragt vor dem Neustart nach.
 
+Stillwacht (2D-Taktik)
+  "Stillwacht.bat" (oder LanternLaneVigil.exe -- --stillwacht): rundenbasierte 2D-Schleich-Taktik
+  mit 3er-Gruppe (6 Helden zur Wahl), 10 handgemalten Schauplätzen (ohne Wiederholung im selben Akt),
+  2 langen Akten (je 8 Stationen + Akt-Boss), gemeinsamem Team-AP-Pool, 0%-Zufall und Lärm-Uhr (0-12).
+  Jede Aktion zeigt vorab exakt Schaden, Rückstoß, Ketten-Reaktionen und Lärm-Änderung an.
+  Wer nicht handelt, löst sein Positions-Passiv aus (Front lädt Wucht auf 0 Lärm, Mitte dämpft Lärm,
+  Hinten weicht aus und gibt +1 AP). Zwei verschiedene Helden in einer Reaktions-Kette erstatten +1 AP.
+  4 interaktive Gassen-Requisiten (Teerfass, Hängelaterne, Rattenkäfig, Dampfventil), Rückstoß-Kollisionen,
+  Armbrust-Fremdfeuer, Überschwappen beim Tod, Boss-Sabotagen (Station 6) und doppelte Helden-Macken.
+    Linksklick             Held / Ziel / Requisit / Waffe wählen · Maus über Karte zeigt Live-Vorschau
+    Rechtsklick            Tausch-Modus oder Requisit-Auswahl abbrechen
+    1-4                    Waffen des aktiven Helden auslösen
+    Tab / Q / E            Helden wechseln · A / D / Pfeile: Ziel wechseln
+    P                      Gassen-Requisit anvisieren · S: Position tauschen (1× pro Kampf)
+    Z                      Rückgängig (unbegrenzt bis Zugende) · Leertaste / Enter: Zug beenden
+    Esc / F11              Pause-Menü (inkl. Ton-Schalter & Neustart) · Vollbild
+
 Schwerttanz (Versuch)
   "Schwerttanz.bat" (oder LanternLaneVigil.exe -- --dance): ein schnellerer 3D-Zweikampf in der Halle mit exakten
   Klingentreffern — ohne Rüstungsteile abzutrennen. Die Kamera bleibt standardmäßig auf dem Wächter.

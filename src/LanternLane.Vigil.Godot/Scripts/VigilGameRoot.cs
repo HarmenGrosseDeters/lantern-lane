@@ -64,6 +64,14 @@ public partial class VigilGameRoot : Node2D
     public override void _Ready()
     {
         string[] args = OS.GetCmdlineUserArgs();
+        if (args.Contains("--stillwacht"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Stillwacht/StillwachtScene.tscn");
+            return;
+        }
         debugArenaSwitchEnabled = args.Contains("--debug-arena");
 
         string? saveDirArg = args.FirstOrDefault(a => a.StartsWith("--save-dir=", StringComparison.Ordinal));

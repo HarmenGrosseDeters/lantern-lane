@@ -76,7 +76,7 @@ jobs:
             if (-not (Get-ChildItem "$folder\data_*\$f")) { throw "$f is missing" }
           }
           Get-Content docs\vigil\zip\LIESMICH.txt -Encoding utf8 | Set-Content "$folder\LIESMICH.txt" -Encoding utf8BOM
-          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat', 'Belagerung Auto.bat', 'Belagerung Alpin.bat', 'Belagerung Schanzwerk.bat') {
+          foreach ($bat in 'Alte Raeume.bat', 'Starkes Licht.bat', 'Villa.bat', 'Gruft.bat', 'Zweikampf.bat', 'Rundgang.bat', 'Schwerttanz.bat', 'Belagerung.bat', 'Belagerung Klein.bat', 'Belagerung Auto.bat', 'Belagerung Alpin.bat', 'Belagerung Schanzwerk.bat', 'Stillwacht.bat') {
             $text = (Get-Content "docs\vigil\zip\$bat" -Raw) -replace "`r?`n", "`r`n"
             [System.IO.File]::WriteAllText("$folder\$bat", $text, [System.Text.Encoding]::ASCII)
           }
@@ -339,6 +339,49 @@ jobs:
           Write-Host $saidWorks
           if ($saidWorks -notmatch 'SMOKE_OK siege' -or $saidWorks -notmatch 'mode=SiegeWorks') { throw 'Siege Works smoke did not succeed' }
           if (Select-String -Path "$place\siege-works-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Siege Works smoke log' }
+
+      - name: Start Stillwacht (Stillwacht.bat) smoke and picture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $place = Join-Path $env:RUNNER_TEMP 'unpacked'
+          $folder = Join-Path $place 'LanternLaneVigil-Windows-x64'
+          $bat = [System.IO.File]::ReadAllText("$folder\Stillwacht.bat", [System.Text.Encoding]::ASCII)
+          if ($bat -notmatch "`r`n") { throw 'Stillwacht.bat does not have CRLF line endings' }
+          if ($bat -notmatch '-- --stillwacht') { throw 'Stillwacht.bat does not pass --stillwacht' }
+          $sm = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--headless', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-smoke.log", '--', '--stillwacht', '--seed=7', "--smoke=$place\stillwacht-smoke.txt"
+          if (-not $sm.WaitForExit(120000)) { $sm.Kill(); Get-Content "$place\stillwacht-smoke.log"; throw 'Stillwacht smoke did not end within two minutes' }
+          Get-Content "$place\stillwacht-smoke.log"
+          if ($sm.ExitCode -ne 0) { throw "Stillwacht smoke ended with $($sm.ExitCode)" }
+          $said = Get-Content "$place\stillwacht-smoke.txt" -Raw
+          Write-Host $said
+          if ($said -notmatch 'SMOKE_OK stillwacht') { throw 'Stillwacht smoke did not report SMOKE_OK stillwacht' }
+          if (Select-String -Path "$place\stillwacht-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Stillwacht smoke log' }
+          Add-Type -AssemblyName System.Drawing
+          $p1 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-combat.log", '--', '--stillwacht', '--demo', '--seed=7', '--at=25', "--shot=$place\stillwacht-combat.png"
+          if (-not $p1.WaitForExit(180000)) { $p1.Kill(); Get-Content "$place\stillwacht-combat.log"; throw 'Stillwacht combat shot did not end within three minutes' }
+          Get-Content "$place\stillwacht-combat.log"
+          if ($p1.ExitCode -ne 0) { throw "Stillwacht combat shot ended with $($p1.ExitCode)" }
+          if (-not (Test-Path "$place\stillwacht-combat.png")) { throw 'No Stillwacht combat picture' }
+          $b1 = [System.Drawing.Bitmap]::new("$place\stillwacht-combat.png")
+          $c1 = @{}
+          for ($x = 5; $x -lt $b1.Width; $x += 40) { for ($y = 5; $y -lt $b1.Height; $y += 40) { $c1[$b1.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Stillwacht Combat $($b1.Width) x $($b1.Height), $($c1.Count) different colours"
+          $b1.Dispose()
+          if ($c1.Count -lt 100) { throw 'The Stillwacht combat picture is empty' }
+          if (Select-String -Path "$place\stillwacht-combat.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Stillwacht combat log' }
+          $p2 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-map.log", '--', '--stillwacht', '--screen=map', '--seed=7', '--at=16', "--shot=$place\stillwacht-map.png"
+          if (-not $p2.WaitForExit(180000)) { $p2.Kill(); Get-Content "$place\stillwacht-map.log"; throw 'Stillwacht map shot did not end within three minutes' }
+          Get-Content "$place\stillwacht-map.log"
+          if ($p2.ExitCode -ne 0) { throw "Stillwacht map shot ended with $($p2.ExitCode)" }
+          if (-not (Test-Path "$place\stillwacht-map.png")) { throw 'No Stillwacht map picture' }
+          $b2 = [System.Drawing.Bitmap]::new("$place\stillwacht-map.png")
+          $c2 = @{}
+          for ($x = 5; $x -lt $b2.Width; $x += 40) { for ($y = 5; $y -lt $b2.Height; $y += 40) { $c2[$b2.GetPixel($x, $y).ToArgb()] = 1 } }
+          Write-Host "Stillwacht Map $($b2.Width) x $($b2.Height), $($c2.Count) different colours"
+          $b2.Dispose()
+          if ($c2.Count -lt 100) { throw 'The Stillwacht map picture is empty' }
+          if (Select-String -Path "$place\stillwacht-map.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Stillwacht map log' }
 
       - name: Play both rooms of the first version
         shell: pwsh
