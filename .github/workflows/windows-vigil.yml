@@ -358,11 +358,12 @@ jobs:
           if ($said -notmatch 'SMOKE_OK stillwacht') { throw 'Stillwacht smoke did not report SMOKE_OK stillwacht' }
           if (Select-String -Path "$place\stillwacht-smoke.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Stillwacht smoke log' }
           Add-Type -AssemblyName System.Drawing
-          $p1 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-combat.log", '--', '--stillwacht', '--demo', '--seed=7', '--at=25', "--shot=$place\stillwacht-combat.png"
+          $p1 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-combat.log", '--', '--stillwacht', '--screen=combat', '--seed=7', '--at=14', "--shot=$place\stillwacht-combat.png"
           if (-not $p1.WaitForExit(180000)) { $p1.Kill(); Get-Content "$place\stillwacht-combat.log"; throw 'Stillwacht combat shot did not end within three minutes' }
           Get-Content "$place\stillwacht-combat.log"
           if ($p1.ExitCode -ne 0) { throw "Stillwacht combat shot ended with $($p1.ExitCode)" }
           if (-not (Test-Path "$place\stillwacht-combat.png")) { throw 'No Stillwacht combat picture' }
+          if (-not (Select-String -Path "$place\stillwacht-combat.log" -Pattern 'SHOT_OK stillwacht.*screen=Combat')) { throw 'Stillwacht combat shot did not capture Combat screen' }
           $b1 = [System.Drawing.Bitmap]::new("$place\stillwacht-combat.png")
           $c1 = @{}
           for ($x = 5; $x -lt $b1.Width; $x += 40) { for ($y = 5; $y -lt $b1.Height; $y += 40) { $c1[$b1.GetPixel($x, $y).ToArgb()] = 1 } }
@@ -370,11 +371,12 @@ jobs:
           $b1.Dispose()
           if ($c1.Count -lt 100) { throw 'The Stillwacht combat picture is empty' }
           if (Select-String -Path "$place\stillwacht-combat.log" -Pattern 'SHADER ERROR|SCRIPT ERROR|Exception') { throw 'Errors in the Stillwacht combat log' }
-          $p2 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-map.log", '--', '--stillwacht', '--screen=map', '--seed=7', '--at=16', "--shot=$place\stillwacht-map.png"
+          $p2 = Start-Process "$folder\LanternLaneVigil.exe" -WorkingDirectory $folder -PassThru -ArgumentList '--rendering-driver', 'opengl3_angle', '--audio-driver', 'Dummy', '--log-file', "$place\stillwacht-map.log", '--', '--stillwacht', '--screen=map', '--seed=7', '--at=14', "--shot=$place\stillwacht-map.png"
           if (-not $p2.WaitForExit(180000)) { $p2.Kill(); Get-Content "$place\stillwacht-map.log"; throw 'Stillwacht map shot did not end within three minutes' }
           Get-Content "$place\stillwacht-map.log"
           if ($p2.ExitCode -ne 0) { throw "Stillwacht map shot ended with $($p2.ExitCode)" }
           if (-not (Test-Path "$place\stillwacht-map.png")) { throw 'No Stillwacht map picture' }
+          if (-not (Select-String -Path "$place\stillwacht-map.log" -Pattern 'SHOT_OK stillwacht.*screen=Map')) { throw 'Stillwacht map shot did not capture Map screen' }
           $b2 = [System.Drawing.Bitmap]::new("$place\stillwacht-map.png")
           $c2 = @{}
           for ($x = 5; $x -lt $b2.Width; $x += 40) { for ($y = 5; $y -lt $b2.Height; $y += 40) { $c2[$b2.GetPixel($x, $y).ToArgb()] = 1 } }

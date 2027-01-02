@@ -243,12 +243,12 @@ public sealed partial class StillwachtHud : Control
         DrawLine(new Vector2(0f, 54f), new Vector2(Size.X, 54f), Brass, 1.5f);
 
         Text(boldFont, new Vector2(18f, 34f), $"STILLWACHT · Akt {s.Act}/2", 18, Brass);
-        Text(boldFont, new Vector2(236f, 33f), $"Gold: {s.Gold} G", 14, Brass);
-        Text(font, new Vector2(348f, 33f), $"Stufe {s.Level} ({s.Xp}/{s.Level * 22} XP)", 13, Parchment);
+        Text(boldFont, new Vector2(268f, 33f), $"Gold: {s.Gold} G", 14, Brass);
+        Text(font, new Vector2(378f, 33f), $"Stufe {s.Level} ({s.Xp}/{s.Level * 22} XP)", 13, Parchment);
         Color unCol = s.Unrest >= 4 ? Crimson : s.Unrest >= 2 ? Flame : Sage;
-        Text(boldFont, new Vector2(524f, 33f), $"Unruhe: {s.Unrest}/6" + (s.Unrest >= 4 ? " (SCHWARZMARKT!)" : ""), 13, unCol);
-        Text(font, new Vector2(752f, 33f), $"Stille Siege: {s.QuietClears}", 13, Sage);
-        if (s.NextAmbush) Text(boldFont, new Vector2(876f, 33f), "HINTERHALT!", 12, Brass);
+        Text(boldFont, new Vector2(548f, 33f), $"Unruhe: {s.Unrest}/6" + (s.Unrest >= 4 ? " (SCHWARZMARKT!)" : ""), 13, unCol);
+        Text(font, new Vector2(768f, 33f), $"Stille Siege: {s.QuietClears}", 13, Sage);
+        if (s.NextAmbush) Text(boldFont, new Vector2(886f, 33f), "HINTERHALT!", 12, Brass);
 
         DrawUiButton(new Rect2(990f, 11f, 84f, 32f), AudioLabel, () => OnToggleAudio?.Invoke(), 11);
         DrawUiButton(new Rect2(1080f, 11f, 88f, 32f), "Hilfe (Esc)", () => Paused = true, 11);
@@ -261,7 +261,7 @@ public sealed partial class StillwachtHud : Control
         var map = s.Map;
         if (map is null) return;
 
-        DrawRect(new Rect2(0f, 54f, Size.X, Size.Y - 54f), new Color(0.025f, 0.025f, 0.036f, 0.78f));
+        DrawRect(new Rect2(0f, 54f, Size.X, Size.Y - 54f), new Color(0.025f, 0.025f, 0.036f, 0.62f));
 
         string banner = s.MapEvents.Count > 0 ? s.MapEvents[^1] : $"Akt {s.Act}: 8 Stationen bis zum Boss — auf Station 6 kannst du den Boss gezielt sabotieren!";
         DrawOrnatePanel(new Rect2(20f, 64f, 1240f, 38f), InkPanel, s.Unrest >= 4 ? Crimson : BrassDim);
