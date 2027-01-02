@@ -432,6 +432,27 @@
           return `${w0 ? w0.def.name : 'Frontwaffe'} geschärft (+2 Grundschaden dauerhaft, +1 Unruhe).`;
         }}
       ]
+    },
+    {
+      id: 'ev_whisper_doctor', title: 'Der Gassen-Kurpfuscher',
+      text: 'In einem feuchten Gewölbe bietet ein maskierter Quacksalber fragwürdige Tinkturen an. „Macht dich unberechenbar — mit kleinem Haken.“',
+      choices: [
+        { label: '🎭 Kostenlose Macke für einen Helden prägen (starker Regelbrecher mit Haken!)', fn: (g) => {
+          if (!g.party.some(h => !h.quirk)) return 'Alle Helden tragen bereits eine Macke — der Kurpfuscher winkt ab.';
+          openQuirkPicker('event');
+          return null;
+        }},
+        { label: 'Aderlass-Handel (alle −5 HP → +32 Gold & Stadt-Unruhe −1)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.max(1, h.hp - 5); });
+          g.gold += 32;
+          g.unrest = Math.max(0, g.unrest - 1);
+          return 'Ihr bezahlt mit ein wenig Blut (−5 HP), erhaltet aber +32 Gold und einen ruhigen Seitenweg (Unruhe −1).';
+        }},
+        { label: 'Kräutersud trinken (+16 HP für alle Helden)', fn: (g) => {
+          g.party.forEach(h => { h.hp = Math.min(h.maxHp, h.hp + 16); });
+          return 'Bitter, aber wirksam (+16 HP für alle).';
+        }}
+      ]
     }
   ];
 
@@ -535,6 +556,22 @@
       ]
     }
   };
+
+  // Rev. 5: Interactive Alley Props (1 deterministic prop per combat)
+  const ALLEY_PROPS = [
+    { id: 'prop_tar',     icon: '🛢', name: 'Teerfass',            desc: 'Treffer tränkt ALLE Gegner in 🫗 Öl. Feuer-Treffer sprengt sofortige Ketten-Stichflamme (+9/+3🔥 alle, +2 Lärm)!' },
+    { id: 'prop_lantern', icon: '🏮', name: 'Lockere Hängelaterne',desc: 'Stürzt bei Lärm ≥ 4 oder direktem Treffer auf den vordersten Gegner: 10 Schaden, 🔥3 Brand & ★ Betäubt!' },
+    { id: 'prop_rats',    icon: '🐀', name: 'Rattenkäfig',         desc: 'Öffnet sich bei Treffer oder lauter Aktion (≥ 3 Lärm): beißt jede Runde die schwächste Einheit (Gegner ODER Held!) für 6 + 🩸3.' },
+    { id: 'prop_steam',   icon: '💨', name: 'Dampfventil',         desc: 'Treffer hüllt die Gasse in Dampf: +1 💨 Ausweichen für alle Helden, löscht alle 🔥 Brände & erlischt Fackelträger!' }
+  ];
+
+  // Rev. 5: Double-edged Hero Quirks ("Macken")
+  const QUIRK_DEFS = [
+    { id: 'q_echo',      name: 'Glocken-Echo',     upside: 'Reaktionen dieses Helden wirken doppelt (+Bonusschaden & Doppeleffekt)', downside: 'Jede ausgelöste Reaktion erzeugt +2 Extra-Lärm' },
+    { id: 'q_twitch',    name: 'Nervöser Abzug',   upside: 'Feuert gratis 7 Schaden auf jeden Gegner, der Alarm/Sammelruf startet',  downside: 'Jeder Reflex-Schuss erzeugt +1 Extra-Lärm' },
+    { id: 'q_oilhands',  name: 'Ölfinger',         upside: 'Jeder Angriff tränkt Ziel UND nächsten Gegner rechts mit 🫗 Öl',         downside: 'Angriffe ohne Reaktion erzeugen +1 Extra-Lärm' },
+    { id: 'q_pyro_swap', name: 'Brennende Spur',   upside: 'Tausch (⇄) geht 2×/Kampf: 4 Schaden + 🔥3 Brand an ALLE (zündet 🫗 Öl!)', downside: 'Beide getauschten Helden verlieren je 3 HP' }
+  ];
 
   // =========================================================================
   // 2. HELPERS, STRICT UNIQUE PICKER & SVG PORTRAITS
@@ -643,7 +680,7 @@
   function makeHero(def) {
     return {
       def, id: def.id, name: def.name, maxHp: def.maxHp, hp: def.maxHp, armor: def.armor,
-      block: 0, dodge: 0, bleed: 0, acted: false, chargedHeavy: false,
+      block: 0, dodge: 0, bleed: 0, acted: false, chargedHeavy: false, quirk: null,
       weapons: def.startWeapons.map(wid => makeWeaponSlot(WEAPON_DEFS.find(w => w.id === wid)))
     };
   }
@@ -789,7 +826,7 @@
   }
 
   function makeEnemy(kind, act, row, extraScale = 1, isReinforcement = false, eliteMod = false) {
-    const sc = (1 + (act - 1) * 0.54 + row * 0.062) * extraScale;
+    const sc = (1 + (act - 1) * 0.66 + row * 0.078) * extraScale;
     const defs = {
       scout:    { name: 'Gassenspäher',    hp: 17, atk: 7,  armor: 0, color: '#e6b85c', pattern: ['front', 'alarm', 'front'] },
       hound:    { name: 'Wachhund',        hp: 18, atk: 9,  armor: 0, color: '#c96862', pattern: ['bleed_front', 'bark', 'bleed_front'] },
@@ -797,8 +834,8 @@
       crossbow: { name: 'Armbrustschütze', hp: 19, atk: 11, armor: 0, color: '#d98a4e', pattern: ['back', 'mid', 'back'] },
       torch:    { name: 'Fackelträger',    hp: 22, atk: 9,  armor: 1, color: '#f09448', pattern: ['front', 'aoe', 'front'] },
       ringer:   { name: 'Glockenläuter',   hp: 30, atk: 10, armor: 2, color: '#c49ae8', pattern: ['front', 'bell_alarm', 'aoe'] },
-      boss1:    { name: 'Wachthauptmann',  hp: 88, atk: 15, armor: 3, boss: true, color: '#ffd166', pattern: ['front_guard', 'rally', 'aoe'] },
-      boss2:    { name: 'Hoher Glöckner',  hp: 124,atk: 18, armor: 3, boss: true, color: '#ff7c70', pattern: ['aoe', 'bell_alarm', 'back'] }
+      boss1:    { name: 'Wachthauptmann',  hp: 94, atk: 16, armor: 3, boss: true, color: '#ffd166', pattern: ['front_guard', 'rally', 'aoe'] },
+      boss2:    { name: 'Hoher Glöckner',  hp: 136,atk: 19, armor: 3, boss: true, color: '#ff7c70', pattern: ['aoe', 'bell_alarm', 'back'] }
     };
     const d = defs[kind];
     return {
@@ -807,7 +844,7 @@
       atk: Math.round(d.atk * sc), armor: d.armor, maxArmor: d.armor, boss: !!d.boss, color: d.color,
       pattern: d.pattern, turnIdx: 0, isReinforcement,
       riposte: (eliteMod && (kind === 'guard' || kind === 'ringer')) ? 4 : 0,
-      alarmed: false, sabotaged: false, extinguished: false, immunityDisabledUntilTurn: 0,
+      alarmed: false, sabotaged: false, extinguished: false, immunityDisabledUntilTurn: 0, spilledOnDeath: false,
       block: 0, bleed: 0, bleedBy: null, bleedByAp: false,
       burn: 0, oil: false, oilBy: null, oilByAp: false,
       mark: false, markBy: null, markByAp: false,
@@ -910,8 +947,163 @@
     return idx >= 0 ? idx : c.enemies.findIndex(e => e.hp > 0);
   }
 
+  function createAlleyProp(node) {
+    const idx = ((node.row || 0) + (state.act - 1) * 2 + (node.col || 0)) % ALLEY_PROPS.length;
+    const def = ALLEY_PROPS[idx];
+    return { id: def.id, icon: def.icon, name: def.name, desc: def.desc, triggered: false, released: false };
+  }
+
+  function getRatSwarmTarget(c) {
+    if (!c) return null;
+    let best = null;
+    for (const e of c.enemies) {
+      if (e.hp > 0 && (!best || e.hp < best.unit.hp)) best = { kind: 'enemy', unit: e };
+    }
+    for (const h of state.party) {
+      if (h.hp > 0 && (!best || h.hp < best.unit.hp)) best = { kind: 'hero', unit: h };
+    }
+    return best;
+  }
+
+  function findFriendlyFireTarget(c, attacker) {
+    if (!c || !attacker || attacker.hp <= 0 || attacker.kind !== 'crossbow' || attacker.stunned || attacker.silenced) return null;
+    return c.enemies.find(ally => ally !== attacker && ally.hp > 0 && ally.slipped) || null;
+  }
+
+  function handleEnemyDeathSpillover(c, deadEnemy, killerHero = null) {
+    if (!c || !deadEnemy || deadEnemy.hp > 0 || deadEnemy.spilledOnDeath) return;
+    deadEnemy.spilledOnDeath = true;
+    const hadOil = !!deadEnemy.oil;
+    const hadBurn = deadEnemy.burn || 0;
+    const hadBleed = deadEnemy.bleed || 0;
+    if (!hadOil && hadBurn <= 0 && hadBleed <= 0) return;
+
+    const idx = c.enemies.indexOf(deadEnemy);
+    let nb = null, bestDist = 999;
+    for (let i = 0; i < c.enemies.length; i++) {
+      const cand = c.enemies[i];
+      if (cand === deadEnemy || cand.hp <= 0) continue;
+      const dist = Math.abs(i - idx);
+      if (dist < bestDist || (dist === bestDist && i > idx)) { bestDist = dist; nb = cand; }
+    }
+    if (!nb) return;
+    const parts = [];
+    if (hadOil && !nb.oil) {
+      nb.oil = true;
+      nb.oilBy = killerHero ? killerHero.id : deadEnemy.oilBy;
+      nb.oilByAp = !!(killerHero || deadEnemy.oilByAp);
+      parts.push('🫗 Öl');
+    }
+    if (hadBurn > 0) {
+      const bAdd = Math.max(1, Math.ceil(hadBurn / 2));
+      nb.burn += bAdd;
+      parts.push(`🔥${bAdd}`);
+    }
+    if (hadBleed > 0) {
+      const blAdd = Math.max(1, Math.ceil(hadBleed / 2));
+      nb.bleed += blAdd;
+      nb.bleedBy = killerHero ? killerHero.id : deadEnemy.bleedBy;
+      nb.bleedByAp = !!(killerHero || deadEnemy.bleedByAp);
+      parts.push(`🩸${blAdd}`);
+    }
+    if (parts.length) {
+      pushFloat(nb.id, `💦 ${parts.join(' ')}`, '#ffd166');
+      c.log.push(`${deadEnemy.name} fällt — ${parts.join(', ')} schwappt auf ${nb.name} über!`);
+    }
+  }
+
+  function flushDeathSpillovers(c, killerHero = null) {
+    if (!c) return;
+    for (const e of c.enemies) {
+      if (e.hp <= 0 && !e.spilledOnDeath) handleEnemyDeathSpillover(c, e, killerHero);
+    }
+  }
+
+  function triggerAlleyProp(c, hero, tags = [], sourceLabel = null) {
+    const prop = c && c.prop;
+    if (!prop || prop.triggered) return false;
+    const alive = c.enemies.filter(e => e.hp > 0);
+    prop.triggered = true;
+    c.selectedProp = false;
+
+    if (prop.id === 'prop_tar') {
+      const isFire = tags.includes('fire');
+      for (const e of alive) {
+        if (isFire) {
+          const d = 9 + (hasRelic('oil_lamp') ? 5 : 0);
+          const blk = Math.min(e.block, d);
+          e.block -= blk;
+          const loss = d - blk;
+          e.hp = Math.max(0, e.hp - loss);
+          e.burn += 3;
+          e.oil = false;
+          pushFloat(e.id, `🛢🔥 -${loss}`, '#ff9440');
+        } else {
+          e.oil = true;
+          e.oilBy = hero ? hero.id : null;
+          e.oilByAp = !!hero;
+          pushFloat(e.id, '🛢 +🫗 Öl', '#c49ae8');
+        }
+      }
+      if (isFire) {
+        let extraN = hasRelic('oil_lamp') ? 1 : 2;
+        if (hero && hero.def.passiveId === 'muffled_shot') extraN = Math.max(0, extraN - 1);
+        if (extraN > 0) addNoise(extraN, '🛢 Teerfass explodiert in Ketten-Stichflamme!', true);
+        else c.log.push('🛢 Teerfass explodiert in Ketten-Stichflamme!');
+      } else {
+        c.log.push('🛢 Teerfass zerborsten — ALLE Gegner sind in 🫗 Öl getränkt!');
+      }
+      flushDeathSpillovers(c, hero);
+      return true;
+    }
+
+    if (prop.id === 'prop_lantern') {
+      const front = alive[0];
+      if (front) {
+        const blk = Math.min(front.block, 10);
+        front.block -= blk;
+        const loss = 10 - blk;
+        front.hp = Math.max(0, front.hp - loss);
+        front.burn += 3;
+        front.stunned = true;
+        pushFloat(front.id, `🏮 -${loss} 🔥3 ★`, '#ffd166');
+        c.log.push(`🏮 Hängelaterne stürzt${sourceLabel ? ` (${sourceLabel})` : ''} auf ${front.name}: −${loss} HP, 🔥3 & ★ Betäubt!`);
+        flushDeathSpillovers(c, hero);
+      } else {
+        c.log.push('🏮 Hängelaterne zerschellt auf dem leeren Pflaster.');
+      }
+      return true;
+    }
+
+    if (prop.id === 'prop_rats') {
+      prop.released = true;
+      c.log.push(`🐀 Rattenkäfig springt auf${sourceLabel ? ` (${sourceLabel})` : ''} — der Schwarm beißt ab jetzt jede Runde die schwächste Einheit!`);
+      return true;
+    }
+
+    if (prop.id === 'prop_steam') {
+      for (const a of state.party) {
+        if (a.hp > 0) {
+          a.dodge = Math.min(2, a.dodge + 1);
+          pushFloat(`h_${a.id}`, '💨 +1 Ausweichen', '#7ec487');
+        }
+      }
+      for (const e of alive) {
+        e.burn = 0;
+        if (e.kind === 'torch') {
+          e.extinguished = true;
+          pushFloat(e.id, '💨 Fackel aus!', '#7ec487');
+        }
+      }
+      c.log.push('💨 Dampfventil geöffnet: +1 💨 für alle Helden, alle 🔥 Brände & Fackeln erloschen!');
+      return true;
+    }
+    return false;
+  }
+
   function startCombat(node) {
     const enemies = createEncounter(node);
+    const prop = createAlleyProp(node);
     const isAmbush = !!state.nextAmbush;
     state.nextAmbush = false;
     const markAll = !!state.nextMarkAll;
@@ -920,13 +1112,14 @@
     if (state.nextSilentBonus) { startNoise = 0; state.nextSilentBonus = false; }
 
     const initLog = [isAmbush ? 'Hinterhalt (aus stillem Sieg)! +1 AP in Runde 1 & Gegner zögern bei Alarm.' : `Gefecht gestartet (Start-Lärm: ${startNoise}/12).`];
+    initLog.push(`Requisit in der Gasse: ${prop.icon} ${prop.name}.`);
     if (node.kind === 'boss' && state.actSabotages.length) {
       initLog.push(`✂️ Sabotage aktiv: ${state.actSabotages.map(id => SABOTAGE_DEFS[id]?.badge || id).join(', ')}!`);
     }
     if (markAll) initLog.push('Schlafkraut wirkt: Alle Gegner starten mit 👁 Markiert!');
 
     state.combat = {
-      node, enemies, turn: 1,
+      node, enemies, prop, turn: 1,
       isBoss: node.kind === 'boss',
       noise: startNoise,
       peakNoise: startNoise,
@@ -935,6 +1128,8 @@
       nextTurnDodgeAp: false,
       selectedHero: state.party.findIndex(h => h.hp > 0),
       selectedEnemy: 0,
+      selectedProp: false,
+      swapsUsed: 0,
       swappedThisCombat: false,
       firstAttackDone: false,
       firstLoudDone: false,
@@ -972,6 +1167,7 @@
     state.undoStack = [];
     c.chainApUsed = false;
     c.reactionsThisTurn = 0;
+    c.selectedProp = false;
     const dodgeBonusAp = c.nextTurnDodgeAp ? 1 : 0;
     c.nextTurnDodgeAp = false;
     c.maxAp = 3 + (isFirst && c.ambush ? 1 : 0) + dodgeBonusAp;
@@ -980,6 +1176,10 @@
 
     const fl = noiseFloor(c.turn, c.isBoss);
     if (c.noise < fl) c.noise = fl;
+    if (c.noise >= 4 && c.prop && c.prop.id === 'prop_lantern' && !c.prop.triggered) {
+      triggerAlleyProp(c, null, [], 'Lärm-Boden ≥ 4');
+      if (checkCombatEnd(false)) return;
+    }
 
     for (const h of state.party) {
       if (h.hp <= 0) continue;
@@ -1060,6 +1260,8 @@
     const blockedByImmunity = [];
     let reactionNoise = 0;
     let extraAoe = 0, extraBurn = 0, extraBleed = 0, silences = false, slips = false, grantsChainAp = false;
+    let extraArmorBreak = 0, echoSilenceHush = false;
+    const echo = h.quirk === 'q_echo';
     const chainAmpActive = hasTalent('t_chain_amp') && (c.reactionsThisTurn + (opts.reactionOffset || 0)) >= 1;
 
     if (target && target.hp > 0 && w.target !== 'self') {
@@ -1069,30 +1271,32 @@
       };
 
       if (target.oil && tags.includes('heavy') && canTrigger('AUSGERUTSCHT!')) {
-        dmg += 5 + (chainAmpActive ? 6 : 0);
+        dmg += (echo ? 10 : 5) + (chainAmpActive ? 6 : 0);
         slips = true;
-        if (hasTalent('t_slip_bleed')) extraBleed += 4;
+        if (echo) extraArmorBreak += 1;
+        if (hasTalent('t_slip_bleed')) extraBleed += echo ? 8 : 4;
         reactions.push('AUSGERUTSCHT!');
         if (target.oilByAp && target.oilBy && target.oilBy !== h.id) grantsChainAp = true;
       }
       if (target.mark && tags.includes('precise') && dmg > 0 && canTrigger('MEUCHELSCHLAG!')) {
-        const mult = hasRelic('shadow_ink') ? 2.5 : 2.0;
+        const mult = (hasRelic('shadow_ink') ? 2.5 : 2.0) + (echo ? 0.5 : 0);
         dmg = Math.round(dmg * mult) + (h.def.passiveId === 'assassin' ? 4 : 0) + (chainAmpActive ? 6 : 0);
         reactions.push('MEUCHELSCHLAG!');
         if (target.markByAp && target.markBy && target.markBy !== h.id) grantsChainAp = true;
       }
       if (target.oil && tags.includes('fire') && canTrigger('STICHFLAMME!')) {
-        dmg += 9 + (hasRelic('oil_lamp') ? 5 : 0) + (chainAmpActive ? 6 : 0);
-        extraAoe = 5;
-        extraBurn = 3;
+        dmg += (echo ? 18 : 9) + (hasRelic('oil_lamp') ? 5 : 0) + (chainAmpActive ? 6 : 0);
+        extraAoe = echo ? 10 : 5;
+        extraBurn = echo ? 6 : 3;
         if (!chainAmpActive) reactionNoise += hasRelic('oil_lamp') ? 1 : 2;
         reactions.push('STICHFLAMME!');
         if (target.oilByAp && target.oilBy && target.oilBy !== h.id) grantsChainAp = true;
       }
       if ((target.bleed > 0 || target.mark) && tags.includes('gag') && canTrigger('VERSTUMMT!')) {
         silences = true;
-        if (hasTalent('t_gag_dmg')) dmg += 8;
+        if (hasTalent('t_gag_dmg')) dmg += echo ? 16 : 8;
         if (chainAmpActive) dmg += 6;
+        if (echo) echoSilenceHush = true;
         reactions.push('VERSTUMMT!');
         const fromMark = target.mark && target.markByAp && target.markBy && target.markBy !== h.id;
         const fromBleed = target.bleed > 0 && target.bleedByAp && target.bleedBy && target.bleedBy !== h.id;
@@ -1103,15 +1307,39 @@
     if (h.def.passiveId === 'muffled_shot' && reactions.length > 0 && reactionNoise > 0) {
       reactionNoise = Math.max(0, reactionNoise - 1);
     }
+    if (echo && reactions.length > 0) reactionNoise += 2;
+    if (!opts.skipOilHandsNoise && h.quirk === 'q_oilhands' && target && target.hp > 0 && w.target !== 'self' && reactions.length === 0) {
+      reactionNoise += 1;
+    }
     return {
       dmg, baseNoise, reactionNoise, noise: baseNoise + reactionNoise,
-      resonanceAdd, usesHeavyCharge, usedMuffledShot,
+      resonanceAdd, usesHeavyCharge, usedMuffledShot, extraArmorBreak, echoSilenceHush,
       reactions, blockedByImmunity, extraAoe, extraBurn, extraBleed, silences, slips, grantsChainAp
     };
   }
 
   function previewWeaponCard(h, wSlot, primary) {
     const c = state.combat;
+    if (c.selectedProp && c.prop && !c.prop.triggered && wSlot.def.target !== 'self') {
+      const base = previewWeapon(h, wSlot, null);
+      const tags = weaponTags(wSlot);
+      let extraN = 0;
+      let propHint = `${c.prop.icon} Löst ${c.prop.name} aus!`;
+      if (c.prop.id === 'prop_tar' && tags.includes('fire')) {
+        extraN = hasRelic('oil_lamp') ? 1 : 2;
+        if (h.def.passiveId === 'muffled_shot') extraN = Math.max(0, extraN - 1);
+        propHint = `🛢🔥 Sprengt Teerfass (Ketten-Stichflamme alle!)`;
+      } else if (c.prop.id === 'prop_tar') {
+        propHint = `🛢 Zerschlägt Teerfass (ALLE Gegner +🫗 Öl!)`;
+      } else if (c.prop.id === 'prop_lantern') {
+        propHint = `🏮 Stürzt Laterne auf vordersten Gegner (10 + 🔥3 + ★)!`;
+      } else if (c.prop.id === 'prop_rats') {
+        propHint = `🐀 Öffnet Rattenkäfig (beißt schwächste Einheit!)`;
+      } else if (c.prop.id === 'prop_steam') {
+        propHint = `💨 Öffnet Dampfventil (+1 💨 alle, löscht 🔥/🔦!)`;
+      }
+      return { ...base, dmg: 0, reactionNoise: extraN, noise: base.baseNoise + extraN, propHint };
+    }
     if (wSlot.def.target !== 'all') return previewWeapon(h, wSlot, primary);
     const alive = c.enemies.filter(e => e.hp > 0);
     if (!alive.length) return previewWeapon(h, wSlot, null);
@@ -1123,7 +1351,7 @@
     let reactedCount = 0;
     let maxDmg = base.dmg;
     for (const e of alive) {
-      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedCount });
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedCount, skipOilHandsNoise: true });
       if (pv.reactions.length) {
         reactedCount++;
         for (const r of pv.reactions) if (!allReactions.includes(r)) allReactions.push(r);
@@ -1133,6 +1361,7 @@
       if (pv.grantsChainAp) grantsChainAp = true;
       if (pv.dmg > maxDmg) maxDmg = pv.dmg;
     }
+    if (h.quirk === 'q_oilhands' && reactedCount === 0) totalReactionNoise += 1;
     return {
       ...base,
       dmg: maxDmg,
@@ -1160,6 +1389,10 @@
     }
     c.noise = Math.min(12, c.noise + delta);
     if (reason) c.log.push(`${reason} (Lärm ${c.noise}/12)`);
+    // Rev. 5: Hanging Lantern crashes automatically when noise reaches >= 4!
+    if (c.noise >= 4 && c.prop && c.prop.id === 'prop_lantern' && !c.prop.triggered) {
+      triggerAlleyProp(c, null, [], 'Lärm ≥ 4');
+    }
     if (allowImmediate12 && c.noise >= 12 && !c.spawned12) {
       c.spawned12 = true;
       c.peakNoise = 12;
@@ -1172,13 +1405,19 @@
     return true;
   }
 
+  function maxSwapsPerCombat() {
+    return state.party.some(h => h.hp > 0 && h.quirk === 'q_pyro_swap') ? 2 : 1;
+  }
+
   function swapPositions(aIdx, bIdx) {
     const c = state.combat;
-    if (!c || c.swappedThisCombat || aIdx === bIdx) return false;
+    const maxSw = maxSwapsPerCombat();
+    if (!c || c.swapsUsed >= maxSw || aIdx === bIdx) return false;
     if (!state.party[aIdx] || !state.party[bIdx] || state.party[aIdx].hp <= 0 || state.party[bIdx].hp <= 0) return false;
     pushUndoSnapshot();
     [state.party[aIdx], state.party[bIdx]] = [state.party[bIdx], state.party[aIdx]];
-    c.swappedThisCombat = true;
+    c.swapsUsed++;
+    c.swappedThisCombat = c.swapsUsed >= maxSw;
     if (hasTalent('t_swap_block')) {
       state.party[aIdx].block += 6;
       state.party[bIdx].block += 6;
@@ -1186,6 +1425,29 @@
     c.selectedHero = bIdx;
     c.floats = {};
     c.log.push(`Plätze getauscht: ${state.party[aIdx].name} ⇄ ${state.party[bIdx].name}.`);
+
+    // Rev. 5 Quirk q_pyro_swap ("Brennende Spur"): scorches all enemies + ignites oiled targets, costs 3 HP to swapped heroes!
+    const pyroHero = [state.party[aIdx], state.party[bIdx]].find(h => h.quirk === 'q_pyro_swap');
+    if (pyroHero) {
+      for (const sh of [state.party[aIdx], state.party[bIdx]]) {
+        sh.hp = Math.max(1, sh.hp - 3);
+        pushFloat(`h_${sh.id}`, '🔥 Spur −3 HP', '#ff9440');
+      }
+      for (const e of c.enemies) {
+        if (e.hp <= 0) continue;
+        let d = 4;
+        if (e.oil) { e.oil = false; d += 6; pushFloat(e.id, '🔥 SPUR-STICHFLAMME!', '#ff9440'); }
+        const blk = Math.min(e.block, d);
+        e.block -= blk;
+        const loss = d - blk;
+        e.hp = Math.max(0, e.hp - loss);
+        e.burn += 3;
+        pushFloat(e.id, `🔥 -${loss} +🔥3`, '#ff9440');
+      }
+      c.log.push('🎭 Brennende Spur: Alle Gegner nehmen Feuerschaden & 🔥3 Brand (getauschte Helden −3 HP)!');
+      flushDeathSpillovers(c, pyroHero);
+      if (checkCombatEnd(true)) return true;
+    }
     render();
     return true;
   }
@@ -1198,6 +1460,31 @@
     if (!h || h.hp <= 0 || !wSlot || wSlot.used || wSlot.def.ap > c.ap) return false;
 
     const w = wSlot.def;
+    const tags = weaponTags(wSlot);
+
+    // Rev. 5: Direct targeting of interactive Alley Prop!
+    if (c.selectedProp && c.prop && !c.prop.triggered && w.target !== 'self') {
+      pushUndoSnapshot();
+      c.floats = {};
+      const basePrev = previewWeapon(h, wSlot, null);
+      wSlot.used = true;
+      h.acted = true;
+      if (basePrev.usesHeavyCharge) h.chargedHeavy = false;
+      c.ap -= w.ap;
+      c.firstAttackDone = true;
+      if (basePrev.usedMuffledShot) c.firstLoudDone = true;
+      if (basePrev.baseNoise !== 0) addNoise(basePrev.baseNoise, null, true);
+      if (w.blockSelf) { h.block += w.blockSelf; pushFloat(`h_${h.id}`, `+${w.blockSelf}🛡`, '#8db8de'); }
+      if (w.dodgeSelf) { h.dodge = Math.min(2, h.dodge + w.dodgeSelf); pushFloat(`h_${h.id}`, '+1 💨', '#7ec487'); }
+      triggerAlleyProp(c, h, tags);
+      if (!c.enemies[c.selectedEnemy] || c.enemies[c.selectedEnemy].hp <= 0 || isEnemyCovered(c, c.enemies[c.selectedEnemy])) {
+        c.selectedEnemy = findFirstTargetableEnemyIdx(c);
+      }
+      if (checkCombatEnd(true)) return true;
+      render();
+      return true;
+    }
+
     const alive = c.enemies.filter(e => e.hp > 0);
     const sel = c.enemies[c.selectedEnemy];
     const primary = (sel && sel.hp > 0 && !isEnemyCovered(c, sel)) ? sel : c.enemies[findFirstTargetableEnemyIdx(c)];
@@ -1211,11 +1498,12 @@
     const basePrev = previewWeapon(h, wSlot, null);
     let reactedOffset = 0;
     const targetPlans = targets.map(e => {
-      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedOffset });
+      const pv = previewWeapon(h, wSlot, e, { reactionOffset: reactedOffset, skipOilHandsNoise: w.target === 'all' });
       if (pv.reactions.length) reactedOffset++;
       return { e, pv };
     });
-    const totalNoise = basePrev.baseNoise + targetPlans.reduce((sum, tp) => sum + tp.pv.reactionNoise, 0);
+    const oilHandsAoeNoise = (w.target === 'all' && h.quirk === 'q_oilhands' && targets.length > 0 && reactedOffset === 0) ? 1 : 0;
+    const totalNoise = basePrev.baseNoise + targetPlans.reduce((sum, tp) => sum + tp.pv.reactionNoise, 0) + oilHandsAoeNoise;
 
     wSlot.used = true;
     h.acted = true;
@@ -1225,6 +1513,10 @@
     if (basePrev.usedMuffledShot) c.firstLoudDone = true;
 
     if (totalNoise !== 0) addNoise(totalNoise, null, true);
+    // Rev. 5: Loud action (>= 3 noise) rattles the Rat Cage open!
+    if (totalNoise >= 3 && c.prop && c.prop.id === 'prop_rats' && !c.prop.triggered) {
+      triggerAlleyProp(c, h, tags, `Lärm +${totalNoise}`);
+    }
 
     if (w.blockSelf) { h.block += w.blockSelf; pushFloat(`h_${h.id}`, `+${w.blockSelf}🛡`, '#8db8de'); }
     if (w.blockParty) {
@@ -1242,6 +1534,7 @@
     let refundedChainAp = false;
 
     for (const { e, pv } of targetPlans) {
+      if (e.hp <= 0) continue; // may have died from prop_lantern or earlier splash
       const hadRiposte = e.riposte > 0 && !e.slipped && !e.silenced && !e.stunned && !pv.slips && !pv.silences && !w.stun;
 
       if (pv.reactions.length) {
@@ -1259,15 +1552,16 @@
         e.slipped = true;
         e.coverBroken = true;
         e.block = 0;
-        e.armor = Math.max(0, e.armor - 1);
+        const armBreak = 1 + (pv.extraArmorBreak || 0);
+        e.armor = Math.max(0, e.armor - armBreak);
         if (pv.extraBleed) { e.bleed += pv.extraBleed; e.bleedBy = h.id; e.bleedByAp = true; }
         // A1: Brandwucht talent -> double burn + 6 knockback to neighbour!
         if (hasTalent('t_brand_bash') && e.burn > 0) {
           e.burn *= 2;
-          const nb = alive.find(x => x !== e && x.hp > 0);
+          const nb = c.enemies.find(x => x !== e && x.hp > 0);
           if (nb) { nb.hp = Math.max(0, nb.hp - 6); pushFloat(nb.id, 'Brandwucht -6', '#f09448'); }
         }
-        pushFloat(e.id, 'AUSGERUTSCHT! −1 Rüst.', '#ffd166');
+        pushFloat(e.id, `AUSGERUTSCHT! −${armBreak} Rüst.`, '#ffd166');
       }
       if (pv.reactions.includes('MEUCHELSCHLAG!')) {
         e.mark = false; e.markBy = null; e.markByAp = false;
@@ -1275,7 +1569,7 @@
       if (pv.reactions.includes('STICHFLAMME!')) {
         e.oil = false; e.oilBy = null; e.oilByAp = false;
         e.burn += pv.extraBurn;
-        for (const oe of alive) if (oe !== e && oe.hp > 0) {
+        for (const oe of c.enemies) if (oe !== e && oe.hp > 0) {
           oe.hp = Math.max(0, oe.hp - pv.extraAoe);
           // A1: Schattenfunke relic marks all splash neighbours!
           if (hasRelic('shadow_spark') && oe.hp > 0) { oe.mark = true; oe.markBy = h.id; oe.markByAp = true; }
@@ -1285,10 +1579,11 @@
       if (pv.silences) {
         e.silenced = true;
         if (hasRelic('hush_bell')) addNoise(-2, null, false);
+        if (pv.echoSilenceHush) addNoise(-1, null, false);
         // A1: Kettenschweigen talent -> -2 noise + 3 bleed to neighbour!
         if (hasTalent('t_chain_hush')) {
           addNoise(-2, null, false);
-          const nb = alive.find(x => x !== e && x.hp > 0);
+          const nb = c.enemies.find(x => x !== e && x.hp > 0);
           if (nb) { nb.bleed += 3; nb.bleedBy = h.id; nb.bleedByAp = true; pushFloat(nb.id, '+3 🩸', '#e8776e'); }
         }
         pushFloat(e.id, 'VERSTUMMT!', '#c49ae8');
@@ -1335,8 +1630,9 @@
           pushFloat(e.id, '+👁 Markiert', '#ffd166');
         }
         if (pv.reactions.includes('MEUCHELSCHLAG!')) {
-          e.bleed += 3; e.bleedBy = h.id; e.bleedByAp = true;
-          pushFloat(e.id, '+3 🩸', '#e8776e');
+          const blAmt = h.quirk === 'q_echo' ? 6 : 3;
+          e.bleed += blAmt; e.bleedBy = h.id; e.bleedByAp = true;
+          pushFloat(e.id, `+${blAmt} 🩸`, '#e8776e');
           // A1: Öl-Klinge relic leaves Oil after Meuchelschlag!
           if (hasRelic('oil_blade')) {
             e.oil = true; e.oilBy = h.id; e.oilByAp = true;
@@ -1347,7 +1643,66 @@
         if (weaponHasMark(wSlot)) { e.mark = true; e.markBy = h.id; e.markByAp = true; pushFloat(e.id, '+👁 Markiert', '#ffd166'); }
         if (w.bleed) { e.bleed += w.bleed; e.bleedBy = h.id; e.bleedByAp = true; pushFloat(e.id, `+${w.bleed} 🩸`, '#e8776e'); }
         if (w.burn) { e.burn += w.burn; pushFloat(e.id, `+${w.burn} 🔥`, '#ff9440'); }
+
+        // Rev. 5 Knockback + Collision + Status Transfer + Chain Ignition on AUSGERUTSCHT!
+        if (pv.slips) {
+          const eIdx = c.enemies.indexOf(e);
+          const nbIdx = c.enemies.findIndex((x, j) => j > eIdx && x.hp > 0);
+          if (nbIdx >= 0) {
+            const nb = c.enemies[nbIdx];
+            [c.enemies[eIdx], c.enemies[nbIdx]] = [c.enemies[nbIdx], c.enemies[eIdx]];
+            if (c.selectedEnemy === eIdx) c.selectedEnemy = nbIdx;
+            const applyColl = (u) => {
+              const blk = Math.min(u.block, 5);
+              u.block -= blk;
+              const loss = 5 - blk;
+              u.hp = Math.max(0, u.hp - loss);
+              pushFloat(u.id, `💥 Kollision -${loss}`, '#ffd166');
+            };
+            applyColl(e);
+            applyColl(nb);
+            c.log.push(`${e.name} rutscht in ${nb.name} (💥 je 5 Kollisionsschaden)!`);
+            // Burn transfer or FREE Chain Stichflamme when burning enemy slides into oiled ally!
+            if (e.burn > 0 && nb.hp > 0) {
+              if (nb.oil) {
+                nb.oil = false; nb.oilBy = null; nb.oilByAp = false;
+                const bBlk = Math.min(nb.block, 9);
+                nb.block -= bBlk;
+                nb.hp = Math.max(0, nb.hp - (9 - bBlk));
+                nb.burn += 3;
+                pushFloat(nb.id, '🔥 KETTEN-STICHFLAMME!', '#ff9440');
+                for (const oe of c.enemies) if (oe !== nb && oe.hp > 0) {
+                  oe.hp = Math.max(0, oe.hp - 5);
+                  pushFloat(oe.id, 'Ketten-Funke -5', '#ff9440');
+                }
+                c.log.push(`🔥 KETTEN-STICHFLAMME! Der brennende ${e.name} entzündet den eingeölten ${nb.name} (0 Lärm)!`);
+              } else {
+                const bTr = Math.max(2, Math.ceil(e.burn / 2));
+                nb.burn += bTr;
+                pushFloat(nb.id, `+🔥${bTr} Übertrag`, '#ff9440');
+              }
+            }
+            if (e.bleed > 0 && nb.hp > 0) {
+              const blTr = Math.max(1, Math.ceil(e.bleed / 2));
+              nb.bleed += blTr; nb.bleedBy = h.id; nb.bleedByAp = true;
+              pushFloat(nb.id, `+🩸${blTr}`, '#e8776e');
+            }
+          }
+        }
       }
+
+      // Rev. 5 Quirk q_oilhands ("Ölfinger"): spills Oil onto target AND next living enemy to the right!
+      if (h.quirk === 'q_oilhands' && w.target !== 'self') {
+        if (e.hp > 0) { e.oil = true; e.oilBy = h.id; e.oilByAp = true; }
+        const eIdx = c.enemies.indexOf(e);
+        const rightNb = c.enemies.find((x, j) => j > eIdx && x.hp > 0) || c.enemies.find(x => x !== e && x.hp > 0);
+        if (rightNb) {
+          rightNb.oil = true; rightNb.oilBy = h.id; rightNb.oilByAp = true;
+          pushFloat(rightNb.id, '🎭 +🫗 Ölfinger', '#c49ae8');
+        }
+      }
+
+      flushDeathSpillovers(c, h);
     }
 
     if (refundedChainAp) {
@@ -1415,6 +1770,10 @@
     const fl = noiseFloor(c.turn, c.isBoss);
     if (c.noise < fl) c.noise = fl;
     c.peakNoise = Math.max(c.peakNoise, c.noise);
+    if (c.noise >= 4 && c.prop && c.prop.id === 'prop_lantern' && !c.prop.triggered) {
+      triggerAlleyProp(c, null, [], 'Lärm ≥ 4');
+      if (checkCombatEnd(false)) return;
+    }
 
     if (c.noise <= 3 && hasTalent('t_quiet_heal')) {
       state.party.forEach(h => { if (h.hp > 0) h.hp = Math.min(h.maxHp, h.hp + 3); });
@@ -1476,6 +1835,7 @@
         e.burn = Math.max(0, e.burn - 1);
       }
     }
+    flushDeathSpillovers(c, null);
     if (checkCombatEnd(false)) return;
 
     // B2: Fackelträger Light Cone strips 1 Dodge before attacks!
@@ -1504,6 +1864,7 @@
             attacker.hp = Math.max(0, attacker.hp - 5);
             attacker.bleed += 3; attacker.bleedBy = h.id; attacker.bleedByAp = true;
             pushFloat(attacker.id, 'Schattenstich -5', '#e8776e');
+            flushDeathSpillovers(c, h);
           }
         }
         c.nextTurnDodgeAp = true;
@@ -1527,7 +1888,45 @@
       if (h === state.party[0] && frontPassive && hasTalent('t_front_thorns') && attacker && attacker.hp > 0) {
         attacker.hp = Math.max(0, attacker.hp - 6);
         pushFloat(attacker.id, 'Dornen -6', '#8db8de');
+        flushDeathSpillovers(c, h);
       }
+    };
+
+    // Rev. 5: Released Rat Swarm bites the lowest-HP living unit in the arena (enemy OR hero)!
+    if (c.prop && c.prop.id === 'prop_rats' && c.prop.released) {
+      const rTgt = getRatSwarmTarget(c);
+      if (rTgt) {
+        if (rTgt.kind === 'enemy') {
+          const u = rTgt.unit;
+          const blk = Math.min(u.block, 6);
+          u.block -= blk;
+          const loss = 6 - blk;
+          u.hp = Math.max(0, u.hp - loss);
+          u.bleed += 3;
+          pushFloat(u.id, `🐀 -${loss} +🩸3`, '#e8776e');
+          c.log.push(`🐀 Rattenschwarm beißt ${u.name} für ${loss} Schaden & 🩸3!`);
+          flushDeathSpillovers(c, null);
+        } else {
+          c.log.push(`🐀 Rattenschwarm beißt ${rTgt.unit.name} (6 Schaden + 🩸3)!`);
+          hitHero(rTgt.unit, 6, null, 3, false);
+        }
+        if (checkCombatEnd(false)) return;
+      }
+    }
+
+    const triggerTwitchCounter = (alarmEnemy) => {
+      for (const th of state.party) {
+        if (th.hp > 0 && th.quirk === 'q_twitch' && alarmEnemy.hp > 0) {
+          const blk = Math.min(alarmEnemy.block, 7);
+          alarmEnemy.block -= blk;
+          const loss = 7 - blk;
+          alarmEnemy.hp = Math.max(0, alarmEnemy.hp - loss);
+          pushFloat(alarmEnemy.id, `🎭 Reflex -${loss}`, '#e0b85a');
+          addNoise(1, `🎭 ${th.name} (Nervöser Abzug) feuert Reflex-Schuss (−${loss} HP, +1 Lärm)!`, true);
+          flushDeathSpillovers(c, th);
+        }
+      }
+      return alarmEnemy.hp <= 0;
     };
 
     const snapshotEnemies = [...c.enemies];
@@ -1545,11 +1944,11 @@
         pushFloat(e.id, '✂️ SEIL GEKAPPT!', '#7ec487');
         c.log.push(`${e.name} zieht am gekappten Glockenseil — kein Alarm, nur +${it.blkSelf || 0}🛡!`);
       } else if (it.kind === 'rally') {
-        // B4: Act I Boss Rally (+1 armor up to maxArmor, summons Scout if < 3 alive unless sabotaged, +4 noise unless sabotaged)
         if (e.silenced && !it.noSummon) {
           pushFloat(e.id, 'SAMMELRUF GESTOPPT!', '#c49ae8');
           continue;
         }
+        if (!it.noSummon && triggerTwitchCounter(e)) continue;
         if (e.armor < e.maxArmor) e.armor++;
         if (it.noSummon) {
           pushFloat(e.id, '✂️ HORN STUMM!', '#7ec487');
@@ -1567,6 +1966,7 @@
           pushFloat(e.id, 'ALARM GESTOPPT!', '#c49ae8');
           continue;
         }
+        if (triggerTwitchCounter(e)) continue;
         addNoise(it.noiseAdd, `${e.name} schlägt Alarm (+${it.noiseAdd} Lärm)!`, true);
         if (it.blkAll) c.enemies.forEach(x => { if (x.hp > 0) x.block += it.blkAll; });
         if (it.dmg > 0) {
@@ -1578,6 +1978,20 @@
         for (const h of state.party) if (h.hp > 0) hitHero(h, d, e);
       } else if (it.kind === 'single') {
         if (it.blkSelf) e.block += it.blkSelf;
+        // Rev. 5: Crossbow Friendly Fire when a slipped ally stumbles into the firing line!
+        const ff = findFriendlyFireTarget(c, e);
+        if (ff) {
+          const raw = Math.round(it.dmg * dmgScale) + (it.bloodTrail && ff.bleed > 0 ? 6 : 0);
+          const afterArm = Math.max(1, raw - ff.armor);
+          const blk = Math.min(ff.block, afterArm);
+          ff.block -= blk;
+          const loss = afterArm - blk;
+          ff.hp = Math.max(0, ff.hp - loss);
+          pushFloat(ff.id, `🎯 FREMD-FEUER -${loss}`, '#7ec487');
+          c.log.push(`🎯 FREMD-FEUER! ${e.name} trifft seinen ausgerutschten Verbündeten ${ff.name} für ${loss} Schaden!`);
+          flushDeathSpillovers(c, null);
+          continue;
+        }
         let tgtIdx = it.targetSlot;
         if (tgtIdx > 0 && frontIntercepts && state.party[0].hp > 0) {
           tgtIdx = 0;
@@ -1612,7 +2026,7 @@
 
     c.turn++;
     beginPlayerTurn(false);
-    render();
+    if (state.combat) render();
   }
 
   function grantXp(amount) {
@@ -1858,9 +2272,68 @@
     return offers;
   }
 
+  function getCachedQuirkOptions(hi) {
+    const h = state.party[hi];
+    if (!h || h.quirk) return [];
+    if (!state.quirkCache) state.quirkCache = {};
+    const used = new Set(state.party.map(p => p.quirk).filter(Boolean));
+    const key = `${hi}_${[...used].sort().join(',')}`;
+    if (!state.quirkCache[key]) state.quirkCache[key] = pickUnique(QUIRK_DEFS, 3, used);
+    return state.quirkCache[key];
+  }
+
+  function openQuirkPicker(returnScreen) {
+    const hi = state.party.findIndex(h => !h.quirk);
+    if (hi < 0) return false;
+    state.quirkPicker = { returnScreen, heroIdx: hi, options: getCachedQuirkOptions(hi) };
+    state.screen = 'quirk';
+    render();
+    return true;
+  }
+
+  function cancelQuirkPicker() {
+    const ret = state.quirkPicker ? state.quirkPicker.returnScreen : 'map';
+    state.quirkPicker = null;
+    state.screen = ret;
+    render();
+  }
+
+  function selectQuirkHero(hi) {
+    if (!state.quirkPicker || !state.party[hi] || state.party[hi].quirk) return;
+    state.quirkPicker.heroIdx = hi;
+    state.quirkPicker.options = getCachedQuirkOptions(hi);
+    render();
+  }
+
+  function applyHeroQuirk(optIdx) {
+    const qp = state.quirkPicker;
+    if (!qp) return false;
+    const q = qp.options[optIdx];
+    const h = state.party[qp.heroIdx];
+    if (!q || !h || h.quirk) return false;
+    const ret = qp.returnScreen;
+    if (ret === 'shop') {
+      if (!state.shop || !state.shop.isBlackMarket || state.shop.quirkUsed || state.gold < 10) return false;
+      state.gold -= 10;
+      state.shop.quirkUsed = true;
+    }
+    h.quirk = q.id;
+    state.quirkPicker = null;
+    if (ret === 'shop') {
+      state.shop.toast = `${h.name} erhält Macke „${q.name}“!`;
+      state.screen = 'shop';
+    } else {
+      if (state.mystery) state.mystery.result = `${h.name} trägt nun die Macke „${q.name}“ (+ ${q.upside} / − ${q.downside})!`;
+      state.screen = state.mystery ? 'event' : 'map';
+    }
+    render();
+    return true;
+  }
+
   function openShop(isBlackMarket = false) {
     state.modCache = {};
-    state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, healUsed: false, inspectHero: 0, toast: '' };
+    state.quirkCache = {};
+    state.shop = { offers: rollShopOffers(isBlackMarket), isBlackMarket, bribeUsed: false, modUsed: false, healUsed: false, quirkUsed: false, inspectHero: 0, toast: '' };
     state.screen = 'shop';
     render();
   }
@@ -1959,6 +2432,7 @@
     else if (node.kind === 'camp') { state.modCache = {}; state.camp = { done: false, msg: '' }; state.screen = 'camp'; render(); }
     else if (node.kind === 'event') {
       state.modCache = {};
+      state.quirkCache = {};
       let ev = pickUnique(MYSTERY_EVENTS, 1, new Set(state.seenEvents))[0];
       if (!ev) {
         state.seenEvents = state.lastEventId ? [state.lastEventId] : [];
@@ -2000,6 +2474,7 @@
       nextMarkAll: false,
       party: [], relics: [], talents: [], seenEvents: [], lastEventId: null, actSabotages: [], mapEvents: [],
       map: null, combat: null, reward: null, shop: null, camp: null, mystery: null, sabotage: null, modPicker: null, modCache: {},
+      quirkPicker: null, quirkCache: {},
       pendingTalents: [],
       undoStack: [],
       swapPickIdx: -1
@@ -2181,18 +2656,22 @@
 
     return `
       <div class="grid g3" style="margin-bottom:12px">
-        ${state.party.map((h, i) => `
+        ${state.party.map((h, i) => {
+          const qDef = h.quirk ? QUIRK_DEFS.find(q => q.id === h.quirk) : null;
+          return `
           <div class="card row" style="padding:8px 10px;flex-wrap:nowrap">
             <div style="width:46px;height:42px;flex-shrink:0">${heroSvg(h.id, h.def.accent)}</div>
             <div style="flex:1;min-width:0" class="xs">
               <div class="between"><span class="bold">${POS_NAMES[i]} · ${h.name}</span><span class="mono sage">${h.hp}/${h.maxHp}</span></div>
               <div class="muted">${POS_PASSIVES[i].icon} ${POS_PASSIVES[i].name} · ${h.weapons.length}/4 Waffen</div>
+              ${qDef ? `<div style="margin-top:2px"><span class="pill violet" title="+ ${qDef.upside} | − ${qDef.downside}">🎭 ${qDef.name}</span></div>` : ''}
             </div>
             <div style="display:flex;flex-direction:column;gap:3px">
               ${i > 0 ? `<button data-act="map-swap" data-a="${i}" data-b="${i - 1}" class="btn" style="padding:1px 6px">◀</button>` : ''}
               ${i < 2 ? `<button data-act="map-swap" data-a="${i}" data-b="${i + 1}" class="btn" style="padding:1px 6px">▶</button>` : ''}
             </div>
-          </div>`).join('')}
+          </div>`;
+        }).join('')}
       </div>
 
       ${state.mapEvents.length ? `<div class="toast">⚡ Karten-Reaktion: ${state.mapEvents.join(' · ')}</div>` : ''}
@@ -2230,6 +2709,10 @@
     const nextFl = noiseFloor(c.turn + 1, c.isBoss);
     const noiseCol = c.noise <= 3 ? 'sage' : c.noise <= 7 ? 'amber' : 'crimson';
     const resActive = hasResonanceRinger(c);
+    const maxSw = maxSwapsPerCombat();
+    const swapsLeft = Math.max(0, maxSw - (c.swapsUsed || 0));
+    const prop = c.prop;
+    const ratTarget = (prop && prop.id === 'prop_rats' && prop.released) ? getRatSwarmTarget(c) : null;
 
     return `
       <div class="stage">
@@ -2264,19 +2747,38 @@
 
           <div class="row">
             <button data-act="undo" class="btn" ${state.undoStack.length === 0 ? 'disabled' : ''}>↶ Undo [Z]</button>
-            <button data-act="start-swap" class="btn ${state.swapPickIdx >= 0 ? 'ring-amber amber' : ''}" ${c.swappedThisCombat ? 'disabled' : ''}>
-              ${c.swappedThisCombat ? '⇄ Getauscht' : state.swapPickIdx >= 0 ? 'Ziel-Held…' : '⇄ Tausch (1×)'}
+            <button data-act="start-swap" class="btn ${state.swapPickIdx >= 0 ? 'ring-amber amber' : ''}" ${swapsLeft <= 0 ? 'disabled' : ''}>
+              ${swapsLeft <= 0 ? '⇄ Getauscht' : state.swapPickIdx >= 0 ? 'Ziel-Held…' : `⇄ Tausch (${swapsLeft}×)`}
             </button>
             <button data-act="end-turn" class="btn ${c.ap === 0 ? 'btn-amber pulse' : ''}">Zug beenden [Space] →</button>
           </div>
         </div>
 
-        <div class="row xs muted" style="margin-bottom:12px">
-          <span class="pill"><strong class="iron">🫗+⚒Wucht</strong> → Ausgerutscht (−1 Rüst. + <strong>👁</strong>)</span>
+        <div class="row xs muted" style="margin-bottom:8px">
+          <span class="pill"><strong class="iron">🫗+⚒Wucht</strong> → Ausgerutscht (−1 Rüst., <strong>Schubsen +💥5</strong>, <strong>👁</strong>, Fremdfeuer!)</span>
           <span class="pill"><strong class="amber">👁+Präzise</strong> → Meuchelschlag 2× (+ <strong>🩸3</strong>)</span>
           <span class="pill"><strong class="violet">🩸/👁+Knebel</strong> → Verstummt</span>
-          <span class="pill"><strong class="crimson">🫗+🔥Feuer/Pistole</strong> → Stichflamme (+9/+5 alle, +2 Lärm)</span>
+          <span class="pill"><strong class="crimson">🫗+🔥Feuer/Pistole</strong> → Stichflamme</span>
+          <span class="pill"><strong class="sage">💦 Kill</strong> → Öl/Brand/Blut schwappt über</span>
         </div>
+
+        ${prop ? `
+          <div data-act="${!prop.triggered ? 'sel-prop' : ''}" class="card between xs ${!prop.triggered ? 'clickable' : ''} ${c.selectedProp && !prop.triggered ? 'ring-amber' : ''}"
+            style="padding:7px 12px;margin-bottom:10px;border-color:${c.selectedProp && !prop.triggered ? '#e8bc6b' : prop.released ? 'rgba(224,95,88,0.65)' : prop.triggered ? 'rgba(255,255,255,0.08)' : 'rgba(111,211,184,0.45)'};opacity:${prop.triggered && !prop.released ? 0.55 : 1}">
+            <div class="row" style="gap:8px">
+              <span class="bold ${prop.released ? 'crimson' : prop.triggered ? 'muted' : 'amber'}">${prop.icon} Gassen-Requisit: ${prop.name}</span>
+              <span class="muted">${prop.desc}</span>
+            </div>
+            <div>
+              ${prop.released && ratTarget
+                ? `<span class="pill crimson bold">🐀 Nächstes Ziel: ${ratTarget.unit.name} (${ratTarget.unit.hp} HP)</span>`
+                : prop.triggered
+                ? `<span class="pill muted">✓ Ausgelöst</span>`
+                : c.selectedProp
+                ? `<span class="pill amber bold">🎯 Requisit anvisiert — Waffe wählen!</span>`
+                : `<span class="pill sage">Klicken zum Anvisieren</span>`}
+            </div>
+          </div>` : ''}
 
         <div class="arena">
           <div class="grid g3">
@@ -2287,6 +2789,7 @@
               const floats = c.floats[`h_${h.id}`] || [];
               const passiveReady = h.hp > 0 && !h.acted;
               const pInfo = POS_PASSIVES[hi];
+              const qDef = h.quirk ? QUIRK_DEFS.find(q => q.id === h.quirk) : null;
               return `
                 <div data-act="sel-hero" data-idx="${hi}" class="card clickable rel ${isSel ? 'ring-amber' : ''}" style="padding:10px;${h.hp <= 0 ? 'opacity:0.4;filter:grayscale(1)' : ''}">
                   ${floats.map(f => `<div class="float-pop" style="color:${f.color}">${f.text}</div>`).join('')}
@@ -2305,6 +2808,7 @@
                     <span class="muted">Rüst ${effectiveArmor(hi)}</span>
                   </div>
                   <div class="row" style="margin-top:6px;min-height:22px;gap:4px">
+                    ${qDef ? `<span class="pill violet" title="+ ${qDef.upside} | − ${qDef.downside}">🎭 ${qDef.name}</span>` : ''}
                     ${h.chargedHeavy ? `<span class="pill amber bold">⚡ Wucht +5</span>` : ''}
                     ${h.bleed > 0 ? `<span class="pill crimson">🩸${h.bleed}</span>` : ''}
                     ${passiveReady ? `<span class="pill sage" title="${pInfo.desc}">Passiv: ${pInfo.icon} ${pInfo.name}</span>` : `<span class="xs muted">${h.hp <= 0 ? 'Gefallen' : 'Aktiv'}</span>`}
@@ -2316,12 +2820,17 @@
           <div class="grid ${c.enemies.length >= 4 ? 'g4' : 'g3'}">
             ${c.enemies.map((e, ei) => {
               const covered = isEnemyCovered(c, e);
-              const isSel = ei === c.selectedEnemy && e.hp > 0 && !covered;
+              const isSel = !c.selectedProp && ei === c.selectedEnemy && e.hp > 0 && !covered;
               const hpPct = Math.round((e.hp / e.maxHp) * 100);
               const floats = c.floats[e.id] || [];
               const it = e.intent;
+              const ffTarget = (it && it.kind === 'single') ? findFriendlyFireTarget(c, e) : null;
+              const ffDmg = ffTarget ? Math.round(it.dmg * (e.slipped ? 0.5 : 1)) : 0;
               const cancelled = e.stunned || (e.silenced && it?.isAlarm);
-              const badgeCls = cancelled ? 'intent-dead' : it?.isAlarm ? 'intent-alarm' : 'intent-atk';
+              const badgeCls = ffTarget ? 'sage' : cancelled ? 'intent-dead' : it?.isAlarm ? 'intent-alarm' : 'intent-atk';
+              const intentLabel = ffTarget
+                ? `🎯 FREMD-FEUER → ${ffTarget.name} (${ffDmg}${it.bloodTrail && ffTarget.bleed > 1 ? '+6🩸' : ''})`
+                : (it ? it.label : '');
               return `
                 <div data-act="${e.hp > 0 && !covered ? 'sel-enemy' : ''}" data-idx="${ei}"
                   title="${covered ? 'Gedeckt vom Stadtwächter — erst Wächter ausrutschen lassen oder besiegen!' : ''}"
@@ -2329,7 +2838,7 @@
                   style="padding:10px;${e.hp <= 0 ? 'opacity:0.25;filter:grayscale(1)' : covered ? 'opacity:0.82;border-color:rgba(141,184,222,0.55)' : ''}">
                   ${floats.map(f => `<div class="float-pop" style="color:${f.color}">${f.text}</div>`).join('')}
                   <div class="center" style="margin-bottom:4px;min-height:38px">
-                    ${e.hp > 0 && it ? `<div><span class="intent-badge ${badgeCls}">${it.label}</span></div><div class="xs muted" style="margin-top:2px">Danach: ${e.nextIntent ? e.nextIntent.label : '—'}</div>` : `<span class="xs muted">BESIEGT</span>`}
+                    ${e.hp > 0 && it ? `<div><span class="intent-badge ${badgeCls}" ${ffTarget ? 'style="background:rgba(126,196,135,0.2);border:1px solid rgba(126,196,135,0.65)"' : ''}>${intentLabel}</span></div><div class="xs muted" style="margin-top:2px">Danach: ${e.nextIntent ? e.nextIntent.label : '—'}</div>` : `<span class="xs muted">BESIEGT</span>`}
                   </div>
                   <div class="row" style="justify-content:center;gap:4px;margin-bottom:4px">
                     ${covered ? `<span class="pill iron bold">🛡 Gedeckt</span>` : ''}
@@ -2352,7 +2861,7 @@
                     ${e.bleed > 0 ? `<span class="pill crimson">🩸${e.bleed}</span>` : ''}
                     ${e.burn > 0 ? `<span class="pill orange">🔥${e.burn}</span>` : ''}
                     ${e.silenced ? `<span class="pill violet">🤐 Stumm</span>` : ''}
-                    ${e.slipped ? `<span class="pill amber">−50% Atk</span>` : ''}
+                    ${e.slipped ? `<span class="pill amber">−50% Atk · Schusslinie</span>` : ''}
                     ${e.stunned ? `<span class="pill amber">★ Betäubt</span>` : ''}
                   </div>
                 </div>`;
@@ -2370,12 +2879,13 @@
               const w = wSlot.def;
               const tags = weaponTags(wSlot);
               const pv = previewWeaponCard(selHero, wSlot, target);
-              const disabled = wSlot.used || w.ap > c.ap || selHero.hp <= 0 || (w.target === 'enemy' && (!target || isEnemyCovered(c, target)));
+              const targetingProp = c.selectedProp && prop && !prop.triggered && w.target !== 'self';
+              const disabled = wSlot.used || w.ap > c.ap || selHero.hp <= 0 || (!targetingProp && w.target === 'enemy' && (!target || isEnemyCovered(c, target)));
               const nCls = pv.noise <= 0 ? 'sage' : pv.noise <= 1 ? 'muted' : pv.noise === 2 ? 'amber' : 'crimson';
               const nIcon = pv.noise < 0 ? `🔇 ${pv.noise}` : pv.noise === 0 ? '🔇 0' : `🔊 +${pv.noise}`;
               return `
                 <div data-act="${disabled ? '' : 'use-weapon'}" data-hi="${selIdx}" data-wi="${wi}"
-                  class="card clickable ${disabled ? 'disabled' : ''} ${pv.reactions.length && !disabled ? 'combo-glow' : ''}"
+                  class="card clickable ${disabled ? 'disabled' : ''} ${(pv.reactions.length || pv.propHint) && !disabled ? 'combo-glow' : ''}"
                   style="padding:10px;display:flex;flex-direction:column;justify-content:space-between">
                   <div>
                     <div class="between" style="margin-bottom:5px;gap:4px">
@@ -2385,6 +2895,7 @@
                         <span class="pill amber bold">1 AP</span>
                       </div>
                     </div>
+                    ${pv.propHint ? `<div class="xs bold sage" style="margin-bottom:4px">${pv.propHint}</div>` : ''}
                     ${pv.reactions.length ? `<div class="xs bold amber" style="margin-bottom:4px">⚡ ${pv.reactions.join(' + ')}${pv.grantsChainAp ? ' · +1 AP!' : ''}</div>` : ''}
                     ${pv.usesHeavyCharge ? `<div class="xs bold iron" style="margin-bottom:4px">⚡ Schildwall-Ladung (+5, 0 Lärm)</div>` : ''}
                     ${pv.blockedByImmunity.length ? `<div class="xs bold crimson" style="margin-bottom:4px">🚫 Boss immun gegen ${pv.blockedByImmunity[0]}</div>` : ''}
@@ -2517,6 +3028,7 @@
           </div>
           <div class="row">
             ${sh.isBlackMarket ? `<button data-act="shop-heal" class="btn" ${sh.healUsed || state.gold < 14 ? 'disabled' : ''}>🩹 Schmuggel-Verband (14 G → +35 % HP)</button>` : ''}
+            ${sh.isBlackMarket ? `<button data-act="shop-quirk" class="btn" ${sh.quirkUsed || state.gold < 10 || !state.party.some(p => !p.quirk) ? 'disabled' : ''}>🎭 Macke prägen (10 G)</button>` : ''}
             <button data-act="shop-mod" class="btn" ${sh.modUsed || state.gold < 20 ? 'disabled' : ''}>🔧 Waffe umbauen (20 G)</button>
             <button data-act="shop-bribe" class="btn" ${sh.bribeUsed || state.gold < 16 || state.unrest === 0 ? 'disabled' : ''}>Wache bestechen (16 G → −2 Unruhe)</button>
             <button data-act="back-map" class="btn btn-amber">Zur Karte →</button>
@@ -2555,6 +3067,36 @@
                 <button data-act="sell-weapon" data-hi="${sh.inspectHero}" data-wi="${wi}" class="btn" style="padding:4px 8px">+${Math.round(w.def.cost * 0.5)}G</button>
               </div>`).join('')}
           </div>
+        </div>
+      </div>`;
+  }
+
+  function renderQuirkPicker() {
+    const qp = state.quirkPicker;
+    const h = state.party[qp.heroIdx];
+    return `
+      <div class="stage" style="max-width:860px;margin:0 auto">
+        <div class="between sep-b">
+          <div>
+            <div class="xs violet bold" style="text-transform:uppercase">🎭 Helden-Macke (doppelschneidiger Regelbrecher)</div>
+            <h2 class="font-gothic" style="margin:2px 0 0;font-size:22px">Wähle einen Helden und 1 aus ${qp.options.length} Macken</h2>
+          </div>
+          <button data-act="cancel-quirk" class="btn">Abbrechen</button>
+        </div>
+        <div class="row" style="margin-bottom:12px">
+          ${state.party.map((hero, hi) => `
+            <button data-act="sel-quirk-h" data-hi="${hi}" class="btn ${hi === qp.heroIdx ? 'btn-amber' : ''}" ${hero.quirk ? 'disabled' : ''}>
+              ${POS_NAMES[hi]}: ${hero.name}${hero.quirk ? ' (hat Macke)' : ''}
+            </button>`).join('')}
+        </div>
+        <div class="xs muted" style="margin-bottom:10px">Ausgewählt: <strong class="amber">${h.name}</strong></div>
+        <div class="grid g3">
+          ${qp.options.length ? qp.options.map((q, i) => `
+            <div data-act="apply-quirk" data-idx="${i}" class="card clickable" style="padding:14px">
+              <div class="bold sm violet" style="margin-bottom:6px">🎭 ${q.name}</div>
+              <div class="xs sage" style="margin-bottom:4px">+ ${q.upside}</div>
+              <div class="xs crimson">− ${q.downside}</div>
+            </div>`).join('') : `<div class="xs muted">Keine Macken verfügbar.</div>`}
         </div>
       </div>`;
   }
@@ -2639,6 +3181,7 @@
     else if (state.screen === 'map') body = renderMap();
     else if (state.screen === 'combat') body = renderCombat();
     else if (state.screen === 'mod') body = renderModPicker();
+    else if (state.screen === 'quirk') body = renderQuirkPicker();
     else if (state.screen === 'talent') body = renderTalent();
     else if (state.screen === 'reward') body = renderReward();
     else if (state.screen === 'shop') body = renderShop();
@@ -2694,7 +3237,13 @@
     } else if (act === 'sel-enemy') {
       const idx = Number(el.dataset.idx);
       if (state.combat.enemies[idx] && !isEnemyCovered(state.combat, state.combat.enemies[idx])) {
+        state.combat.selectedProp = false;
         state.combat.selectedEnemy = idx; render();
+      }
+    } else if (act === 'sel-prop') {
+      if (state.combat && state.combat.prop && !state.combat.prop.triggered) {
+        state.combat.selectedProp = !state.combat.selectedProp;
+        render();
       }
     } else if (act === 'use-weapon') {
       useWeapon(Number(el.dataset.hi), Number(el.dataset.wi));
@@ -2706,6 +3255,12 @@
       applyWeaponMod(Number(el.dataset.idx));
     } else if (act === 'cancel-mod') {
       cancelModPicker();
+    } else if (act === 'sel-quirk-h') {
+      selectQuirkHero(Number(el.dataset.hi));
+    } else if (act === 'apply-quirk') {
+      applyHeroQuirk(Number(el.dataset.idx));
+    } else if (act === 'cancel-quirk') {
+      cancelQuirkPicker();
     } else if (act === 'pick-talent') {
       pickTalent(Number(el.dataset.idx));
     } else if (act === 'pick-reward') {
@@ -2716,6 +3271,10 @@
       buyOffer(Number(el.dataset.oi), Number(el.dataset.hi || 0));
     } else if (act === 'shop-heal') {
       buyBlackMarketHeal();
+    } else if (act === 'shop-quirk') {
+      if (state.gold >= 10 && state.shop.isBlackMarket && !state.shop.quirkUsed) {
+        openQuirkPicker('shop');
+      }
     } else if (act === 'shop-mod') {
       if (state.gold >= 20 && !state.shop.modUsed) {
         openModPicker('shop');
@@ -2765,12 +3324,14 @@
   if (HEADLESS || globalThis.__STILLWACHT_EXPOSE) {
     globalThis.__STILLWACHT_API = {
       get state() { return state; },
-      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS, SABOTAGE_DEFS,
+      HERO_DEFS, WEAPON_DEFS, WEAPON_MODS, RELIC_DEFS, TALENT_DEFS, MYSTERY_EVENTS, SABOTAGE_DEFS, ALLEY_PROPS, QUIRK_DEFS,
       initSelect, startRun, enterNode, getReachableIds, getReachableFutureNodes, findNode, startCombat, makeEnemy, buildIntentForIndex,
       triggerAlarmMapShift, syncUnrestMapEffects,
       useWeapon, endPlayerTurn, swapPositions, undoAction, previewWeapon, previewWeaponCard, effectiveArmor,
       isEnemyCovered, hasResonanceRinger, findFirstTargetableEnemyIdx, noiseFloor, grantXp,
+      getRatSwarmTarget, findFriendlyFireTarget, triggerAlleyProp,
       weaponTags, modOptionsForWeapon, openModPicker, cancelModPicker, selectModWeapon, applyWeaponMod,
+      openQuirkPicker, cancelQuirkPicker, selectQuirkHero, applyHeroQuirk,
       openShop, buyBlackMarketHeal, openSabotage, pickSabotageChoice, openWarehouse,
       pickTalent, pickReward, skipReward, buyOffer, campAction, render, renderCombat, renderMap
     };

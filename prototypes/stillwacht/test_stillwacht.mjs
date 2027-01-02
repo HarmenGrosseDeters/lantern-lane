@@ -743,6 +743,349 @@ function loadGame(seed, withRender = false) {
   console.log('UNIT 22 PASS (Rev. 4): Gunner reaction noise control (-1) & Black Market heal');
 }
 
+// Unit 23 (Rev. 5 Alley Props): prop_tar (oil & fire blast), prop_lantern (noise >= 4 auto-drop + Undo + combat-end), prop_rats (loud >= 3 + lowest-HP enemy/hero), prop_steam
+{
+  // 23a: prop_tar non-fire oils all; fire blasts all with +2 noise (or +1 with muffled_shot)
+  {
+    const { api } = loadGame(1231);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
+    api.startRun();
+    api.enterNode(api.getReachableIds(api.state.map)[0]); // row 0 col 0 -> prop_tar
+    const c = api.state.combat;
+    assert.equal(c.prop.id, 'prop_tar');
+    c.selectedProp = true;
+    const pvOil = api.previewWeaponCard(api.state.party[0], api.state.party[0].weapons[0], c.enemies[0]);
+    assert.ok(pvOil.propHint.includes('Teerfass'));
+    api.useWeapon(0, 0); // non-fire mace hits tar barrel -> oils ALL
+    assert.equal(c.prop.triggered, true);
+    assert.ok(c.enemies.every(e => e.oil === true), 'prop_tar non-fire oils all living enemies');
+
+    // Undo and hit with fire (ashwitch fire_shard) -> immediate chain blast + burn + 2 noise
+    api.undoAction();
+    const c2 = api.state.combat;
+    assert.equal(c2.prop.triggered, false, 'Undo restores untriggered prop_tar');
+    c2.selectedProp = true;
+    const hpBefore = c2.enemies.map(e => e.hp);
+    api.useWeapon(1, 1); // ashwitch ember_spark (base noise 2 + tar blast 2 = 4)
+    assert.equal(c2.prop.triggered, true);
+    assert.equal(c2.noise, 4, 'prop_tar fire blast adds +2 noise (ember_spark 2 + 2 = 4)');
+    c2.enemies.forEach((e, i) => {
+      assert.equal(hpBefore[i] - e.hp, 9, `prop_tar fire dealt 9 dmg to enemy ${i}`);
+      assert.equal(e.burn, 3, `prop_tar fire applied 3 burn to enemy ${i}`);
+    });
+  }
+
+  // 23b: prop_lantern auto-drops at noise >= 4, Undo restores, and noise-floor lantern kill ends combat cleanly
+  {
+    const { api } = loadGame(1232);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    const n1 = { id: 'p_lantern', row: 1, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = n1;
+    api.enterNode(n1.id); // row 1 col 0 -> prop_lantern
+    const c = api.state.combat;
+    assert.equal(c.prop.id, 'prop_lantern');
+    const frontHp0 = c.enemies[0].hp;
+    c.selectedEnemy = 0;
+    api.useWeapon(0, 1); // bell_hammer (+4 noise -> lantern crashes on front enemy!)
+    assert.equal(c.prop.triggered, true, 'prop_lantern auto-triggered at noise >= 4');
+    assert.equal(c.enemies[0].stunned, true, 'prop_lantern stunned front enemy');
+    assert.equal(c.enemies[0].burn, 3, 'prop_lantern applied 3 burn');
+    assert.ok(frontHp0 - c.enemies[0].hp >= 10, 'prop_lantern dealt 10 dmg before hammer hit');
+
+    api.undoAction();
+    assert.equal(api.state.combat.prop.triggered, false, 'Undo restored prop_lantern');
+    assert.equal(api.state.combat.enemies[0].stunned, false);
+
+    // Lantern killing the last enemy on noise floor ends combat immediately without spawning a 4+ hound
+    const c3 = api.state.combat;
+    c3.enemies.forEach((e, i) => { e.hp = i === 0 ? 5 : 0; });
+    c3.turn = 5; // noiseFloor(5) === 4 -> Phase 3 triggers prop_lantern and kills last enemy
+    api.endPlayerTurn();
+    assert.equal(api.state.combat, null, 'Lantern kill at Phase 3 noise floor ended combat cleanly');
+    assert.ok(api.state.screen === 'reward' || api.state.screen === 'talent');
+  }
+
+  // 23c: prop_rats triggers on loud action (>= 3) & bites lowest-HP unit (enemy OR hero)
+  {
+    const { api } = loadGame(1233);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
+    api.startRun();
+    const n2 = { id: 'p_rats', row: 2, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = n2;
+    api.enterNode(n2.id); // row 2 col 0 -> prop_rats
+    const c = api.state.combat;
+    assert.equal(c.prop.id, 'prop_rats');
+    c.enemies[0].hp = 40;
+    c.enemies[1].hp = 15; // lowest HP unit -> rat target!
+    c.selectedEnemy = 0;
+    api.useWeapon(0, 1); // bell_hammer (+4 noise >= 3 -> opens rat cage!)
+    assert.equal(c.prop.released, true, 'Loud action (>= 3) opened Rat Cage');
+    assert.equal(api.getRatSwarmTarget(c).unit.id, c.enemies[1].id);
+    c.enemies.forEach(e => { e.intent = { kind: 'surprised', dmg: 0, label: 'wait' }; });
+    api.endPlayerTurn();
+    assert.equal(c.enemies[1].hp, 9, 'Rat swarm bit lowest-HP enemy for 6 dmg (15 -> 9)');
+    assert.equal(c.enemies[1].bleed, 3, 'Rat swarm applied +3 bleed');
+
+    // Now make a hero the lowest-HP unit -> rat swarm bites the hero!
+    api.state.party[2].hp = 8;
+    api.state.party[2].dodge = 0;
+    api.state.party[2].acted = true;
+    c.enemies.forEach(e => { if (e.hp > 0) { e.hp = 30; e.intent = { kind: 'surprised', dmg: 0, label: 'wait' }; } });
+    assert.equal(api.getRatSwarmTarget(c).kind, 'hero');
+    api.endPlayerTurn();
+    // 6 raw - 1 armor (gunner) = 5 dmg -> hp 3, +3 bleed -> end-of-phase bleed ticks 3 -> hp 0!
+    assert.equal(api.state.party[2].hp, 0, 'Rat swarm bit lowest-HP hero (6 dmg + 3 bleed)');
+  }
+
+  // 23d: prop_steam direct hit grants +1 dodge all, clears burn, extinguishes Torchbearer
+  {
+    const { api } = loadGame(1234);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    const n3 = { id: 'p_steam', row: 3, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+    api.state.map.rows[0][0] = n3;
+    api.enterNode(n3.id); // row 3 col 0 -> prop_steam & has Torchbearer!
+    const c = api.state.combat;
+    assert.equal(c.prop.id, 'prop_steam');
+    const torch = c.enemies.find(e => e.kind === 'torch');
+    assert.ok(torch);
+    c.enemies[0].burn = 5;
+    c.selectedProp = true;
+    api.useWeapon(2, 0); // dagger hits steam valve
+    assert.equal(c.prop.triggered, true);
+    assert.ok(api.state.party.every(h => h.dodge === 1), 'prop_steam granted +1 dodge to all living heroes');
+    assert.equal(c.enemies[0].burn, 0, 'prop_steam cleared enemy burn');
+    assert.equal(torch.extinguished, true, 'prop_steam extinguished Torchbearer');
+  }
+  console.log('UNIT 23 PASS (Rev. 5): All 4 Alley Props (tar, lantern, rats, steam) + Undo verified');
+}
+
+// Unit 24 (Rev. 5 Knockback, Collision, Chain Ignition & Crossbow Friendly Fire)
+{
+  const { api } = loadGame(124, true);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  api.startRun();
+  const n1 = { id: 'kb_xbow', row: 1, col: 0, kind: 'combat', status: 'calm', next: [], visited: true };
+  api.state.map.rows[0][0] = n1;
+  api.enterNode(n1.id); // row 1 col 0 -> hound, crossbow
+  const c = api.state.combat;
+  const hound = c.enemies[0];
+  const xbow = c.enemies[1];
+  hound.hp = 60; hound.burn = 4; hound.bleed = 3; hound.oil = true; hound.armor = 1;
+  xbow.hp = 40; xbow.oil = true; xbow.armor = 0; xbow.block = 0;
+  c.selectedEnemy = 0;
+
+  // Bellringer iron_mace (heavy) slips burning hound -> slides right into oiled crossbow!
+  // Expected: swap positions, selectedEnemy follows hound to index 1, +5 collision each,
+  // FREE KETTEN-STICHFLAMME! (0 noise!) on oiled crossbow (+9 dmg + 3 burn + 5 splash on hound), +2 bleed transfer!
+  const noiseBefore = c.noise;
+  api.useWeapon(0, 0);
+  assert.equal(c.enemies[1].id, hound.id, 'Knockback slid slipped hound one slot right');
+  assert.equal(c.enemies[0].id, xbow.id, 'Neighbor shifted left into slot 0');
+  assert.equal(c.selectedEnemy, 1, 'selectedEnemy followed knocked-back hound to slot 1');
+  assert.equal(c.noise, noiseBefore, 'KETTEN-STICHFLAMME from burning->oiled collision generated 0 extra noise!');
+  assert.equal(xbow.oil, false, 'Chain Stichflamme consumed oiled neighbor oil');
+  assert.equal(xbow.burn, 3, 'Chain Stichflamme applied +3 burn to neighbor');
+  assert.equal(xbow.bleed, 2, 'Knockback transferred ceil(3/2)=2 bleed to neighbor');
+  // xbow took 5 (collision) + 9 (chain stichflamme) = 14 -> 26 HP
+  assert.equal(xbow.hp, 26, `Neighbor took 5 collision + 9 chain Stichflamme = 14 dmg (got ${40 - xbow.hp})`);
+
+  // Now check Crossbow Friendly Fire against slipped hound (hound has bleed=3 -> ticks to 2 -> +6 Blood-Trail!)
+  xbow.intent = { kind: 'single', targetSlot: 1, dmg: 10, bloodTrail: true, label: 'test' };
+  const htmlBefore = api.renderCombat();
+  assert.ok(htmlBefore.includes('🎯 FREMD-FEUER'), 'renderCombat displays FREMD-FEUER badge on Crossbow');
+  assert.ok(htmlBefore.includes('(10+6🩸)'), 'renderCombat includes +6🩸 Blood-Trail preview when slipped ally bleed > 1');
+  const houndHpBefore = hound.hp;
+  const heroHpsBefore = api.state.party.map(h => h.hp);
+  hound.intent = { kind: 'surprised', dmg: 0, label: 'wait' };
+  api.endPlayerTurn();
+  // Hound takes bleed(3) + burn(4) = 7, then crossbow friendly fire: 10 + 6 (bloodTrail) - 0 armor = 16 -> total 23 loss!
+  assert.equal(houndHpBefore - hound.hp, 23, `Friendly fire + Blood-Trail dealt exact 16 dmg after 7 DoT (got ${houndHpBefore - hound.hp})`);
+  assert.deepEqual(api.state.party.map(h => h.hp), heroHpsBefore, 'Heroes took 0 dmg when Crossbow shot slipped ally');
+  console.log('UNIT 24 PASS (Rev. 5): Knockback collision, 0-noise KETTEN-STICHFLAMME & Crossbow FREMD-FEUER (+6🩸)');
+}
+
+// Unit 25 (Rev. 5 Status Spillover on Death): direct kill & DoT kill spill Oil, half Burn, half Bleed once
+{
+  const { api } = loadGame(125);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  api.startRun();
+  api.enterNode(api.getReachableIds(api.state.map)[0]);
+  const c = api.state.combat;
+  const e0 = c.enemies[0];
+  const e1 = c.enemies[1];
+  e0.hp = 3; e0.armor = 0; e0.oil = true; e0.burn = 4; e0.bleed = 5;
+  e1.hp = 40; e1.oil = false; e1.burn = 0; e1.bleed = 0;
+  c.selectedEnemy = 0;
+  api.useWeapon(2, 0); // nightblade dagger kills e0 directly
+  assert.equal(e0.hp, 0);
+  assert.equal(e0.spilledOnDeath, true);
+  assert.equal(e1.oil, true, 'Oil spilled onto nearest living neighbor on direct kill');
+  assert.equal(e1.burn, 2, 'Half burn (ceil(4/2)=2) spilled onto neighbor');
+  assert.equal(e1.bleed, 3, 'Half bleed (ceil(5/2)=3) spilled onto neighbor');
+
+  // Verify DoT kill spillover onto a 3rd enemy
+  const e2 = api.makeEnemy('scout', 1, 0, 1);
+  e2.hp = 40; e2.oil = false; e2.burn = 0; e2.bleed = 0;
+  c.enemies.push(e2);
+  e1.hp = 2; e1.oil = true; e1.burn = 0; e1.bleed = 3; // bleed kills e1 (3 dmg), decrements to 2 -> spills ceil(2/2)=1 bleed + oil
+  e2.intent = { kind: 'surprised', dmg: 0, label: 'wait' };
+  api.endPlayerTurn();
+  assert.equal(e1.hp, 0);
+  assert.equal(e1.spilledOnDeath, true);
+  assert.equal(e2.oil, true, 'Oil spilled onto neighbor on DoT kill');
+  assert.equal(e2.bleed, 1, 'Remaining bleed (ceil(2/2)=1) spilled onto neighbor on DoT kill');
+  console.log('UNIT 25 PASS (Rev. 5): Status spillover (Oil, half Burn, half Bleed) on direct & DoT kills');
+}
+
+// Unit 26 (Rev. 5 Hero Quirks): q_echo, q_twitch, q_oilhands, q_pyro_swap
+{
+  // 26a: q_echo (2x reaction dmg, -2 armor on slip, +2 extra noise)
+  {
+    const { api } = loadGame(1261);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.party[0].quirk = 'q_echo';
+    api.state.party[2].quirk = 'q_echo';
+    api.enterNode(api.getReachableIds(api.state.map)[0]);
+    const c = api.state.combat;
+    const guard = c.enemies[0];
+    guard.hp = 60; guard.armor = 3; guard.oil = true;
+    c.selectedEnemy = 0;
+    const pvSlip = api.previewWeapon(api.state.party[0], api.state.party[0].weapons[0], guard);
+    assert.equal(pvSlip.dmg, 16, 'q_echo AUSGERUTSCHT! adds +10 instead of +5 (6+10=16)');
+    assert.equal(pvSlip.noise, 2, 'q_echo adds +2 reaction noise');
+    api.useWeapon(0, 0);
+    assert.equal(guard.armor, 1, 'q_echo AUSGERUTSCHT! broke 2 armor (3 -> 1)');
+    assert.equal(c.noise, 2);
+
+    // Meuchelschlag with q_echo: 2.5x mult & +6 bleed
+    const pvAss = api.previewWeapon(api.state.party[2], api.state.party[2].weapons[0], guard);
+    assert.equal(pvAss.dmg, Math.round(7 * 2.5) + 4, 'q_echo MEUCHELSCHLAG uses 2.5x multiplier');
+    api.useWeapon(2, 0);
+    assert.equal(guard.bleed, 6, 'q_echo MEUCHELSCHLAG leaves 6 bleed instead of 3');
+  }
+
+  // 26b: q_twitch (fires free 7 dmg + 1 noise reflex shot on alarm; killing Scout stops alarm!)
+  {
+    const { api } = loadGame(1262);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'gunner'];
+    api.startRun();
+    api.state.party[2].quirk = 'q_twitch';
+    api.enterNode(api.getReachableIds(api.state.map)[0]);
+    const c = api.state.combat;
+    c.enemies[0].intent = { kind: 'surprised', dmg: 0, label: 'wait' };
+    c.enemies[1].hp = 6; // scout about to alarm (+5 noise)
+    c.enemies[1].intent = { kind: 'alarm', noiseAdd: 5, dmg: 0, isAlarm: true, label: 'ALARM' };
+    c.noise = 0;
+    api.endPlayerTurn();
+    assert.equal(c.enemies[1].hp, 0, 'q_twitch killed 6-HP alarming Scout before alarm fired');
+    assert.equal(c.noise, 1, 'q_twitch reflex shot caused only +1 noise instead of +5 alarm');
+  }
+
+  // 26c: q_oilhands (oils target + right neighbor; +1 noise when no reaction, 0 extra on reaction)
+  {
+    const { api } = loadGame(1263);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.party[2].quirk = 'q_oilhands';
+    api.enterNode(api.getReachableIds(api.state.map)[0]);
+    const c = api.state.combat;
+    c.selectedEnemy = 0;
+    c.enemies[0].oil = false; c.enemies[1].oil = false;
+    const pvPlain = api.previewWeapon(api.state.party[2], api.state.party[2].weapons[0], c.enemies[0]);
+    assert.equal(pvPlain.noise, 1, 'q_oilhands adds +1 noise on non-reaction attack');
+    api.useWeapon(2, 0);
+    assert.equal(c.enemies[0].oil, true, 'q_oilhands oiled primary target');
+    assert.equal(c.enemies[1].oil, true, 'q_oilhands oiled right neighbor');
+    assert.equal(c.noise, 1);
+
+    // Reaction hit (marked target) incurs NO oilhands +1 noise penalty
+    c.enemies[0].mark = true;
+    const pvReact = api.previewWeapon(api.state.party[2], api.state.party[2].weapons[0], c.enemies[0]);
+    assert.equal(pvReact.noise, 0, 'q_oilhands adds 0 extra noise when attack triggers a reaction');
+  }
+
+  // 26d: q_pyro_swap (2 swaps/combat, 4 dmg + 3 burn all, +6 extra vs oiled, -3 HP to swapped heroes, Undo-safe)
+  {
+    const { api } = loadGame(1264);
+    api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+    api.startRun();
+    api.state.party[1].quirk = 'q_pyro_swap';
+    api.enterNode(api.getReachableIds(api.state.map)[0]);
+    const c = api.state.combat;
+    c.enemies[0].hp = 40; c.enemies[0].oil = true;
+    c.enemies[1].hp = 40; c.enemies[1].oil = false;
+    const hp0 = api.state.party[0].hp;
+    const hp1 = api.state.party[1].hp;
+    assert.equal(api.swapPositions(0, 1), true, 'First swap succeeds');
+    assert.equal(c.swapsUsed, 1);
+    assert.equal(c.swappedThisCombat, false, 'q_pyro_swap allows a 2nd swap in same combat');
+    assert.equal(api.state.party[0].hp, hp1 - 3, 'Swapped hero A lost 3 HP');
+    assert.equal(api.state.party[1].hp, hp0 - 3, 'Swapped hero B lost 3 HP');
+    assert.equal(c.enemies[0].hp, 30, 'Oiled enemy took 4+6=10 fire dmg');
+    assert.equal(c.enemies[0].oil, false, 'Oiled enemy oil ignited and consumed');
+    assert.equal(c.enemies[1].hp, 36, 'Non-oiled enemy took 4 fire dmg');
+    assert.equal(c.enemies[1].burn, 3, 'Enemies received +3 burn');
+
+    // Second swap works, third is blocked
+    assert.equal(api.swapPositions(0, 2), true, 'Second swap succeeds with q_pyro_swap');
+    assert.equal(c.swappedThisCombat, true);
+    assert.equal(api.swapPositions(0, 1), false, 'Third swap blocked');
+
+    // Undo reverses second swap cleanly
+    api.undoAction();
+    assert.equal(api.state.combat.swapsUsed, 1, 'Undo restored swapsUsed to 1');
+  }
+  console.log('UNIT 26 PASS (Rev. 5): All 4 Hero Quirks (q_echo, q_twitch, q_oilhands, q_pyro_swap) verified');
+}
+
+// Unit 27 (Rev. 5 Quirk Picker & Event #8): caching, Black Market cancel guard & ev_whisper_doctor
+{
+  const { api } = loadGame(127, true);
+  api.state.pickedIds = ['bellringer', 'ashwitch', 'nightblade'];
+  api.startRun();
+  assert.ok(api.MYSTERY_EVENTS.length >= 8, `Expected >= 8 events, got ${api.MYSTERY_EVENTS.length}`);
+  api.state.gold = 25;
+  api.openShop(true);
+  assert.equal(api.openQuirkPicker('shop'), true);
+  const firstIds = api.state.quirkPicker.options.map(q => q.id);
+  assert.equal(firstIds.length, 3);
+  assert.equal(new Set(firstIds).size, 3, 'Quirk picker offers 3 unique quirks');
+  api.selectQuirkHero(1);
+  api.selectQuirkHero(0);
+  assert.deepEqual(api.state.quirkPicker.options.map(q => q.id), firstIds, 'Switching hero tabs preserves cached quirk options');
+  api.cancelQuirkPicker();
+  assert.equal(api.state.screen, 'shop');
+  assert.equal(api.state.gold, 25, 'Cancelling Black Market quirk does not deduct 10 Gold');
+  assert.equal(api.state.shop.quirkUsed, false);
+
+  api.openQuirkPicker('shop');
+  const chosenId = api.state.quirkPicker.options[0].id;
+  assert.equal(api.applyHeroQuirk(0), true);
+  assert.equal(api.state.gold, 15, 'Committing Black Market quirk deducts 10 Gold');
+  assert.equal(api.state.shop.quirkUsed, true);
+  assert.equal(api.state.party[0].quirk, chosenId);
+
+  // Event #8 ev_whisper_doctor opens free quirk picker and excludes already-owned quirks
+  const evDoc = api.MYSTERY_EVENTS.find(e => e.id === 'ev_whisper_doctor');
+  assert.ok(evDoc);
+  api.state.quirkCache = {};
+  api.state.mystery = { ev: evDoc, result: null };
+  api.state.screen = 'event';
+  const r0 = evDoc.choices[0].fn(api.state);
+  assert.equal(r0, null);
+  assert.equal(api.state.screen, 'quirk');
+  assert.equal(api.state.quirkPicker.heroIdx, 1, 'Auto-selects first hero without quirk');
+  assert.ok(!api.state.quirkPicker.options.some(q => q.id === chosenId), 'Already-owned quirk excluded from picker');
+  api.render();
+  assert.equal(api.applyHeroQuirk(0), true);
+  assert.equal(api.state.screen, 'event');
+  assert.ok(api.state.party[1].quirk && api.state.party[1].quirk !== chosenId);
+  console.log('UNIT 27 PASS (Rev. 5): Quirk picker caching, Black Market gold guard & Event #8 ev_whisper_doctor');
+}
+
 // =========================================================================
 // PART 2: 4-STRATEGY BENCHMARK + ZERO-DUPLICATE INVARIANT ACROSS ALL RUNS
 // =========================================================================
@@ -766,6 +1109,11 @@ function checkNoDuplicates(api, runTracker = null) {
   if (s.screen === 'mod' && s.modPicker) {
     const ids = s.modPicker.options.map(x => x.id);
     assert.equal(new Set(ids).size, ids.length, `Duplicate weapon mod options: ${ids}`);
+  }
+  if (s.screen === 'quirk' && s.quirkPicker) {
+    const ids = s.quirkPicker.options.map(x => x.id);
+    assert.equal(new Set(ids).size, ids.length, `Duplicate quirk options: ${ids}`);
+    for (const id of ids) assert.ok(!s.party.some(h => h.quirk === id), `Owned quirk offered: ${id}`);
   }
   if (runTracker && s.screen === 'event' && s.mystery && s.mystery.ev && !s.mystery.result) {
     if (runTracker.lastEvNode !== s.map.currentNodeId) {
@@ -850,6 +1198,34 @@ function playTurn(api, mode) {
     const urgentAlarm = alive.some(x => x.e.intent?.isAlarm && !x.e.silenced && !x.e.stunned);
 
     let best = null;
+    // Rev. 5: Consider targeting interactive Alley Prop when advantageous
+    if (c.prop && !c.prop.triggered) {
+      const unoiledCount = alive.filter(x => !x.e.oil).length;
+      const activeTorch = alive.some(x => x.e.kind === 'torch' && !x.e.extinguished && !x.e.slipped && !x.e.silenced);
+      s.party.forEach((h, hi) => {
+        if (h.hp <= 0) return;
+        h.weapons.forEach((w, wi) => {
+          if (w.used || w.def.ap > c.ap || w.def.target === 'self') return;
+          c.selectedProp = true;
+          const pv = api.previewWeaponCard(h, w, targetable[0].e);
+          c.selectedProp = false;
+          const willKeepQuiet = (c.noise + pv.noise - (hi === 1 ? 0 : midDamp)) <= 3 && fl <= 3;
+          let sc = 0;
+          if (c.prop.id === 'prop_tar') {
+            const isFire = api.weaponTags(w).includes('fire');
+            if (!isFire && unoiledCount >= 2 && pv.noise <= 0) sc = 24 + unoiledCount * 6;
+            else if (isFire && alive.length >= 2 && willKeepQuiet) sc = 22 + alive.length * 7;
+          } else if (c.prop.id === 'prop_lantern' && alive.length >= 1 && pv.noise <= 0) {
+            sc = 28 + (alive[0].e.intent?.isAlarm ? 16 : 0);
+          } else if (c.prop.id === 'prop_steam' && activeTorch && pv.noise <= 0) {
+            sc = 24;
+          }
+          if (sc > 0 && !willKeepQuiet) sc -= pv.noise * 10;
+          if (sc > 0 && (!best || sc > best.sc)) best = { hi, wi, prop: true, sc };
+        });
+      });
+    }
+
     for (const { e, i: ei } of targetable) {
       s.party.forEach((h, hi) => {
         if (h.hp <= 0) return;
@@ -889,12 +1265,17 @@ function playTurn(api, mode) {
             if (incFront >= 11 && !pv.slips && !pv.grantsChainAp && !pv.usesHeavyCharge) sc -= 9;
           }
           if (hi === 1 && !h.acted && c.noise === 4 && pv.noise >= 0 && !pv.grantsChainAp && !killsLast) sc -= 25;
-          if (!best || sc > best.sc) best = { hi, wi, ei, sc };
+          if (!best || sc > best.sc) best = { hi, wi, ei, prop: false, sc };
         });
       });
     }
     if (!best || best.sc < 4) break;
-    c.selectedEnemy = best.ei;
+    if (best.prop) {
+      c.selectedProp = true;
+    } else {
+      c.selectedProp = false;
+      c.selectedEnemy = best.ei;
+    }
     api.useWeapon(best.hi, best.wi);
   }
   if (s.combat === c) api.endPlayerTurn();
@@ -952,6 +1333,10 @@ function simulateRun(mode, heroes, seed, withRender = false) {
       checkNoDuplicates(api, runTracker);
       if (s.modPicker.options.length) api.applyWeaponMod(0);
       else api.cancelModPicker();
+    } else if (s.screen === 'quirk') {
+      checkNoDuplicates(api, runTracker);
+      if (s.quirkPicker.options.length) api.applyHeroQuirk(0);
+      else api.cancelQuirkPicker();
     } else if (s.screen === 'reward') {
       const rw = s.reward;
       const ri = rw.choices.findIndex(c => c.kind === 'relic');
@@ -977,6 +1362,13 @@ function simulateRun(mode, heroes, seed, withRender = false) {
           if (hi >= 0) api.buyOffer(oi, hi);
         }
       });
+      if (mode === 'mixed' && s.shop.isBlackMarket && s.gold >= 10 && !s.shop.quirkUsed && s.party.some(p => !p.quirk)) {
+        if (api.openQuirkPicker('shop')) {
+          checkNoDuplicates(api, runTracker);
+          if (s.quirkPicker.options.length) api.applyHeroQuirk(0);
+          else api.cancelQuirkPicker();
+        }
+      }
       if (mode === 'mixed' && s.gold >= 20 && !s.shop.modUsed) {
         api.openModPicker('shop');
         if (s.modPicker.options.length) api.applyWeaponMod(0);
@@ -1009,11 +1401,17 @@ function simulateRun(mode, heroes, seed, withRender = false) {
         else if (ev.id === 'ev_apothecary') ci = avgHp < 0.70 && s.gold >= 16 ? 0 : (s.unrest <= 2 || s.gold >= 10 ? 1 : 2);
         else if (ev.id === 'ev_deserter') ci = s.gold >= 16 ? 0 : (s.unrest <= 1 ? 1 : 2);
         else if (ev.id === 'ev_sewer_grate') ci = s.unrest >= 3 && avgHp > 0.60 ? 0 : 2;
+        else if (ev.id === 'ev_whisper_doctor') ci = (s.party.some(h => !h.quirk) && avgHp >= 0.65) ? 0 : (avgHp < 0.65 ? 2 : 1);
       }
       const ch = ev.choices[ci] || ev.choices[0];
       const res = ch.fn(s);
       if (s.screen === 'mod') {
         if (s.modPicker.options.length) api.applyWeaponMod(0);
+        s.screen = s.pendingTalents.length > 0 ? 'talent' : 'map';
+      } else if (s.screen === 'quirk') {
+        checkNoDuplicates(api, runTracker);
+        if (s.quirkPicker.options.length) api.applyHeroQuirk(0);
+        else api.cancelQuirkPicker();
         s.screen = s.pendingTalents.length > 0 ? 'talent' : 'map';
       } else {
         s.mystery.result = res;
@@ -1037,7 +1435,7 @@ const TESTS = [
   { label: '4c. Gemischt (Öl+Pistole)', mode: 'mixed', heroes: ['bellringer', 'ashwitch', 'gunner'] }
 ];
 
-console.log(`\n--- 4-STRATEGY BENCHMARK Rev. 4 (${N} seeds each) ---`);
+console.log(`\n--- 4-STRATEGY BENCHMARK Rev. 5 (${N} seeds each) ---`);
 for (const t of TESTS) {
   let wins = 0, act1 = 0, quiet = 0, alarm = 0;
   for (let i = 1; i <= N; i++) {
