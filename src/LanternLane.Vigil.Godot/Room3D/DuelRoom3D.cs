@@ -114,6 +114,14 @@ public partial class DuelRoom3D : Node3D
             GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Siege/SiegeScene.tscn");
             return;
         }
+        if (OS.GetCmdlineUserArgs().Contains("--stillwacht"))
+        {
+            SetProcess(false);
+            SetPhysicsProcess(false);
+            SetProcessUnhandledInput(false);
+            GetTree().CallDeferred(SceneTree.MethodName.ChangeSceneToFile, "res://Stillwacht/StillwachtScene.tscn");
+            return;
+        }
         if (OS.GetCmdlineUserArgs().Contains("--alpine"))
         {
             SetProcess(false);
